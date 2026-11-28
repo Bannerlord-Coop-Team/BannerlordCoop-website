@@ -170,7 +170,7 @@ function RegionRequestsPane() {
                                 <tr key={request.requestId}>
                                     <td className="p-4 font-semibold text-foreground">{hostingRegionLabel(request.region)}<span className="mt-1 block font-mono text-[0.62rem] font-normal text-foreground-dim">{request.requestId}</span></td>
                                     <td className="p-4 text-xs text-foreground-muted">
-                                        {request.requesterLabel ?? "Email unavailable"}
+                                        {request.requesterLabel ?? request.discordUserId}
                                         {request.notifiedAt !== null && <span className="mt-1 block w-fit border border-gold/40 bg-gold/10 px-2 py-0.5 font-label text-[0.58rem] font-semibold uppercase tracking-[0.1em] text-gold">Notified <LocalDateTime value={request.notifiedAt} /></span>}
                                     </td>
                                     <td className="p-4 text-xs text-foreground-muted">{formatAllocatedRegions(request.allocatedRegions)}</td>
