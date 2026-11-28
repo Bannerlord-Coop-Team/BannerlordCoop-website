@@ -357,12 +357,14 @@ The provider billing refresh uses its separate account read. The admin page
 labels occupied slots with the owner's website email or Discord ID when available.
 The owner filter uses the website account ID or legacy Discord ID.
 
-The bottom of the VPS view also loads the pending region-request queue through
-the `region-requests` operation. Each row shows the requested region, requester
-ID, current allocated regions, and timestamp, with an inline **Dismiss** action.
+The bottom of the VPS view loads the pending region-request queue through the
+`region-requests` operation. The Edge Function resolves website account labels
+for the returned page through the same service-role lookup as VPS owners.
+The admin table shows the requester's current website email when available,
+alongside the requested and allocated regions, timestamp, and **Dismiss** action.
 A successful dismissal removes the row and records the administrator resolution.
-The Edge Function keeps the email address server-side and sends the browser
-notification eligibility.
+The email captured with the request stays server-side and determines notification
+eligibility.
 
 Rows whose request captured a requester email also offer **Notify**, which
 emails the requester that the region now has capacity, with a link to

@@ -188,10 +188,13 @@ it.each([true, undefined])("does not reload an already complete or legacy respon
     expect(mocks.resources).not.toHaveBeenCalled();
 });
 
-it("shows pending region requests and removes one after an inline resolution", async () => {
+it("shows a pending requester's account label and removes the request after an inline resolution", async () => {
+    const accountId = "33333333-3333-4333-8333-333333333333";
+    const label = "requester@example.test";
     mocks.regionRequests.mockResolvedValue({ items: [{
         requestId: "11111111-1111-4111-8111-111111111111",
-        discordUserId: "123456789012345678",
+        discordUserId: accountId,
+        requesterLabel: label,
         region: "united-kingdom",
         createdAt: "2026-10-08T12:00:00.000Z",
         canNotify: true,
@@ -208,8 +211,8 @@ it("shows pending region requests and removes one after an inline resolution", a
     expect(container.textContent).toContain("Pending region requests");
     expect(container.textContent).toContain("United Kingdom");
     expect(container.textContent).toContain("Germany");
-    expect(container.textContent).toContain("Requester ID");
-    expect(container.textContent).toContain("123456789012345678");
+    expect(container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1].textContent).toBe(label);
+    expect(container.textContent).not.toContain(accountId);
     expect(container.textContent).toContain("Dismiss");
     expect(container.textContent).not.toContain("Approve");
     expect(container.textContent).not.toContain("Fulfill");
@@ -258,10 +261,12 @@ it("notifies a requester once and keeps the request pending with a notified badg
     expect(buttons).toContain("Dismiss");
 });
 
-it("hides Notify when the request is ineligible for notification", async () => {
+it("shows the requester ID when the label is unavailable and hides ineligible Notify", async () => {
+    const accountId = "33333333-3333-4333-8333-333333333333";
     mocks.regionRequests.mockResolvedValue({ items: [{
         requestId: "22222222-2222-4222-8222-222222222222",
-        discordUserId: "33333333-3333-4333-8333-333333333333",
+        discordUserId: accountId,
+        requesterLabel: null,
         region: "germany",
         createdAt: "2026-10-08T12:00:00.000Z",
         canNotify: false,
@@ -273,6 +278,7 @@ it("hides Notify when the request is ineligible for notification", async () => {
         : options.input.includeLiveData ? mocks.resources(options) : mocks.billing(options));
     await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={inventory(true)} />));
     expect(container.textContent).toContain("Dismiss");
+    expect(container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1].textContent).toBe(accountId);
     expect(container.textContent).not.toContain("Notify");
 });
 

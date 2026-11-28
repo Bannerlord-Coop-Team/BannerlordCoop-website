@@ -28,6 +28,7 @@ Deno.serve(createControlPlaneAdminHandler({
     allowedOrigins,
     supabaseUrl: required("SUPABASE_URL"),
     supabasePublishableKey: publishableKey,
+    supabaseServiceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
     controlPlaneAdminUrl: required("CONTROL_PLANE_ADMIN_URL"),
     notifyRegionRequest: mailConfig === null ? undefined : createRegionRequestNotifier({
         from: mailConfig.from,
