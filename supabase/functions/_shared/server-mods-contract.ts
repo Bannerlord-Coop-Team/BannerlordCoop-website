@@ -369,7 +369,8 @@ function parseModEntry(value: unknown): ModEntry {
     }
     if (!boundedInteger(value.sizeBytes, MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES)) throw new Error("Invalid mod size");
     if (value.sha256 !== null && !isSha256(value.sha256)) throw new Error("Invalid mod digest");
-    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(isModId)) throw new Error("Invalid mod dependencies");
+    // Older runners can report the parent component as dependency metadata. The catalog compares these ids as strings.
+    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isModId(id))) throw new Error("Invalid mod dependencies");
     if (!Array.isArray(value.issues) || value.issues.length > 64 || !value.issues.every(isModIssue)) throw new Error("Invalid mod issues");
     const entry: ModEntry = {
         id: value.id, name: value.name as string, version: value.version as string, enabled: value.enabled, pinned: value.pinned, required: value.required,

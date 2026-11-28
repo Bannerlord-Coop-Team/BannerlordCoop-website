@@ -2,6 +2,7 @@ import { Blob as NodeBlob } from "node:buffer";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import spacedMod from "../../../../tests/fixtures/spaced-mod-id-v1.json";
 
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
 import { ServerModsPanel } from "./ServerModsPanel";
@@ -27,6 +28,14 @@ function mods() {
         sampleOwnerMod("Gamma", { issues: ["stripped:0Harmony.dll"] }),
     ]);
 }
+
+it("renders the complete spaced module id in its row", async () => {
+    const { id, version } = spacedMod;
+    await render(createMockServerModCatalog(sampleServerMods([sampleOwnerMod(id, { version })])));
+    expect(order()).toContain(id);
+    expect(container.querySelector(`label[title="${id}"]`)?.textContent).toBe(`${id} · ${version}`);
+    expect(container.querySelector(`[data-mod-handle="${id}"]`)?.getAttribute("aria-label")).toBe(`Reorder ${id}`);
+});
 
 it("keeps inline progress and Pause beside the list, restores Resume after interruption, and resumes without choosing a folder", async () => {
     const catalog = createMockServerModCatalog(mods());

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import legacyMod from "../../../tests/fixtures/legacy-mod-dependency-v1.json" with { type: "json" };
 import {
     MOD_UPLOAD_CHUNK_BYTES,
     MOD_UPLOAD_MAXIMUM_BYTES,
@@ -91,6 +92,14 @@ test("validates mod lists strictly", () => {
     assert.throws(() => parseModsState(state([entry({ name: "line\nbreak" })])));
     assert.throws(() => parseModsState({ ...state(), mods: [] }));
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
+});
+
+test("reads an old runner catalog containing a legacy dependency id", () => {
+    const { modId: id, dependencyId } = legacyMod;
+    const legacy = state([entry({ id, dependsOn: [dependencyId] })]);
+    assert.deepEqual(parseModsResult("list", legacy), legacy);
+    assert.throws(() => parseModsState(state([entry({ id: dependencyId })])));
+    assert.throws(() => parseModsState(state([entry({ dependsOn: ["../path"] })])));
 });
 
 test("preserves a spaced id through upload, list and rejection responses", () => {
