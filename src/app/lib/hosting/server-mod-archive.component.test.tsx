@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { Buffer } from "node:buffer";
 import { expect, it as test } from "vitest";
+import spacedMod from "../../../../tests/fixtures/spaced-mod-id-v1.json";
 import { buildModArchive, buildResumableModArchive, compress, ModArchiveError, zipEntrySizes, type ModArchiveProblem, type ModFolderFile } from "./server-mod-archive";
 import type { PreparedModArchiveWriter } from "./server-mod-upload-cache";
 
@@ -59,10 +60,20 @@ test("requires exactly one picked module folder with SubModule.xml at its top le
     await rejects(folder({ "ButterLib/SubModule.xml": "x" }, { "ButterLib/SubModule.xml": MIB + 1 }), "submodule-invalid");
 });
 
+test("keeps the module id's interior space in both the upload manifest and the ZIP directory", async () => {
+    const { id, name, version, descriptor } = spacedMod;
+    const xml = '<!-- <Id value="sample\tcomment"/> -->' + descriptor;
+    const archive = await buildModArchive(folder({ "original-folder/SubModule.xml": xml }));
+    expect(archive.manifest).toEqual({ id, name, version });
+    expect(Object.keys(unzipSync(archive.bytes))).toEqual([`${id}/SubModule.xml`]);
+});
+
 test("reads Id, Name and Version with the runner's rules", async () => {
     const cases: [string, ModArchiveProblem][] = [
         [submodule({ id: null }), "invalid-id"],
         [submodule({ id: "Bad/Id" }), "invalid-id"],
+        ...["..", "Bad\\Id", " leading", "trailing ", "two  spaces", "Bad\tId", "Bad\rId", "Bad\nId", "Bad*Id"]
+            .map(id => [submodule({ id }), "invalid-id"] as [string, ModArchiveProblem]),
         [submodule({ id: "CoopNightly" }), "reserved-id"],
         [submodule({ id: "DedicatedServer.Windows" }), "reserved-id"],
         [submodule({ name: null }), "invalid-name"],

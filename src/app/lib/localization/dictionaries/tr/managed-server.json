@@ -995,7 +995,7 @@
   "mods.archive.multipleFolders": "Her seferinde tek bir modül klasörü seçin.",
   "mods.archive.noSubmodule": "Klasörün en üst düzeyinde SubModule.xml yok. Dosya adı tam olarak SubModule.xml olmalıdır.",
   "mods.archive.submoduleInvalid": "SubModule.xml okunamadı veya sunucunun kabul etmediği bir şey içeriyor (DTD, varlıklar, CDATA ya da Community dışında bir ModuleType).",
-  "mods.archive.invalidId": "SubModule.xml dosyasında harf, rakam, nokta, tire veya alt çizgiden oluşan en fazla 64 karakterlik tam olarak bir Id olmalıdır.",
+  "mods.archive.invalidId": "SubModule.xml dosyasında en fazla 64 karakterlik tam olarak bir Id olmalıdır. Harf, rakam, nokta, tire, alt çizgi ve karakterler arasında tek boşluk kullanılabilir.",
   "mods.archive.invalidName": "SubModule.xml dosyasında başında veya sonunda boşluk olmayan, en fazla 128 yazdırılabilir karakterlik tam olarak bir Name olmalıdır.",
   "mods.archive.invalidVersion": "SubModule.xml dosyasında harf, rakam ve . _ + - kullanan, v1.2.0 gibi tam olarak bir Version olmalıdır.",
   "mods.archive.tooManyFiles": "Klasörde 5.000'den fazla dosya var.",

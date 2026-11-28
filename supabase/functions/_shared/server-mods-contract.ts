@@ -58,9 +58,9 @@ export const MOD_CHUNK_PATH = "/api/v1/mods/uploads/chunk";
 const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "delete"]);
 
 // Unanchored grammars shared by the field validators and the typed error-message parser, so they cannot drift.
-const MOD_ID_BODY = String.raw`[A-Za-z0-9_.-]{1,64}`;
+const MOD_ID_BODY = "[A-Za-z0-9_. -]{1,64}";
 const ISSUE_BODY = String.raw`[a-z][a-z-]{0,47}(?::[A-Za-z0-9 _.+-]{1,128})?`;
-const MOD_ID_PATTERN = new RegExp(`^${MOD_ID_BODY}$`, "u");
+const MOD_ID_PATTERN = new RegExp(String.raw`^(?!\.\.$| |.*(?: {2}| $))${MOD_ID_BODY}$`, "u");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SHA256 = /^[a-f0-9]{64}$/u;
 const CALLER_SHA256 = /^[A-Fa-f0-9]{64}$/u;
@@ -346,7 +346,7 @@ export function parseModUploadStatus(value: unknown, uploadId?: string): ModUplo
 /** Returns the module and any issue the control plane appends to a typed error message, or null when it names no module. */
 export function modRefusalFromErrorMessage(message: string): { modId: string; issue: string | null } | null {
     const match = REFUSAL_SUFFIX.exec(message);
-    return match === null ? null : { modId: match[1], issue: match[2] ?? null };
+    return match === null || !isModId(match[1]) ? null : { modId: match[1], issue: match[2] ?? null };
 }
 
 /** Whether a value has the installed-mod issue shape (`kind` or `kind:value`). */

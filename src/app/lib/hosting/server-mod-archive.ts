@@ -24,6 +24,8 @@ import {
 
 const SUBMODULE_FILE_NAME = "SubModule.xml";
 const UNSAFE_PATH_CHARACTER = /[\p{Cc}\p{Cf}\\]/u;
+const XML_MARKUP = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|(<[A-Za-z_][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>)/gu;
+const XML_QUOTED_ATTRIBUTE = /"[^"]*"|'[^']*'/gu;
 /** DOS timestamps cannot be zero; a fixed time keeps the same folder producing the same archive digest. */
 const ARCHIVE_MTIME = new Date(Date.UTC(2020, 0, 1));
 
@@ -145,7 +147,11 @@ export function folderEntries(files: readonly ModFolderFile[]) {
 export function readSubModuleIdentity(xml: string, parseXml: XmlParser = defaultXmlParser) {
     // The runner refuses these constructs outright, so they are refused here before parsing.
     if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[|&#/iu.test(xml)) throw new ModArchiveError("submodule-invalid");
-    const document = parseXml(xml);
+    // XML parsers turn literal tabs and line breaks in attributes into spaces. Preserve those
+    // characters for validation by using references in the copy passed to the parser.
+    const document = parseXml(xml.replace(XML_MARKUP, (markup, startTag: string | undefined) =>
+        startTag === undefined ? markup : startTag.replace(XML_QUOTED_ATTRIBUTE, attribute =>
+            attribute.replace(/[\t\r\n]/gu, char => "&#" + char.charCodeAt(0) + ";"))));
     const root = document.documentElement;
     if (!root || root.nodeName !== "Module" || document.getElementsByTagName("parsererror").length > 0) throw new ModArchiveError("submodule-invalid");
     const value = (name: string) => singleValue(root, name);

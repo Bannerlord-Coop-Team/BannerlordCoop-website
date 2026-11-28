@@ -93,6 +93,17 @@ test("validates mod lists strictly", () => {
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
 });
 
+test("preserves a spaced id through upload, list and rejection responses", () => {
+    const id = "XIIIc Armory";
+    const manifest = { id, name: "Armory", version: "v1.2.0" };
+    const body = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest, totalBytes: 10, sha256: "c".repeat(64) };
+    assert.deepEqual(parseModsRequest("uploads", body).body, body);
+    assert.equal(parseModsState(state([entry({ id })])).mods[1].id, id);
+    assert.deepEqual(modRefusalFromErrorMessage(`Invalid order. Module: ${id}. Issue: missing-dependency:Other Mod.`),
+        { modId: id, issue: "missing-dependency:Other Mod" });
+    assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null);
+});
+
 test("reads optional movement capability independently of core ownership and runs-on fields", () => {
     for (const reorderable of [true, false]) {
         const parsed = parseModsState(state([entry({ reorderable })]));

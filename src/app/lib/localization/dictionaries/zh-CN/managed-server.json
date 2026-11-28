@@ -994,7 +994,7 @@
   "mods.archive.multipleFolders": "一次只能选择一个模组文件夹。",
   "mods.archive.noSubmodule": "该文件夹的顶层没有 SubModule.xml。文件名必须正好是 SubModule.xml。",
   "mods.archive.submoduleInvalid": "无法读取 SubModule.xml，或其中包含服务器不接受的内容（DTD、实体、CDATA，或不是 Community 的 ModuleType）。",
-  "mods.archive.invalidId": "SubModule.xml 必须且只能有一个 Id，最多 64 个字符，只能包含字母、数字、点、短横线或下划线。",
+  "mods.archive.invalidId": "SubModule.xml 必须且只能有一个 Id，最多 64 个字符。可以使用字母、数字、点、短横线、下划线以及字符之间的单个空格。",
   "mods.archive.invalidName": "SubModule.xml 必须且只能有一个 Name，最多 128 个可打印字符，且首尾不能有空格。",
   "mods.archive.invalidVersion": "SubModule.xml 必须且只能有一个 Version，例如 v1.2.0，只能使用字母、数字和 . _ + -。",
   "mods.archive.tooManyFiles": "该文件夹包含超过 5,000 个文件。",

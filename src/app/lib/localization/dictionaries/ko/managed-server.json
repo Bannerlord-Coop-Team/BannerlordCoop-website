@@ -994,7 +994,7 @@
   "mods.archive.multipleFolders": "모듈 폴더는 한 번에 하나씩 선택하세요.",
   "mods.archive.noSubmodule": "폴더 최상위에 SubModule.xml이 없습니다. 파일 이름은 정확히 SubModule.xml이어야 합니다.",
   "mods.archive.submoduleInvalid": "SubModule.xml을 읽을 수 없거나 서버가 허용하지 않는 요소(DTD, 엔터티, CDATA, Community 이외의 ModuleType)를 사용합니다.",
-  "mods.archive.invalidId": "SubModule.xml에는 문자, 숫자, 점, 하이픈, 밑줄로 된 64자 이하의 Id가 정확히 하나 있어야 합니다.",
+  "mods.archive.invalidId": "SubModule.xml에는 64자 이하의 Id가 정확히 하나 있어야 합니다. 문자, 숫자, 점, 하이픈, 밑줄 및 문자 사이의 공백 한 칸을 사용할 수 있습니다.",
   "mods.archive.invalidName": "SubModule.xml에는 앞뒤 공백이 없는 128자 이하의 인쇄 가능한 문자로 된 Name이 정확히 하나 있어야 합니다.",
   "mods.archive.invalidVersion": "SubModule.xml에는 v1.2.0처럼 문자, 숫자와 . _ + -를 사용한 Version이 정확히 하나 있어야 합니다.",
   "mods.archive.tooManyFiles": "폴더에 파일이 5,000개를 넘습니다.",
