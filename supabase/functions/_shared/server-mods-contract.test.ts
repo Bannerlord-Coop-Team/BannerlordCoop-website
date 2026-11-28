@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import legacyMod from "../../../tests/fixtures/legacy-mod-dependency-v1.json" with { type: "json" };
 import {
     MOD_UPLOAD_CHUNK_BYTES,
     MOD_UPLOAD_MAXIMUM_BYTES,
@@ -60,6 +61,7 @@ test("accepts each route's exact body and rejects unknown fields and bad identit
         { ...upload, manifest: { id: "SomeMod", name: " padded", version: "v1" } }, { ...upload, manifest: { id: "SomeMod", name: "Mod", version: "1 0" } }]) {
         assert.throws(() => parseModsRequest("uploads", invalid));
     }
+    assert.throws(() => parseModsRequest("uploads", { ...upload, manifest: { ...upload.manifest, id: "XIIIc Armory" } }));
     assert.throws(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION, serverId: SERVER }));
     assert.doesNotThrow(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION }));
     assert.doesNotThrow(() => parseModsRequest("status", { serverId: SERVER, uploadId: UPLOAD }));
@@ -91,6 +93,16 @@ test("validates mod lists strictly", () => {
     assert.throws(() => parseModsState(state([entry({ name: "line\nbreak" })])));
     assert.throws(() => parseModsState({ ...state(), mods: [] }));
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
+});
+
+test("reads spaced module ids and spaced or legacy dependency ids in catalogs", () => {
+    const { modId: id, dependencyId } = legacyMod;
+    const catalog = state([entry({ id, dependsOn: [dependencyId, "Other Mod"] }), entry({ id: "XIIIc Armory" })]);
+    assert.deepEqual(parseModsResult("list", catalog), catalog);
+    assert.throws(() => parseModsState(state([entry({ id: dependencyId })])));
+    for (const invalid of ["../path", " padded", "double  space", "name\twith tab"]) {
+        assert.throws(() => parseModsState(state([entry({ dependsOn: [invalid] })])));
+    }
 });
 
 test("reads optional movement capability independently of core ownership and runs-on fields", () => {
