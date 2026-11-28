@@ -163,14 +163,14 @@ function RegionRequestsPane() {
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-190 text-left text-sm">
                         <thead className="border-b border-white/10 font-label text-[0.62rem] uppercase tracking-[0.12em] text-foreground-muted">
-                            <tr><th className="p-4">Region</th><th className="p-4">Requester ID</th><th className="p-4">Current allocation</th><th className="p-4">Requested</th><th className="p-4 text-right">Actions</th></tr>
+                            <tr><th className="p-4">Region</th><th className="p-4">Requester</th><th className="p-4">Current allocation</th><th className="p-4">Requested</th><th className="p-4 text-right">Actions</th></tr>
                         </thead>
                         <tbody className="divide-y divide-white/10">
                             {requests.items.map(request => (
                                 <tr key={request.requestId}>
                                     <td className="p-4 font-semibold text-foreground">{hostingRegionLabel(request.region)}<span className="mt-1 block font-mono text-[0.62rem] font-normal text-foreground-dim">{request.requestId}</span></td>
                                     <td className="p-4 text-xs text-foreground-muted">
-                                        {request.discordUserId}
+                                        {request.requesterLabel ?? "Email unavailable"}
                                         {request.notifiedAt !== null && <span className="mt-1 block w-fit border border-gold/40 bg-gold/10 px-2 py-0.5 font-label text-[0.58rem] font-semibold uppercase tracking-[0.1em] text-gold">Notified <LocalDateTime value={request.notifiedAt} /></span>}
                                     </td>
                                     <td className="p-4 text-xs text-foreground-muted">{formatAllocatedRegions(request.allocatedRegions)}</td>

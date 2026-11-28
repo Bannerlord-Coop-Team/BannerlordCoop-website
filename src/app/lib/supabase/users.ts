@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdminClient } from "@/app/lib/supabase/admin";
 import { discordUserSummary, uniqueDiscordUsers } from "@/app/lib/supabase/discord-users";
 import type { User } from "@supabase/supabase-js";
+import { readWebsiteAccountLabels, WEBSITE_ACCOUNT_LABEL_RPC } from "../../../../supabase/functions/_shared/website-account-labels";
 
 export const AUTH_USERS_PAGE_SIZE = 1000;
 export const AUTH_USERS_MAX_PAGES = 10;
@@ -45,22 +46,15 @@ export async function listWebsiteAccounts() {
         truncated,
     };
 }
-const VPS_OWNER_LABEL_BATCH_SIZE = 1000;
-
 /** Resolve only the accounts present in the authorized VPS inventory. */
 export async function readWebsiteOwnerLabels(accountIds: readonly string[]): Promise<Record<string, string>> {
     if (accountIds.length === 0) return {};
     const client = getSupabaseAdminClient();
-    const labels: Record<string, string> = {};
-    for (let offset = 0; offset < accountIds.length; offset += VPS_OWNER_LABEL_BATCH_SIZE) {
-        const { data, error } = await client.rpc("admin_vps_owner_labels", {
-            p_account_ids: accountIds.slice(offset, offset + VPS_OWNER_LABEL_BATCH_SIZE),
-        });
+    return readWebsiteAccountLabels(accountIds, async params => {
+        const { data, error } = await client.rpc(WEBSITE_ACCOUNT_LABEL_RPC, params);
         if (error) throw error;
-        const rows = data as Array<{ account_id: string; label: string | null }>;
-        for (const { account_id, label } of rows) if (label) labels[account_id] = label;
-    }
-    return labels;
+        return data;
+    });
 }
 
 export type WebsiteAccountSummary = { accountId: string; label: string; email: string | null; discordUserId: string | null };
