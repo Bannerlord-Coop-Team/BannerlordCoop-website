@@ -94,20 +94,21 @@ test("validates mod lists strictly", () => {
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
 });
 
-test("reads an old runner catalog containing a legacy dependency id", () => {
+test("reads spaced module ids and spaced or legacy dependency ids in catalogs", () => {
     const { modId: id, dependencyId } = legacyMod;
-    const legacy = state([entry({ id, dependsOn: [dependencyId] })]);
-    assert.deepEqual(parseModsResult("list", legacy), legacy);
+    const catalog = state([entry({ id, dependsOn: [dependencyId, "Other Mod"] }), entry({ id: "XIIIc Armory" })]);
+    assert.deepEqual(parseModsResult("list", catalog), catalog);
     assert.throws(() => parseModsState(state([entry({ id: dependencyId })])));
-    assert.throws(() => parseModsState(state([entry({ dependsOn: ["../path"] })])));
+    for (const invalid of ["../path", " padded", "double  space", "name\twith tab"]) {
+        assert.throws(() => parseModsState(state([entry({ dependsOn: [invalid] })])));
+    }
 });
 
-test("preserves a spaced id through upload, list and rejection responses", () => {
+test("preserves a spaced id through upload and rejection responses", () => {
     const id = "XIIIc Armory";
     const manifest = { id, name: "Armory", version: "v1.2.0" };
     const body = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest, totalBytes: 10, sha256: "c".repeat(64) };
     assert.deepEqual(parseModsRequest("uploads", body).body, body);
-    assert.equal(parseModsState(state([entry({ id })])).mods[1].id, id);
     assert.deepEqual(modRefusalFromErrorMessage(`Invalid order. Module: ${id}. Issue: missing-dependency:Other Mod.`),
         { modId: id, issue: "missing-dependency:Other Mod" });
     assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null);
