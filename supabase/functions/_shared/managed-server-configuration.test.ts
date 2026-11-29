@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_MANAGED_SERVER_CONFIGURATION,
   parseManagedServerConfiguration,
+  wireModConfiguration,
   type ManagedConfigurationMessages,
 } from './managed-server-configuration';
 
@@ -89,4 +90,27 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
   const invalid = configuration();
   Object.assign(invalid.modConfig.modOptions, { warSails: 'true' });
   assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
+});
+
+test('map clicks changing time defaults to on when omitted and accepts only a boolean', () => {
+  const omitted = configuration();
+  delete omitted.modConfig.modOptions.mapClickChangesTime;
+  assert.equal(parseManagedServerConfiguration(omitted).modConfig.modOptions.mapClickChangesTime, true);
+  for (const mapClickChangesTime of [true, false]) {
+    const value = configuration();
+    value.modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
+    assert.equal(parseManagedServerConfiguration(value).modConfig.modOptions.mapClickChangesTime, mapClickChangesTime);
+  }
+  const invalid = configuration();
+  Object.assign(invalid.modConfig.modOptions, { mapClickChangesTime: 'true' });
+  assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
+});
+
+test('the wire form omits map clicks changing time only at its default, without altering the input', () => {
+  const on = parseManagedServerConfiguration(configuration()).modConfig;
+  assert.equal(Object.hasOwn(wireModConfiguration(on).modOptions, 'mapClickChangesTime'), false);
+  assert.equal(on.modOptions.mapClickChangesTime, true);
+  const value = configuration();
+  value.modConfig.modOptions.mapClickChangesTime = false;
+  assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });
