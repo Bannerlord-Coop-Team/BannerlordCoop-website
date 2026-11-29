@@ -39,6 +39,13 @@ UPDATE_FILES = {
     "server-data/mod-config.json": "default-config",
     "server-data/Game Saves/default_new_game.sav": "default-save",
 }
+# Server GUI ships with its Electron runtime at the release root.
+MANAGER_FILES = {
+    "ServerGUI.exe": "manager",
+    "ffmpeg.dll": "ffmpeg",
+    "resources/app/main.js": "app",
+}
+RENAMED = ("ServerTUI.exe", "ServerGUI.exe")
 
 CURL = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -177,7 +184,9 @@ class LinuxInstallerTests(unittest.TestCase):
     def configure_server(self, incremental=True, revision="first", launchers=("BannerlordCoopServer.exe",)):
         # Releases before the rename ship BannerlordCoopServer.exe; later ones ship ServerTUI.exe and ServerGUI.exe.
         update_files = {key: value + revision for key, value in UPDATE_FILES.items() if key != "BannerlordCoopServer.exe"}
-        update_files.update({name: "server" + revision for name in launchers})
+        update_files.update({name: "server" + revision for name in launchers if name != "ServerGUI.exe"})
+        if "ServerGUI.exe" in launchers:
+            update_files.update({name: value + revision for name, value in MANAGER_FILES.items()})
         server = self.archive("server", {**BASE_FILES, **update_files})
         server["publicUrl"] = GATEWAY + f"/v1/artifacts/nightly/windows/full/{HEAD}/{'c' * 40}/{server['sha256']}/BannerlordCoop-DedicatedServer-Win64.7z"
         self.config["artifacts"][server["publicUrl"]] = "server.7z"
@@ -381,28 +390,47 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn("rolled back", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
 
-    def test_renamed_server_updates_an_old_install(self):
-        self.prepare_update()
-        self.configure_server(revision="second", launchers=("ServerTUI.exe", "ServerGUI.exe"))
+    def old_install_with_manager(self):
+        original = self.prepare_update()
+        (self.server / "BannerlordCoopServerManager.exe").write_text("old-manager")
+        original["BannerlordCoopServerManager.exe"] = b"old-manager"
+        self.configure_server(revision="second", launchers=RENAMED)
+        return original
+
+    def test_renamed_server_updates_an_old_install_and_its_manager(self):
+        self.old_install_with_manager()
         self.assertNotIn("unrelated files", self.run_installer(choice=2))
         self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
-        # Once Server TUI removed the old exe, the folder must still count as a server install.
-        (self.server / "BannerlordCoopServer.exe").unlink()
-        self.configure_server(revision="third", launchers=("ServerTUI.exe", "ServerGUI.exe"))
+        for name, contents in MANAGER_FILES.items():
+            self.assertEqual((self.server / name).read_text(), contents + "second", name)
+        self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
+        self.assertFalse((self.server / "BannerlordCoopServerManager.exe").exists())
+        # A folder with only the new names still counts as a server install.
+        self.configure_server(revision="third", launchers=RENAMED)
         self.assertNotIn("unrelated files", self.run_installer(choice=2))
         self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverthird")
+        self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerthird")
+
+    def test_failed_manager_copy_rolls_back_the_renamed_update(self):
+        original = self.old_install_with_manager()
+        self.env["COOP_FAIL_COPY"] = "resources"
+        self.assertIn("rolled back", self.run_installer(choice=2, success=False))
+        self.assert_original_files(original)
+        for name in ["ServerTUI.exe", "ServerGUI.exe", "ffmpeg.dll", "resources"]:
+            self.assertFalse((self.server / name).exists(), name)
 
     def test_renamed_server_fresh_install(self):
-        self.configure_server(launchers=("ServerTUI.exe", "ServerGUI.exe"))
+        self.configure_server(launchers=RENAMED)
         self.run_installer(choice=2)
         self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverfirst")
+        self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerfirst")
         self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
 
     def test_server_update_without_server_tui_is_rejected(self):
         original = self.prepare_update()
         self.configure_server(revision="second", launchers=("ServerGUI.exe",))
-        self.assertIn("missing ServerTUI.exe", self.run_installer(choice=2, success=False))
+        self.assertIn("neither ServerTUI.exe nor BannerlordCoopServer.exe", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
 
     def test_running_server_blocks_the_install_under_either_name(self):
@@ -412,8 +440,13 @@ class LinuxInstallerTests(unittest.TestCase):
                 self.env["COOP_PROCESSES"] = "Z:\\home\\coop\\" + name
                 self.assertIn("dedicated server is running", self.run_installer(choice=2, success=False))
                 self.assertFalse(self.server.exists())
-        self.env["COOP_PROCESSES"] = "Z:\\home\\coop\\ServerGUI.exe"
-        self.run_installer(choice=2)
+        # Only the exact exe names count: Server GUI, look-alike names and other files do not block.
+        for process in ["Z:\\home\\coop\\ServerGUI.exe", "Z:\\home\\coop\\OtherServerTUI.exe",
+                        "/srv/ServerTUI.exe.bak", "/srv/MyBannerlordCoopServer.exe --port 7001",
+                        "BannerlordCoopServerManager.exe"]:
+            with self.subTest(process=process):
+                self.env["COOP_PROCESSES"] = process
+                self.run_installer(choice=2)
 
     def test_modern_7zz_extractor(self):
         extractor = shutil.which("7zz") or shutil.which("7z")

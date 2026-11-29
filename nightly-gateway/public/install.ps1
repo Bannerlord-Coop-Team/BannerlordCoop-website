@@ -1333,6 +1333,25 @@ function Get-ServerLauncherName {
     return $null
 }
 
+function Remove-RenamedServerExes {
+    param([Parameter(Mandatory = $true)][string]$ServerPath)
+
+    # The same rule Server TUI's LegacyExes follows when it starts: an old exe goes once its replacement sits beside it.
+    $renamed = [ordered]@{
+        'BannerlordCoopServer.exe' = 'ServerTUI.exe'
+        'BannerlordCoopServerManager.exe' = 'ServerGUI.exe'
+    }
+    foreach ($exe in $renamed.GetEnumerator()) {
+        $old = Join-Path $ServerPath $exe.Key
+        if ((Test-Path -LiteralPath $old -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $ServerPath $exe.Value) -PathType Leaf)) {
+            try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } catch {
+                Write-Host "Could not remove the old $($exe.Key); the server removes it when it starts." -ForegroundColor Yellow
+            }
+        }
+    }
+}
+
 function Select-ServerPath {
     $recommended = Join-Path (Get-DownloadsPath) 'BannerlordCoop Dedicated Server'
     Write-Host ''
@@ -2065,7 +2084,7 @@ function Assert-ServerStage {
     param([Parameter(Mandatory = $true)][string]$Stage)
 
     if ($null -eq (Get-ServerLauncherName $Stage)) {
-        throw 'The server release is missing ServerTUI.exe.'
+        throw 'The server release is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
     }
     foreach ($required in @(
         'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.dll',
@@ -2129,7 +2148,7 @@ function Install-ServerIncremental {
         if ($sameBase) {
             $launcher = Get-ServerLauncherName $updateStage
             if ($null -eq $launcher) {
-                throw 'The server update is missing ServerTUI.exe.'
+                throw 'The server update is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
             }
             $requiredOwned = @(
                 $launcher,
@@ -2160,9 +2179,15 @@ function Install-ServerIncremental {
                 'server-data\Game Saves\default_new_game.sav',
                 'server-data\mod-config.json'
             )
+            # The rest of the update's top level is release owned too, Server GUI and its runtime among it,
+            # so the manager updates together with the launcher.
+            $rootOwned = @(Get-ChildItem -LiteralPath $updateStage -Force | ForEach-Object { $_.Name } | Where-Object {
+                @('engine', 'server-data') -notcontains $_ -and $requiredOwned -notcontains $_ -and
+                    -not $_.StartsWith('.bannerlordcoop', [StringComparison]::OrdinalIgnoreCase)
+            })
             $owned = @($requiredOwned) + @($optionalOwned | Where-Object {
                 Test-Path -LiteralPath (Join-Path $updateStage $_)
-            })
+            }) + $rootOwned
             $backup = Join-Path $work 'rollback'
             New-Item -ItemType Directory -Path $backup -Force | Out-Null
             $applied = @()
@@ -2197,6 +2222,7 @@ function Install-ServerIncremental {
                 }
                 throw
             }
+            Remove-RenamedServerExes $ServerPath
             Unblock-Installation $ServerPath
             Write-Host 'Dedicated server updated without downloading the unchanged engine and assets.' -ForegroundColor Green
             return
@@ -2267,6 +2293,8 @@ function Install-Server {
         } else {
             Invoke-Robocopy -Arguments @($stage, $ServerPath, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
         }
+        # The copy lands over an older install, so drop its exes the release renamed.
+        Remove-RenamedServerExes $ServerPath
         Unblock-Installation $ServerPath
         Write-Host "Dedicated server installed: $ServerPath" -ForegroundColor Green
         if ($existingData) {

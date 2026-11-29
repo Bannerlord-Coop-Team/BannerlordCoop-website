@@ -303,6 +303,7 @@ function Get-Archive {
 }
 # Releases before the rename ship BannerlordCoopServer.exe; later ones ship ServerTUI.exe and ServerGUI.exe.
 $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+$script:FixtureRevision = 'first'
 function Expand-SevenZipArchive {
     param($SevenZip, $Archive, $Destination)
     if ($Destination -like '*client-stage') {
@@ -339,7 +340,13 @@ function Expand-SevenZipArchive {
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Destination 'server-data\Game Saves') -Force | Out-Null
     foreach ($launcher in $script:FixtureLaunchers) {
-        New-Item -ItemType File -Path (Join-Path $Destination $launcher) -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Destination $launcher) -Value "$launcher $script:FixtureRevision"
+    }
+    if ($script:FixtureLaunchers -contains 'ServerGUI.exe') {
+        # Server GUI ships with its Electron runtime at the release root.
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'resources\app') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Destination 'resources\app\main.js') -Value "app $script:FixtureRevision"
+        Set-Content -LiteralPath (Join-Path $Destination 'ffmpeg.dll') -Value "ffmpeg $script:FixtureRevision"
     }
     New-Item -ItemType File -Path (Join-Path $Destination 'release-info.txt') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\server-config.json') -Value 'new default'
@@ -460,23 +467,54 @@ try {
         throw 'A compatible legacy base was not canonicalized without losing its actual SHA.'
     }
 
+    Set-Content -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe') -Value 'old manager'
     $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $script:FixtureRevision = 'second'
     $renamedRelease = $migratedRelease.PSObject.Copy()
     $renamedRelease.incremental = $migratedRelease.incremental.PSObject.Copy()
     $renamedRelease.incremental.update = $migratedRelease.incremental.update.PSObject.Copy()
     $renamedRelease.incremental.update.sha256 = '5' * 64
     $renamedRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('5' * 64) + '/server-update.7z'
+
+    # Server GUI is the last top-level entry the overlay copies, so failing it rolls back everything before it.
+    function Copy-Item {
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ServerGUI.exe') { throw 'Simulated Server GUI copy failure.' }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    $rollbackMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $rollbackMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Copy-Item
+    if ($rollbackMessage -cne 'Simulated Server GUI copy failure.' -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('6' * 64) -or
+        @('ServerTUI.exe', 'ServerGUI.exe', 'ffmpeg.dll', 'resources' | Where-Object { Test-Path -LiteralPath (Join-Path $server $_) }).Count -ne 0 -or
+        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -cne 'BannerlordCoopServer.exe first' -or
+        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe') -Raw).Trim() -cne 'old manager') {
+        throw 'A failed Server GUI copy did not roll the renamed update back to the old install.'
+    }
+
     $script:DownloadedLabels = @()
     Install-Server $renamedRelease $server 'unused.exe'
     if ($script:DownloadedLabels.Count -ne 1 -or
-        -not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe') -PathType Leaf) -or
-        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64)) {
+        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64) -or
+        (Get-Content -LiteralPath (Join-Path $server 'ServerTUI.exe') -Raw).Trim() -cne 'ServerTUI.exe second') {
         throw 'An install from before the rename did not take an incremental update that ships ServerTUI.exe.'
     }
-    if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
-        throw 'ServerTUI.exe was not preferred over the old BannerlordCoopServer.exe.'
+    foreach ($managerFile in @(
+        @{ Path = 'ServerGUI.exe'; Contents = 'ServerGUI.exe second' },
+        @{ Path = 'ffmpeg.dll'; Contents = 'ffmpeg second' },
+        @{ Path = 'resources\app\main.js'; Contents = 'app second' }
+    )) {
+        $managerPath = Join-Path $server $managerFile.Path
+        if (-not (Test-Path -LiteralPath $managerPath -PathType Leaf) -or
+            (Get-Content -LiteralPath $managerPath -Raw).Trim() -cne $managerFile.Contents) {
+            throw "The incremental update did not install the Server GUI file $($managerFile.Path)."
+        }
     }
-    Remove-Item -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Force
+    if ((Test-Path -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe'))) {
+        throw 'The exes the release renamed were left beside ServerTUI.exe and ServerGUI.exe.'
+    }
     if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
         throw 'A server folder with only ServerTUI.exe was not recognized as a server install.'
     }
@@ -489,7 +527,7 @@ try {
     $missingRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('4' * 64) + '/server-update.7z'
     $missingMessage = $null
     try { Install-Server $missingRelease $server 'unused.exe' } catch { $missingMessage = $_.Exception.Message }
-    if ($missingMessage -cne 'The server update is missing ServerTUI.exe.' -or
+    if ($missingMessage -cne 'The server update is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.' -or
         (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64)) {
         throw 'An incremental update without Server TUI was not refused before it changed the install.'
     }
@@ -497,7 +535,7 @@ try {
     Expand-SevenZipArchive 'unused.exe' 'unused.7z' $missingStage
     $missingMessage = $null
     try { Assert-ServerStage $missingStage } catch { $missingMessage = $_.Exception.Message }
-    if ($missingMessage -cne 'The server release is missing ServerTUI.exe.') {
+    if ($missingMessage -cne 'The server release is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.') {
         throw 'A server release without Server TUI passed the stage check.'
     }
 
@@ -505,13 +543,21 @@ try {
     $fullRelease = $validManifest.server.PSObject.Copy()
     $fullRelease.incremental = $null
     $fullServer = Join-Path $installRoot 'full-server'
+    New-Item -ItemType Directory -Path $fullServer -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fullServer 'BannerlordCoopServer.exe') -Value 'old launcher'
+    Set-Content -LiteralPath (Join-Path $fullServer 'BannerlordCoopServerManager.exe') -Value 'old manager'
     Install-Server $fullRelease $fullServer 'unused.exe'
     if (-not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerTUI.exe') -PathType Leaf) -or
         -not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe') -PathType Leaf)) {
         throw 'A full server archive that ships ServerTUI.exe was not installed.'
     }
+    if ((Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServer.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServerManager.exe'))) {
+        throw 'A full server archive copied over an old install left the exes it renamed.'
+    }
 } finally {
     $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    $script:FixtureRevision = 'first'
     Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 

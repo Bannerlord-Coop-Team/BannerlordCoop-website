@@ -310,14 +310,29 @@ select_client_path() {
     done
 }
 
-# Prints the Server TUI exe in $1. It shipped as BannerlordCoopServer.exe before
-# its rename, so older releases and installs carry that name.
+# Server TUI's file names, newest first. It shipped as BannerlordCoopServer.exe
+# before its rename, so older releases and installs carry that name.
+SERVER_LAUNCHERS=(ServerTUI.exe BannerlordCoopServer.exe)
+LAUNCHER_MISSING='it has neither ServerTUI.exe nor BannerlordCoopServer.exe'
+
+# Prints the Server TUI exe in $1.
 server_launcher() {
     local name
-    for name in ServerTUI.exe BannerlordCoopServer.exe; do
+    for name in "${SERVER_LAUNCHERS[@]}"; do
         [ -f "$1/$name" ] && { printf '%s' "$name"; return 0; }
     done
     return 1
+}
+
+# Removes the exes a release renamed once their replacements sit beside them,
+# the same rule Server TUI's LegacyExes follows when it starts.
+retire_renamed_exes() {
+    local pair
+    for pair in BannerlordCoopServer.exe:ServerTUI.exe BannerlordCoopServerManager.exe:ServerGUI.exe; do
+        if [ -f "$1/${pair%%:*}" ] && [ -f "$1/${pair##*:}" ]; then
+            rm -f "$1/${pair%%:*}" || printf 'Could not remove the old %s; the server removes it when it starts.\n' "${pair%%:*}"
+        fi
+    done
 }
 
 select_server_path() {
@@ -547,7 +562,10 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-if [ "$WANT_SERVER" = 1 ] && pgrep -f '(ServerTUI|BannerlordCoopServer)\.exe' >/dev/null 2>&1; then
+# Match a Server TUI exe name (SERVER_LAUNCHERS) as a whole path part, so
+# OtherServerTUI.exe or ServerTUI.exe.bak does not count.
+launcher_names=$(IFS='|'; printf '%s' "${SERVER_LAUNCHERS[*]//./[.]}")
+if [ "$WANT_SERVER" = 1 ] && pgrep -f "(^|[/\\ ])($launcher_names)( |\$)" >/dev/null 2>&1; then
     die "The dedicated server is running. Stop it before installing an update."
 fi
 
@@ -614,7 +632,7 @@ get() {
 
 assert_stage() {
     local root=$1 required
-    server_launcher "$root" >/dev/null || { printf 'The server release is missing ServerTUI.exe.\n' >&2; return 1; }
+    server_launcher "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
     for required in \
         "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
         "engine/Modules/Native/SubModule.xml" \
@@ -715,7 +733,7 @@ install_client() {
 
 overlay_owned() {
     local stage=$1 installed_base=$2 launcher
-    launcher=$(server_launcher "$stage") || die "The server update is missing ServerTUI.exe."
+    launcher=$(server_launcher "$stage") || die "The server update is incomplete: $LAUNCHER_MISSING."
     local required=(
         "$launcher"
         "engine/Modules/Coop"
@@ -747,6 +765,17 @@ overlay_owned() {
     local owned=("${required[@]}")
     for relative in "${optional[@]}"; do
         [ -e "$stage/$relative" ] && owned+=("$relative")
+    done
+    # The rest of the update's top level is release owned too, Server GUI and
+    # its runtime among it, so the manager updates together with the launcher.
+    local entry
+    for entry in "$stage"/* "$stage"/.[!.]*; do
+        [ -e "$entry" ] || continue
+        relative=${entry##*/}
+        case "$relative" in
+            engine|server-data|.bannerlordcoop*|"$launcher"|release-info.txt) continue ;;
+        esac
+        owned+=("$relative")
     done
     mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
     for relative in "${owned[@]}"; do
@@ -786,6 +815,7 @@ overlay_owned() {
         done
         die "The server update failed and was rolled back."
     fi
+    retire_renamed_exes "$SERVER_DIR"
 }
 
 install_server() {
