@@ -1,0 +1,87 @@
+// Checks public/notices/notices.json against the rules the mod's main menu applies, so an edit the game would drop fails CI.
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+const PUBLIC_DIR = join(process.cwd(), "public");
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_NOTICES = 10;
+const MAX_CAPTION_LENGTH = 80;
+const MAX_IMAGE_BYTES = 1024 * 1024;
+const IMAGE_WIDTH = 960;
+const IMAGE_HEIGHT = 540;
+const ID_PATTERN = /^[a-z0-9-]{1,64}$/u;
+const SITE_HOSTS = new Set(["bannerlordcoop.com", "www.bannerlordcoop.com"]);
+const MODDB_HOSTS = new Set(["moddb.com", "www.moddb.com"]);
+const MODDB_MOD_PATH = "/mods/bannerlord-coop";
+
+type Notice = { id: unknown; order: unknown; imageUrl: unknown; caption: unknown; linkUrl: unknown };
+
+const manifest = JSON.parse(readFileSync(join(PUBLIC_DIR, "notices", "notices.json"), "utf8")) as { version: unknown; notices: Notice[] };
+
+/** Mirrors the mod's link allowlist: https on our site, or the ModDB mod page the vote runs on. */
+function isAllowedLink(value: string): boolean {
+    let url: URL;
+    try {
+        url = new URL(value);
+    } catch {
+        return false;
+    }
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return false;
+    if (SITE_HOSTS.has(url.hostname)) return true;
+    return MODDB_HOSTS.has(url.hostname) && (url.pathname === MODDB_MOD_PATH || url.pathname.startsWith(`${MODDB_MOD_PATH}/`));
+}
+
+test("manifest has a supported version and a bounded notice list", () => {
+    assert.equal(manifest.version, 1);
+    assert.ok(Array.isArray(manifest.notices));
+    assert.ok(manifest.notices.length >= 1 && manifest.notices.length <= MAX_NOTICES);
+});
+
+test("notice ids are unique slugs and orders are integers", () => {
+    const ids = manifest.notices.map((notice) => notice.id);
+    for (const notice of manifest.notices) {
+        assert.equal(typeof notice.id, "string");
+        assert.match(notice.id as string, ID_PATTERN);
+        assert.ok(Number.isInteger(notice.order), `${notice.id} order must be an integer`);
+    }
+    assert.equal(new Set(ids).size, ids.length);
+});
+
+test("captions are short single lines", () => {
+    for (const notice of manifest.notices) {
+        assert.equal(typeof notice.caption, "string");
+        const caption = (notice.caption as string).trim();
+        assert.ok(caption.length >= 1 && caption.length <= MAX_CAPTION_LENGTH, `${notice.id} caption length`);
+        assert.doesNotMatch(caption, /[\r\n]/u);
+    }
+});
+
+test("links only go to our site or the ModDB mod page", () => {
+    for (const notice of manifest.notices) {
+        assert.equal(typeof notice.linkUrl, "string");
+        assert.ok(isAllowedLink(notice.linkUrl as string), `${notice.id} link ${String(notice.linkUrl)}`);
+    }
+    assert.equal(isAllowedLink("http://bannerlordcoop.com/hosting"), false);
+    assert.equal(isAllowedLink("https://bannerlordcoop.com.example.com/"), false);
+    assert.equal(isAllowedLink("https://www.moddb.com/mods/other-mod"), false);
+    assert.equal(isAllowedLink("https://user@bannerlordcoop.com/"), false);
+});
+
+test("images are same-site 960x540 truecolor PNGs under 1 MiB", () => {
+    for (const notice of manifest.notices) {
+        assert.equal(typeof notice.imageUrl, "string");
+        const imageUrl = notice.imageUrl as string;
+        assert.match(imageUrl, /^\/notices\/[a-z0-9-]+\.png$/u, `${notice.id} image path`);
+        const path = join(PUBLIC_DIR, ...imageUrl.split("/").filter(Boolean));
+        assert.ok(statSync(path).size <= MAX_IMAGE_BYTES, `${imageUrl} is over 1 MiB`);
+        const bytes = readFileSync(path);
+        assert.deepEqual(bytes.subarray(0, 8), PNG_SIGNATURE, `${imageUrl} is not a PNG`);
+        assert.equal(bytes.readUInt32BE(16), IMAGE_WIDTH, `${imageUrl} width`);
+        assert.equal(bytes.readUInt32BE(20), IMAGE_HEIGHT, `${imageUrl} height`);
+        // 8-bit RGB or RGBA keeps the file on the plain truecolor path the game's texture loader reads.
+        assert.equal(bytes[24], 8, `${imageUrl} bit depth`);
+        assert.ok(bytes[25] === 2 || bytes[25] === 6, `${imageUrl} must be truecolor RGB or RGBA`);
+    }
+});

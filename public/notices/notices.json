@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "notices": [
+    {
+      "id": "vote-moddb",
+      "order": 1,
+      "imageUrl": "/notices/vote-moddb.png",
+      "caption": "Vote for Co-op in ModDB's Mod of the Year",
+      "linkUrl": "https://www.moddb.com/mods/bannerlord-coop"
+    },
+    {
+      "id": "rent-a-server",
+      "order": 2,
+      "imageUrl": "/notices/rent-a-server.png",
+      "caption": "Rent your own Co-op server",
+      "linkUrl": "https://bannerlordcoop.com/hosting"
+    }
+  ]
+}
