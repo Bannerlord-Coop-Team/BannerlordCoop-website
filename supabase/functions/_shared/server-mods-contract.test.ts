@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import legacyMod from "../../../tests/fixtures/legacy-mod-dependency-v1.json" with { type: "json" };
+import spacedMod from "../../../tests/fixtures/spaced-mod-id-v1.json" with { type: "json" };
 import {
     MOD_UPLOAD_CHUNK_BYTES,
     MOD_UPLOAD_MAXIMUM_BYTES,
@@ -104,11 +105,14 @@ test("reads spaced module ids and spaced or legacy dependency ids in catalogs", 
     }
 });
 
-test("preserves a spaced id through upload and rejection responses", () => {
-    const id = "XIIIc Armory";
-    const manifest = { id, name: "Armory", version: "v1.2.0" };
+test("preserves a spaced id through upload, load-order, delete and rejection responses", () => {
+    const { id, name, version } = spacedMod;
+    const manifest = { id, name, version };
     const body = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest, totalBytes: 10, sha256: "c".repeat(64) };
     assert.deepEqual(parseModsRequest("uploads", body).body, body);
+    const order = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, mods: [{ id, enabled: true }] };
+    assert.deepEqual(parseModsRequest("load-order", order).body, order);
+    assert.doesNotThrow(() => parseModsRequest("delete", { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, modId: id }));
     assert.deepEqual(modRefusalFromErrorMessage(`Invalid order. Module: ${id}. Issue: missing-dependency:Other Mod.`),
         { modId: id, issue: "missing-dependency:Other Mod" });
     assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null);
