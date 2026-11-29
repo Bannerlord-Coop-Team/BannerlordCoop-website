@@ -998,7 +998,7 @@
   "mods.archive.multipleFolders": "Choisissez un seul dossier de module à la fois.",
   "mods.archive.noSubmodule": "Le dossier ne contient pas de SubModule.xml à sa racine. Le fichier doit s'appeler exactement SubModule.xml.",
   "mods.archive.submoduleInvalid": "SubModule.xml n'a pas pu être lu ou utilise quelque chose que le serveur n'accepte pas (une DTD, des entités, du CDATA ou un ModuleType autre que Community).",
-  "mods.archive.invalidId": "SubModule.xml doit contenir exactement un Id de 64 lettres, chiffres, points, tirets ou traits de soulignement au plus.",
+  "mods.archive.invalidId": "SubModule.xml doit contenir exactement un Id de 64 caractères au maximum. Les lettres, chiffres, points, tirets, traits de soulignement et espaces simples entre les caractères sont autorisés.",
   "mods.archive.invalidName": "SubModule.xml doit contenir exactement un Name de 128 caractères imprimables au plus, sans espace au début ni à la fin.",
   "mods.archive.invalidVersion": "SubModule.xml doit contenir exactement une Version comme v1.2.0, composée de lettres, de chiffres et de . _ + -.",
   "mods.archive.tooManyFiles": "Le dossier contient plus de 5 000 fichiers.",

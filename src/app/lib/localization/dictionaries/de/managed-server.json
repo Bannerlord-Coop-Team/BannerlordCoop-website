@@ -998,7 +998,7 @@
   "mods.archive.multipleFolders": "Wähle jeweils nur einen Modulordner.",
   "mods.archive.noSubmodule": "Der Ordner enthält in seiner obersten Ebene keine SubModule.xml. Der Dateiname muss genau SubModule.xml lauten.",
   "mods.archive.submoduleInvalid": "SubModule.xml konnte nicht gelesen werden oder nutzt etwas, das der Server nicht akzeptiert (eine DTD, Entitäten, CDATA oder einen anderen ModuleType als Community).",
-  "mods.archive.invalidId": "SubModule.xml braucht genau eine Id aus bis zu 64 Buchstaben, Ziffern, Punkten, Bindestrichen oder Unterstrichen.",
+  "mods.archive.invalidId": "SubModule.xml braucht genau eine Id mit bis zu 64 Zeichen. Erlaubt sind Buchstaben, Ziffern, Punkte, Bindestriche, Unterstriche und einzelne Leerzeichen zwischen Zeichen.",
   "mods.archive.invalidName": "SubModule.xml braucht genau einen Name aus bis zu 128 druckbaren Zeichen, ohne Leerzeichen am Anfang oder Ende.",
   "mods.archive.invalidVersion": "SubModule.xml braucht genau eine Version wie v1.2.0 aus Buchstaben, Ziffern und . _ + -.",
   "mods.archive.tooManyFiles": "Der Ordner enthält mehr als 5.000 Dateien.",

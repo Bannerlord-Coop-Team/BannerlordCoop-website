@@ -997,7 +997,7 @@
   "mods.archive.multipleFolders": "モジュールフォルダーは1つずつ選んでください。",
   "mods.archive.noSubmodule": "フォルダーの最上位にSubModule.xmlがありません。ファイル名は正確にSubModule.xmlである必要があります。",
   "mods.archive.submoduleInvalid": "SubModule.xmlを読み込めないか、サーバーが受け付けない要素（DTD、エンティティ、CDATA、Community以外のModuleType）を使用しています。",
-  "mods.archive.invalidId": "SubModule.xmlには、英数字・ドット・ハイフン・アンダースコアで64文字以内のIdが1つだけ必要です。",
+  "mods.archive.invalidId": "SubModule.xmlには、64文字以内のIdが1つだけ必要です。英数字、ドット、ハイフン、アンダースコア、文字間の半角スペース1つを使用できます。",
   "mods.archive.invalidName": "SubModule.xmlには、前後に空白のない128文字以内の表示可能な文字によるNameが1つだけ必要です。",
   "mods.archive.invalidVersion": "SubModule.xmlには、v1.2.0のように英数字と . _ + - を使ったVersionが1つだけ必要です。",
   "mods.archive.tooManyFiles": "フォルダー内のファイルが5,000個を超えています。",
