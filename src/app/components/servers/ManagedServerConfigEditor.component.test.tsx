@@ -346,3 +346,16 @@ it("refreshes the invisible limit after a mod-tab visit while preserving unsaved
     expect(button("Save config").disabled).toBe(true);
     expect(container.textContent).not.toContain("Limitless");
 });
+
+it("offers map clicks changing time on by default with its help, and saves it turned off", async () => {
+    await render();
+    const toggle = field<HTMLInputElement>("config-modOptions-mapClickChangesTime");
+    expect(toggle.checked).toBe(true);
+    expect(toggle.closest("label")!.textContent).toContain("Only applies when players are allowed to control time.");
+    await act(async () => toggle.click());
+    const saved = { ...config.modConfig, modOptions: { ...config.modConfig.modOptions, mapClickChangesTime: false } };
+    mocks.save.mockResolvedValue({ ok: true, file: { configPart: "mod", revision: "c".repeat(64), settings: saved } });
+    await click("Save config");
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "mod", settings: saved }), "owner");
+    expect(field<HTMLInputElement>("config-modOptions-mapClickChangesTime").checked).toBe(false);
+});

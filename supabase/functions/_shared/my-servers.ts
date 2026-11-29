@@ -6,7 +6,7 @@ import { serverLogDownloadHeaders } from "./server-log-contract.ts";
 import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, type OwnerFileMutation } from "./server-file-contract.ts";
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
-import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
+import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, wireRunnerConfigurationFile, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
 import { MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignResetStatus, parseCampaignSelection } from "./server-campaign-contract.ts";
 import { requesterFromToken, type RegionFullEvent, type RegionRequestedEvent } from "./region-alerts.ts";
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
@@ -766,14 +766,14 @@ function directCommandEnvelope(value: unknown, requestId: string, status: number
     } };
 }
 
-// The direct configuration routes answer success without a version and may correlate
-// read failures with the adapter's own request ID; present the website's envelope instead.
+// Presents the website's envelope for the direct configuration routes, which answer success without
+// a version and may correlate read failures with the adapter's own request ID.
 function configurationEnvelope(value: unknown, requestId: string, status: number, expectRequestId: boolean): unknown {
     if (!isRecord(value) || typeof value.ok !== "boolean") throw new Error("Invalid configuration response");
     if (value.ok) {
         if (status !== 200 || !hasExactKeys(value, ["ok", "requestId", "result"])) throw new Error("Invalid configuration response");
         if (expectRequestId && value.requestId !== requestId) throw new Error("Configuration response belongs to another request");
-        return { version: 1, requestId, ok: true, result: parseRunnerConfigurationFile(value.result) };
+        return { version: 1, requestId, ok: true, result: wireRunnerConfigurationFile(parseRunnerConfigurationFile(value.result)) };
     }
     if (status < 400 || !hasExactKeys(value, ["error", "ok", "requestId", "version"]) || typeof value.requestId !== "string") {
         throw new Error("Invalid configuration error");

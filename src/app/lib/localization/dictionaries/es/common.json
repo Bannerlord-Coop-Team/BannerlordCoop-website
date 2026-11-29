@@ -48,7 +48,6 @@
   "download.direct.server": "Descargar servidor dedicado",
   "download.direct.serverDetail": "Windows · .7z",
   "download.or": "o",
-  "download.unavailable": "No disponible",
   "download.recommended": "Recomendado",
   "download.supporterOnly": "Solo para colaboradores",
   "download.installer.name": "Instalador guiado",
@@ -57,7 +56,6 @@
   "download.steam.description": "Suscríbete y recibe actualizaciones a través de Steam.",
   "download.nexus.name": "Nexus Mods",
   "download.nexus.description": "Descarga Bannerlord Co-op desde Nexus Mods.",
-  "download.nexus.unavailable": "Bannerlord Co-op no está disponible en Nexus Mods actualmente.",
   "download.moddb.name": "ModDB",
   "download.moddb.description": "Consulta las versiones y las novedades del proyecto en ModDB."
 }

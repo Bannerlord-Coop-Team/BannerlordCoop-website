@@ -8,7 +8,7 @@ import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { getMyServerFiles, getMyServerFileResult, submitMyServerFile, downloadMyServerSave } from "@/app/lib/hosting/server-files";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
 import { MAXIMUM_WEB_SAVE_BYTES, MAXIMUM_WEB_CONFIG_BYTES, parseOwnerFileMutation, requireUuid } from "../../../supabase/functions/_shared/server-file-contract";
-import { readConfigurationFile } from "../../../supabase/functions/_shared/configuration-file-import";
+import { omitUnchangedImportDefault, readConfigurationFile } from "../../../supabase/functions/_shared/configuration-file-import";
 import { revalidatePath } from "next/cache";
 
 // Binds the existing operation to the authenticated page account.
@@ -56,7 +56,13 @@ export async function submitManagedServerFile(form: FormData, expectedUserId: st
             if (!(file instanceof File) || file.size < 1 || file.size > MAXIMUM_WEB_CONFIG_BYTES) throw new Error("Invalid config file");
             const part = form.get("configPart") ?? "combined";
             if (part !== "server" && part !== "mod" && part !== "combined") throw new Error("Invalid configuration selection");
-            input = { ...common, ...readConfigurationFile(await file.text(), part).input };
+            // The current settings are read only when the import has to be compared with them.
+            const imported = await omitUnchangedImportDefault(readConfigurationFile(await file.text(), part).input, async () => {
+                const serverId = common.serverId;
+                requireUuid(serverId);
+                return (await getMyServerFiles(token, serverId)).managedConfig;
+            });
+            input = { ...common, ...imported };
         } else if (common.action === "import-save") {
             const files = form.getAll("files");
             if (![1, 2].includes(files.length) || files.some((file) => !(file instanceof File))
