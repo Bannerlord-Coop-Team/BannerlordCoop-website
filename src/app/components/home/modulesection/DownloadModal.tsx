@@ -28,8 +28,6 @@ const downloadSources = [
         name: "download.nexus.name",
         description: "download.nexus.description",
         href: "https://www.nexusmods.com/mountandblade2bannerlord/mods/2387",
-        // Nexus Mods removed the mod page; the entry stays visible but unlinked, with this reason, until it returns.
-        unavailable: "download.nexus.unavailable",
     },
     {
         name: "download.moddb.name",
@@ -37,8 +35,6 @@ const downloadSources = [
         href: "https://www.moddb.com/mods/bannerlord-coop",
     },
 ] as const;
-
-const sourceCardClass = "flex items-start justify-between gap-3 rounded-sm border border-white/10 bg-background/60 p-4 text-left sm:items-center sm:gap-6 sm:p-6";
 
 const triggerVariants = {
     navbar: {
@@ -224,22 +220,21 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
     );
 }
 
-/** Renders one store or installer entry: an external link, or an inert card with its reason when unavailable. */
+/** Renders one store or installer entry as an external link card. */
 function DownloadSourceCard({ source }: { source: (typeof downloadSources)[number] }) {
     const { t } = useTranslations("common");
-    const unavailable = "unavailable" in source ? source.unavailable : null;
-    const content = (
-        <>
+    return (
+        <a
+            href={source.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-start justify-between gap-3 rounded-sm border border-white/10 bg-background/60 p-4 text-left transition-colors duration-300 hover:border-gold/50 hover:bg-white/2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised sm:items-center sm:gap-6 sm:p-6"
+        >
             <span>
                 <span className="flex flex-wrap items-center gap-2 sm:gap-3">
-                    <span className={`font-display text-xl font-semibold text-foreground sm:text-2xl ${unavailable ? "" : "transition-colors duration-300 group-hover:text-gold"}`}>
+                    <span className="font-display text-xl font-semibold text-foreground transition-colors duration-300 group-hover:text-gold sm:text-2xl">
                         {t(source.name)}
                     </span>
-                    {unavailable && (
-                        <span className="rounded-sm border border-white/20 px-2 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-widest text-foreground-dim sm:text-xs sm:tracking-[0.12em]">
-                            {t("download.unavailable")}
-                        </span>
-                    )}
                     {"recommended" in source && source.recommended && (
                         <span className="rounded-sm border border-crimson/60 px-2 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-widest text-crimson-hover sm:text-xs sm:tracking-[0.12em]">
                             {t("download.recommended")}
@@ -252,30 +247,13 @@ function DownloadSourceCard({ source }: { source: (typeof downloadSources)[numbe
                     )}
                 </span>
                 <span className="mt-2 block font-sans text-sm leading-5 text-foreground-muted">
-                    {t(unavailable ?? source.description)}
+                    {t(source.description)}
                 </span>
             </span>
-            {!unavailable && (
-                <ExternalLink
-                    aria-hidden="true"
-                    className="size-5 shrink-0 text-foreground-dim transition-colors duration-300 group-hover:text-gold"
-                />
-            )}
-        </>
-    );
-
-    if (unavailable) {
-        return <div aria-disabled="true" className={`${sourceCardClass} cursor-not-allowed opacity-50`}>{content}</div>;
-    }
-
-    return (
-        <a
-            href={source.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`group ${sourceCardClass} transition-colors duration-300 hover:border-gold/50 hover:bg-white/2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised`}
-        >
-            {content}
+            <ExternalLink
+                aria-hidden="true"
+                className="size-5 shrink-0 text-foreground-dim transition-colors duration-300 group-hover:text-gold"
+            />
         </a>
     );
 }

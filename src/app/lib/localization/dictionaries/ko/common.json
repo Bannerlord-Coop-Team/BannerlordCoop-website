@@ -48,7 +48,6 @@
   "download.direct.server": "전용 서버 다운로드",
   "download.direct.serverDetail": "Windows · .7z",
   "download.or": "또는",
-  "download.unavailable": "이용 불가",
   "download.recommended": "추천",
   "download.supporterOnly": "후원자 전용",
   "download.installer.name": "설치 도우미",
@@ -57,7 +56,6 @@
   "download.steam.description": "Steam에서 구독하고 업데이트를 받으세요.",
   "download.nexus.name": "Nexus Mods",
   "download.nexus.description": "Nexus Mods에서 Bannerlord Co-op을 다운로드하세요.",
-  "download.nexus.unavailable": "Bannerlord Co-op은 현재 Nexus Mods에서 받을 수 없습니다.",
   "download.moddb.name": "ModDB",
   "download.moddb.description": "ModDB에서 릴리스와 프로젝트 소식을 확인하세요."
 }
