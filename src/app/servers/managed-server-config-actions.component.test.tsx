@@ -82,6 +82,16 @@ it("explains a runner capability refusal before any configuration write is dispa
         .toEqual({ ok: false, reload: false, notSubmitted: true, message: refusal.message });
 });
 
+it.each(["configuration_agent_unsupported", "configuration_option_unavailable"])(
+    "shows the control plane's %s explanation and releases the refused write", async (code) => {
+        const message = "Server-side update required before changing mapClickChangesTime.";
+        mocks.save.mockRejectedValueOnce(new MyServersApiError(code, message, false, undefined, true));
+        const modConfig = { ...config.modConfig, modOptions: { ...config.modConfig.modOptions, mapClickChangesTime: false } };
+        expect(await saveManagedServerConfig({ ...request, configPart: "mod", settings: modConfig }, "owner"))
+            .toEqual({ ok: false, reload: false, notSubmitted: true, message });
+        expect(mocks.save.mock.calls[0][2].settings.modOptions.mapClickChangesTime).toBe(false);
+    });
+
 // Resolves real English messages without reading cookies in standalone tests.
 vi.mock("@/app/lib/localization/server", () => ({
     getLocale: async () => "en",

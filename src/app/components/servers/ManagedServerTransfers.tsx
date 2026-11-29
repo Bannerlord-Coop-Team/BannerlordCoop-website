@@ -160,8 +160,8 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
         setResult(next);
         if (next.kind === "job") confirmedJob.current = next;
         if (next.kind === "rejected") {
-            const message = next.failureReason ? t(`transfers.rejection.${next.failureReason}`)
-                : t("transfers.theTransferWasRejectedBeforeAJobWasAcceptedCheck", { supportLink: DISCORD_SUPPORT_URL });
+            const message = next.configurationError?.message ?? (next.failureReason ? t(`transfers.rejection.${next.failureReason}`)
+                : t("transfers.theTransferWasRejectedBeforeAJobWasAcceptedCheck", { supportLink: DISCORD_SUPPORT_URL }));
             const requestId = intentRef.current?.requestId;
             say(requestId ? `${message} ${t("transfers.rejection.reference", { requestId })}` : message, scope);
             remember(null); setDeadline(null); router.refresh();

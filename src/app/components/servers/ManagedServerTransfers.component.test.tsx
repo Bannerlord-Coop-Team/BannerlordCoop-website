@@ -177,6 +177,15 @@ it.each([undefined, ...OWNER_FILE_REJECTION_REASONS])("shows descriptive pre-job
     expect(mocks.refresh).toHaveBeenCalled();
 });
 
+it("shows the control plane's explanation for a refused configuration import", async () => {
+    const message = "mapClickChangesTime is unavailable in the installed build; install version 0.1.9 or later before changing it";
+    mocks.submit.mockResolvedValue({ ok: true, result: { kind: "rejected", configurationError: { code: "configuration_option_unavailable", message } } });
+    await render(); await click("Export save");
+    expect(container.textContent).toContain(message);
+    expect(container.textContent).toContain("Support reference:");
+    expect(sessionStorage.getItem(key)).toBeNull();
+});
+
 it("shows a rejection reason immediately after submission", async () => {
     mocks.submit.mockResolvedValue({ ok: true, result: { kind: "rejected", failureReason: "storage-unavailable" } });
     await render(); await click("Export save");

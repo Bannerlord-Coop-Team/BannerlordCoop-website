@@ -1,5 +1,5 @@
 import { GENERAL_HELP_TICKET } from "./discord-support.ts";
-import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
+import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
 
 export type ConfigurationImportMessages = {
   invalidImport: string;
@@ -97,6 +97,29 @@ export function applyConfigurationImport(current: ManagedServerConfiguration, in
     } };
   return parseManagedServerConfiguration({ ...imported, modConfig: { ...imported.modConfig,
     modOptions: { ...imported.modConfig.modOptions, warSails: current.modConfig.modOptions.warSails } } }, messages.configuration);
+}
+
+// Returns a full-settings import as sent to the control plane; a patch keeps exactly the settings it names.
+export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImport {
+  if (!('managedConfig' in input)) return input;
+  const { managedConfig } = input;
+  return { managedConfig: { ...managedConfig, modConfig: wireModConfiguration(managedConfig.modConfig) } };
+}
+
+// Drops a patch's default mapClickChangesTime unless it restores a turned-off value, because an omitted
+// patch setting keeps its current value and older control planes reject the name.
+export async function omitUnchangedImportDefault(
+  input: ConfigurationImport,
+  readCurrent: () => Promise<ManagedServerConfiguration>,
+): Promise<ConfigurationImport> {
+  if (!('configPart' in input) || input.configPart !== 'mod' || input.settings.modOptions?.mapClickChangesTime !== true) return input;
+  const modOptions = { ...input.settings.modOptions };
+  delete modOptions.mapClickChangesTime;
+  const settings = { ...input.settings, modOptions };
+  // A patch naming nothing else stays as written: an empty one is not a valid import.
+  if (Object.values(settings).every((section) => !Object.keys(section ?? {}).length)) return input;
+  if ((await readCurrent()).modConfig.modOptions.mapClickChangesTime === false) return input;
+  return { configPart: 'mod', settings };
 }
 
 // These native settings are intentionally outside the managed configuration contract.

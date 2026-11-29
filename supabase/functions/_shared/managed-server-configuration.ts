@@ -45,6 +45,8 @@ export interface ManagedVoiceConfiguration {
 export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
+  /** Parsing always fills it; absent only in the wire form at its default. */
+  mapClickChangesTime?: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -117,6 +119,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         battleSize: 1000,
         fastForwardEnabled: true,
         autoPauseEnabled: true,
+        mapClickChangesTime: true,
         clientsCanUseCheats: false,
         goldFoodInfluenceChangeInSettlements: true,
         goldFoodInfluenceChangeInBattles: 'OneDayMax',
@@ -269,6 +272,7 @@ export function parseManagedServerConfiguration(
     enablePlayerExecutions: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.enablePlayerExecutions,
     battleSize: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.battleSize,
     warSails: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.warSails,
+    mapClickChangesTime: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.mapClickChangesTime,
   }, messages, catalogModOptionKeys);
   return deepFreeze({
     schemaVersion: 1,
@@ -306,6 +310,7 @@ export function parseManagedServerConfiguration(
         battleSize: requireInteger(modOptions.battleSize, 200, 12_000, messages),
         fastForwardEnabled: requireBoolean(modOptions.fastForwardEnabled, messages),
         autoPauseEnabled: requireBoolean(modOptions.autoPauseEnabled, messages),
+        mapClickChangesTime: requireBoolean(modOptions.mapClickChangesTime, messages),
         clientsCanUseCheats: requireBoolean(modOptions.clientsCanUseCheats, messages),
         goldFoodInfluenceChangeInSettlements: requireBoolean(
           modOptions.goldFoodInfluenceChangeInSettlements, messages,
@@ -347,6 +352,17 @@ export function parseManagedServerConfiguration(
       },
     },
   });
+}
+
+// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
+// peers that predate the setting still accept them.
+export function wireModConfiguration(
+  modConfig: ManagedServerConfiguration['modConfig'],
+): ManagedServerConfiguration['modConfig'] {
+  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
+  const modOptions = { ...modConfig.modOptions };
+  delete modOptions.mapClickChangesTime;
+  return { ...modConfig, modOptions };
 }
 
 export function cloneManagedServerConfiguration(

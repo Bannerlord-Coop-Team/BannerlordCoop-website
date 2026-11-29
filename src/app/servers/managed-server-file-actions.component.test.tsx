@@ -3,7 +3,7 @@ import { TestLocalization, serverTestMessages } from "@/app/components/servers/M
 import { beforeEach, expect, it, vi } from "vitest";
 import { submitManagedServerFile, exportManagedServerConfig, checkManagedServerFile, readManagedServerFileStatus } from "./managed-server-file-actions";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION as config } from "../../../supabase/functions/_shared/managed-server-configuration";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as config, wireModConfiguration } from "../../../supabase/functions/_shared/managed-server-configuration";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), submit: vi.fn(), files: vi.fn(), status: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.auth }));
 vi.mock("@/app/lib/hosting/server-files", () => ({ submitMyServerFile: mocks.submit, getMyServerFiles: mocks.files, getMyServerFileResult: mocks.status, downloadMyServerSave: vi.fn() }));
@@ -34,7 +34,9 @@ it("forwards exact original identity/generation and validates configuration agai
     const stored = form.get("config") as File;
     Object.defineProperty(stored, "text", { configurable: true, value: async () => JSON.stringify(config) });
     expect(await submitManagedServerFile(form, "owner")).toEqual({ ok: true, result });
-    expect(mocks.submit).toHaveBeenCalledWith("original-owner-token", id, { action: "import-config", serverId: id, expectedUpdatedAt: updatedAt, managedConfig: config });
+    expect(mocks.submit).toHaveBeenCalledWith("original-owner-token", id, { action: "import-config", serverId: id, expectedUpdatedAt: updatedAt,
+        managedConfig: { ...config, modConfig: wireModConfiguration(config.modConfig) } });
+    expect(mocks.files).not.toHaveBeenCalled();
     mocks.submit.mockClear();
     Object.defineProperty(stored, "text", { value: async () => JSON.stringify({ ...config, password: "forbidden" }) });
     expect(await submitManagedServerFile(form, "owner")).toMatchObject({ ok: false, notSubmitted: true });
@@ -118,3 +120,30 @@ vi.mock("@/app/lib/localization/server", () => ({
     getMessages: async () => serverTestMessages,
     getTranslations: async (namespace: keyof typeof serverTestMessages) => createTranslator("en", serverTestMessages[namespace]),
 }));
+
+// Submits a native mod-config.json text as a gameplay settings import.
+function submitGameplayFile(text: string) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ action: "import-config", requestId: id, serverId: id, expectedUpdatedAt: updatedAt, configPart: "mod" })) form.set(key, value);
+    const file = new File([text], "mod-config.json");
+    Object.defineProperty(file, "text", { value: async () => text });
+    form.set("config", file);
+    return submitManagedServerFile(form, "owner");
+}
+
+it.each([[true, { battleSize: 600 }], [false, { mapClickChangesTime: true, battleSize: 600 }]])(
+    "imports a default map click value only when it changes a current value of %s", async (current, modOptions) => {
+        mocks.submit.mockResolvedValue({ kind: "configuration", outcome: "updated", updatedAt });
+        mocks.files.mockResolvedValue({ managedConfig: { ...config, modConfig: { ...config.modConfig,
+            modOptions: { ...config.modConfig.modOptions, mapClickChangesTime: current } } } });
+        expect((await submitGameplayFile('{"modOptions":{"mapClickChangesTime":true,"battleSize":600}}')).ok).toBe(true);
+        expect(mocks.files).toHaveBeenCalledWith("original-owner-token", id);
+        expect(mocks.submit.mock.calls[0][2].settings).toEqual({ modOptions });
+    });
+
+it("does not submit an import it could not compare with the current settings", async () => {
+    mocks.files.mockRejectedValue(new MyServersApiError("server_api_unavailable", "Offline", true));
+    expect(await submitGameplayFile('{"modOptions":{"mapClickChangesTime":true,"battleSize":600}}'))
+        .toMatchObject({ ok: false, notSubmitted: true });
+    expect(mocks.submit).not.toHaveBeenCalled();
+});

@@ -1,4 +1,4 @@
-import { parseConfigurationImport, type ConfigurationImport } from "./configuration-file-import.ts";
+import { parseConfigurationImport, wireConfigurationImport, type ConfigurationImport } from "./configuration-file-import.ts";
 import { parseManagedServerConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
 
 export const MAXIMUM_WEB_SAVE_BYTES = 20 * 1_048_576;
@@ -30,8 +30,12 @@ export type OwnerFileFailureReason = typeof OWNER_FILE_FAILURE_REASONS[number];
 export const OWNER_FILE_REJECTION_REASONS = [...OWNER_FILE_FAILURE_REASONS, 'invalid-companion', 'save-too-large', 'server-unavailable'] as const;
 export type OwnerFileRejectionReason = typeof OWNER_FILE_REJECTION_REASONS[number];
 
+// Mirrors the control plane's typed explanation for a refused configuration import.
+export const OWNER_CONFIGURATION_ERROR_CODES = ['configuration_option_unavailable', 'configuration_agent_unsupported'] as const;
+export type OwnerConfigurationError = { code: typeof OWNER_CONFIGURATION_ERROR_CODES[number]; message: string };
+
 export type OwnerFileResult =
-  | { kind: 'rejected'; failureReason?: OwnerFileRejectionReason }
+  | { kind: 'rejected'; failureReason?: OwnerFileRejectionReason; configurationError?: OwnerConfigurationError }
   | { kind: 'configuration'; outcome: 'updated' | 'existing'; updatedAt: string }
   | { kind: 'job'; outcome: 'enqueued' | 'existing'; jobId: string; action: 'import-save' | 'export-save'; state: string; failureReason?: OwnerFileFailureReason };
 
@@ -39,6 +43,7 @@ export type OwnerFileDownload =
   | { kind: 'file'; fileName: string; base64: string; byteSize: number }
   | { kind: 'link'; url: string; expiresAt: string; byteSize: number };
 
+// Validates an owner file request and returns it in the form sent to the next service.
 export function parseOwnerFileMutation(value: unknown): OwnerFileMutation {
   if (!record(value) || typeof value.action !== 'string') throw new Error('Invalid file operation');
   requireUuid(value.serverId);
@@ -46,7 +51,7 @@ export function parseOwnerFileMutation(value: unknown): OwnerFileMutation {
   const common = ['action', 'serverId', 'expectedUpdatedAt'];
   if (value.action === 'import-config') {
     const { action, serverId, expectedUpdatedAt, ...configuration } = value;
-    return { action, serverId, expectedUpdatedAt, ...parseConfigurationImport(configuration) };
+    return { action, serverId, expectedUpdatedAt, ...wireConfigurationImport(parseConfigurationImport(configuration)) };
   }
   if (value.action === 'export-save') {
     exact(value, [...common, 'saveId']);
@@ -110,11 +115,13 @@ export function parseOwnerFileStatus(value: unknown): OwnerFileStatus {
   return { ...value, managedConfig: parseManagedServerConfiguration(value.managedConfig) } as OwnerFileStatus;
 }
 
+// Validates the control plane's exact transfer result shapes before the website trusts them.
 export function parseOwnerFileResult(value: unknown): OwnerFileResult | null {
   if (value === null) return null;
   if (!record(value)) throw new Error('Invalid transfer result');
   if (value.kind === 'rejected') {
-    exact(value, ['kind', ...(Object.hasOwn(value, 'failureReason') ? ['failureReason'] : [])]);
+    exact(value, ['kind', ...['failureReason', 'configurationError'].filter((key) => Object.hasOwn(value, key))]);
+    if (Object.hasOwn(value, 'configurationError')) requireConfigurationError(value.configurationError);
     if (Object.hasOwn(value, 'failureReason')
       && !OWNER_FILE_REJECTION_REASONS.some((reason) => reason === value.failureReason)) throw new Error('Invalid transfer rejection reason');
   } else if (value.kind === 'configuration') {
@@ -131,6 +138,15 @@ export function parseOwnerFileResult(value: unknown): OwnerFileResult | null {
       || !['queued', 'running', 'retry-wait', 'succeeded', 'failed', 'cancelled'].includes(String(value.state))) throw new Error('Invalid transfer job');
   }
   return value as OwnerFileResult;
+}
+
+// Accepts only a known refusal code with a bounded, printable message that is safe to show the owner.
+function requireConfigurationError(value: unknown): asserts value is OwnerConfigurationError {
+  if (!record(value)) throw new Error('Invalid transfer configuration error');
+  exact(value, ['code', 'message']);
+  if (!OWNER_CONFIGURATION_ERROR_CODES.some((code) => code === value.code)
+    || typeof value.message !== 'string' || value.message.length < 1 || value.message.length > 500
+    || /[\p{Cc}\p{Cf}]/u.test(value.message)) throw new Error('Invalid transfer configuration error');
 }
 
 export function parseOwnerFileDownload(value: unknown): OwnerFileDownload {
