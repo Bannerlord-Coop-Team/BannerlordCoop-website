@@ -48,7 +48,6 @@
   "download.direct.server": "下载专用服务器",
   "download.direct.serverDetail": "Windows · .7z",
   "download.or": "或",
-  "download.unavailable": "暂不可用",
   "download.recommended": "推荐",
   "download.supporterOnly": "仅限支持者",
   "download.installer.name": "向导式安装程序",
@@ -57,7 +56,6 @@
   "download.steam.description": "通过 Steam 订阅并接收更新。",
   "download.nexus.name": "Nexus Mods",
   "download.nexus.description": "从 Nexus Mods 下载 Bannerlord Co-op。",
-  "download.nexus.unavailable": "Bannerlord Co-op 目前无法在 Nexus Mods 上获取。",
   "download.moddb.name": "ModDB",
   "download.moddb.description": "在 ModDB 上查看版本和项目动态。"
 }
