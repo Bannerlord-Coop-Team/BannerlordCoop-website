@@ -347,6 +347,8 @@ function Expand-SevenZipArchive {
         New-Item -ItemType Directory -Path (Join-Path $Destination 'resources\app') -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $Destination 'resources\app\main.js') -Value "app $script:FixtureRevision"
         Set-Content -LiteralPath (Join-Path $Destination 'ffmpeg.dll') -Value "ffmpeg $script:FixtureRevision"
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'ClientModules\CoodszImageExporter') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Destination 'ClientModules\CoodszImageExporter\SubModule.xml') -Value "exporter $script:FixtureRevision"
     }
     New-Item -ItemType File -Path (Join-Path $Destination 'release-info.txt') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\server-config.json') -Value 'new default'
@@ -467,7 +469,34 @@ try {
         throw 'A compatible legacy base was not canonicalized without losing its actual SHA.'
     }
 
-    Set-Content -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe') -Value 'old manager'
+    $serverDll = 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll'
+    $oldFiles = [ordered]@{
+        'BannerlordCoopServerManager.exe' = 'old manager'
+        'resources\app\main.js' = 'old app'
+        'resources\old.txt' = 'old file'
+        'ClientModules\MyCustomMod\SubModule.xml' = 'my mod'
+    }
+    foreach ($oldFile in $oldFiles.GetEnumerator()) {
+        $oldPath = Join-Path $server $oldFile.Key
+        New-Item -ItemType Directory -Path (Split-Path -Parent $oldPath) -Force | Out-Null
+        Set-Content -LiteralPath $oldPath -Value $oldFile.Value
+    }
+    function Test-OldServerFiles {
+        foreach ($oldFile in $oldFiles.GetEnumerator()) {
+            $oldPath = Join-Path $server $oldFile.Key
+            if (-not (Test-Path -LiteralPath $oldPath -PathType Leaf) -or
+                (Get-Content -LiteralPath $oldPath -Raw).Trim() -cne $oldFile.Value) { return $false }
+        }
+        return (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -ceq 'BannerlordCoopServer.exe first'
+    }
+    function Get-KeptRollback {
+        param([string]$Message)
+        if ($Message -notmatch 'Your previous server files are kept in (.+)\. Copy them back') { return $null }
+        return $Matches[1]
+    }
+    function Get-InstallerWorkspaces {
+        return @(Get-ChildItem -LiteralPath $installRoot -Force -Filter '.bannerlordcoop-installer-*')
+    }
     $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
     $script:FixtureRevision = 'second'
     $renamedRelease = $migratedRelease.PSObject.Copy()
@@ -487,11 +516,44 @@ try {
     Remove-Item -LiteralPath Function:\Copy-Item
     if ($rollbackMessage -cne 'Simulated Server GUI copy failure.' -or
         (Get-ServerInstallState $server).updateSha256 -ne ('6' * 64) -or
-        @('ServerTUI.exe', 'ServerGUI.exe', 'ffmpeg.dll', 'resources' | Where-Object { Test-Path -LiteralPath (Join-Path $server $_) }).Count -ne 0 -or
-        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -cne 'BannerlordCoopServer.exe first' -or
-        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe') -Raw).Trim() -cne 'old manager') {
+        @('ServerTUI.exe', 'ServerGUI.exe', 'ffmpeg.dll', 'ClientModules\CoodszImageExporter' | Where-Object { Test-Path -LiteralPath (Join-Path $server $_) }).Count -ne 0 -or
+        -not (Test-OldServerFiles) -or
+        (Get-InstallerWorkspaces).Count -ne 0) {
         throw 'A failed Server GUI copy did not roll the renamed update back to the old install.'
     }
+
+    # A restore that fails keeps the rollback copy and names it.
+    function Copy-Item {
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ServerGUI.exe') { throw 'Simulated Server GUI copy failure.' }
+        if ($LiteralPath -like "*\rollback\$serverDll") { throw 'Simulated restore failure.' }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    $restoreMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $restoreMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Copy-Item
+    $kept = Get-KeptRollback $restoreMessage
+    if ($restoreMessage -notlike "The server update failed and could not be fully rolled back ($serverDll).*Simulated Server GUI copy failure." -or
+        $null -eq $kept -or -not (Test-Path -LiteralPath (Join-Path $kept $serverDll) -PathType Leaf) -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('6' * 64)) {
+        throw 'A failed restore did not keep and name the rollback copy.'
+    }
+    Remove-Item -LiteralPath (Split-Path -Parent $kept) -Recurse -Force
+
+    # A held file stops the old folder from going, so the update fails before it copies into what is left.
+    $held = [IO.File]::Open((Join-Path $server 'resources\app\main.js'), 'Open', 'Read', 'Read')
+    $heldMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $heldMessage = $_.Exception.Message } finally { $held.Dispose() }
+    $kept = Get-KeptRollback $heldMessage
+    if ($heldMessage -notlike '*could not be fully rolled back (*resources*Could not remove the old resources because a program is using a file in it.*' -or
+        (Test-Path -LiteralPath (Join-Path $server 'resources\resources')) -or
+        (Test-Path -LiteralPath (Join-Path $server 'resources\app\app')) -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('6' * 64) -or
+        $null -eq $kept -or
+        (Get-Content -LiteralPath (Join-Path $kept 'resources\old.txt') -Raw).Trim() -cne 'old file') {
+        throw "A folder that could not be removed did not fail the update before the copy: $heldMessage"
+    }
+    Remove-Item -LiteralPath (Split-Path -Parent $kept) -Recurse -Force
 
     $script:DownloadedLabels = @()
     Install-Server $renamedRelease $server 'unused.exe'
@@ -503,7 +565,9 @@ try {
     foreach ($managerFile in @(
         @{ Path = 'ServerGUI.exe'; Contents = 'ServerGUI.exe second' },
         @{ Path = 'ffmpeg.dll'; Contents = 'ffmpeg second' },
-        @{ Path = 'resources\app\main.js'; Contents = 'app second' }
+        @{ Path = 'resources\app\main.js'; Contents = 'app second' },
+        @{ Path = 'ClientModules\CoodszImageExporter\SubModule.xml'; Contents = 'exporter second' },
+        @{ Path = 'ClientModules\MyCustomMod\SubModule.xml'; Contents = 'my mod' }
     )) {
         $managerPath = Join-Path $server $managerFile.Path
         if (-not (Test-Path -LiteralPath $managerPath -PathType Leaf) -or
@@ -517,6 +581,56 @@ try {
     }
     if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
         throw 'A server folder with only ServerTUI.exe was not recognized as a server install.'
+    }
+    if ((Test-Path -LiteralPath (Join-Path $server 'resources\old.txt')) -or (Get-InstallerWorkspaces).Count -ne 0) {
+        throw 'A successful update kept a stale runtime file or its workspace.'
+    }
+
+    # The order Server TUI's LegacyExes uses: old manager first, and only once a whole ServerGUI.exe replaced it.
+    $legacy = Join-Path $installRoot 'legacy'
+    $legacyStage = Join-Path $installRoot 'legacy-stage'
+    New-Item -ItemType Directory -Path $legacy, $legacyStage -Force | Out-Null
+    function Reset-LegacyExes {
+        param($InstalledManager, $StagedManager)
+        foreach ($name in @('ServerTUI.exe', 'BannerlordCoopServer.exe', 'BannerlordCoopServerManager.exe')) {
+            Set-Content -LiteralPath (Join-Path $legacy $name) -Value $name
+        }
+        foreach ($copy in @(@($legacy, $InstalledManager), @($legacyStage, $StagedManager))) {
+            $path = Join-Path $copy[0] 'ServerGUI.exe'
+            Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            if ($null -ne $copy[1]) { Set-Content -LiteralPath $path -Value $copy[1] -NoNewline }
+        }
+    }
+    function Get-LegacyExes {
+        return (@('BannerlordCoopServer.exe', 'BannerlordCoopServerManager.exe') | Where-Object {
+            Test-Path -LiteralPath (Join-Path $legacy $_)
+        }) -join ','
+    }
+    Reset-LegacyExes $null $null
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
+        throw 'An update without Server GUI removed an old exe the old manager still needs.'
+    }
+    Reset-LegacyExes 'gui' 'gui-whole'
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
+        throw 'A ServerGUI.exe that does not match the release replaced the old manager.'
+    }
+    Reset-LegacyExes 'gui' 'gui'
+    $heldManager = [IO.File]::Open((Join-Path $legacy 'BannerlordCoopServerManager.exe'), 'Open', 'Read', 'Read')
+    try { Remove-RenamedServerExes $legacy $legacyStage } finally { $heldManager.Dispose() }
+    if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
+        throw 'The old launcher was removed while the old manager could not go.'
+    }
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes) -cne '') {
+        throw 'A whole ServerGUI.exe did not retire the old manager and launcher.'
+    }
+    Remove-Item -LiteralPath (Join-Path $legacy 'ServerGUI.exe') -Force
+    Set-Content -LiteralPath (Join-Path $legacy 'BannerlordCoopServer.exe') -Value 'old launcher'
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes) -cne '') {
+        throw 'The old launcher stayed with no old manager left to need it.'
     }
 
     $script:FixtureLaunchers = @('ServerGUI.exe')

@@ -1,7 +1,8 @@
 """Run the real interactive installer with local HTTP fixtures and real 7-Zip.
 
 No gateway credentials, network requests, Wine, or game installation are used.
-Only curl, browser/process discovery, and poll delays are replaced on PATH.
+Only curl, the browser, poll delays and cp/rm failure injection are replaced on
+PATH, and the running server check reads a fixture /proc.
 """
 
 import hashlib
@@ -39,12 +40,15 @@ UPDATE_FILES = {
     "server-data/mod-config.json": "default-config",
     "server-data/Game Saves/default_new_game.sav": "default-save",
 }
-# Server GUI ships with its Electron runtime at the release root.
+# Server GUI ships with its Electron runtime at the release root, beside the
+# client modules players can add to.
 MANAGER_FILES = {
     "ServerGUI.exe": "manager",
     "ffmpeg.dll": "ffmpeg",
     "resources/app/main.js": "app",
+    "ClientModules/CoodszImageExporter/SubModule.xml": "exporter",
 }
+CUSTOM_MODULE = "ClientModules/MyCustomMod/SubModule.xml"
 RENAMED = ("ServerTUI.exe", "ServerGUI.exe")
 
 CURL = r'''#!/usr/bin/env python3
@@ -94,13 +98,17 @@ if "/update-stage/" in source and source.endswith(os.environ.get("COOP_FAIL_COPY
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("partial-copy")
     sys.exit(1)
+if "/rollback/" in source and source.endswith(os.environ.get("COOP_FAIL_RESTORE", "NO_MATCH")):
+    sys.exit(1)
 os.execv("/bin/cp", ["cp", *sys.argv[1:]])
 '''
 
-
-PGREP = r'''#!/bin/sh
-# The installer runs pgrep -f PATTERN; match it against the fixture process list.
-printf '%s\n' "${COOP_PROCESSES:-}" | grep -Eq -- "$2"
+RM = r'''#!/usr/bin/env python3
+import os, sys
+# A file that can't go, such as one a program holds, leaves its folder behind.
+if any(arg.endswith(os.environ.get("COOP_FAIL_RM", "NO_MATCH")) for arg in sys.argv[1:]):
+    sys.exit(1)
+os.execv("/bin/rm", ["rm", *sys.argv[1:]])
 '''
 
 
@@ -119,15 +127,19 @@ class LinuxInstallerTests(unittest.TestCase):
         self.server = self.home / "Downloads/BannerlordCoop Dedicated Server"
         self.write_executable("curl", CURL)
         self.write_executable("xdg-open", "#!/bin/sh\nexit 0\n")
-        self.write_executable("pgrep", "#!/bin/sh\nexit 1\n")
         self.write_executable("sleep", "#!/bin/sh\nexit 0\n")
         self.write_executable("cp", COPY)
+        self.write_executable("rm", RM)
+        # The running server check reads command lines from here instead of /proc.
+        self.proc = self.root / "proc"
+        self.proc.mkdir()
         self.env = {
             **os.environ,
             "HOME": str(self.home),
             "TMPDIR": str(self.root),
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
             "COOP_FIXTURES": str(self.root),
+            "BANNERLORDCOOP_INSTALLER_PROC_ROOT": str(self.proc),
             "BANNERLORDCOOP_INSTALLER_LAUNCHER": "1",
         }
         self.config = {
@@ -371,6 +383,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.legacy_client()
         self.configure_server()
         self.run_installer(choice=2)
+        self.installed_update_sha = json.loads((self.server / ".bannerlordcoop-install.json").read_text())["updateSha256"]
         self.configure_server(revision="second")
         return {str(p.relative_to(self.server)): p.read_bytes() for p in self.server.rglob("*") if p.is_file()}
 
@@ -390,12 +403,24 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn("rolled back", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
 
-    def old_install_with_manager(self):
+    def old_install_with_manager(self, launchers=RENAMED):
         original = self.prepare_update()
-        (self.server / "BannerlordCoopServerManager.exe").write_text("old-manager")
-        original["BannerlordCoopServerManager.exe"] = b"old-manager"
-        self.configure_server(revision="second", launchers=RENAMED)
+        old_files = {
+            "BannerlordCoopServerManager.exe": "old-manager",
+            "resources/app/main.js": "old-app",
+            CUSTOM_MODULE: "my-mod",
+        }
+        for name, contents in old_files.items():
+            (self.server / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.server / name).write_text(contents)
+            original[name] = contents.encode()
+        self.configure_server(revision="second", launchers=launchers)
         return original
+
+    def kept_rollback(self):
+        kept = list(self.server.parent.glob(".bannerlordcoop-installer-*/rollback"))
+        self.assertEqual(len(kept), 1, kept)
+        return kept[0]
 
     def test_renamed_server_updates_an_old_install_and_its_manager(self):
         self.old_install_with_manager()
@@ -404,21 +429,67 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
         for name, contents in MANAGER_FILES.items():
             self.assertEqual((self.server / name).read_text(), contents + "second", name)
+        # The update replaces only the client module it ships.
+        self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
         self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
         self.assertFalse((self.server / "BannerlordCoopServerManager.exe").exists())
+        self.assertEqual(list(self.server.parent.glob(".bannerlordcoop-installer-*")), [])
         # A folder with only the new names still counts as a server install.
         self.configure_server(revision="third", launchers=RENAMED)
         self.assertNotIn("unrelated files", self.run_installer(choice=2))
         self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverthird")
         self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerthird")
+        self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
+
+    def test_old_exes_stay_while_the_old_manager_cannot_go(self):
+        # A release without Server GUI leaves the old manager, which only starts the old launcher.
+        self.old_install_with_manager(launchers=("ServerTUI.exe",))
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
+        self.assertEqual((self.server / "BannerlordCoopServerManager.exe").read_text(), "old-manager")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
+        # An old manager that can't be removed keeps the old launcher too.
+        self.env["COOP_FAIL_RM"] = "/BannerlordCoopServerManager.exe"
+        self.configure_server(revision="third", launchers=RENAMED)
+        self.assertIn("Could not remove the old BannerlordCoopServerManager.exe", self.run_installer(choice=2))
+        self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerthird")
+        self.assertEqual((self.server / "BannerlordCoopServerManager.exe").read_text(), "old-manager")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
 
     def test_failed_manager_copy_rolls_back_the_renamed_update(self):
         original = self.old_install_with_manager()
-        self.env["COOP_FAIL_COPY"] = "resources"
-        self.assertIn("rolled back", self.run_installer(choice=2, success=False))
+        self.env["COOP_FAIL_COPY"] = "ffmpeg.dll"
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("rolled back", output)
+        self.assertNotIn("could not be fully", output)
         self.assert_original_files(original)
-        for name in ["ServerTUI.exe", "ServerGUI.exe", "ffmpeg.dll", "resources"]:
+        for name in ["ServerTUI.exe", "ServerGUI.exe", "ffmpeg.dll", "ClientModules/CoodszImageExporter"]:
             self.assertFalse((self.server / name).exists(), name)
+        self.assertEqual(list(self.server.parent.glob(".bannerlordcoop-installer-*")), [])
+
+    def test_folder_that_will_not_go_fails_the_update_before_the_copy(self):
+        self.old_install_with_manager()
+        self.env["COOP_FAIL_RM"] = "/resources"
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("Could not remove the old resources", output)
+        self.assertFalse((self.server / "resources/resources").exists())
+        self.assertFalse((self.server / "resources/app/app").exists())
+        self.assertEqual((self.server / "resources/app/main.js").read_text(), "old-app")
+        self.assertEqual(json.loads((self.server / ".bannerlordcoop-install.json").read_text())["updateSha256"],
+                         self.installed_update_sha)
+        # The folder that would not go could not be put back either, so the rollback copy stays.
+        self.assertIn("could not be fully rolled back", output)
+        self.assertEqual((self.kept_rollback() / "resources/app/main.js").read_text(), "old-app")
+
+    def test_failed_restore_keeps_the_rollback_copy(self):
+        self.old_install_with_manager()
+        self.env["COOP_FAIL_COPY"] = "ffmpeg.dll"
+        self.env["COOP_FAIL_RESTORE"] = SERVER_DLL
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("could not be fully rolled back", output)
+        kept = self.kept_rollback()
+        self.assertIn(str(kept), output)
+        self.assertEqual((kept / SERVER_DLL).read_text(), "server-dllfirst")
 
     def test_renamed_server_fresh_install(self):
         self.configure_server(launchers=RENAMED)
@@ -433,19 +504,35 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn("neither ServerTUI.exe nor BannerlordCoopServer.exe", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
 
-    def test_running_server_blocks_the_install_under_either_name(self):
-        self.write_executable("pgrep", PGREP)
-        for name in ["ServerTUI.exe", "BannerlordCoopServer.exe"]:
-            with self.subTest(name=name):
-                self.env["COOP_PROCESSES"] = "Z:\\home\\coop\\" + name
-                self.assertIn("dedicated server is running", self.run_installer(choice=2, success=False))
+    def set_process(self, *arguments):
+        shutil.rmtree(self.proc)
+        (self.proc / "4242").mkdir(parents=True)
+        (self.proc / "4242/cmdline").write_bytes(b"".join(arg.encode() + b"\0" for arg in arguments))
+
+    def test_running_server_or_manager_blocks_the_install(self):
+        for arguments in [
+            ["Z:\\home\\coop\\ServerTUI.exe"],
+            ["C:\\coop\\BannerlordCoopServer.exe", "--port", "7001"],
+            ["/usr/bin/wine64", "/srv/coop/ServerGUI.exe"],
+            ["wine", "start", "/unix", "/srv/coop/BannerlordCoopServerManager.exe"],
+            ["python3", "/steam/compat/Proton/proton", "waitforexitandrun", "/srv/coop/servertui.exe"],
+            ["/srv/coop/ServerGUI.exe", "--type=renderer"],
+        ]:
+            with self.subTest(arguments=arguments):
+                self.set_process(*arguments)
+                self.assertIn("dedicated server or its manager is running", self.run_installer(choice=2, success=False))
                 self.assertFalse(self.server.exists())
-        # Only the exact exe names count: Server GUI, look-alike names and other files do not block.
-        for process in ["Z:\\home\\coop\\ServerGUI.exe", "Z:\\home\\coop\\OtherServerTUI.exe",
-                        "/srv/ServerTUI.exe.bak", "/srv/MyBannerlordCoopServer.exe --port 7001",
-                        "BannerlordCoopServerManager.exe"]:
-            with self.subTest(process=process):
-                self.env["COOP_PROCESSES"] = process
+        # Only the exe a process runs counts, by its whole file name.
+        for arguments in [
+            ["/srv/Backup ServerTUI.exe"],
+            ["Z:\\srv\\ServerTUI.exe Tools\\Other.exe"],
+            ["Z:\\home\\coop\\OtherServerTUI.exe"],
+            ["/srv/ServerTUI.exe.bak"],
+            ["nano", "/srv/coop/ServerTUI.exe"],
+            ["/usr/bin/wine64", "/srv/MyBannerlordCoopServer.exe", "/srv/ServerTUI.exe"],
+        ]:
+            with self.subTest(arguments=arguments):
+                self.set_process(*arguments)
                 self.run_installer(choice=2)
 
     def test_modern_7zz_extractor(self):

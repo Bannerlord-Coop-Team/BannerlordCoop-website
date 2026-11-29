@@ -176,7 +176,7 @@ check_url() {
     fi
 }
 
-for required in curl python3 sha256sum mktemp stat awk df pgrep; do
+for required in curl python3 sha256sum mktemp stat awk df; do
     command -v "$required" >/dev/null 2>&1 || die "Required command not found: $required" \
         "These are all standard on any distro."
 done
@@ -324,15 +324,81 @@ server_launcher() {
     return 1
 }
 
-# Removes the exes a release renamed once their replacements sit beside them,
-# the same rule Server TUI's LegacyExes follows when it starts.
+# Every exe of the server and its manager, old names too. An update replaces
+# the manager's files, so an open manager counts as a running server.
+SERVER_PROCESSES=(ServerTUI.exe BannerlordCoopServer.exe ServerGUI.exe BannerlordCoopServerManager.exe)
+
+# Top level folders where players can keep their own entries beside the shipped
+# ones, so an update replaces only the shipped entries inside them.
+SHARED_FOLDERS=(ClientModules)
+
+# Removes the exes older releases shipped before the rename from server folder
+# $1 after update stage $2 installed, in the order Server TUI's LegacyExes
+# uses: an old manager only starts the old launcher, so both stay until a whole
+# ServerGUI.exe replaces the manager, and the launcher stays while the old
+# manager can't go.
 retire_renamed_exes() {
-    local pair
-    for pair in BannerlordCoopServer.exe:ServerTUI.exe BannerlordCoopServerManager.exe:ServerGUI.exe; do
-        if [ -f "$1/${pair%%:*}" ] && [ -f "$1/${pair##*:}" ]; then
-            rm -f "$1/${pair%%:*}" || printf 'Could not remove the old %s; the server removes it when it starts.\n' "${pair%%:*}"
+    local root=$1 stage=$2
+    [ -f "$root/ServerTUI.exe" ] || return 0
+    if [ -f "$root/BannerlordCoopServerManager.exe" ]; then
+        [ -f "$stage/ServerGUI.exe" ] && [ -f "$root/ServerGUI.exe" ] || return 0
+        [ "$(stat -c%s "$root/ServerGUI.exe")" = "$(stat -c%s "$stage/ServerGUI.exe")" ] || return 0
+        if ! rm -f "$root/BannerlordCoopServerManager.exe"; then
+            printf 'Could not remove the old BannerlordCoopServerManager.exe; Server TUI removes it when it starts.\n'
+            return 0
         fi
+    fi
+    if [ -f "$root/BannerlordCoopServer.exe" ] && ! rm -f "$root/BannerlordCoopServer.exe"; then
+        printf 'Could not remove the old BannerlordCoopServer.exe; Server TUI removes it when it starts.\n'
+    fi
+}
+
+# Whether a process in PROC_ROOT runs a SERVER_PROCESSES exe. Only the exe
+# itself counts, read from the NUL separated command line: Wine and Proton
+# start it as an argument after their own programs, verbs and options.
+server_process_running() {
+    local proc_root=${BANNERLORDCOOP_INSTALLER_PROC_ROOT:-/proc} cmdline arg name wanted
+    for cmdline in "$proc_root"/[0-9]*/cmdline; do
+        [ -r "$cmdline" ] || continue
+        while IFS= read -r -d '' arg; do
+            name=${arg##*[/\\]}
+            name=${name,,}
+            case "$name" in
+                -*|wine|wine64|wine-preloader|wine64-preloader|wineloader|start|start.exe|unix|python|python3|python3.*|proton|umu-run|run|waitforexitandrun) continue ;;
+            esac
+            for wanted in "${SERVER_PROCESSES[@]}"; do
+                [ "$name" = "${wanted,,}" ] && return 0
+            done
+            break
+        done < "$cmdline" 2>/dev/null
     done
+    return 1
+}
+
+# Puts each server path in $@ back from the rollback copy, removing whatever
+# the update left there first. Fails when any could not be restored.
+restore_owned() {
+    local relative failed=0
+    for relative in "$@"; do
+        rm -rf "${SERVER_DIR:?}/$relative"
+        if [ -e "$SERVER_DIR/$relative" ]; then
+            failed=1
+            continue
+        fi
+        [ -e "$WORK/rollback/$relative" ] || continue
+        { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
+            cp -a "$WORK/rollback/$relative" "$SERVER_DIR/$relative"; } || failed=1
+    done
+    return "$failed"
+}
+
+# Rolls back the paths in $@ and stops. When any could not be restored, the
+# work folder with the rollback copy stays and the message names it.
+fail_update() {
+    restore_owned "$@" && die "The server update failed and was rolled back."
+    KEEP_WORK=1
+    die "The server update failed and could not be fully rolled back." \
+        "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
 }
 
 select_server_path() {
@@ -562,11 +628,8 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-# Match a Server TUI exe name (SERVER_LAUNCHERS) as a whole path part, so
-# OtherServerTUI.exe or ServerTUI.exe.bak does not count.
-launcher_names=$(IFS='|'; printf '%s' "${SERVER_LAUNCHERS[*]//./[.]}")
-if [ "$WANT_SERVER" = 1 ] && pgrep -f "(^|[/\\ ])($launcher_names)( |\$)" >/dev/null 2>&1; then
-    die "The dedicated server is running. Stop it before installing an update."
+if [ "$WANT_SERVER" = 1 ] && server_process_running; then
+    die "The dedicated server or its manager is running. Close Server TUI and Server GUI before installing an update."
 fi
 
 WORK_BASE=''
@@ -577,7 +640,9 @@ WORK=''
 [ -n "$WORK_BASE" ] && WORK=$(mktemp -d "$WORK_BASE/.bannerlordcoop-installer-XXXXXX" 2>/dev/null || true)
 [ -n "$WORK" ] || WORK=$(mktemp -d "${TMPDIR:-/tmp}/bannerlordcoop-installer-XXXXXX") \
     || die "Cannot create a work directory."
-trap 'rm -rf "$AUTH_WORK" "$WORK"' EXIT
+# A rollback that could not finish sets KEEP_WORK, so its copy of the old files stays.
+KEEP_WORK=0
+trap 'rm -rf "$AUTH_WORK"; [ "$KEEP_WORK" = 1 ] || rm -rf "$WORK"' EXIT
 
 need_space() {
     local want=$1 path=$2 what=$3 parent avail
@@ -692,16 +757,23 @@ publish_dir() {
     if [ -d "$dst" ]; then
         old="$dst.replacing.$$"
         rm -rf "$old"
+        # mv would put the old install inside a leftover folder.
+        [ ! -e "$old" ] || die "Could not clear $old to move the old install aside."
         mv "$dst" "$old" || die "Could not move the old install aside." "$dst"
     fi
     if ! mv "$src" "$dst"; then
-        [ -n "$old" ] && mv "$old" "$dst"
+        if [ -n "$old" ] && ! mv "$old" "$dst"; then
+            die "Could not publish to $dst, and the old install could not be moved back." \
+                "It is kept at $old. Move it back to $dst before you use it."
+        fi
         die "Could not publish to $dst."
     fi
     if [ -n "$old" ]; then
         if [ "$keep" = keep ]; then
             rm -rf "$dst.previous"
-            mv "$old" "$dst.previous" || rm -rf "$old"
+            if [ -e "$dst.previous" ] || ! mv "$old" "$dst.previous"; then
+                printf 'The previous installation is kept at %s\n' "$old"
+            fi
         else
             rm -rf "$old"
         fi
@@ -768,13 +840,21 @@ overlay_owned() {
     done
     # The rest of the update's top level is release owned too, Server GUI and
     # its runtime among it, so the manager updates together with the launcher.
-    local entry
+    local entry shared child
     for entry in "$stage"/* "$stage"/.[!.]*; do
         [ -e "$entry" ] || continue
         relative=${entry##*/}
         case "$relative" in
             engine|server-data|.bannerlordcoop*|"$launcher"|release-info.txt) continue ;;
         esac
+        for shared in "${SHARED_FOLDERS[@]}"; do
+            if [ "$relative" = "$shared" ] && [ -d "$entry" ]; then
+                for child in "$entry"/* "$entry"/.[!.]*; do
+                    [ -e "$child" ] && owned+=("$relative/${child##*/}")
+                done
+                continue 2
+            fi
+        done
         owned+=("$relative")
     done
     mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
@@ -792,30 +872,21 @@ overlay_owned() {
         # Include the current target before any destructive operation, just as
         # Windows does: a failed copy may already have removed or changed it.
         applied+=("$relative")
-        if ! { rm -rf "${SERVER_DIR:?}/$relative" && \
-            mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
+        # A target that did not fully go would take the copy inside it.
+        rm -rf "${SERVER_DIR:?}/$relative"
+        if [ -e "$SERVER_DIR/$relative" ]; then
+            printf 'Could not remove the old %s. Close anything using it and run the installer again.\n' "$relative" >&2
+            fail_update "${applied[@]}"
+        fi
+        if ! { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
             cp -a "$stage/$relative" "$SERVER_DIR/$relative"; }; then
-            for done in "${applied[@]}"; do
-                rm -rf "${SERVER_DIR:?}/$done"
-                [ -e "$WORK/rollback/$done" ] && {
-                    mkdir -p "$SERVER_DIR/$(dirname "$done")"
-                    cp -a "$WORK/rollback/$done" "$SERVER_DIR/$done" || true
-                }
-            done
-            die "The server update failed and was rolled back."
+            fail_update "${applied[@]}"
         fi
     done
     if ! assert_stage "$SERVER_DIR" || ! write_state "$SERVER_DIR" "$installed_base"; then
-        for done in "${applied[@]}"; do
-            rm -rf "${SERVER_DIR:?}/$done"
-            [ -e "$WORK/rollback/$done" ] && {
-                mkdir -p "$SERVER_DIR/$(dirname "$done")"
-                cp -a "$WORK/rollback/$done" "$SERVER_DIR/$done" || true
-            }
-        done
-        die "The server update failed and was rolled back."
+        fail_update "${applied[@]}"
     fi
-    retire_renamed_exes "$SERVER_DIR"
+    retire_renamed_exes "$SERVER_DIR" "$stage"
 }
 
 install_server() {

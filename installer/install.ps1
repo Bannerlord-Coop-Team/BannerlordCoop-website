@@ -1334,22 +1334,44 @@ function Get-ServerLauncherName {
 }
 
 function Remove-RenamedServerExes {
-    param([Parameter(Mandatory = $true)][string]$ServerPath)
+    param(
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$Stage
+    )
 
-    # The same rule Server TUI's LegacyExes follows when it starts: an old exe goes once its replacement sits beside it.
-    $renamed = [ordered]@{
-        'BannerlordCoopServer.exe' = 'ServerTUI.exe'
-        'BannerlordCoopServerManager.exe' = 'ServerGUI.exe'
-    }
-    foreach ($exe in $renamed.GetEnumerator()) {
-        $old = Join-Path $ServerPath $exe.Key
-        if ((Test-Path -LiteralPath $old -PathType Leaf) -and
-            (Test-Path -LiteralPath (Join-Path $ServerPath $exe.Value) -PathType Leaf)) {
-            try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } catch {
-                Write-Host "Could not remove the old $($exe.Key); the server removes it when it starts." -ForegroundColor Yellow
-            }
+    # The order Server TUI's LegacyExes uses: an old manager only starts the old launcher, so both stay until a whole
+    # ServerGUI.exe replaces the manager, and the old launcher stays while the old manager can't go.
+    if (-not (Test-Path -LiteralPath (Join-Path $ServerPath 'ServerTUI.exe') -PathType Leaf)) { return }
+    $oldManager = Join-Path $ServerPath 'BannerlordCoopServerManager.exe'
+    if (Test-Path -LiteralPath $oldManager -PathType Leaf) {
+        $manager = Join-Path $ServerPath 'ServerGUI.exe'
+        $stagedManager = Join-Path $Stage 'ServerGUI.exe'
+        if (-not (Test-Path -LiteralPath $manager -PathType Leaf) -or
+            -not (Test-Path -LiteralPath $stagedManager -PathType Leaf) -or
+            (Get-Item -LiteralPath $manager).Length -ne (Get-Item -LiteralPath $stagedManager).Length) {
+            return
+        }
+        try { Remove-Item -LiteralPath $oldManager -Force -ErrorAction Stop } catch {
+            Write-Host 'Could not remove the old BannerlordCoopServerManager.exe; Server TUI removes it when it starts.' -ForegroundColor Yellow
+            return
         }
     }
+    $oldLauncher = Join-Path $ServerPath 'BannerlordCoopServer.exe'
+    if (Test-Path -LiteralPath $oldLauncher -PathType Leaf) {
+        try { Remove-Item -LiteralPath $oldLauncher -Force -ErrorAction Stop } catch {
+            Write-Host 'Could not remove the old BannerlordCoopServer.exe; Server TUI removes it when it starts.' -ForegroundColor Yellow
+        }
+    }
+}
+
+function Remove-ServerItem {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # A held file can stop a recursive remove part way, and a copy would then land inside what is left.
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return -not (Test-Path -LiteralPath $Path)
 }
 
 function Select-ServerPath {
@@ -2135,6 +2157,7 @@ function Install-ServerIncremental {
     )
     $sameBase = $null -ne $installed -and
         $compatibleFingerprints -ccontains [string]$installed.baseFingerprint
+    $keepWork = $false
     try {
         if ($sameBase -and [string]$installed.updateSha256 -ceq [string]$incremental.update.sha256) {
             Write-Host 'The dedicated server is already up to date.' -ForegroundColor Green
@@ -2181,9 +2204,18 @@ function Install-ServerIncremental {
             )
             # The rest of the update's top level is release owned too, Server GUI and its runtime among it,
             # so the manager updates together with the launcher.
-            $rootOwned = @(Get-ChildItem -LiteralPath $updateStage -Force | ForEach-Object { $_.Name } | Where-Object {
-                @('engine', 'server-data') -notcontains $_ -and $requiredOwned -notcontains $_ -and
-                    -not $_.StartsWith('.bannerlordcoop', [StringComparison]::OrdinalIgnoreCase)
+            # Players keep their own entries beside the shipped ones in a shared folder, so only the shipped ones go.
+            $sharedFolders = @('ClientModules')
+            $rootOwned = @(Get-ChildItem -LiteralPath $updateStage -Force | Where-Object {
+                @('engine', 'server-data') -notcontains $_.Name -and $requiredOwned -notcontains $_.Name -and
+                    -not $_.Name.StartsWith('.bannerlordcoop', [StringComparison]::OrdinalIgnoreCase)
+            } | ForEach-Object {
+                if ($_.PSIsContainer -and $sharedFolders -contains $_.Name) {
+                    $shared = $_.Name
+                    Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object { Join-Path $shared $_.Name }
+                } else {
+                    $_.Name
+                }
             })
             $owned = @($requiredOwned) + @($optionalOwned | Where-Object {
                 Test-Path -LiteralPath (Join-Path $updateStage $_)
@@ -2204,25 +2236,38 @@ function Install-ServerIncremental {
                         Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
                     }
                     $applied += $relative
-                    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+                    if (-not (Remove-ServerItem $target)) {
+                        throw "Could not remove the old $relative because a program is using a file in it. Close it and run the installer again."
+                    }
                     New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
                     Copy-Item -LiteralPath (Join-Path $updateStage $relative) -Destination $target -Recurse -Force
                 }
                 Assert-ServerStage $ServerPath
                 Write-ServerInstallState $ServerPath $Release ([string]$installed.baseSha256)
             } catch {
+                $failure = $_
+                $unrestored = @()
                 foreach ($relative in $applied) {
                     $target = Join-Path $ServerPath $relative
-                    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
                     $backupTarget = Join-Path $backup $relative
-                    if (Test-Path -LiteralPath $backupTarget) {
-                        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-                        Copy-Item -LiteralPath $backupTarget -Destination $target -Recurse -Force
+                    try {
+                        if (-not (Remove-ServerItem $target)) { throw "$relative is still in use." }
+                        if (Test-Path -LiteralPath $backupTarget) {
+                            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                            Copy-Item -LiteralPath $backupTarget -Destination $target -Recurse -Force
+                        }
+                    } catch {
+                        $unrestored += $relative
                     }
                 }
-                throw
+                if ($unrestored.Count -gt 0) {
+                    # The workspace holds the only copy of what could not go back, so it stays.
+                    $keepWork = $true
+                    throw "The server update failed and could not be fully rolled back ($($unrestored -join ', ')). Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server. The update failed because: $($failure.Exception.Message)"
+                }
+                throw $failure
             }
-            Remove-RenamedServerExes $ServerPath
+            Remove-RenamedServerExes $ServerPath $updateStage
             Unblock-Installation $ServerPath
             Write-Host 'Dedicated server updated without downloading the unchanged engine and assets.' -ForegroundColor Green
             return
@@ -2239,11 +2284,19 @@ function Install-ServerIncremental {
         }
         Write-ServerInstallState $stage $Release
         $previous = "$ServerPath.previous"
-        Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
+        # Move-Item would put the install inside a leftover rollback folder.
+        if (-not (Remove-ServerItem $previous)) {
+            throw "Could not clear the old rollback copy at $previous. Close anything using it and run the installer again."
+        }
         if (Test-Path -LiteralPath $ServerPath) { Move-Item -LiteralPath $ServerPath -Destination $previous }
         try { Move-Item -LiteralPath $stage -Destination $ServerPath } catch {
-            if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $ServerPath }
-            throw
+            $failure = $_
+            if (Test-Path -LiteralPath $previous) {
+                try { Move-Item -LiteralPath $previous -Destination $ServerPath } catch {
+                    throw "The server install failed and the previous installation could not be moved back. It is kept at $previous. Rename it to $ServerPath before you start the server. The install failed because: $($failure.Exception.Message)"
+                }
+            }
+            throw $failure
         }
         Unblock-Installation $ServerPath
         Write-Host 'Dedicated server installed with an incremental-update base.' -ForegroundColor Green
@@ -2251,7 +2304,9 @@ function Install-ServerIncremental {
             Write-Host "The previous installation is retained for rollback at $previous" -ForegroundColor Green
         }
     } finally {
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not $keepWork) {
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -2294,7 +2349,7 @@ function Install-Server {
             Invoke-Robocopy -Arguments @($stage, $ServerPath, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
         }
         # The copy lands over an older install, so drop its exes the release renamed.
-        Remove-RenamedServerExes $ServerPath
+        Remove-RenamedServerExes $ServerPath $stage
         Unblock-Installation $ServerPath
         Write-Host "Dedicated server installed: $ServerPath" -ForegroundColor Green
         if ($existingData) {
