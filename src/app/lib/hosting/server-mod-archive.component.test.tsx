@@ -67,13 +67,23 @@ test("keeps the module id's interior space in both the upload manifest and the Z
     expect(Object.keys(unzipSync(archive.bytes))).toEqual([`${id}/SubModule.xml`]);
 });
 
+test("accepts a descriptor shaped like a real one, with a comment, a two-line root tag and single-quoted attributes", async () => {
+    const { id, name, version } = spacedMod;
+    const realShape = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- comment -->\n<Module xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'\n\txsi:noNamespaceSchemaLocation="https://example.invalid/SubModule.xsd" >\n\t<Id value='${id}' />\n\t<Name value ="${name}"/>\n\t<Version value="${version}"/>\n\t<ModuleType value ="Community"/>\n</Module>`;
+    expect((await buildModArchive(folder({ "original-folder/SubModule.xml": realShape }))).manifest).toEqual({ id, name, version });
+});
+
 test("reads Id, Name and Version with the runner's rules", async () => {
+    const descriptorRest = '<Name value="Bad Id"/><Version value="v1.2.0"/><ModuleType value="Community"/></Module>';
+    // A quote inside a comment or processing instruction must not hide the tab in Id from the start-tag scan.
+    const quoteInComment = `<!-- <a b="x --><Module><Id value="Bad\tId"/>${descriptorRest}<!-- " -->`;
+    const quoteInInstruction = `<?pi <a b="?><Module><Id value="Bad\tId"/>${descriptorRest}<?pi " ?>`;
     const cases: [string, ModArchiveProblem][] = [
         [submodule({ id: null }), "invalid-id"],
         [submodule({ id: "Bad/Id" }), "invalid-id"],
         ...["..", "Bad\\Id", " leading", "trailing ", "two  spaces", "Bad\tId", "Bad\rId", "Bad\nId", "Bad*Id"]
             .map((id): [string, ModArchiveProblem] => [submodule({ id }), "invalid-id"]),
-        ['<!-- <a b="x --><Module><Id value="Bad\tId"/><Name value="Bad Id"/><Version value="v1.2.0"/><ModuleType value="Community"/></Module><!-- " -->', "invalid-id"],
+        [quoteInComment, "invalid-id"], [quoteInInstruction, "invalid-id"], [`<Module><Id value='Bad\tId'/>${descriptorRest}`, "invalid-id"],
         [submodule({ id: "CoopNightly" }), "reserved-id"],
         [submodule({ id: "DedicatedServer.Windows" }), "reserved-id"],
         [submodule({ name: null }), "invalid-name"],

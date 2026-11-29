@@ -59,7 +59,8 @@ test("accepts each route's exact body and rejects unknown fields and bad identit
     const upload = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest: { id: "SomeMod", name: "Some Mod", version: "v1.2.0" }, totalBytes: 10, sha256: "C".repeat(64) };
     assert.equal((parseModsRequest("uploads", upload).body as { sha256: string }).sha256, "c".repeat(64));
     for (const invalid of [{ ...upload, totalBytes: 0 }, { ...upload, totalBytes: MOD_UPLOAD_MAXIMUM_BYTES + 1 }, { ...upload, sha256: "x" },
-        { ...upload, manifest: { id: "SomeMod", name: " padded", version: "v1" } }, { ...upload, manifest: { id: "SomeMod", name: "Mod", version: "1 0" } }]) {
+        { ...upload, manifest: { id: "SomeMod", name: " padded", version: "v1" } }, { ...upload, manifest: { id: "SomeMod", name: "Mod", version: "1 0" } },
+        ...["XIIIc  Armory", " XIIIc", "XIIIc "].map((id) => ({ ...upload, manifest: { ...upload.manifest, id } }))]) {
         assert.throws(() => parseModsRequest("uploads", invalid));
     }
     assert.throws(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION, serverId: SERVER }));
@@ -115,7 +116,7 @@ test("preserves a spaced id through upload, load-order, delete and rejection res
     assert.doesNotThrow(() => parseModsRequest("delete", { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, modId: id }));
     assert.deepEqual(modRefusalFromErrorMessage(`Invalid order. Module: ${id}. Issue: missing-dependency:Other Mod.`),
         { modId: id, issue: "missing-dependency:Other Mod" });
-    assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null);
+    assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null); // "Padded " fits MOD_ID_CHARACTERS, but isModId refuses the trailing space
 });
 
 test("reads optional movement capability independently of core ownership and runs-on fields", () => {
