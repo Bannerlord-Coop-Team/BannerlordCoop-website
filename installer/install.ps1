@@ -1323,12 +1323,22 @@ function Select-ClientModulesPath {
     }
 }
 
+function Get-ServerLauncherName {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # Server TUI shipped as BannerlordCoopServer.exe before its rename, so older releases and installs carry that name.
+    foreach ($name in @('ServerTUI.exe', 'BannerlordCoopServer.exe')) {
+        if (Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf) { return $name }
+    }
+    return $null
+}
+
 function Select-ServerPath {
     $recommended = Join-Path (Get-DownloadsPath) 'BannerlordCoop Dedicated Server'
     Write-Host ''
     Write-Host 'The dedicated server does not belong inside the Bannerlord game installation.' -ForegroundColor Cyan
     $recommendedItems = @(Get-ChildItem -LiteralPath $recommended -Force -ErrorAction SilentlyContinue)
-    $recommendedIsServer = Test-Path -LiteralPath (Join-Path $recommended 'BannerlordCoopServer.exe') -PathType Leaf
+    $recommendedIsServer = $null -ne (Get-ServerLauncherName $recommended)
     if (($recommendedItems.Count -eq 0 -or $recommendedIsServer) -and
         (Read-YesNo "Install it in the recommended folder?`n  $recommended" $true)) {
         return (Get-NormalizedPath $recommended)
@@ -1348,7 +1358,7 @@ function Select-ServerPath {
             continue
         }
         $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)
-        $existingServer = Test-Path -LiteralPath (Join-Path $path 'BannerlordCoopServer.exe') -PathType Leaf
+        $existingServer = $null -ne (Get-ServerLauncherName $path)
         if ($items.Count -gt 0 -and -not $existingServer) {
             Write-Host 'That folder is not empty and is not an existing BannerlordCoop server installation.' -ForegroundColor Yellow
             Write-Host 'Choose an empty folder so unrelated files cannot be overwritten.' -ForegroundColor Yellow
@@ -2054,8 +2064,10 @@ function Write-ServerInstallState {
 function Assert-ServerStage {
     param([Parameter(Mandatory = $true)][string]$Stage)
 
+    if ($null -eq (Get-ServerLauncherName $Stage)) {
+        throw 'The server release is missing ServerTUI.exe.'
+    }
     foreach ($required in @(
-        'BannerlordCoopServer.exe',
         'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.dll',
         'engine\Modules\Native\SubModule.xml',
         'engine\Modules\Coop\SubModule.xml',
@@ -2115,8 +2127,12 @@ function Install-ServerIncremental {
         Expand-SevenZipArchive $SevenZip $updateArchive $updateStage 'dedicated server update'
 
         if ($sameBase) {
+            $launcher = Get-ServerLauncherName $updateStage
+            if ($null -eq $launcher) {
+                throw 'The server update is missing ServerTUI.exe.'
+            }
             $requiredOwned = @(
-                'BannerlordCoopServer.exe',
+                $launcher,
                 'engine\Modules\Coop',
                 'engine\Modules\DedicatedServer.Windows\SubModule.xml',
                 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll',
@@ -2239,7 +2255,7 @@ function Install-Server {
         $stage = Join-Path $work 'stage'
         Get-Archive ([string]$Release.publicUrl) $archive ([long]$Release.bytes) ([string]$Release.sha256) 'dedicated server'
         Expand-SevenZipArchive $SevenZip $archive $stage 'dedicated server'
-        if (-not (Test-Path -LiteralPath (Join-Path $stage 'BannerlordCoopServer.exe') -PathType Leaf) -or
+        if ($null -eq (Get-ServerLauncherName $stage) -or
             -not (Test-Path -LiteralPath (Join-Path $stage 'engine') -PathType Container)) {
             throw 'The server archive does not contain a valid dedicated server.'
         }

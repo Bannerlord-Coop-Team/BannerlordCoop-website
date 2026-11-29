@@ -301,6 +301,8 @@ function Get-Archive {
     param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
     New-Item -ItemType File -Path $Destination -Force | Out-Null
 }
+# Releases before the rename ship BannerlordCoopServer.exe; later ones ship ServerTUI.exe and ServerGUI.exe.
+$script:FixtureLaunchers = @('BannerlordCoopServer.exe')
 function Expand-SevenZipArchive {
     param($SevenZip, $Archive, $Destination)
     if ($Destination -like '*client-stage') {
@@ -336,7 +338,9 @@ function Expand-SevenZipArchive {
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll') -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Destination 'server-data\Game Saves') -Force | Out-Null
-    New-Item -ItemType File -Path (Join-Path $Destination 'BannerlordCoopServer.exe') -Force | Out-Null
+    foreach ($launcher in $script:FixtureLaunchers) {
+        New-Item -ItemType File -Path (Join-Path $Destination $launcher) -Force | Out-Null
+    }
     New-Item -ItemType File -Path (Join-Path $Destination 'release-info.txt') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\server-config.json') -Value 'new default'
     New-Item -ItemType File -Path (Join-Path $Destination 'server-data\Game Saves\default_new_game.sav') -Force | Out-Null
@@ -455,7 +459,59 @@ try {
     if ($migratedState.baseFingerprint -ne ('7' * 64) -or $migratedState.baseSha256 -ne ('e' * 64)) {
         throw 'A compatible legacy base was not canonicalized without losing its actual SHA.'
     }
+
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $renamedRelease = $migratedRelease.PSObject.Copy()
+    $renamedRelease.incremental = $migratedRelease.incremental.PSObject.Copy()
+    $renamedRelease.incremental.update = $migratedRelease.incremental.update.PSObject.Copy()
+    $renamedRelease.incremental.update.sha256 = '5' * 64
+    $renamedRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('5' * 64) + '/server-update.7z'
+    $script:DownloadedLabels = @()
+    Install-Server $renamedRelease $server 'unused.exe'
+    if ($script:DownloadedLabels.Count -ne 1 -or
+        -not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe') -PathType Leaf) -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64)) {
+        throw 'An install from before the rename did not take an incremental update that ships ServerTUI.exe.'
+    }
+    if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
+        throw 'ServerTUI.exe was not preferred over the old BannerlordCoopServer.exe.'
+    }
+    Remove-Item -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Force
+    if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
+        throw 'A server folder with only ServerTUI.exe was not recognized as a server install.'
+    }
+
+    $script:FixtureLaunchers = @('ServerGUI.exe')
+    $missingRelease = $renamedRelease.PSObject.Copy()
+    $missingRelease.incremental = $renamedRelease.incremental.PSObject.Copy()
+    $missingRelease.incremental.update = $renamedRelease.incremental.update.PSObject.Copy()
+    $missingRelease.incremental.update.sha256 = '4' * 64
+    $missingRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('4' * 64) + '/server-update.7z'
+    $missingMessage = $null
+    try { Install-Server $missingRelease $server 'unused.exe' } catch { $missingMessage = $_.Exception.Message }
+    if ($missingMessage -cne 'The server update is missing ServerTUI.exe.' -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64)) {
+        throw 'An incremental update without Server TUI was not refused before it changed the install.'
+    }
+    $missingStage = Join-Path $installRoot 'missing-launcher-stage'
+    Expand-SevenZipArchive 'unused.exe' 'unused.7z' $missingStage
+    $missingMessage = $null
+    try { Assert-ServerStage $missingStage } catch { $missingMessage = $_.Exception.Message }
+    if ($missingMessage -cne 'The server release is missing ServerTUI.exe.') {
+        throw 'A server release without Server TUI passed the stage check.'
+    }
+
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $fullRelease = $validManifest.server.PSObject.Copy()
+    $fullRelease.incremental = $null
+    $fullServer = Join-Path $installRoot 'full-server'
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerTUI.exe') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe') -PathType Leaf)) {
+        throw 'A full server archive that ships ServerTUI.exe was not installed.'
+    }
 } finally {
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
     Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 

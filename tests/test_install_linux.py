@@ -91,6 +91,12 @@ os.execv("/bin/cp", ["cp", *sys.argv[1:]])
 '''
 
 
+PGREP = r'''#!/bin/sh
+# The installer runs pgrep -f PATTERN; match it against the fixture process list.
+printf '%s\n' "${COOP_PROCESSES:-}" | grep -Eq -- "$2"
+'''
+
+
 class LinuxInstallerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="coop-linux-test-")
@@ -168,8 +174,10 @@ class LinuxInstallerTests(unittest.TestCase):
         self.client["publicUrl"] = url
         self.config["artifacts"][url] = "client.7z"
 
-    def configure_server(self, incremental=True, revision="first"):
-        update_files = {key: value + revision for key, value in UPDATE_FILES.items()}
+    def configure_server(self, incremental=True, revision="first", launchers=("BannerlordCoopServer.exe",)):
+        # Releases before the rename ship BannerlordCoopServer.exe; later ones ship ServerTUI.exe and ServerGUI.exe.
+        update_files = {key: value + revision for key, value in UPDATE_FILES.items() if key != "BannerlordCoopServer.exe"}
+        update_files.update({name: "server" + revision for name in launchers})
         server = self.archive("server", {**BASE_FILES, **update_files})
         server["publicUrl"] = GATEWAY + f"/v1/artifacts/nightly/windows/full/{HEAD}/{'c' * 40}/{server['sha256']}/BannerlordCoop-DedicatedServer-Win64.7z"
         self.config["artifacts"][server["publicUrl"]] = "server.7z"
@@ -372,6 +380,40 @@ class LinuxInstallerTests(unittest.TestCase):
         (self.server / ".bannerlordcoop-install.json.new").mkdir()
         self.assertIn("rolled back", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
+
+    def test_renamed_server_updates_an_old_install(self):
+        self.prepare_update()
+        self.configure_server(revision="second", launchers=("ServerTUI.exe", "ServerGUI.exe"))
+        self.assertNotIn("unrelated files", self.run_installer(choice=2))
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
+        self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
+        # Once Server TUI removed the old exe, the folder must still count as a server install.
+        (self.server / "BannerlordCoopServer.exe").unlink()
+        self.configure_server(revision="third", launchers=("ServerTUI.exe", "ServerGUI.exe"))
+        self.assertNotIn("unrelated files", self.run_installer(choice=2))
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverthird")
+
+    def test_renamed_server_fresh_install(self):
+        self.configure_server(launchers=("ServerTUI.exe", "ServerGUI.exe"))
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverfirst")
+        self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
+
+    def test_server_update_without_server_tui_is_rejected(self):
+        original = self.prepare_update()
+        self.configure_server(revision="second", launchers=("ServerGUI.exe",))
+        self.assertIn("missing ServerTUI.exe", self.run_installer(choice=2, success=False))
+        self.assert_original_files(original)
+
+    def test_running_server_blocks_the_install_under_either_name(self):
+        self.write_executable("pgrep", PGREP)
+        for name in ["ServerTUI.exe", "BannerlordCoopServer.exe"]:
+            with self.subTest(name=name):
+                self.env["COOP_PROCESSES"] = "Z:\\home\\coop\\" + name
+                self.assertIn("dedicated server is running", self.run_installer(choice=2, success=False))
+                self.assertFalse(self.server.exists())
+        self.env["COOP_PROCESSES"] = "Z:\\home\\coop\\ServerGUI.exe"
+        self.run_installer(choice=2)
 
     def test_modern_7zz_extractor(self):
         extractor = shutil.which("7zz") or shutil.which("7z")
