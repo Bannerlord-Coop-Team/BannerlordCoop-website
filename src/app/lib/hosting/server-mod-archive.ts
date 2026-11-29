@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough, zipSync, type Zippable } from "fflate";
 
 import type { ServerModArchive } from "./server-mods";
 import { createPreparedModArchiveWriter, prunePreparedModArchives, type PreparedModArchiveWriter } from "./server-mod-upload-cache";
+import { preserveAttributeWhitespace } from "./xml-attribute-whitespace";
 import {
     MOD_ARCHIVE_MAXIMUM_COMPRESSION_RATIO,
     MOD_ARCHIVE_MAXIMUM_ENTRIES,
@@ -24,19 +25,8 @@ import {
 
 const SUBMODULE_FILE_NAME = "SubModule.xml";
 const UNSAFE_PATH_CHARACTER = /[\p{Cc}\p{Cf}\\]/u;
-/** Matches a comment or processing instruction, left as is, or a start tag (group 1) whose quoted attribute values are rewritten. */
-const XML_MARKUP = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|(<[A-Za-z_][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>)/gu;
-const XML_QUOTED_ATTRIBUTE = /"[^"]*"|'[^']*'/gu;
 /** DOS timestamps cannot be zero; a fixed time keeps the same folder producing the same archive digest. */
 const ARCHIVE_MTIME = new Date(Date.UTC(2020, 0, 1));
-
-/** Writes tabs and line breaks inside start-tag attribute values as character references so the parser cannot normalize them to spaces. */
-function preserveAttributeWhitespace(xml: string): string {
-    return xml.replace(XML_MARKUP, (markup, startTag: string | undefined) => {
-        if (startTag === undefined) return markup;
-        return startTag.replace(XML_QUOTED_ATTRIBUTE, attribute => attribute.replace(/[\t\r\n]/gu, char => `&#${char.charCodeAt(0)};`));
-    });
-}
 
 /** Why a picked folder cannot become an upload, before anything is sent. */
 export type ModArchiveProblem =
