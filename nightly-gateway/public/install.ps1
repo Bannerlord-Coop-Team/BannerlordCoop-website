@@ -2435,7 +2435,7 @@ function Assert-NoLinkedServerSaves {
             }
         }
     } catch {
-        throw "Could not check $ServerPath and $previous for linked folders, so the server was not replaced and $previous stays. $($_.Exception.Message)"
+        throw "Could not check $ServerPath and $previous for linked folders. The install stopped before replacing the server or clearing a rollback copy. $($_.Exception.Message)"
     }
     if ($links.Count -gt 0) {
         throw "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand. Linked: $($links -join ', ')"
@@ -2464,7 +2464,7 @@ function Get-ServerCopyState {
             "$($_.FullName)|$($_.PSIsContainer)|$(Test-ServerLink $_)|$length|$($_.LastWriteTimeUtc.Ticks)"
         }) | Sort-Object) -join "`n"
     } catch {
-        throw "Could not read $Copy, so the server was not replaced and $Copy stays. $($_.Exception.Message)"
+        throw "Could not read $Copy. The install stopped before replacing the server or clearing a rollback copy. $($_.Exception.Message)"
     }
 }
 

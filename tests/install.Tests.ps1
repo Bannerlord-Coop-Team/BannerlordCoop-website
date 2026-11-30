@@ -1100,18 +1100,23 @@ try {
         throw "A .previous whose server-data is a file was not kept: $fileDataMessage"
     }
 
-    # A .previous that can't be read stops the install with the real cause, and both folders stay.
+    # A .previous that can't be read stops the install with the real cause, whatever the language of Windows.
     $unreadable = New-LinkedServer 'unreadable-copy-server'
     $lockedFolder = "$unreadable.previous\server-data\Locked"
     New-Item -ItemType Directory -Path $lockedFolder -Force | Out-Null
     & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /deny "${me}:(RD)" | Out-Null
     try {
+        $listMessage = $null
+        try { Get-ChildItem -LiteralPath $lockedFolder -Force -ErrorAction Stop | Out-Null } catch { $listMessage = $_.Exception.Message }
         $readMessage = $null
         try { Get-ServerCopyState "$unreadable.previous" | Out-Null } catch { $readMessage = $_.Exception.Message }
     } finally {
         & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /remove:d $me | Out-Null
     }
-    if ($readMessage -notlike "Could not read $unreadable.previous, so the server was not replaced and $unreadable.previous stays. *denied*") {
+    if ([string]::IsNullOrEmpty($listMessage)) { throw 'The test could not lock the folder against listing.' }
+    if ($null -eq $readMessage -or
+        -not $readMessage.StartsWith("Could not read $unreadable.previous. The install stopped before replacing the server or clearing a rollback copy. ") -or
+        -not $readMessage.Contains($listMessage)) {
         throw "A .previous that could not be read did not name the real cause: $readMessage"
     }
 

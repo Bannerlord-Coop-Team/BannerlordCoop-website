@@ -882,7 +882,7 @@ class LinuxInstallerTests(unittest.TestCase):
         previous = self.kept_copy_with_saves({"only.sav": "only"})
         previous.chmod(0o600)
         self.addCleanup(previous.chmod, 0o755)
-        self.assertIn("for linked folders, so the server was not replaced and " + str(previous) + " stays",
+        self.assertIn("for linked folders. The install stopped before replacing the server or clearing a rollback copy.",
                       self.run_installer(choice=2, success=False))
         previous.chmod(0o755)
         self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
@@ -896,7 +896,7 @@ class LinuxInstallerTests(unittest.TestCase):
         (locked / "hidden.sav").write_text("hidden")
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o755)
-        self.assertIn("for linked folders, so the server was not replaced and " + str(previous) + " stays",
+        self.assertIn("for linked folders. The install stopped before replacing the server or clearing a rollback copy.",
                       self.run_installer(choice=2, success=False))
         locked.chmod(0o755)
         self.assertEqual((locked / "hidden.sav").read_text(), "hidden")
