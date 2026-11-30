@@ -715,7 +715,7 @@ publish_server_stage() {
     # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
     assert_no_linked_saves
     copy_now=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous. The install stopped before replacing the server or clearing a rollback copy."
-    [ "$copy_now" = "$copy_before" ] || die "$SERVER_DIR.previous changed while the installer worked, so it stays and the server was not replaced." \
+    [ "$copy_now" = "$copy_before" ] || die "$SERVER_DIR.previous changed while the installer worked. The install stopped before replacing the server or clearing a rollback copy." \
         "Run the installer again."
     clear_path "$SERVER_DIR.previous" \
         || die "Could not clear the old rollback copy at $SERVER_DIR.previous. Close anything using it and run the installer again."

@@ -2594,7 +2594,7 @@ function Publish-ServerStage {
     # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
     Assert-NoLinkedServerSaves $ServerPath
     if ((Get-ServerCopyState $previous) -cne $copyBefore) {
-        throw "$previous changed while the installer worked, so it stays and the server was not replaced. Run the installer again."
+        throw "$previous changed while the installer worked. The install stopped before replacing the server or clearing a rollback copy. Run the installer again."
     }
     # Move-Item would put the install inside a leftover rollback folder.
     $removeError = Remove-ServerItem $previous

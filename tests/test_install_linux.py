@@ -842,7 +842,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn("Linked: " + str(self.server.parent / "BannerlordCoop Dedicated Server.previous/server-data/Late"), output)
 
     def test_save_added_during_staging_stops_before_the_copy_is_cleared(self):
-        self.assertIn("changed while the installer worked, so it stays and the server was not replaced",
+        self.assertIn("changed while the installer worked. The install stopped before replacing the server or clearing a rollback copy",
                       self.staging_adds("late.sav"))
 
     def test_kept_copy_made_again_after_the_clear_is_never_cleared_unchecked(self):

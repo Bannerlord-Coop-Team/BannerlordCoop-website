@@ -1062,7 +1062,7 @@ try {
         $stagingMessage = $null
         try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message }
         Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
-        $expectedStop = if ($addsLink) { "The updater won't change a server whose saves folder has linked folders or files*Late*" } else { "*changed while the installer worked, so it stays and the server was not replaced*" }
+        $expectedStop = if ($addsLink) { "The updater won't change a server whose saves folder has linked folders or files*Late*" } else { "*changed while the installer worked. The install stopped before replacing the server or clearing a rollback copy*" }
         if ($stagingMessage -notlike $expectedStop -or
             [IO.File]::ReadAllText("$stagingServer.previous\server-data\Game Saves\only.sav") -cne 'only' -or
             (Get-Content -LiteralPath (Join-Path $stagingServer '.bannerlordcoop-install.json') -Raw) -cne $stagingState) {
