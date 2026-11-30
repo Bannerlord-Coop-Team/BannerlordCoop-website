@@ -346,16 +346,20 @@ move_exact() {
 # Holds a lock beside folder $1 until the installer exits, so two installers
 # never change the same folder: flock when there is one, else an atomic mkdir.
 lock_target() {
-    local lock
+    local lock status busy="Another installer is already changing $1. Let it finish, then run this one again."
     lock="$(dirname "$1")/.$(basename "$1").installer-lock"
     if command -v flock >/dev/null 2>&1; then
         exec 9>>"$lock" || die "Could not create the installer lock $lock."
-        flock -n 9 || die "Another installer is already changing $1. Let it finish, then run this one again."
+        # 75 means another process holds the lock; any other failure is not about another installer.
+        flock -n -E 75 9
+        status=$?
+        [ "$status" = 75 ] && die "$busy"
+        [ "$status" = 0 ] || die "Could not create the installer lock $lock (flock exit $status)."
         return 0
     fi
     if ! mkdir "$lock.d" 2>/dev/null; then
-        die "Another installer is already changing $1. Let it finish, then run this one again." \
-            "If no installer is running, remove $lock.d and try again."
+        [ -d "$lock.d" ] || die "Could not create the installer lock $lock.d."
+        die "$busy" "If no installer is running, remove $lock.d and try again."
     fi
     LOCK_DIR="$lock.d"
 }
@@ -470,22 +474,49 @@ fail_update() {
         WORK_ON_EXIT=delete
         die "The server update failed and was rolled back."
     fi
-    WORK_ON_EXIT=kept
+    WORK_ON_EXIT=quiet
     die "The server update failed and could not be fully rolled back." \
         "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
 }
 
+assert_stage() {
+    local root=$1 required
+    server_launcher "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
+    for required in \
+        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
+        "engine/Modules/Native/SubModule.xml" \
+        "engine/Modules/Coop/SubModule.xml" \
+        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
+        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
+        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
+    do
+        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
+    done
+}
+
+# Whether folder $1 holds a whole server: a non-empty launcher and every file
+# assert_stage checks. Windows full archive installs have no marker, so it is not needed.
+server_install_complete() {
+    local launcher
+    launcher=$(server_launcher "$1") || return 1
+    [ -s "$1/$launcher" ] || return 1
+    assert_stage "$1" 2>/dev/null
+}
+
 # Stops when a copy of an earlier server is left from an install that did not
-# finish while the server folder holds no install, since only the copy may hold
-# the saves. A folder with a launcher or install marker is an install.
+# finish while the server folder holds no whole server, since the copy may hold
+# the only saves. Neither folder is touched.
 assert_no_stranded_install() {
     local copy
-    server_launcher "$SERVER_DIR" >/dev/null && return 0
-    [ -f "$SERVER_DIR/.bannerlordcoop-install.json" ] && return 0
+    server_install_complete "$SERVER_DIR" && return 0
     for copy in "$SERVER_DIR.previous" "$SERVER_DIR".replacing.*; do
         exists "$copy" || continue
-        die "The server folder $SERVER_DIR is missing or holds no server, but an earlier install left your previous server at $copy." \
-            "Move it back to $SERVER_DIR, then run the installer again."
+        if ! exists "$SERVER_DIR"; then
+            die "The server folder $SERVER_DIR is missing, but an earlier install left your previous server at $copy." \
+                "Move it back to $SERVER_DIR, then run the installer again."
+        fi
+        die "The server folder $SERVER_DIR holds no complete server, and an earlier install left your previous server at $copy." \
+            "Neither is changed. Keep the saves you need from both server-data folders, remove the folder you don't need, then run the installer again."
     done
 }
 
@@ -516,7 +547,7 @@ publish_server_stage() {
     fi
     carry_shared_entries "$stage"
     write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
-    # Checked again right before the publish clears the old .previous copy.
+    # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
     assert_no_stranded_install
     assert_server_stopped
     publish_dir "$stage" "$SERVER_DIR" keep
@@ -709,37 +740,35 @@ is_num "$FULL_BYTES" && [ "$FULL_BYTES" -gt 0 ] && [ "$FULL_BYTES" -le "$MAX_SER
 if [ -z "$INC_LAYOUT" ] || [ -z "$INC_FP" ]; then
     die "The incremental Windows server release metadata is invalid."
 fi
-if [ -n "$INC_LAYOUT" ] || [ -n "$INC_FP" ]; then
-        [ "$INC_LAYOUT" = base-overlay-v1 ] || die "The incremental Windows server release metadata is invalid."
-        [ "$INC_VER" = 1 ] || die "The incremental Windows server release metadata is invalid."
-        is_hex64 "$INC_FP" || die "The incremental Windows server release metadata is invalid."
-        compat_count=0
-        seen=''
-        while IFS= read -r fp; do
-            [ -n "$fp" ] || continue
-            is_hex64 "$fp" || die "The incremental Windows server compatibility metadata is invalid."
-            case "$seen" in
-                *"|$fp|"*) die "The incremental Windows server compatibility metadata is invalid." ;;
-            esac
-            seen="$seen|$fp|"
-            compat_count=$((compat_count + 1))
-        done <<EOF
+[ "$INC_LAYOUT" = base-overlay-v1 ] || die "The incremental Windows server release metadata is invalid."
+[ "$INC_VER" = 1 ] || die "The incremental Windows server release metadata is invalid."
+is_hex64 "$INC_FP" || die "The incremental Windows server release metadata is invalid."
+compat_count=0
+seen=''
+while IFS= read -r fp; do
+    [ -n "$fp" ] || continue
+    is_hex64 "$fp" || die "The incremental Windows server compatibility metadata is invalid."
+    case "$seen" in
+        *"|$fp|"*) die "The incremental Windows server compatibility metadata is invalid." ;;
+    esac
+    seen="$seen|$fp|"
+    compat_count=$((compat_count + 1))
+done <<EOF
 $COMPAT_FPS
 EOF
-        [ "$compat_count" -le 16 ] || die "The incremental Windows server compatibility metadata is invalid."
-        check_url "$BASE_URL" base
-        check_url "$UPD_URL" update
-        is_hex64 "$BASE_SHA" && is_hex64 "$UPD_SHA" \
-            || die "The incremental Windows server release metadata is invalid."
-        is_num "$BASE_BYTES" && [ "$BASE_BYTES" -gt 0 ] && [ "$BASE_BYTES" -le "$MAX_BASE" ] \
-            || die "The incremental Windows server base metadata is invalid."
-        is_num "$UPD_BYTES" && [ "$UPD_BYTES" -gt 0 ] && [ "$UPD_BYTES" -le "$MAX_UPDATE" ] \
-            || die "The incremental Windows server update metadata is invalid."
-        [[ $BASE_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
-            || die "The incremental Windows server base metadata is invalid."
-        [[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
-            || die "The incremental Windows server update metadata is invalid."
-fi
+[ "$compat_count" -le 16 ] || die "The incremental Windows server compatibility metadata is invalid."
+check_url "$BASE_URL" base
+check_url "$UPD_URL" update
+is_hex64 "$BASE_SHA" && is_hex64 "$UPD_SHA" \
+    || die "The incremental Windows server release metadata is invalid."
+is_num "$BASE_BYTES" && [ "$BASE_BYTES" -gt 0 ] && [ "$BASE_BYTES" -le "$MAX_BASE" ] \
+    || die "The incremental Windows server base metadata is invalid."
+is_num "$UPD_BYTES" && [ "$UPD_BYTES" -gt 0 ] && [ "$UPD_BYTES" -le "$MAX_UPDATE" ] \
+    || die "The incremental Windows server update metadata is invalid."
+[[ $BASE_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
+    || die "The incremental Windows server base metadata is invalid."
+[[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
+    || die "The incremental Windows server update metadata is invalid."
 
 [ "$WANT_CLIENT" = 1 ] && select_client_path
 [ "$WANT_SERVER" = 1 ] && select_server_path
@@ -749,15 +778,15 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-# What happens to the work folder at exit: delete; keep while an update changes
-# the server, so a stop part way keeps the rollback copy; kept once a message named it.
+# The work folder at exit: delete it; warn, keeping it while an update changes the
+# server so a stop part way keeps the rollback copy; quiet, kept and already named.
 WORK=''
 WORK_ON_EXIT=delete
 # The old install while publish_dir has it moved aside.
 MOVED_ASIDE=''
 on_exit() {
     rm -rf "$AUTH_WORK"
-    if [ "$WORK_ON_EXIT" = keep ]; then
+    if [ "$WORK_ON_EXIT" = warn ]; then
         printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
     elif [ "$WORK_ON_EXIT" = delete ] && [ -n "$WORK" ]; then
         rm -rf "$WORK"
@@ -773,7 +802,6 @@ if [ "$WANT_SERVER" = 1 ]; then
     mkdir -p "$(dirname "$SERVER_DIR")" || die "Could not create $(dirname "$SERVER_DIR")."
     lock_target "$SERVER_DIR"
     assert_server_stopped
-    assert_no_stranded_install
 fi
 
 WORK_BASE=''
@@ -781,6 +809,10 @@ WORK_BASE=''
 [ -z "$WORK_BASE" ] && [ "$WANT_CLIENT" = 1 ] && WORK_BASE=$MODULES_DIR
 [ -n "$WORK_BASE" ] && mkdir -p "$WORK_BASE" 2>/dev/null
 [ -n "$WORK_BASE" ] && WORK=$(mktemp -d "$WORK_BASE/.bannerlordcoop-installer-XXXXXX" 2>/dev/null || true)
+# The server stage must sit beside the server folder, so publishing it is a rename on one file system.
+if [ -z "$WORK" ] && [ "$WANT_SERVER" = 1 ]; then
+    die "Could not create a work folder in $WORK_BASE." "The installer needs to write there, beside the server folder."
+fi
 [ -n "$WORK" ] || WORK=$(mktemp -d "${TMPDIR:-/tmp}/bannerlordcoop-installer-XXXXXX") \
     || die "Cannot create a work directory."
 
@@ -835,21 +867,6 @@ get() {
     printf 'Downloaded %s.\n' "$label"
 }
 
-assert_stage() {
-    local root=$1 required
-    server_launcher "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
-    for required in \
-        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
-        "engine/Modules/Native/SubModule.xml" \
-        "engine/Modules/Coop/SubModule.xml" \
-        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
-        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
-        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
-    do
-        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
-    done
-}
-
 write_state() {
     python3 - "$1/.bannerlordcoop-install.json" "$INC_FP" "$2" "$UPD_SHA" <<'PY'
 import datetime, json, os, sys
@@ -902,17 +919,22 @@ publish_dir() {
             clear_path "$dst.previous" \
                 || die "Could not clear the old rollback copy at $dst.previous. Close anything using it and run the installer again."
         fi
-        move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
+        # Set first, so a stop during the move still names it; a move that fails leaves nothing there to name.
         MOVED_ASIDE=$old
+        move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
     fi
     if ! move_exact "$src" "$dst"; then
-        # What a move that stopped part way left at $dst is new files only; the old install goes back there.
-        if [ -n "$old" ] && ! { clear_path "$dst" && move_exact "$old" "$dst"; }; then
-            MOVED_ASIDE=''
+        MOVED_ASIDE=''
+        # Whatever is at $dst now is never removed: it may not be the installer's.
+        if exists "$dst"; then
+            [ -n "$old" ] || die "Could not publish to $dst, because something is already there."
+            die "Could not publish to $dst, and the old install could not be moved back because something is there." \
+                "Your previous install is kept at $old. Check $dst, then move the one you want to $dst."
+        fi
+        if [ -n "$old" ] && ! move_exact "$old" "$dst"; then
             die "Could not publish to $dst, and the old install could not be moved back." \
                 "It is kept at $old. Move it back to $dst before you use it."
         fi
-        MOVED_ASIDE=''
         die "Could not publish to $dst."
     fi
     if [ -n "$old" ]; then
@@ -1019,7 +1041,7 @@ overlay_owned() {
     done
     assert_server_stopped
     # From the first change until the commit or a whole rollback, the rollback copy stays.
-    WORK_ON_EXIT=keep
+    WORK_ON_EXIT=warn
     local applied=()
     for relative in "${owned[@]}"; do
         if [ "$relative" = "server-data/mod-config.json" ] && [ -f "$SERVER_DIR/$relative" ]; then

@@ -625,6 +625,14 @@ try {
     if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
         throw 'A release without ServerTUI.exe retired the exes it ships.'
     }
+    # A ServerGUI.exe that can't be read keeps the old exes and does not fail the install that is already in place.
+    Reset-LegacyExes 'gui' 'gui'
+    $heldGui = [IO.File]::Open((Join-Path $legacy 'ServerGUI.exe'), 'Open', 'Read', 'None')
+    $hashMessage = $null
+    try { Remove-RenamedServerExes $legacy $legacyStage } catch { $hashMessage = $_.Exception.Message } finally { $heldGui.Dispose() }
+    if ($null -ne $hashMessage -or (Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
+        throw "A ServerGUI.exe that could not be read failed the install or retired the old exes: $hashMessage"
+    }
     Reset-LegacyExes 'gui' 'gui'
     $heldManager = [IO.File]::Open((Join-Path $legacy 'BannerlordCoopServerManager.exe'), 'Open', 'Read', 'Read')
     try { Remove-RenamedServerExes $legacy $legacyStage } finally { $heldManager.Dispose() }
@@ -744,19 +752,59 @@ try {
         throw "A second installer did not stop at the server folder's lock: $lockMessage"
     }
 
+    # A lock that can't be created for any other reason says so instead of blaming another installer.
+    $lockFolder = Join-Path $installRoot '.locked-server.installer-lock'
+    New-Item -ItemType Directory -Path $lockFolder -Force | Out-Null
+    $lockMessage = $null
+    try { Install-Server $interruptedRelease (Join-Path $installRoot 'locked-server') 'unused.exe' } catch { $lockMessage = $_.Exception.Message }
+    if ($lockMessage -notlike "Could not create the installer lock $lockFolder. *") {
+        throw "A lock that could not be created was reported as another installer: $lockMessage"
+    }
+
     # An install that did not finish left the server, saves included, only in the rollback copy, beside a server
-    # folder that is missing or empty.
+    # folder that holds no whole server. Neither folder may change.
     $stranded = Join-Path $installRoot 'stranded-server'
     New-Item -ItemType Directory -Path "$stranded.previous\server-data\Game Saves" -Force | Out-Null
     Set-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Value 'my save'
-    foreach ($emptyFolder in @($false, $true)) {
-        if ($emptyFolder) { New-Item -ItemType Directory -Path $stranded -Force | Out-Null }
+    $incompleteServers = [ordered]@{
+        'missing' = $null
+        'empty' = @{}
+        'empty launcher and marker' = @{ 'ServerTUI.exe' = ''; '.bannerlordcoop-install.json' = '{}' }
+        'no engine' = @{ 'ServerTUI.exe' = 'server'; '.bannerlordcoop-install.json' = '{}' }
+        'empty launcher beside a whole engine' = @{
+            'ServerTUI.exe' = ''
+            'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.dll' = 'engine'
+            'engine\Modules\Native\SubModule.xml' = 'native'
+            'engine\Modules\Coop\SubModule.xml' = 'coop'
+            'engine\Modules\Coop\bin\Win64_Shipping_Server\Coop.Core.dll' = 'coop dll'
+            'engine\Modules\DedicatedServer.Windows\SubModule.xml' = 'server module'
+            'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll' = 'server dll'
+        }
+    }
+    foreach ($case in $incompleteServers.GetEnumerator()) {
+        Remove-Item -LiteralPath $stranded -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -ne $case.Value) {
+            New-Item -ItemType Directory -Path $stranded -Force | Out-Null
+            foreach ($file in $case.Value.GetEnumerator()) {
+                $filePath = Join-Path $stranded $file.Key
+                New-Item -ItemType Directory -Path (Split-Path -Parent $filePath) -Force | Out-Null
+                [IO.File]::WriteAllText($filePath, $file.Value)
+            }
+        }
+        $expected = if ($null -eq $case.Value) {
+            "The server folder $stranded is missing, but an earlier install left your previous server at $stranded.previous.*"
+        } else {
+            "The server folder $stranded holds no complete server, and an earlier install left your previous server at $stranded.previous.*"
+        }
         $strandedMessage = $null
         try { Install-Server $validManifest.server $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
-        if ($strandedMessage -notlike "The server folder $stranded is missing or holds no server, but an earlier install left your previous server at $stranded.previous.*" -or
-            (Test-Path -LiteralPath $stranded) -ne $emptyFolder -or
+        $left = if (Test-Path -LiteralPath $stranded) {
+            @(Get-ChildItem -LiteralPath $stranded -Force -Recurse -File | ForEach-Object { $_.FullName.Substring($stranded.Length + 1) } | Sort-Object) -join ','
+        } else { $null }
+        $before = if ($null -ne $case.Value) { @($case.Value.Keys | Sort-Object) -join ',' } else { $null }
+        if ($strandedMessage -notlike $expected -or $left -cne $before -or
             (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
-            throw "An install over a missing or empty server folder did not stop to keep the rollback copy: $strandedMessage"
+            throw "An install beside a server folder that is $($case.Key) did not stop with both folders unchanged: $strandedMessage"
         }
     }
 
@@ -819,6 +867,28 @@ try {
         throw 'A full archive that stopped part way kept the nightly marker of the install it changed.'
     }
 
+    # A stage move that fails before it changes anything puts the old install back.
+    $swapServer = Join-Path $installRoot 'swap-server'
+    Install-Server $validManifest.server $swapServer 'unused.exe'
+    $swapState = Get-Content -LiteralPath (Join-Path $swapServer '.bannerlordcoop-install.json') -Raw
+    $swapRelease = $validManifest.server.PSObject.Copy()
+    $swapRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $swapRelease.incremental.baseFingerprint = 'f' * 64
+    $swapRelease.incremental.compatibleBaseFingerprints = @()
+    function Move-Item {
+        param([string]$LiteralPath, [string]$Destination)
+        if ($LiteralPath -like '*\complete-stage') { throw 'Simulated move failure.' }
+        Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination
+    }
+    $swapMessage = $null
+    try { Install-Server $swapRelease $swapServer 'unused.exe' } catch { $swapMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Move-Item
+    if ($swapMessage -cne 'Simulated move failure.' -or
+        (Get-Content -LiteralPath (Join-Path $swapServer '.bannerlordcoop-install.json') -Raw) -cne $swapState -or
+        (Test-Path -LiteralPath "$swapServer.previous")) {
+        throw "A stage move that failed did not put the old install back: $swapMessage"
+    }
+
     # Something that takes the server folder's place mid swap stops the install instead of taking the stage inside it.
     $raceRelease = $validManifest.server.PSObject.Copy()
     $raceRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
@@ -832,8 +902,10 @@ try {
     $raceMessage = $null
     try { Install-Server $raceRelease $customServer 'unused.exe' } catch { $raceMessage = $_.Exception.Message }
     Remove-Item -LiteralPath Function:\Move-Item
+    # Both copies survive: what took the server folder's place, and the old install beside it.
     if ($raceMessage -notlike "*could not be moved back because $customServer is in the way. It is kept at $customServer.previous.*" -or
         (Test-Path -LiteralPath (Join-Path $customServer 'complete-stage')) -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'intruder') -PathType Container) -or
         -not (Test-Path -LiteralPath "$customServer.previous\ClientModules\MyCustomMod\SubModule.xml")) {
         throw "A folder that took the server's place mid swap did not stop the install: $raceMessage"
     }

@@ -50,6 +50,15 @@ MANAGER_FILES = {
 }
 CUSTOM_MODULE = "ClientModules/MyCustomMod/SubModule.xml"
 RENAMED = ("ServerTUI.exe", "ServerGUI.exe")
+# Every file the installer's stage check needs besides the launcher.
+ENGINE_FILES = {
+    "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll": "engine",
+    "engine/Modules/Native/SubModule.xml": "native",
+    "engine/Modules/Coop/SubModule.xml": "coop",
+    "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll": "coop-dll",
+    "engine/Modules/DedicatedServer.Windows/SubModule.xml": "server-module",
+    "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll": "server-dll",
+}
 
 CURL = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -131,6 +140,9 @@ os.execv("/bin/rm", ["rm", *sys.argv[1:]])
 MV = r'''#!/usr/bin/env python3
 import os, pathlib, sys
 source, target = sys.argv[-2], sys.argv[-1]
+if source.endswith(os.environ.get("COOP_FAIL_MV_CLEAN", "NO_MATCH")):
+    # A rename that fails before it changes anything.
+    sys.exit(1)
 if source.endswith(os.environ.get("COOP_FAIL_MV", "NO_MATCH")):
     # A move across file systems that stops part way leaves part of the target.
     pathlib.Path(target).mkdir(parents=True, exist_ok=True)
@@ -141,6 +153,14 @@ if source.endswith(os.environ.get("COOP_MV_RACE", "NO_MATCH")):
     pathlib.Path(target).mkdir(parents=True, exist_ok=True)
     (pathlib.Path(target) / "partial").write_text("other")
 os.execv("/bin/mv", ["mv", *sys.argv[1:]])
+'''
+
+MKTEMP = r'''#!/usr/bin/env python3
+import os, sys
+# A folder the installer can't create, such as one on a read only disk.
+if any(os.environ.get("COOP_FAIL_MKTEMP", "NO_MATCH") in arg for arg in sys.argv[1:]):
+    sys.exit(1)
+os.execv("/usr/bin/mktemp", ["mktemp", *sys.argv[1:]])
 '''
 
 SHA256SUM = r'''#!/usr/bin/env python3
@@ -172,6 +192,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.write_executable("rm", RM)
         self.write_executable("mv", MV)
         self.write_executable("sha256sum", SHA256SUM)
+        self.write_executable("mktemp", MKTEMP)
         # The running server check reads command lines from here instead of /proc.
         self.proc = self.root / "proc"
         self.proc.mkdir()
@@ -600,21 +621,45 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
         self.assertEqual((self.server / "ClientModules/CoodszImageExporter/SubModule.xml").read_text(), "exportersecond")
 
-    def test_missing_or_empty_server_with_a_kept_copy_stops_before_changes(self):
+    def test_server_folder_without_a_whole_server_keeps_the_kept_copy(self):
+        incomplete = {
+            "missing": {},
+            "empty": {},
+            "empty launcher and marker": {"ServerTUI.exe": "", ".bannerlordcoop-install.json": "{}"},
+            "no engine": {"ServerTUI.exe": "server", ".bannerlordcoop-install.json": "{}"},
+            "empty launcher beside a whole engine": {"ServerTUI.exe": "", **ENGINE_FILES},
+        }
         for copy in ["BannerlordCoop Dedicated Server.previous", "BannerlordCoop Dedicated Server.replacing.123"]:
-            for empty_folder in [False, True]:
-                with self.subTest(copy=copy, empty_folder=empty_folder):
+            for state, files in incomplete.items():
+                with self.subTest(copy=copy, state=state):
                     kept = self.server.parent / copy
-                    (kept / "server-data/Game Saves").mkdir(parents=True)
-                    (kept / "server-data/Game Saves/my-save.sav").write_text("my-save")
-                    if empty_folder:
-                        self.server.mkdir(parents=True)
-                    self.assertIn("left your previous server at " + str(kept), self.run_installer(choice=2, success=False))
-                    self.assertEqual((kept / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
-                    self.assertEqual(self.server.exists(), empty_folder)
-                    shutil.rmtree(kept)
-                    if empty_folder:
-                        self.server.rmdir()
+                    try:
+                        (kept / "server-data/Game Saves").mkdir(parents=True)
+                        (kept / "server-data/Game Saves/my-save.sav").write_text("my-save")
+                        if state != "missing":
+                            self.server.mkdir(parents=True)
+                        for name, contents in files.items():
+                            (self.server / name).parent.mkdir(parents=True, exist_ok=True)
+                            (self.server / name).write_text(contents)
+                        output = self.run_installer(choice=2, success=False)
+                        self.assertIn("left your previous server at " + str(kept), output)
+                        self.assertEqual((kept / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+                        self.assertEqual(self.server.exists(), state != "missing")
+                        if state != "missing":
+                            self.assertIn("holds no complete server", output)
+                            left = sorted(str(path.relative_to(self.server)) for path in self.server.rglob("*") if path.is_file())
+                            self.assertEqual(left, sorted(files))
+                    finally:
+                        shutil.rmtree(kept, ignore_errors=True)
+                        shutil.rmtree(self.server, ignore_errors=True)
+
+    def test_whole_server_with_a_kept_copy_installs(self):
+        # The control for the test above: a stop there must come from the check, not from a broken check.
+        installed = self.installed_with_a_save()
+        (self.server.parent / "BannerlordCoop Dedicated Server.previous").mkdir()
+        self.run_installer(choice=2)
+        self.assertEqual((self.server.parent / "BannerlordCoop Dedicated Server.previous/.bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
 
     def installed_with_a_save(self):
         self.configure_server(launchers=RENAMED)
@@ -624,27 +669,49 @@ class LinuxInstallerTests(unittest.TestCase):
         self.new_base_release("second")
         return installed
 
-    def assert_old_install_back(self, installed, output):
-        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed, output)
+    def assert_both_copies_kept(self, installed, output, left):
+        # Whatever took the server folder's place is never removed, and the old install stays beside it.
+        self.assertEqual((self.server / "partial").read_text(), left, output)
+        kept = list(self.server.parent.glob("BannerlordCoop Dedicated Server.replacing.*"))
+        self.assertEqual(len(kept), 1, output)
+        self.assertIn("Your previous install is kept at " + str(kept[0]), output)
+        self.assertEqual((kept[0] / ".bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual((kept[0] / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+        self.assertFalse((self.server / "complete-stage").exists())
+
+    def test_failed_publish_with_nothing_left_puts_the_old_install_back(self):
+        installed = self.installed_with_a_save()
+        self.env["COOP_FAIL_MV_CLEAN"] = "/complete-stage"
+        self.assertIn("Could not publish to", self.run_installer(choice=2, success=False))
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
         self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
         self.assertEqual(list(self.server.parent.glob("*.replacing.*")), [])
-        self.assertEqual([path.name for path in self.server.iterdir() if path.name in ("partial", "complete-stage")], [])
 
-    def test_failed_publish_puts_the_old_install_back(self):
+    def test_failed_publish_keeps_both_copies(self):
         installed = self.installed_with_a_save()
         self.env["COOP_FAIL_MV"] = "/complete-stage"
-        output = self.run_installer(choice=2, success=False)
-        self.assertIn("Could not publish to", output)
-        self.assert_old_install_back(installed, output)
+        self.assert_both_copies_kept(installed, self.run_installer(choice=2, success=False), "partial")
 
-    def test_folder_that_appears_mid_publish_never_takes_the_stage_inside(self):
+    def test_folder_that_appears_mid_publish_keeps_both_copies(self):
         installed = self.installed_with_a_save()
         self.env["COOP_MV_RACE"] = "/complete-stage"
-        output = self.run_installer(choice=2, success=False)
-        self.assertIn("Could not publish to", output)
-        self.assert_old_install_back(installed, output)
+        self.assert_both_copies_kept(installed, self.run_installer(choice=2, success=False), "other")
 
-    def test_second_installer_waits_for_the_lock(self):
+    def test_server_work_folder_never_falls_back_to_tmp(self):
+        self.configure_server(launchers=RENAMED)
+        self.env["COOP_FAIL_MKTEMP"] = "/.bannerlordcoop-installer-"
+        self.assertIn("Could not create a work folder in " + str(self.server.parent), self.run_installer(choice=2, success=False))
+        self.assertEqual(list(self.root.glob("bannerlordcoop-installer-*")), [])
+        self.assertFalse(self.server.exists())
+
+    def test_lock_failure_that_is_not_another_installer(self):
+        self.configure_server(launchers=RENAMED)
+        self.write_executable("flock", "#!/bin/sh\nexit 1\n")
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("Could not create the installer lock", output)
+        self.assertNotIn("Another installer", output)
+
+    def test_second_installer_stops_at_the_lock(self):
         self.configure_server(launchers=RENAMED)
         lock = self.server.parent / ".BannerlordCoop Dedicated Server.installer-lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
