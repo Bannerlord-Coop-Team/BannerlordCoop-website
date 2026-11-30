@@ -764,6 +764,8 @@ try {
     # An install that did not finish left the server, saves included, only in the rollback copy, beside a server
     # folder that holds no whole server. Neither folder may change.
     $stranded = Join-Path $installRoot 'stranded-server'
+    $strandedFull = $validManifest.server.PSObject.Copy()
+    $strandedFull.incremental = $null
     New-Item -ItemType Directory -Path "$stranded.previous\server-data\Game Saves" -Force | Out-Null
     Set-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Value 'my save'
     $incompleteServers = [ordered]@{
@@ -796,16 +798,99 @@ try {
         } else {
             "The server folder $stranded holds no complete server, and an earlier install left your previous server at $stranded.previous.*"
         }
-        $strandedMessage = $null
-        try { Install-Server $validManifest.server $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
-        $left = if (Test-Path -LiteralPath $stranded) {
-            @(Get-ChildItem -LiteralPath $stranded -Force -Recurse -File | ForEach-Object { $_.FullName.Substring($stranded.Length + 1) } | Sort-Object) -join ','
-        } else { $null }
-        $before = if ($null -ne $case.Value) { @($case.Value.Keys | Sort-Object) -join ',' } else { $null }
-        if ($strandedMessage -notlike $expected -or $left -cne $before -or
-            (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
-            throw "An install beside a server folder that is $($case.Key) did not stop with both folders unchanged: $strandedMessage"
+        # Both the nightly and the create build (full archive) path stop the same way.
+        foreach ($strandedRelease in @($validManifest.server, $strandedFull)) {
+            $strandedMessage = $null
+            try { Install-Server $strandedRelease $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
+            $left = if (Test-Path -LiteralPath $stranded) {
+                @(Get-ChildItem -LiteralPath $stranded -Force -Recurse -File | ForEach-Object { $_.FullName.Substring($stranded.Length + 1) } | Sort-Object) -join ','
+            } else { $null }
+            $before = if ($null -ne $case.Value) { @($case.Value.Keys | Sort-Object) -join ',' } else { $null }
+            if ($strandedMessage -notlike $expected -or $left -cne $before -or
+                (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
+                $path = if ($null -eq $strandedRelease.incremental) { 'full archive' } else { 'nightly' }
+                throw "A $path install beside a server folder that is $($case.Key) did not stop with both folders unchanged: $strandedMessage"
+            }
         }
+    }
+
+    # The saves of a kept copy the server folder lacks byte for byte move into server-data\recovered-* before the copy
+    # is cleared, so even a server that only looks whole never loses them.
+    $newBaseRelease = $validManifest.server.PSObject.Copy()
+    $newBaseRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $newBaseRelease.incremental.baseFingerprint = 'c' * 64
+    $newBaseRelease.incremental.compatibleBaseFingerprints = @()
+    function New-KeptCopy {
+        param([string]$Server, [hashtable]$Saves)
+        New-Item -ItemType Directory -Path "$Server.previous\server-data\Game Saves" -Force | Out-Null
+        foreach ($save in $Saves.GetEnumerator()) {
+            [IO.File]::WriteAllText("$Server.previous\server-data\Game Saves\$($save.Key)", $save.Value)
+        }
+    }
+    function Get-RecoveredSaves {
+        param([string]$Server)
+        return @(Get-ChildItem -Path (Join-Path $Server 'server-data\recovered-*\Game Saves\*') -File -ErrorAction SilentlyContinue |
+            ForEach-Object { [IO.File]::ReadAllText($_.FullName) } | Sort-Object)
+    }
+
+    $keptServer = Join-Path $installRoot 'kept-server'
+    Install-Server $validManifest.server $keptServer 'unused.exe'
+    [IO.File]::WriteAllText((Join-Path $keptServer 'server-data\Game Saves\my-save.sav'), 'my save')
+    [IO.File]::WriteAllText((Join-Path $keptServer 'server-data\Game Saves\changed.sav'), 'new changed')
+    $keptState = Get-Content -LiteralPath (Join-Path $keptServer '.bannerlordcoop-install.json') -Raw
+    New-KeptCopy $keptServer @{ 'my-save.sav' = 'my save'; 'old-save.sav' = 'old save'; 'changed.sav' = 'old changed' }
+    Install-Server $newBaseRelease $keptServer 'unused.exe'
+    # The saves it lacks or holds with other bytes come along; the one it has byte for byte does not.
+    if ((@(Get-RecoveredSaves $keptServer) -join ',') -cne 'old changed,old save' -or
+        [IO.File]::ReadAllText((Join-Path $keptServer 'server-data\Game Saves\changed.sav')) -cne 'new changed' -or
+        (Get-Content -LiteralPath "$keptServer.previous\.bannerlordcoop-install.json" -Raw) -cne $keptState -or
+        [IO.File]::ReadAllText((Join-Path $keptServer 'server-data\Game Saves\my-save.sav')) -cne 'my save') {
+        throw 'A whole server beside a kept copy did not install, or did not keep only the saves it lacked.'
+    }
+
+    $lookalike = Join-Path $installRoot 'lookalike-server'
+    $lookalikeFiles = @{ 'ServerTUI.exe' = 'server'; '.bannerlordcoop-install.json' = '{}' }
+    foreach ($engineFile in @($incompleteServers['empty launcher beside a whole engine'].Keys | Where-Object { $_ -like 'engine\*' })) {
+        $lookalikeFiles[$engineFile] = 'engine file'
+    }
+    foreach ($file in $lookalikeFiles.GetEnumerator()) {
+        $filePath = Join-Path $lookalike $file.Key
+        New-Item -ItemType Directory -Path (Split-Path -Parent $filePath) -Force | Out-Null
+        [IO.File]::WriteAllText($filePath, $file.Value)
+    }
+    New-KeptCopy $lookalike @{ 'only-save.sav' = 'only save' }
+    Install-Server $validManifest.server $lookalike 'unused.exe'
+    if ((@(Get-RecoveredSaves $lookalike) -join ',') -cne 'only save') {
+        throw 'A server that only looks whole lost the only save in its kept copy.'
+    }
+
+    $heldSave = Join-Path $installRoot 'held-save-server'
+    Install-Server $validManifest.server $heldSave 'unused.exe'
+    $heldState = Get-Content -LiteralPath (Join-Path $heldSave '.bannerlordcoop-install.json') -Raw
+    New-KeptCopy $heldSave @{ 'locked.sav' = 'locked' }
+    $lockedSave = [IO.File]::Open("$heldSave.previous\server-data\Game Saves\locked.sav", 'Open', 'Read', 'None')
+    $keepMessage = $null
+    try { Install-Server $newBaseRelease $heldSave 'unused.exe' } catch { $keepMessage = $_.Exception.Message } finally { $lockedSave.Dispose() }
+    if ($keepMessage -notlike "Could not keep the saves in $heldSave.previous, so it stays.*" -or
+        -not (Test-Path -LiteralPath "$heldSave.previous\server-data\Game Saves\locked.sav") -or
+        (Get-Content -LiteralPath (Join-Path $heldSave '.bannerlordcoop-install.json') -Raw) -cne $heldState) {
+        throw "Saves that could not be kept did not keep the kept copy: $keepMessage"
+    }
+
+    # A same base update changes the server in place and leaves a kept copy alone.
+    $inPlace = Join-Path $installRoot 'in-place-server'
+    Install-Server $validManifest.server $inPlace 'unused.exe'
+    New-KeptCopy $inPlace @{ 'old-save.sav' = 'old save' }
+    $inPlaceRelease = $validManifest.server.PSObject.Copy()
+    $inPlaceRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $inPlaceRelease.incremental.update = $validManifest.server.incremental.update.PSObject.Copy()
+    $inPlaceRelease.incremental.update.sha256 = '1' * 64
+    $inPlaceRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('1' * 64) + '/server-update.7z'
+    Install-Server $inPlaceRelease $inPlace 'unused.exe'
+    if ((Get-ServerInstallState $inPlace).updateSha256 -ne ('1' * 64) -or
+        [IO.File]::ReadAllText("$inPlace.previous\server-data\Game Saves\old-save.sav") -cne 'old save' -or
+        @(Get-RecoveredSaves $inPlace).Count -ne 0) {
+        throw 'A same base update beside a kept copy did not leave the copy alone.'
     }
 
     # A new base keeps the client modules players added.

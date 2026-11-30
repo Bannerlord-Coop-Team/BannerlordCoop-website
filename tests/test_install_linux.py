@@ -155,6 +155,15 @@ if source.endswith(os.environ.get("COOP_MV_RACE", "NO_MATCH")):
 os.execv("/bin/mv", ["mv", *sys.argv[1:]])
 '''
 
+BUSYBOX_FLOCK = r'''#!/bin/sh
+# Like BusyBox flock: a short usage text, no -E, and exit 1 for a held lock.
+case " $* " in
+    *" --help "*) echo 'Usage: flock [-sxun] FD | { FILE [-c] PROG ARGS }'; exit 0 ;;
+    *" -E "*) echo 'flock: unrecognized option: E' >&2; exit 1 ;;
+esac
+exec /usr/bin/flock "$@"
+'''
+
 MKTEMP = r'''#!/usr/bin/env python3
 import os, sys
 # A folder the installer can't create, such as one on a read only disk.
@@ -621,7 +630,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
         self.assertEqual((self.server / "ClientModules/CoodszImageExporter/SubModule.xml").read_text(), "exportersecond")
 
-    def test_server_folder_without_a_whole_server_keeps_the_kept_copy(self):
+    def test_incomplete_server_folder_stops_the_install_and_changes_neither_folder(self):
         incomplete = {
             "missing": {},
             "empty": {},
@@ -653,13 +662,71 @@ class LinuxInstallerTests(unittest.TestCase):
                         shutil.rmtree(kept, ignore_errors=True)
                         shutil.rmtree(self.server, ignore_errors=True)
 
-    def test_whole_server_with_a_kept_copy_installs(self):
+    def kept_copy_with_saves(self, saves):
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        (previous / "server-data/Game Saves").mkdir(parents=True)
+        for name, contents in saves.items():
+            (previous / "server-data/Game Saves" / name).write_text(contents)
+        return previous
+
+    def recovered_saves(self):
+        return {str(path.relative_to(path.parents[2])): path.read_text()
+                for path in self.server.glob("server-data/recovered-*/Game Saves/*")}
+
+    def test_whole_server_with_a_kept_copy_installs_and_keeps_its_saves(self):
         # The control for the test above: a stop there must come from the check, not from a broken check.
         installed = self.installed_with_a_save()
-        (self.server.parent / "BannerlordCoop Dedicated Server.previous").mkdir()
-        self.run_installer(choice=2)
+        (self.server / "server-data/Game Saves/changed.sav").write_text("new-changed")
+        self.kept_copy_with_saves({"my-save.sav": "my-save", "old-save.sav": "old-save", "changed.sav": "old-changed"})
+        self.assertIn("Kept 2 file(s)", self.run_installer(choice=2))
         self.assertEqual((self.server.parent / "BannerlordCoop Dedicated Server.previous/.bannerlordcoop-install.json").read_text(), installed)
         self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+        self.assertEqual((self.server / "server-data/Game Saves/changed.sav").read_text(), "new-changed")
+        # The saves the server lacks or holds with other bytes come along; the one it has byte for byte does not.
+        self.assertEqual(sorted(self.recovered_saves().values()), ["old-changed", "old-save"])
+
+    def test_server_that_only_looks_whole_keeps_the_only_save(self):
+        # A non-empty launcher, every engine file and a bare marker pass the check; the save must survive anyway.
+        self.configure_server(launchers=RENAMED)
+        files = {"ServerTUI.exe": "server", ".bannerlordcoop-install.json": "{}", **ENGINE_FILES}
+        for name, contents in files.items():
+            (self.server / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.server / name).write_text(contents)
+        self.kept_copy_with_saves({"only-save.sav": "only-save"})
+        output = self.run_installer(choice=2)
+        self.assertIn("Kept 1 file(s)", output)
+        self.assertEqual(list(self.recovered_saves().values()), ["only-save"])
+        self.assertIn(str(next(self.server.glob("server-data/recovered-*"))), output)
+
+    def test_saves_that_cannot_be_kept_keep_the_kept_copy(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"locked.sav": "locked"})
+        (previous / "server-data/Game Saves/locked.sav").chmod(0)
+        self.addCleanup((previous / "server-data/Game Saves/locked.sav").chmod, 0o644)
+        self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
+        self.assertTrue((previous / "server-data/Game Saves/locked.sav").exists())
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_unreadable_saves_folder_keeps_the_kept_copy(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({})
+        locked = previous / "server-data/Game Saves/Locked"
+        locked.mkdir()
+        (locked / "hidden.sav").write_text("hidden")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
+        locked.chmod(0o755)
+        self.assertEqual((locked / "hidden.sav").read_text(), "hidden")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_same_base_update_beside_a_kept_copy_leaves_it(self):
+        self.prepare_update()
+        previous = self.kept_copy_with_saves({"old-save.sav": "old-save"})
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
+        self.assertEqual((previous / "server-data/Game Saves/old-save.sav").read_text(), "old-save")
+        self.assertEqual(self.recovered_saves(), {})
 
     def installed_with_a_save(self):
         self.configure_server(launchers=RENAMED)
@@ -706,10 +773,24 @@ class LinuxInstallerTests(unittest.TestCase):
 
     def test_lock_failure_that_is_not_another_installer(self):
         self.configure_server(launchers=RENAMED)
-        self.write_executable("flock", "#!/bin/sh\nexit 1\n")
+        # util-linux flock, whose exit 1 is an error, not a held lock.
+        self.write_executable("flock", "#!/bin/sh\n[ \"$1\" = --help ] && echo ' -E, --conflict-exit-code <number>'\nexit 1\n")
         output = self.run_installer(choice=2, success=False)
         self.assertIn("Could not create the installer lock", output)
         self.assertNotIn("Another installer", output)
+
+    def test_busybox_flock_without_conflict_exit_code(self):
+        self.configure_server(launchers=RENAMED)
+        # BusyBox flock has no -E and exits 1 for a held lock.
+        self.write_executable("flock", BUSYBOX_FLOCK)
+        lock = self.server.parent / ".BannerlordCoop Dedicated Server.installer-lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        held = os.open(lock, os.O_WRONLY | os.O_CREAT)
+        self.addCleanup(os.close, held)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        self.assertIn("Another installer is already changing", self.run_installer(choice=2, success=False))
+        fcntl.flock(held, fcntl.LOCK_UN)
+        self.run_installer(choice=2)
 
     def test_second_installer_stops_at_the_lock(self):
         self.configure_server(launchers=RENAMED)

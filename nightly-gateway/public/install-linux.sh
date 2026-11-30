@@ -48,6 +48,9 @@ ask() {
 is_hex64() { [ ${#1} -eq 64 ] && [ -z "${1//[0-9a-f]/}" ]; }
 is_hex40() { [ ${#1} -eq 40 ] && [ -z "${1//[0-9a-f]/}" ]; }
 is_num() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+is_positive() { is_num "$1" && [ "$1" -gt 0 ]; }
+# Whether $1 is a whole number from 1 to $2.
+in_range() { is_positive "$1" && [ "$1" -le "$2" ]; }
 
 hsize() {
     [ -n "${1:-}" ] && [ "$1" -gt 0 ] 2>/dev/null || { printf 'unknown size'; return; }
@@ -350,10 +353,17 @@ lock_target() {
     lock="$(dirname "$1")/.$(basename "$1").installer-lock"
     if command -v flock >/dev/null 2>&1; then
         exec 9>>"$lock" || die "Could not create the installer lock $lock."
-        # 75 means another process holds the lock; any other failure is not about another installer.
-        flock -n -E 75 9
-        status=$?
-        [ "$status" = 75 ] && die "$busy"
+        # util-linux flock exits 75 only for a held lock; BusyBox flock has no -E and exits 1 for one.
+        case "$(flock --help 2>&1)" in
+            *--conflict-exit-code*)
+                flock -n -E 75 9
+                status=$?
+                [ "$status" = 75 ] && die "$busy" ;;
+            *)
+                flock -n 9
+                status=$?
+                [ "$status" = 1 ] && die "$busy" ;;
+        esac
         [ "$status" = 0 ] || die "Could not create the installer lock $lock (flock exit $status)."
         return 0
     fi
@@ -536,10 +546,63 @@ carry_shared_entries() {
     done
 }
 
+# Copies every server-data file of recovery copy $1 that the server folder lacks
+# byte for byte into <server>/server-data/recovered-<time>/, so clearing the copy
+# can never lose a save. On any failure the copy stays and the install stops.
+recover_server_data() {
+    local copy=$1
+    [ -d "$copy/server-data" ] || return 0
+    if ! python3 - "$copy/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" <<'PY'
+import filecmp, os, shutil, sys
+source, active, stamp = sys.argv[1:4]
+recovered = os.path.join(active, "recovered-" + stamp)
+suffix = 1
+while os.path.lexists(recovered):
+    recovered = os.path.join(active, "recovered-%s-%d" % (stamp, suffix))
+    suffix += 1
+carried = 0
+def unreadable(error):
+    # A folder that can't be listed must stop the install, not be skipped.
+    raise error
+for folder, dirs, files in os.walk(source, onerror=unreadable):
+    # Symlinked folders are entries of their own; os.walk does not follow them.
+    entries = files + [name for name in dirs if os.path.islink(os.path.join(folder, name))]
+    for name in sorted(entries):
+        path = os.path.join(folder, name)
+        relative = os.path.relpath(path, source)
+        target = os.path.join(active, relative)
+        if os.path.islink(path):
+            same = os.path.islink(target) and os.readlink(target) == os.readlink(path)
+        else:
+            same = os.path.isfile(target) and not os.path.islink(target) and filecmp.cmp(path, target, shallow=False)
+        if same:
+            continue
+        destination = os.path.join(recovered, relative)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        if os.path.islink(path):
+            os.symlink(os.readlink(path), destination)
+        else:
+            shutil.copy2(path, destination)
+        carried += 1
+if carried:
+    print("Kept %d file(s) from %s that the server folder did not have, in %s" % (carried, source, recovered))
+PY
+    then
+        die "Could not keep the saves in $copy, so it stays." \
+            "Copy what you need from $copy/server-data, remove $copy, then run the installer again."
+    fi
+}
+
 # Replaces the server folder with complete stage $1, keeping the player's saves,
 # config and shared folder entries and the old folder as .previous.
 publish_server_stage() {
     local stage=$1
+    # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
+    assert_no_stranded_install
+    # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
+    if [ -d "$SERVER_DIR" ] && exists "$SERVER_DIR.previous"; then
+        recover_server_data "$SERVER_DIR.previous"
+    fi
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
         cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
@@ -547,8 +610,6 @@ publish_server_stage() {
     fi
     carry_shared_entries "$stage"
     write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
-    # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
-    assert_no_stranded_install
     assert_server_stopped
     publish_dir "$stage" "$SERVER_DIR" keep
 }
@@ -721,8 +782,7 @@ printf 'Latest nightly: %s (%s)\n' "$(display_date "$REL_DATE" "$BUILT_AT")" "$(
 
 check_client_url
 is_hex64 "$CLIENT_SHA" || die "The nightly client release metadata is invalid."
-is_num "$CLIENT_BYTES" && [ "$CLIENT_BYTES" -gt 0 ] \
-    || die "The nightly client release metadata is invalid."
+is_positive "$CLIENT_BYTES" || die "The nightly client release metadata is invalid."
 [[ $CLIENT_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
     || die "The nightly client release metadata is invalid."
 
@@ -733,8 +793,7 @@ else
         || die "The nightly server release metadata is invalid."
 fi
 is_hex64 "$FULL_SHA" || die "The nightly server release metadata is invalid."
-is_num "$FULL_BYTES" && [ "$FULL_BYTES" -gt 0 ] && [ "$FULL_BYTES" -le "$MAX_SERVER" ] \
-    || die "The nightly server release metadata is invalid."
+in_range "$FULL_BYTES" "$MAX_SERVER" || die "The nightly server release metadata is invalid."
 [[ $FULL_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
     || die "The nightly server release metadata is invalid."
 if [ -z "$INC_LAYOUT" ] || [ -z "$INC_FP" ]; then
@@ -759,12 +818,10 @@ EOF
 [ "$compat_count" -le 16 ] || die "The incremental Windows server compatibility metadata is invalid."
 check_url "$BASE_URL" base
 check_url "$UPD_URL" update
-is_hex64 "$BASE_SHA" && is_hex64 "$UPD_SHA" \
-    || die "The incremental Windows server release metadata is invalid."
-is_num "$BASE_BYTES" && [ "$BASE_BYTES" -gt 0 ] && [ "$BASE_BYTES" -le "$MAX_BASE" ] \
-    || die "The incremental Windows server base metadata is invalid."
-is_num "$UPD_BYTES" && [ "$UPD_BYTES" -gt 0 ] && [ "$UPD_BYTES" -le "$MAX_UPDATE" ] \
-    || die "The incremental Windows server update metadata is invalid."
+is_hex64 "$BASE_SHA" || die "The incremental Windows server release metadata is invalid."
+is_hex64 "$UPD_SHA" || die "The incremental Windows server release metadata is invalid."
+in_range "$BASE_BYTES" "$MAX_BASE" || die "The incremental Windows server base metadata is invalid."
+in_range "$UPD_BYTES" "$MAX_UPDATE" || die "The incremental Windows server update metadata is invalid."
 [[ $BASE_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
     || die "The incremental Windows server base metadata is invalid."
 [[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
@@ -912,9 +969,14 @@ publish_dir() {
     mkdir -p "$(dirname "$dst")" || die "Could not create $(dirname "$dst")."
     local old=""
     if [ -d "$dst" ]; then
+        # A name no copy has, so no earlier copy is ever removed here.
         old="$dst.replacing.$$"
-        # Both recovery paths are clear before the install moves, so no rename lands inside a folder.
-        clear_path "$old" || die "Could not clear $old to move the old install aside."
+        local n=0
+        while exists "$old"; do
+            n=$((n + 1))
+            old="$dst.replacing.$$.$n"
+        done
+        # The caller kept the saves of .previous first; it is clear before the install moves.
         if [ "$keep" = keep ]; then
             clear_path "$dst.previous" \
                 || die "Could not clear the old rollback copy at $dst.previous. Close anything using it and run the installer again."
@@ -970,8 +1032,10 @@ install_client() {
     printf 'Client installed: %s/Coop\n' "$MODULES_DIR"
 }
 
-overlay_owned() {
-    local stage=$1 installed_base=$2 launcher
+# Sets UPDATE_OWNED to the server paths update stage $1 replaces, as
+# Get-ServerUpdateOwnedPaths does on Windows.
+server_update_owned_paths() {
+    local stage=$1 launcher
     launcher=$(server_launcher "$stage") || die "The server update is incomplete: $LAUNCHER_MISSING."
     local required=(
         "$launcher"
@@ -1001,9 +1065,9 @@ overlay_owned() {
     for relative in "${required[@]}"; do
         [ -e "$stage/$relative" ] || die "The server update is missing $relative."
     done
-    local owned=("${required[@]}")
+    UPDATE_OWNED=("${required[@]}")
     for relative in "${optional[@]}"; do
-        [ -e "$stage/$relative" ] && owned+=("$relative")
+        [ -e "$stage/$relative" ] && UPDATE_OWNED+=("$relative")
     done
     # The rest of the update's top level is release owned too, Server GUI and
     # its runtime among it, so the manager updates together with the launcher.
@@ -1017,21 +1081,30 @@ overlay_owned() {
         for shared in "${SHARED_FOLDERS[@]}"; do
             if [ "$relative" = "$shared" ] && [ -d "$entry" ]; then
                 for child in "$entry"/* "$entry"/.[!.]*; do
-                    exists "$child" && owned+=("$relative/${child##*/}")
+                    exists "$child" && UPDATE_OWNED+=("$relative/${child##*/}")
                 done
                 continue 2
             fi
         done
-        owned+=("$relative")
+        UPDATE_OWNED+=("$relative")
     done
     # A release from before the rename leaves the newer build's exes stale, and
     # ServerTUI.exe would win over the launcher it ships, so they go with it.
     if [ "$launcher" != ServerTUI.exe ]; then
         for relative in ServerTUI.exe ServerGUI.exe; do
             exists "$stage/$relative" && continue
-            exists "$SERVER_DIR/$relative" && owned+=("$relative")
+            exists "$SERVER_DIR/$relative" && UPDATE_OWNED+=("$relative")
         done
     fi
+}
+UPDATE_OWNED=()
+
+# Replaces the paths update stage $1 owns in the server folder, backed up first
+# and rolled back on any failure, then writes the marker for base $2.
+overlay_owned() {
+    local stage=$1 installed_base=$2 relative
+    server_update_owned_paths "$stage"
+    local owned=("${UPDATE_OWNED[@]}")
     mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
     for relative in "${owned[@]}"; do
         exists "$SERVER_DIR/$relative" || continue
@@ -1095,6 +1168,8 @@ install_server() {
         return 0
     fi
 
+    # A publish follows, so stop now rather than after the base download if it would have to stop.
+    assert_no_stranded_install
     get "$BASE_URL" "$WORK/server-base.7z" "$BASE_BYTES" "$BASE_SHA" "dedicated server base"
     unz "$WORK/server-base.7z" "$WORK/complete-stage" "dedicated server base" \
         || die "Could not extract the base."

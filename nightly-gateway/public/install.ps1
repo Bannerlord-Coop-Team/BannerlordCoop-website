@@ -1690,30 +1690,28 @@ function Get-ReleaseManifest {
     if ($null -eq $manifest.server.incremental) {
         throw 'The incremental Windows server release metadata is invalid.'
     }
-    if ($null -ne $manifest.server.incremental) {
-        $incremental = $manifest.server.incremental
-        if ($incremental.version -ne 1 -or
-            [string]$incremental.layout -cne 'base-overlay-v1' -or
-            [string]$incremental.baseFingerprint -notmatch '^[a-f0-9]{64}$') {
-            throw 'The incremental Windows server release metadata is invalid.'
-        }
-        $compatibleFingerprints = @($incremental.compatibleBaseFingerprints | Where-Object { $null -ne $_ })
-        if ($compatibleFingerprints.Count -gt 16 -or
-            @($compatibleFingerprints | Where-Object { [string]$_ -notmatch '^[a-f0-9]{64}$' }).Count -gt 0 -or
-            @($compatibleFingerprints | Select-Object -Unique).Count -ne $compatibleFingerprints.Count) {
-            throw 'The incremental Windows server compatibility metadata is invalid.'
-        }
-        foreach ($partName in @('base', 'update')) {
-            $part = $incremental.$partName
-            $partBytes = 0L
-            $validPartBytes = [long]::TryParse([string]$part.bytes, [ref]$partBytes)
-            $maximum = if ($partName -eq 'base') { 8589934592L } else { 536870912L }
-            if (-not (Test-PublicArtifactUri ([string]$part.publicUrl) $partName) -or
-                [string]$part.sha256 -notmatch '^[a-f0-9]{64}$' -or
-                -not $validPartBytes -or $partBytes -le 0 -or $partBytes -gt $maximum -or
-                [string]$part.fileName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$') {
-                throw "The incremental Windows server $partName metadata is invalid."
-            }
+    $incremental = $manifest.server.incremental
+    if ($incremental.version -ne 1 -or
+        [string]$incremental.layout -cne 'base-overlay-v1' -or
+        [string]$incremental.baseFingerprint -notmatch '^[a-f0-9]{64}$') {
+        throw 'The incremental Windows server release metadata is invalid.'
+    }
+    $compatibleFingerprints = @($incremental.compatibleBaseFingerprints | Where-Object { $null -ne $_ })
+    if ($compatibleFingerprints.Count -gt 16 -or
+        @($compatibleFingerprints | Where-Object { [string]$_ -notmatch '^[a-f0-9]{64}$' }).Count -gt 0 -or
+        @($compatibleFingerprints | Select-Object -Unique).Count -ne $compatibleFingerprints.Count) {
+        throw 'The incremental Windows server compatibility metadata is invalid.'
+    }
+    foreach ($partName in @('base', 'update')) {
+        $part = $incremental.$partName
+        $partBytes = 0L
+        $validPartBytes = [long]::TryParse([string]$part.bytes, [ref]$partBytes)
+        $maximum = if ($partName -eq 'base') { 8589934592L } else { 536870912L }
+        if (-not (Test-PublicArtifactUri ([string]$part.publicUrl) $partName) -or
+            [string]$part.sha256 -notmatch '^[a-f0-9]{64}$' -or
+            -not $validPartBytes -or $partBytes -le 0 -or $partBytes -gt $maximum -or
+            [string]$part.fileName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$') {
+            throw "The incremental Windows server $partName metadata is invalid."
         }
     }
     return $manifest
@@ -2327,39 +2325,37 @@ function Update-ServerInPlace {
     # From the first live change until the commit or a whole rollback the rollback copy stays, since Ctrl+C skips catch.
     $Workspace.Keep = $true
     try {
-        try {
-            foreach ($relative in $owned) {
-                $target = Join-Path $ServerPath $relative
-                if ($relative -eq 'server-data\mod-config.json' -and (Test-Path -LiteralPath $target -PathType Leaf)) { continue }
-                if (Test-Path -LiteralPath $target) {
-                    $backupTarget = Join-Path $backup $relative
-                    New-Item -ItemType Directory -Path (Split-Path -Parent $backupTarget) -Force | Out-Null
-                    Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
-                }
-                $applied += $relative
-                $removeError = Remove-ServerItem $target
-                if ($removeError) {
-                    throw "Could not remove the old $relative. Close any program using it and run the installer again. $removeError"
-                }
-                $source = Join-Path $UpdateStage $relative
-                if (-not (Test-Path -LiteralPath $source)) { continue }
-                New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-                Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
+        foreach ($relative in $owned) {
+            $target = Join-Path $ServerPath $relative
+            if ($relative -eq 'server-data\mod-config.json' -and (Test-Path -LiteralPath $target -PathType Leaf)) { continue }
+            if (Test-Path -LiteralPath $target) {
+                $backupTarget = Join-Path $backup $relative
+                New-Item -ItemType Directory -Path (Split-Path -Parent $backupTarget) -Force | Out-Null
+                Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
             }
-            Assert-ServerStage $ServerPath
-            Write-ServerInstallState $ServerPath $Release ([string]$Installed.baseSha256)
-            $Workspace.Keep = $false
-        } catch {
-            $failure = $_
-            $unrestored = @(Restore-ServerUpdatePaths $ServerPath $backup $applied)
-            if ($unrestored.Count -gt 0) {
-                # The workspace holds the only copy of what could not go back, so it stays and this message names it.
-                $reported = $true
-                throw "The server update failed and could not be fully rolled back ($($unrestored -join ', ')). Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server. The update failed because: $($failure.Exception.Message)"
+            $applied += $relative
+            $removeError = Remove-ServerItem $target
+            if ($removeError) {
+                throw "Could not remove the old $relative. Close any program using it and run the installer again. $removeError"
             }
-            $Workspace.Keep = $false
-            throw $failure
+            $source = Join-Path $UpdateStage $relative
+            if (-not (Test-Path -LiteralPath $source)) { continue }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
         }
+        Assert-ServerStage $ServerPath
+        Write-ServerInstallState $ServerPath $Release ([string]$Installed.baseSha256)
+        $Workspace.Keep = $false
+    } catch {
+        $failure = $_
+        $unrestored = @(Restore-ServerUpdatePaths $ServerPath $backup $applied)
+        if ($unrestored.Count -gt 0) {
+            # The workspace holds the only copy of what could not go back, so it stays and this message names it.
+            $reported = $true
+            throw "The server update failed and could not be fully rolled back ($($unrestored -join ', ')). Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server. The update failed because: $($failure.Exception.Message)"
+        }
+        $Workspace.Keep = $false
+        throw $failure
     } finally {
         if ($Workspace.Keep -and -not $reported) {
             Write-Host "The server update stopped part way. Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server." -ForegroundColor Yellow
@@ -2370,6 +2366,43 @@ function Update-ServerInPlace {
     Write-Host 'Dedicated server updated without downloading the unchanged engine and assets.' -ForegroundColor Green
 }
 
+function Save-RecoveredServerData {
+    param(
+        [Parameter(Mandatory = $true)][string]$Copy,
+        [Parameter(Mandatory = $true)][string]$ServerPath
+    )
+
+    # Copies every server-data file of recovery copy $Copy that the server folder lacks byte for byte into
+    # <server>\server-data\recovered-<time>, so clearing the copy can never lose a save. Any failure keeps the copy.
+    $source = Join-Path $Copy 'server-data'
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { return }
+    $sourceRoot = (Get-Item -LiteralPath $source -Force).FullName.TrimEnd('\')
+    $active = Join-Path $ServerPath 'server-data'
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $recovered = Join-Path $active "recovered-$stamp"
+    for ($suffix = 1; Test-Path -LiteralPath $recovered; $suffix++) { $recovered = Join-Path $active "recovered-$stamp-$suffix" }
+    $carried = 0
+    try {
+        foreach ($file in @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Force -ErrorAction Stop)) {
+            $relative = $file.FullName.Substring($sourceRoot.Length + 1)
+            $target = Join-Path $active $relative
+            # Only two reads that both succeed can match; a read that fails stops here, so the copy stays.
+            if ((Test-Path -LiteralPath $target -PathType Leaf) -and
+                (Get-FileHash -LiteralPath $target -Algorithm SHA256 -ErrorAction Stop).Hash -eq
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash) { continue }
+            $destination = Join-Path $recovered $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
+            $carried++
+        }
+    } catch {
+        throw "Could not keep the saves in $Copy, so it stays. Copy what you need from $source, remove $Copy, then run the installer again. $($_.Exception.Message)"
+    }
+    if ($carried -gt 0) {
+        Write-Host "Kept $carried file(s) from $source that the server folder did not have, in $recovered" -ForegroundColor Yellow
+    }
+}
+
 function Publish-ServerStage {
     param(
         [Parameter(Mandatory = $true)][object]$Release,
@@ -2377,14 +2410,18 @@ function Publish-ServerStage {
         [Parameter(Mandatory = $true)][string]$Stage
     )
 
+    $previous = "$ServerPath.previous"
+    # Only this path clears a rollback copy, so the check sits right before it; an in place update can repair a server.
+    Assert-NoStrandedServerInstall $ServerPath
+    # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
+    if ((Test-Path -LiteralPath $ServerPath -PathType Container) -and (Test-Path -LiteralPath $previous)) {
+        Save-RecoveredServerData $previous $ServerPath
+    }
     if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
         Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $Stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
     }
     Copy-SharedServerEntries $ServerPath $Stage
     Write-ServerInstallState $Stage $Release
-    $previous = "$ServerPath.previous"
-    # Only this path clears a rollback copy, so the check sits right before it; an in place update can repair a server.
-    Assert-NoStrandedServerInstall $ServerPath
     Assert-ServerStopped $ServerPath
     # Move-Item would put the install inside a leftover rollback folder.
     $removeError = Remove-ServerItem $previous
@@ -2462,6 +2499,8 @@ function Install-ServerIncremental {
             Update-ServerInPlace $Release $ServerPath $updateStage $installed $workspace
             return
         }
+        # A publish follows, so stop now rather than after the base download if it would have to stop.
+        Assert-NoStrandedServerInstall $ServerPath
         $baseArchive = Join-Path $work 'server-base.7z'
         $stage = Join-Path $work 'complete-stage'
         Get-Archive ([string]$incremental.base.publicUrl) $baseArchive ([long]$incremental.base.bytes) ([string]$incremental.base.sha256) 'dedicated server base'
@@ -2483,6 +2522,8 @@ function Install-ServerFullArchive {
         [Parameter(Mandatory = $true)][string]$SevenZip
     )
 
+    # The copy lands in the server folder, so a server whose only saves sit in .previous must not be installed fresh.
+    Assert-NoStrandedServerInstall $ServerPath
     $work = Join-Path (Split-Path -Parent $ServerPath) ('.bannerlordcoop-installer-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     try {
