@@ -678,7 +678,10 @@ class LinuxInstallerTests(unittest.TestCase):
         installed = self.installed_with_a_save()
         (self.server / "server-data/Game Saves/changed.sav").write_text("new-changed")
         self.kept_copy_with_saves({"my-save.sav": "my-save", "old-save.sav": "old-save", "changed.sav": "old-changed"})
-        self.assertIn("Kept 2 file(s)", self.run_installer(choice=2))
+        output = self.run_installer(choice=2)
+        self.assertIn("Kept 2 file(s)", output)
+        self.assertIn("that are missing or different in the server folder", output)
+        self.assertIn("Your current saves are not changed.", output)
         self.assertEqual((self.server.parent / "BannerlordCoop Dedicated Server.previous/.bannerlordcoop-install.json").read_text(), installed)
         self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
         self.assertEqual((self.server / "server-data/Game Saves/changed.sav").read_text(), "new-changed")
@@ -705,6 +708,103 @@ class LinuxInstallerTests(unittest.TestCase):
         self.addCleanup((previous / "server-data/Game Saves/locked.sav").chmod, 0o644)
         self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
         self.assertTrue((previous / "server-data/Game Saves/locked.sav").exists())
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def kept_copy_folder(self):
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        (previous / "server-data").mkdir(parents=True)
+        return previous
+
+    def recovered_files(self):
+        folders = list(self.server.glob("server-data/recovered-*"))
+        self.assertLessEqual(len(folders), 1, folders)
+        files = {}
+        for folder in folders:
+            for path in folder.rglob("*"):
+                if path.is_file() or path.is_symlink():
+                    # A recovered save is a real file, never a link back into the cleared copy.
+                    self.assertFalse(path.is_symlink(), path)
+                    files[str(path.relative_to(folder))] = path.read_text()
+        return files
+
+    def test_saves_behind_links_into_the_kept_copy_are_kept(self):
+        self.installed_with_a_save()
+        previous = self.kept_copy_folder()
+        (previous / "real-saves").mkdir()
+        (previous / "real-saves/linked.sav").write_text("linked")
+        (previous / "server-data/Game Saves").symlink_to(previous / "real-saves")
+        (previous / "server-data/notes").mkdir()
+        (previous / "server-data/notes/real.txt").write_text("real")
+        (previous / "server-data/notes/alias.txt").symlink_to(previous / "server-data/notes/real.txt")
+        (previous / "server-data/notes/broken.txt").symlink_to(previous / "missing.txt")
+        self.run_installer(choice=2)
+        # Linked bytes come along as real files once .previous is gone, and a broken link is skipped.
+        self.assertEqual(self.recovered_files(), {
+            "Game Saves/linked.sav": "linked", "notes/real.txt": "real", "notes/alias.txt": "real",
+        })
+
+    # Profiles is a folder the release does not ship, so the server's link to it survives the publish.
+    def test_server_save_behind_a_link_into_the_kept_copy_does_not_count(self):
+        self.installed_with_a_save()
+        previous = self.kept_copy_folder()
+        (previous / "server-data/Profiles").mkdir()
+        (previous / "server-data/Profiles/player.json").write_text("player")
+        (self.server / "server-data/Profiles").symlink_to(previous / "server-data/Profiles")
+        self.run_installer(choice=2)
+        self.assertEqual(self.recovered_files(), {"Profiles/player.json": "player"})
+
+    def test_saves_linked_outside_the_kept_copy(self):
+        self.installed_with_a_save()
+        outside = self.root / "outside-profiles"
+        outside.mkdir()
+        (outside / "shared.json").write_text("shared")
+        other = self.root / "other-profiles"
+        other.mkdir()
+        (other / "only-here.json").write_text("only-here")
+        previous = self.kept_copy_folder()
+        (previous / "server-data/Profiles").symlink_to(outside)
+        (previous / "server-data/Other").symlink_to(other)
+        (self.server / "server-data/Profiles").symlink_to(outside)
+        self.run_installer(choice=2)
+        # Bytes the server holds at a real place outside .previous are not copied; bytes behind a link it lacks are.
+        self.assertEqual(self.recovered_files(), {"Other/only-here.json": "only-here"})
+        self.assertEqual((outside / "shared.json").read_text(), "shared")
+        self.assertEqual((other / "only-here.json").read_text(), "only-here")
+
+    def test_link_back_into_the_server_folder_is_read_once(self):
+        self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"only-previous.sav": "only-previous"})
+        # A top level file is read before any folder, so the recovered folder exists before the walk follows
+        # this link into the server folder, where it would keep walking into the recovered folder as it fills.
+        (previous / "server-data/settings.json").write_text("settings")
+        (previous / "server-data/Archive").symlink_to(self.server / "server-data")
+        self.run_installer(choice=2)
+        recovered = self.recovered_files()
+        self.assertEqual(recovered["Game Saves/only-previous.sav"], "only-previous")
+        self.assertEqual(recovered["settings.json"], "settings")
+        self.assertLess(len(recovered), 10, recovered)
+
+    def test_link_to_a_save_that_cannot_be_read_keeps_the_kept_copy(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_folder()
+        locked = self.root / "locked"
+        locked.mkdir()
+        (locked / "far.sav").write_text("far")
+        (previous / "server-data/far.sav").symlink_to(locked / "far.sav")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
+        self.assertTrue((previous / "server-data/far.sav").is_symlink())
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_server_data_that_leads_into_the_kept_copy_keeps_it(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"my-save.sav": "my-save"})
+        data = self.server / "server-data"
+        shutil.rmtree(data)
+        data.symlink_to(previous / "server-data")
+        self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
+        self.assertEqual((previous / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
 
     def test_unreadable_saves_folder_keeps_the_kept_copy(self):

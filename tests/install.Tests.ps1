@@ -893,6 +893,104 @@ try {
         throw 'A same base update beside a kept copy did not leave the copy alone.'
     }
 
+    # Junctions on either side: a save only counts as kept if the server holds its bytes at a real place outside
+    # .previous. Profiles is a folder the release does not ship.
+    function Get-RecoveredFiles {
+        param([string]$Server)
+        $recoveredRoot = @(Get-ChildItem -LiteralPath (Join-Path $Server 'server-data') -Directory -Filter 'recovered-*' -Force)
+        if ($recoveredRoot.Count -eq 0) { return '' }
+        if ($recoveredRoot.Count -gt 1) { throw "One publish made $($recoveredRoot.Count) recovered folders in $Server." }
+        return @(Get-ChildItem -LiteralPath $recoveredRoot[0].FullName -Recurse -File -Force | ForEach-Object {
+            if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Recovered $($_.FullName) is a link, not a file." }
+            $_.FullName.Substring($recoveredRoot[0].FullName.Length + 1) + '=' + [IO.File]::ReadAllText($_.FullName)
+        } | Sort-Object) -join ','
+    }
+    function New-LinkedServer {
+        param([string]$Name)
+        $linked = Join-Path $installRoot $Name
+        Install-Server $validManifest.server $linked 'unused.exe'
+        New-Item -ItemType Directory -Path "$linked.previous\server-data" -Force | Out-Null
+        return $linked
+    }
+
+    $intoCopy = New-LinkedServer 'into-copy-server'
+    New-Item -ItemType Directory -Path "$intoCopy.previous\real-saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$intoCopy.previous\real-saves\linked.sav", 'linked')
+    New-Item -ItemType Junction -Path "$intoCopy.previous\server-data\Game Saves" -Target "$intoCopy.previous\real-saves" | Out-Null
+    New-Item -ItemType Directory -Path "$intoCopy.previous\gone" -Force | Out-Null
+    New-Item -ItemType Junction -Path "$intoCopy.previous\server-data\Broken" -Target "$intoCopy.previous\gone" | Out-Null
+    Remove-Item -LiteralPath "$intoCopy.previous\gone" -Force
+    Install-Server $newBaseRelease $intoCopy 'unused.exe'
+    if ((Get-RecoveredFiles $intoCopy) -cne 'Game Saves\linked.sav=linked') {
+        throw "Saves behind a junction into .previous were not kept as real files: $(Get-RecoveredFiles $intoCopy)"
+    }
+
+    $serverLink = New-LinkedServer 'server-link-server'
+    New-Item -ItemType Directory -Path "$serverLink.previous\server-data\Profiles" -Force | Out-Null
+    [IO.File]::WriteAllText("$serverLink.previous\server-data\Profiles\player.json", 'player')
+    New-Item -ItemType Junction -Path "$serverLink\server-data\Profiles" -Target "$serverLink.previous\server-data\Profiles" | Out-Null
+    Install-Server $newBaseRelease $serverLink 'unused.exe'
+    if ((Get-RecoveredFiles $serverLink) -cne 'Profiles\player.json=player') {
+        throw "A server save behind a junction into .previous counted as kept: $(Get-RecoveredFiles $serverLink)"
+    }
+
+    $outsideLink = New-LinkedServer 'outside-link-server'
+    $outsideProfiles = Join-Path $installRoot 'outside-profiles'
+    $otherProfiles = Join-Path $installRoot 'other-profiles'
+    New-Item -ItemType Directory -Path $outsideProfiles, $otherProfiles -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $outsideProfiles 'shared.json'), 'shared')
+    [IO.File]::WriteAllText((Join-Path $otherProfiles 'only-here.json'), 'only here')
+    New-Item -ItemType Junction -Path "$outsideLink.previous\server-data\Profiles" -Target $outsideProfiles | Out-Null
+    New-Item -ItemType Junction -Path "$outsideLink.previous\server-data\Other" -Target $otherProfiles | Out-Null
+    New-Item -ItemType Junction -Path "$outsideLink\server-data\Profiles" -Target $outsideProfiles | Out-Null
+    Install-Server $newBaseRelease $outsideLink 'unused.exe'
+    # Bytes the server holds at a real place outside .previous are not copied; bytes behind a junction it lacks are, and
+    # clearing .previous leaves the folders its junctions point to alone.
+    if ((Get-RecoveredFiles $outsideLink) -cne 'Other\only-here.json=only here' -or
+        [IO.File]::ReadAllText((Join-Path $outsideProfiles 'shared.json')) -cne 'shared' -or
+        [IO.File]::ReadAllText((Join-Path $otherProfiles 'only-here.json')) -cne 'only here') {
+        throw "Saves behind junctions outside .previous were not handled: $(Get-RecoveredFiles $outsideLink)"
+    }
+
+    # A junction back into the server folder is read once, before anything is copied into it, and a broken junction to
+    # a drive that isn't mounted has no bytes behind it.
+    $loopServer = New-LinkedServer 'loop-server'
+    New-Item -ItemType Directory -Path "$loopServer.previous\server-data\Game Saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$loopServer.previous\server-data\Game Saves\only-previous.sav", 'only previous')
+    New-Item -ItemType Junction -Path "$loopServer.previous\server-data\Archive" -Target (Join-Path $loopServer 'server-data') | Out-Null
+    $usedDrives = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
+    $freeDrive = @(68..90 | ForEach-Object { ([char]$_).ToString() } | Where-Object { $usedDrives -notcontains $_ }) | Select-Object -Last 1
+    $offlineTarget = Join-Path $installRoot 'offline-drive'
+    New-Item -ItemType Directory -Path "$offlineTarget\saves" -Force | Out-Null
+    & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" $offlineTarget
+    try {
+        New-Item -ItemType Junction -Path "$loopServer.previous\server-data\Offline" -Target "$($freeDrive):\saves" | Out-Null
+    } finally {
+        & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" '/d'
+    }
+    if (-not (Get-Item -LiteralPath "$loopServer.previous\server-data\Offline" -Force).Target) { throw 'The test could not create a junction to a missing drive.' }
+    Install-Server $newBaseRelease $loopServer 'unused.exe'
+    $loopFiles = Get-RecoveredFiles $loopServer
+    if ($loopFiles -notlike '*Game Saves\only-previous.sav=only previous*' -or @($loopFiles -split ',').Count -gt 10) {
+        throw "A junction back into the server folder or to a missing drive was not handled: $loopFiles"
+    }
+
+    $dataLink = New-LinkedServer 'data-link-server'
+    $dataLinkState = Get-Content -LiteralPath (Join-Path $dataLink '.bannerlordcoop-install.json') -Raw
+    New-Item -ItemType Directory -Path "$dataLink.previous\server-data\Game Saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$dataLink.previous\server-data\Game Saves\my-save.sav", 'my save')
+    Remove-Item -LiteralPath (Join-Path $dataLink 'server-data') -Recurse -Force
+    New-Item -ItemType Junction -Path (Join-Path $dataLink 'server-data') -Target "$dataLink.previous\server-data" | Out-Null
+    $dataLinkMessage = $null
+    try { Install-Server $newBaseRelease $dataLink 'unused.exe' } catch { $dataLinkMessage = $_.Exception.Message }
+    if ($dataLinkMessage -notlike "Could not keep the saves in $dataLink.previous, so it stays.*leads into*" -or
+        [IO.File]::ReadAllText("$dataLink.previous\server-data\Game Saves\my-save.sav") -cne 'my save' -or
+        (Get-Content -LiteralPath (Join-Path $dataLink '.bannerlordcoop-install.json') -Raw) -cne $dataLinkState) {
+        throw "A server-data junction into .previous did not keep .previous: $dataLinkMessage"
+    }
+    # The junction itself goes; Remove-Item would otherwise clean up through it in the finally block below.
+    [IO.Directory]::Delete((Join-Path $dataLink 'server-data'))
+
     # A new base keeps the client modules players added.
     $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
     $customServer = Join-Path $installRoot 'custom-server'

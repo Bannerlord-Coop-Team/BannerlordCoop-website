@@ -53,7 +53,7 @@ is_positive() { is_num "$1" && [ "$1" -gt 0 ]; }
 in_range() { is_positive "$1" && [ "$1" -le "$2" ]; }
 
 hsize() {
-    [ -n "${1:-}" ] && [ "$1" -gt 0 ] 2>/dev/null || { printf 'unknown size'; return; }
+    is_positive "${1:-}" || { printf 'unknown size'; return; }
     awk -v b="$1" 'BEGIN{
         if (b>=1073741824) printf "%.2f GiB", b/1073741824;
         else printf "%.1f MiB", b/1048576
@@ -546,46 +546,71 @@ carry_shared_entries() {
     done
 }
 
-# Copies every server-data file of recovery copy $1 that the server folder lacks
-# byte for byte into <server>/server-data/recovered-<time>/, so clearing the copy
-# can never lose a save. On any failure the copy stays and the install stops.
+# Copies the real bytes of each file in recovery copy $1's server-data, links followed, into
+# <server>/server-data/recovered-<time>/ unless the server folder holds the same bytes there at
+# a real place outside $1, so clearing the copy never loses a save. Any failure keeps the copy.
 recover_server_data() {
     local copy=$1
     [ -d "$copy/server-data" ] || return 0
-    if ! python3 - "$copy/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" <<'PY'
-import filecmp, os, shutil, sys
-source, active, stamp = sys.argv[1:4]
+    if ! python3 - "$copy" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" <<'PY'
+import errno, filecmp, os, shutil, sys
+copy, active, stamp = sys.argv[1:4]
+source = os.path.join(copy, "server-data")
+removed = os.path.realpath(copy)
+def inside_removed(path):
+    real = os.path.realpath(path)
+    return real == removed or real.startswith(removed + os.sep)
+# The recovered folder must not itself sit in the tree that is about to go.
+if inside_removed(active):
+    sys.exit("%s leads into %s" % (active, copy))
 recovered = os.path.join(active, "recovered-" + stamp)
 suffix = 1
 while os.path.lexists(recovered):
     recovered = os.path.join(active, "recovered-%s-%d" % (stamp, suffix))
     suffix += 1
-carried = 0
 def unreadable(error):
     # A folder that can't be listed must stop the install, not be skipped.
     raise error
-for folder, dirs, files in os.walk(source, onerror=unreadable):
-    # Symlinked folders are entries of their own; os.walk does not follow them.
-    entries = files + [name for name in dirs if os.path.islink(os.path.join(folder, name))]
-    for name in sorted(entries):
-        path = os.path.join(folder, name)
+carried = 0
+seen = set()
+try:
+    # Every file is listed before any is copied: a link back into the server folder would otherwise walk
+    # into the recovered folder as it fills.
+    listed = []
+    for folder, dirs, files in os.walk(source, onerror=unreadable, followlinks=True):
+        real = os.path.realpath(folder)
+        if real in seen:
+            # A link back to a folder already read; its files are counted once.
+            dirs[:] = []
+            continue
+        seen.add(real)
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            try:
+                os.stat(path)
+            except OSError as error:
+                # A broken link or a link loop has no bytes behind it; any other failure must stop the install.
+                if error.errno in (errno.ENOENT, errno.ELOOP):
+                    continue
+                raise
+            listed.append(path)
+    for path in listed:
         relative = os.path.relpath(path, source)
         target = os.path.join(active, relative)
-        if os.path.islink(path):
-            same = os.path.islink(target) and os.readlink(target) == os.readlink(path)
-        else:
-            same = os.path.isfile(target) and not os.path.islink(target) and filecmp.cmp(path, target, shallow=False)
-        if same:
+        if os.path.isfile(target) and not inside_removed(target) and filecmp.cmp(path, target, shallow=False):
             continue
         destination = os.path.join(recovered, relative)
         os.makedirs(os.path.dirname(destination), exist_ok=True)
-        if os.path.islink(path):
-            os.symlink(os.readlink(path), destination)
-        else:
-            shutil.copy2(path, destination)
+        # copy2 follows links, so the real bytes land here, never a link into the copy.
+        shutil.copy2(path, destination)
         carried += 1
+except BaseException:
+    if os.path.lexists(recovered):
+        print("%s may already hold some of the files." % recovered, file=sys.stderr)
+    raise
 if carried:
-    print("Kept %d file(s) from %s that the server folder did not have, in %s" % (carried, source, recovered))
+    print("Kept %d file(s) from %s that are missing or different in the server folder, in %s. "
+          "Your current saves are not changed." % (carried, source, recovered))
 PY
     then
         die "Could not keep the saves in $copy, so it stays." \
@@ -600,7 +625,8 @@ publish_server_stage() {
     # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
     assert_no_stranded_install
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
-    if [ -d "$SERVER_DIR" ] && exists "$SERVER_DIR.previous"; then
+    # The check above already stopped if the server folder is missing beside a .previous.
+    if exists "$SERVER_DIR.previous"; then
         recover_server_data "$SERVER_DIR.previous"
     fi
     if [ -d "$SERVER_DIR/server-data" ]; then
@@ -896,7 +922,7 @@ need_space() {
 get() {
     local url=$1 dest=$2 expected=$3 hash=$4 label=$5
     is_hex64 "$hash" || die "Refusing to download $label: no valid sha256 to check it against."
-    is_num "$expected" && [ "$expected" -gt 0 ] || die "Refusing to download $label: no valid size."
+    is_positive "$expected" || die "Refusing to download $label: no valid size."
     if [ "$PROGRESS" = 1 ]; then
         curl -fsS --proto '=https' --tlsv1.2 --max-time 14400 \
             --max-filesize "$expected" "${AUTH[@]}" -o "$dest" "$url" &
