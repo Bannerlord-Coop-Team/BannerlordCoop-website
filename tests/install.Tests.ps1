@@ -545,7 +545,7 @@ try {
     $heldMessage = $null
     try { Install-Server $renamedRelease $server 'unused.exe' } catch { $heldMessage = $_.Exception.Message } finally { $held.Dispose() }
     $kept = Get-KeptRollback $heldMessage
-    if ($heldMessage -notlike '*could not be fully rolled back (*resources*Could not remove the old resources because a program is using a file in it.*' -or
+    if ($heldMessage -notlike '*could not be fully rolled back (*resources*Could not remove the old resources. Close any program using it and run the installer again.*being used by another process*' -or
         (Test-Path -LiteralPath (Join-Path $server 'resources\resources')) -or
         (Test-Path -LiteralPath (Join-Path $server 'resources\app\app')) -or
         (Get-ServerInstallState $server).updateSha256 -ne ('6' * 64) -or
@@ -591,10 +591,13 @@ try {
     $legacyStage = Join-Path $installRoot 'legacy-stage'
     New-Item -ItemType Directory -Path $legacy, $legacyStage -Force | Out-Null
     function Reset-LegacyExes {
-        param($InstalledManager, $StagedManager)
+        param($InstalledManager, $StagedManager, [switch]$NoStagedLauncher)
         foreach ($name in @('ServerTUI.exe', 'BannerlordCoopServer.exe', 'BannerlordCoopServerManager.exe')) {
             Set-Content -LiteralPath (Join-Path $legacy $name) -Value $name
         }
+        $stagedLauncher = Join-Path $legacyStage 'ServerTUI.exe'
+        Remove-Item -LiteralPath $stagedLauncher -Force -ErrorAction SilentlyContinue
+        if (-not $NoStagedLauncher) { Set-Content -LiteralPath $stagedLauncher -Value 'ServerTUI.exe' }
         foreach ($copy in @(@($legacy, $InstalledManager), @($legacyStage, $StagedManager))) {
             $path = Join-Path $copy[0] 'ServerGUI.exe'
             Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
@@ -611,10 +614,16 @@ try {
     if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
         throw 'An update without Server GUI removed an old exe the old manager still needs.'
     }
-    Reset-LegacyExes 'gui' 'gui-whole'
+    # Same size, other bytes: robocopy skips such a file when its time matches too.
+    Reset-LegacyExes 'gui1' 'gui2'
     Remove-RenamedServerExes $legacy $legacyStage
     if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
         throw 'A ServerGUI.exe that does not match the release replaced the old manager.'
+    }
+    Reset-LegacyExes 'gui' 'gui' -NoStagedLauncher
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes) -cne 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe') {
+        throw 'A release without ServerTUI.exe retired the exes it ships.'
     }
     Reset-LegacyExes 'gui' 'gui'
     $heldManager = [IO.File]::Open((Join-Path $legacy 'BannerlordCoopServerManager.exe'), 'Open', 'Read', 'Read')
@@ -653,6 +662,77 @@ try {
         throw 'A server release without Server TUI passed the stage check.'
     }
 
+    # A release from before the rename replaces the newer build's exes, and the server starting during the download
+    # stops it before anything changes.
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    $script:FixtureRevision = 'third'
+    $olderRelease = $renamedRelease.PSObject.Copy()
+    $olderRelease.incremental = $renamedRelease.incremental.PSObject.Copy()
+    $olderRelease.incremental.update = $renamedRelease.incremental.update.PSObject.Copy()
+    $olderRelease.incremental.update.sha256 = '3' * 64
+    $olderRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('3' * 64) + '/server-update.7z'
+    $probeFolder = Join-Path $server 'probe'
+    New-Item -ItemType Directory -Path $probeFolder -Force | Out-Null
+    $probeExe = Join-Path $probeFolder 'probe.exe'
+    Microsoft.PowerShell.Management\Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $probeExe
+    $script:Probe = $null
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        if ($Label -eq 'dedicated server update' -and $null -eq $script:Probe) {
+            $script:Probe = Start-Process -FilePath $probeExe -ArgumentList '-n', '60', '127.0.0.1' -WindowStyle Hidden -PassThru
+        }
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    $startedMessage = $null
+    try {
+        try { Install-Server $olderRelease $server 'unused.exe' } catch { $startedMessage = $_.Exception.Message }
+    } finally {
+        if ($script:Probe) { Stop-Process -Id $script:Probe.Id -Force -ErrorAction SilentlyContinue; $script:Probe.WaitForExit() }
+    }
+    if ($startedMessage -cne 'The dedicated server or its manager is running. Close Server TUI and Server GUI before installing an update.' -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64) -or
+        -not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe'))) {
+        throw "A server that started during the download did not stop the update before it changed anything: $startedMessage"
+    }
+    Remove-Item -LiteralPath $probeFolder -Recurse -Force
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    Install-Server $olderRelease $server 'unused.exe'
+    if ((Get-ServerInstallState $server).updateSha256 -ne ('3' * 64) -or
+        (Get-ServerLauncherName $server) -cne 'BannerlordCoopServer.exe' -or
+        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -cne 'BannerlordCoopServer.exe third' -or
+        (Test-Path -LiteralPath (Join-Path $server 'ServerGUI.exe'))) {
+        throw 'A release from before the rename kept the newer ServerTUI.exe or ServerGUI.exe, or lost its own launcher.'
+    }
+
+    # An install that did not finish left the server, saves included, only in the rollback copy.
+    $stranded = Join-Path $installRoot 'stranded-server'
+    New-Item -ItemType Directory -Path "$stranded.previous\server-data\Game Saves" -Force | Out-Null
+    Set-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Value 'my save'
+    $strandedMessage = $null
+    try { Install-Server $validManifest.server $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
+    if ($strandedMessage -notlike "The server folder $stranded is missing, but an earlier install left your previous server at $stranded.previous.*" -or
+        (Test-Path -LiteralPath $stranded) -or
+        (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
+        throw "An install over a missing server folder did not stop to keep the rollback copy: $strandedMessage"
+    }
+
+    # A new base keeps the client modules players added.
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $customServer = Join-Path $installRoot 'custom-server'
+    New-Item -ItemType Directory -Path (Join-Path $customServer 'ClientModules\MyCustomMod') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml') -Value 'my mod'
+    Set-Content -LiteralPath (Join-Path $customServer 'BannerlordCoopServer.exe') -Value 'old launcher'
+    Install-Server $validManifest.server $customServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $customServer 'ServerTUI.exe')) -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml')) -or
+        (Get-Content -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml') -Raw).Trim() -cne 'my mod' -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'ClientModules\CoodszImageExporter\SubModule.xml'))) {
+        throw 'An install with a new base lost the client modules players added.'
+    }
+
     $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
     $fullRelease = $validManifest.server.PSObject.Copy()
     $fullRelease.incremental = $null
@@ -668,6 +748,12 @@ try {
     if ((Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServer.exe')) -or
         (Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServerManager.exe'))) {
         throw 'A full server archive copied over an old install left the exes it renamed.'
+    }
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if ((Get-ServerLauncherName $fullServer) -cne 'BannerlordCoopServer.exe' -or
+        (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe'))) {
+        throw 'A full archive from before the rename left the newer ServerTUI.exe or ServerGUI.exe in charge.'
     }
 } finally {
     $script:FixtureLaunchers = @('BannerlordCoopServer.exe')

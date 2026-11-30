@@ -1340,15 +1340,18 @@ function Remove-RenamedServerExes {
     )
 
     # The order Server TUI's LegacyExes uses: an old manager only starts the old launcher, so both stay until a whole
-    # ServerGUI.exe replaces the manager, and the old launcher stays while the old manager can't go.
-    if (-not (Test-Path -LiteralPath (Join-Path $ServerPath 'ServerTUI.exe') -PathType Leaf)) { return }
+    # ServerGUI.exe replaces the manager, and the old launcher stays while the old manager can't go. Only a release that
+    # ships ServerTUI.exe retires them.
+    if (-not (Test-Path -LiteralPath (Join-Path $Stage 'ServerTUI.exe') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $ServerPath 'ServerTUI.exe') -PathType Leaf)) { return }
     $oldManager = Join-Path $ServerPath 'BannerlordCoopServerManager.exe'
     if (Test-Path -LiteralPath $oldManager -PathType Leaf) {
         $manager = Join-Path $ServerPath 'ServerGUI.exe'
         $stagedManager = Join-Path $Stage 'ServerGUI.exe'
+        # The bytes, since robocopy skips a different file with the same size and time.
         if (-not (Test-Path -LiteralPath $manager -PathType Leaf) -or
             -not (Test-Path -LiteralPath $stagedManager -PathType Leaf) -or
-            (Get-Item -LiteralPath $manager).Length -ne (Get-Item -LiteralPath $stagedManager).Length) {
+            (Get-FileHash -LiteralPath $manager -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $stagedManager -Algorithm SHA256).Hash) {
             return
         }
         try { Remove-Item -LiteralPath $oldManager -Force -ErrorAction Stop } catch {
@@ -1367,11 +1370,59 @@ function Remove-RenamedServerExes {
 function Remove-ServerItem {
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    # A held file can stop a recursive remove part way, and a copy would then land inside what is left.
-    if (Test-Path -LiteralPath $Path) {
-        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+    # Returns why the path is still there, or $null once it is gone. A held file can stop a recursive remove part way,
+    # and a copy would then land inside what is left.
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    $removeErrors = $null
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable removeErrors
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    if ($removeErrors) { return [string]$removeErrors[0].Exception.Message }
+    return "$Path is still there after it was removed."
+}
+
+function Remove-StaleRenamedServerExes {
+    param(
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$Stage
+    )
+
+    # A release from before the rename leaves the newer build's exes stale, and ServerTUI.exe would win over the
+    # launcher it ships.
+    if ((Get-ServerLauncherName $Stage) -cne 'BannerlordCoopServer.exe') { return }
+    foreach ($name in @('ServerTUI.exe', 'ServerGUI.exe')) {
+        if (Test-Path -LiteralPath (Join-Path $Stage $name)) { continue }
+        $removeError = Remove-ServerItem (Join-Path $ServerPath $name)
+        if ($removeError) { throw "Could not remove the newer $name this older release replaces. $removeError" }
     }
-    return -not (Test-Path -LiteralPath $Path)
+}
+
+function Assert-NoStrandedServerInstall {
+    param([Parameter(Mandatory = $true)][string]$ServerPath)
+
+    # An install that did not finish can leave the old server, with its saves, only in the rollback copy.
+    $previous = "$ServerPath.previous"
+    if (-not (Test-Path -LiteralPath $ServerPath) -and (Test-Path -LiteralPath $previous)) {
+        throw "The server folder $ServerPath is missing, but an earlier install left your previous server at $previous. Rename it back to $ServerPath, then run the installer again."
+    }
+}
+
+function Copy-SharedServerEntries {
+    param(
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$Stage
+    )
+
+    # Players keep their own entries beside the shipped ones in these folders, so a fresh stage takes them along.
+    foreach ($shared in @('ClientModules')) {
+        $installed = Join-Path $ServerPath $shared
+        if (-not (Test-Path -LiteralPath $installed -PathType Container)) { continue }
+        foreach ($entry in @(Get-ChildItem -LiteralPath $installed -Force)) {
+            $staged = Join-Path (Join-Path $Stage $shared) $entry.Name
+            if (Test-Path -LiteralPath $staged) { continue }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $staged) -Force | Out-Null
+            Copy-Item -LiteralPath $entry.FullName -Destination $staged -Recurse -Force
+        }
+    }
 }
 
 function Select-ServerPath {
@@ -2130,7 +2181,7 @@ function Assert-ServerStopped {
         try { $_.Path -and (Get-NormalizedPath $_.Path).StartsWith($normalized, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
     })
     if ($running.Count -gt 0) {
-        throw 'The dedicated server is running. Stop it before installing an update.'
+        throw 'The dedicated server or its manager is running. Close Server TUI and Server GUI before installing an update.'
     }
 }
 
@@ -2220,9 +2271,18 @@ function Install-ServerIncremental {
             $owned = @($requiredOwned) + @($optionalOwned | Where-Object {
                 Test-Path -LiteralPath (Join-Path $updateStage $_)
             }) + $rootOwned
+            # A release from before the rename leaves the newer build's exes stale, and ServerTUI.exe would win over
+            # the launcher it ships, so they go with it.
+            if ($launcher -cne 'ServerTUI.exe') {
+                $owned += @('ServerTUI.exe', 'ServerGUI.exe' | Where-Object {
+                    -not (Test-Path -LiteralPath (Join-Path $updateStage $_)) -and (Test-Path -LiteralPath (Join-Path $ServerPath $_))
+                })
+            }
             $backup = Join-Path $work 'rollback'
             New-Item -ItemType Directory -Path $backup -Force | Out-Null
             $applied = @()
+            # The server or its manager may have started during the download.
+            Assert-ServerStopped $ServerPath
             try {
                 foreach ($relative in $owned) {
                     $target = Join-Path $ServerPath $relative
@@ -2236,11 +2296,14 @@ function Install-ServerIncremental {
                         Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
                     }
                     $applied += $relative
-                    if (-not (Remove-ServerItem $target)) {
-                        throw "Could not remove the old $relative because a program is using a file in it. Close it and run the installer again."
+                    $removeError = Remove-ServerItem $target
+                    if ($removeError) {
+                        throw "Could not remove the old $relative. Close any program using it and run the installer again. $removeError"
                     }
+                    $source = Join-Path $updateStage $relative
+                    if (-not (Test-Path -LiteralPath $source)) { continue }
                     New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-                    Copy-Item -LiteralPath (Join-Path $updateStage $relative) -Destination $target -Recurse -Force
+                    Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
                 }
                 Assert-ServerStage $ServerPath
                 Write-ServerInstallState $ServerPath $Release ([string]$installed.baseSha256)
@@ -2251,7 +2314,8 @@ function Install-ServerIncremental {
                     $target = Join-Path $ServerPath $relative
                     $backupTarget = Join-Path $backup $relative
                     try {
-                        if (-not (Remove-ServerItem $target)) { throw "$relative is still in use." }
+                        $removeError = Remove-ServerItem $target
+                        if ($removeError) { throw $removeError }
                         if (Test-Path -LiteralPath $backupTarget) {
                             New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
                             Copy-Item -LiteralPath $backupTarget -Destination $target -Recurse -Force
@@ -2282,11 +2346,15 @@ function Install-ServerIncremental {
         if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
             Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
         }
+        Copy-SharedServerEntries $ServerPath $stage
         Write-ServerInstallState $stage $Release
         $previous = "$ServerPath.previous"
+        Assert-NoStrandedServerInstall $ServerPath
+        Assert-ServerStopped $ServerPath
         # Move-Item would put the install inside a leftover rollback folder.
-        if (-not (Remove-ServerItem $previous)) {
-            throw "Could not clear the old rollback copy at $previous. Close anything using it and run the installer again."
+        $removeError = Remove-ServerItem $previous
+        if ($removeError) {
+            throw "Could not clear the old rollback copy at $previous. Close anything using it and run the installer again. $removeError"
         }
         if (Test-Path -LiteralPath $ServerPath) { Move-Item -LiteralPath $ServerPath -Destination $previous }
         try { Move-Item -LiteralPath $stage -Destination $ServerPath } catch {
@@ -2317,6 +2385,7 @@ function Install-Server {
         [Parameter(Mandatory = $true)][string]$SevenZip
     )
 
+    Assert-NoStrandedServerInstall $ServerPath
     if ($null -ne $Release.incremental) {
         Install-ServerIncremental $Release $ServerPath $SevenZip
         return
@@ -2340,6 +2409,7 @@ function Install-Server {
             -not (Test-Path -LiteralPath (Join-Path $stage 'engine') -PathType Container)) {
             throw 'The server archive does not contain a valid dedicated server.'
         }
+        if (Test-Path -LiteralPath $ServerPath) { Assert-ServerStopped $ServerPath }
         New-Item -ItemType Directory -Path $ServerPath -Force | Out-Null
         $existingData = Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container
         if ($existingData) {
@@ -2348,7 +2418,8 @@ function Install-Server {
         } else {
             Invoke-Robocopy -Arguments @($stage, $ServerPath, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
         }
-        # The copy lands over an older install, so drop its exes the release renamed.
+        # The copy lands over an older install, so drop the exes that are not this release's.
+        Remove-StaleRenamedServerExes $ServerPath $stage
         Remove-RenamedServerExes $ServerPath $stage
         Unblock-Installation $ServerPath
         Write-Host "Dedicated server installed: $ServerPath" -ForegroundColor Green

@@ -1,8 +1,7 @@
 """Run the real interactive installer with local HTTP fixtures and real 7-Zip.
 
-No gateway credentials, network requests, Wine, or game installation are used.
-Only curl, the browser, poll delays and cp/rm failure injection are replaced on
-PATH, and the running server check reads a fixture /proc.
+No credentials, network, Wine or game install are used. PATH stubs replace curl,
+the browser and poll delays and inject cp, rm and mv faults; a fixture /proc adds processes.
 """
 
 import hashlib
@@ -77,6 +76,12 @@ else:
         body = (root / config["artifacts"][url]).read_bytes()
     else:
         status, body = 404, {"error": "unexpected_fixture_url"}
+    starts_on = os.environ.get("COOP_SERVER_STARTS_ON")
+    if starts_on and url.endswith(starts_on):
+        # The server starts while the installer downloads.
+        started = pathlib.Path(os.environ["BANNERLORDCOOP_INSTALLER_PROC_ROOT"]) / "555"
+        started.mkdir(exist_ok=True)
+        (started / "cmdline").write_bytes(b"Z:\\srv\\coop\\ServerTUI.exe\0")
 if not isinstance(body, bytes):
     body = json.dumps(body).encode()
 if "-o" in args:
@@ -90,8 +95,19 @@ if status >= 400 and any(arg.startswith("-") and "f" in arg and not arg.startswi
 '''
 
 COPY = r'''#!/usr/bin/env python3
-import os, pathlib, sys
+import os, pathlib, signal, subprocess, sys
 source = sys.argv[-2]
+if "/update-stage/" in source and source.endswith(os.environ.get("COOP_INTERRUPT_COPY", "NO_MATCH")):
+    # Ctrl+C reaches the installer and this copy together.
+    os.kill(os.getppid(), signal.SIGINT)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.kill(os.getpid(), signal.SIGINT)
+if "/update-stage/" in source and source.endswith(os.environ.get("COOP_CORRUPT_COPY", "NO_MATCH")):
+    # A copy with the same size but other bytes, like a file robocopy skipped.
+    result = subprocess.run(["/bin/cp", *sys.argv[1:]])
+    target = pathlib.Path(sys.argv[-1])
+    target.write_bytes(bytes(byte ^ 1 for byte in target.read_bytes()))
+    sys.exit(result.returncode)
 if "/update-stage/" in source and source.endswith(os.environ.get("COOP_FAIL_COPY", "NO_MATCH")):
     # Fail after touching the current target, not only before the copy starts.
     target = pathlib.Path(sys.argv[-1])
@@ -109,6 +125,17 @@ import os, sys
 if any(arg.endswith(os.environ.get("COOP_FAIL_RM", "NO_MATCH")) for arg in sys.argv[1:]):
     sys.exit(1)
 os.execv("/bin/rm", ["rm", *sys.argv[1:]])
+'''
+
+MV = r'''#!/usr/bin/env python3
+import os, pathlib, sys
+source, target = sys.argv[-2], sys.argv[-1]
+if source.endswith(os.environ.get("COOP_FAIL_MV", "NO_MATCH")):
+    # A move across file systems that stops part way leaves part of the target.
+    pathlib.Path(target).mkdir(parents=True, exist_ok=True)
+    (pathlib.Path(target) / "partial").write_text("partial")
+    sys.exit(1)
+os.execv("/bin/mv", ["mv", *sys.argv[1:]])
 '''
 
 
@@ -130,6 +157,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.write_executable("sleep", "#!/bin/sh\nexit 0\n")
         self.write_executable("cp", COPY)
         self.write_executable("rm", RM)
+        self.write_executable("mv", MV)
         # The running server check reads command lines from here instead of /proc.
         self.proc = self.root / "proc"
         self.proc.mkdir()
@@ -504,6 +532,118 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn("neither ServerTUI.exe nor BannerlordCoopServer.exe", self.run_installer(choice=2, success=False))
         self.assert_original_files(original)
 
+    def test_interrupted_update_keeps_the_rollback_copy(self):
+        self.old_install_with_manager()
+        self.env["COOP_INTERRUPT_COPY"] = "ffmpeg.dll"
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("stopped part way", output)
+        kept = self.kept_rollback()
+        self.assertIn(str(kept), output)
+        self.assertEqual((kept / SERVER_DLL).read_text(), "server-dllfirst")
+        self.assertEqual((kept / "resources/app/main.js").read_text(), "old-app")
+
+    def test_release_from_before_the_rename_replaces_the_newer_exes(self):
+        self.configure_server(launchers=RENAMED)
+        self.run_installer(choice=2)
+        self.configure_server(revision="second")
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serversecond")
+        self.assertFalse((self.server / "ServerTUI.exe").exists())
+        self.assertFalse((self.server / "ServerGUI.exe").exists())
+
+    def test_changed_server_gui_bytes_keep_the_old_exes(self):
+        self.old_install_with_manager()
+        self.env["COOP_CORRUPT_COPY"] = "ServerGUI.exe"
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "BannerlordCoopServerManager.exe").read_text(), "old-manager")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
+
+    def test_rollback_restores_a_module_symlink(self):
+        self.old_install_with_manager()
+        link = self.server / "ClientModules/CoodszImageExporter"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to("/srv/dev/CoodszImageExporter")
+        self.env["COOP_FAIL_COPY"] = "ffmpeg.dll"
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("rolled back", output)
+        self.assertNotIn("could not be fully", output)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), "/srv/dev/CoodszImageExporter")
+
+    def new_base_release(self, revision):
+        release = self.configure_server(revision=revision, launchers=RENAMED)
+        release["incremental"]["baseFingerprint"] = "c" * 64
+        return release
+
+    def test_new_base_keeps_custom_client_modules(self):
+        self.configure_server(launchers=RENAMED)
+        self.run_installer(choice=2)
+        (self.server / CUSTOM_MODULE).parent.mkdir(parents=True)
+        (self.server / CUSTOM_MODULE).write_text("my-mod")
+        self.new_base_release("second")
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
+        self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
+        self.assertEqual((self.server / "ClientModules/CoodszImageExporter/SubModule.xml").read_text(), "exportersecond")
+
+    def test_missing_server_with_a_kept_copy_stops_before_changes(self):
+        for copy in ["BannerlordCoop Dedicated Server.previous", "BannerlordCoop Dedicated Server.replacing.123"]:
+            with self.subTest(copy=copy):
+                kept = self.server.parent / copy
+                (kept / "server-data/Game Saves").mkdir(parents=True)
+                (kept / "server-data/Game Saves/my-save.sav").write_text("my-save")
+                self.assertIn("left your previous server at " + str(kept), self.run_installer(choice=2, success=False))
+                self.assertEqual((kept / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+                self.assertFalse(self.server.exists())
+                shutil.rmtree(kept)
+
+    def test_failed_publish_keeps_the_old_install_outside_the_new_one(self):
+        self.configure_server(launchers=RENAMED)
+        self.run_installer(choice=2)
+        (self.server / "server-data/Game Saves/my-save.sav").write_text("my-save")
+        self.new_base_release("second")
+        self.env["COOP_FAIL_MV"] = "/complete-stage"
+        output = self.run_installer(choice=2, success=False)
+        kept = list(self.server.parent.glob("BannerlordCoop Dedicated Server.replacing.*"))
+        self.assertEqual(len(kept), 1, output)
+        self.assertIn("It is kept at " + str(kept[0]), output)
+        self.assertEqual((kept[0] / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+        self.assertEqual(list(self.server.glob("*.replacing.*")), [])
+
+    def test_rollback_copy_that_cannot_be_cleared_stops_before_the_install_moves(self):
+        self.configure_server(launchers=RENAMED)
+        self.run_installer(choice=2)
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        previous.mkdir()
+        installed = (self.server / ".bannerlordcoop-install.json").read_text()
+        self.new_base_release("second")
+        self.env["COOP_FAIL_RM"] = "/BannerlordCoop Dedicated Server.previous"
+        self.assertIn("Could not clear the old rollback copy", self.run_installer(choice=2, success=False))
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual(list(self.server.parent.glob("*.replacing.*")), [])
+
+    def test_server_started_during_the_download_stops_the_update(self):
+        original = self.prepare_update()
+        self.env["COOP_SERVER_STARTS_ON"] = "/server-update.7z"
+        self.assertIn("dedicated server or its manager is running", self.run_installer(choice=2, success=False))
+        self.assert_original_files(original)
+
+    def test_process_check_fails_closed_and_keeps_reading_proc(self):
+        self.env["BANNERLORDCOOP_INSTALLER_PROC_ROOT"] = str(self.root / "missing")
+        self.assertIn("Could not check whether the dedicated server is running", self.run_installer(choice=2, success=False))
+        self.env["BANNERLORDCOOP_INSTALLER_PROC_ROOT"] = str(self.proc)
+        # A real process: the fixture folder adds to /proc and never hides it.
+        server = subprocess.Popen(["bash", "-c", "exec -a /srv/coop/ServerTUI.exe /bin/sleep 30"])
+        self.addCleanup(server.wait)
+        self.addCleanup(server.kill)
+        self.assertIn("dedicated server or its manager is running", self.run_installer(choice=2, success=False))
+        server.kill()
+        server.wait()
+        # A FIFO where a command line would be must not block the scan.
+        (self.proc / "77").mkdir()
+        os.mkfifo(self.proc / "77/cmdline")
+        self.run_installer(choice=2)
+
     def set_process(self, *arguments):
         shutil.rmtree(self.proc)
         (self.proc / "4242").mkdir(parents=True)
@@ -517,6 +657,8 @@ class LinuxInstallerTests(unittest.TestCase):
             ["wine", "start", "/unix", "/srv/coop/BannerlordCoopServerManager.exe"],
             ["python3", "/steam/compat/Proton/proton", "waitforexitandrun", "/srv/coop/servertui.exe"],
             ["/srv/coop/ServerGUI.exe", "--type=renderer"],
+            ["wine", "start", "/wait", "/unix", "/srv/coop/ServerGUI.exe"],
+            ["wine", "start", "/d", "/srv/coop", "ServerTUI.exe"],
         ]:
             with self.subTest(arguments=arguments):
                 self.set_process(*arguments)
@@ -530,6 +672,7 @@ class LinuxInstallerTests(unittest.TestCase):
             ["/srv/ServerTUI.exe.bak"],
             ["nano", "/srv/coop/ServerTUI.exe"],
             ["/usr/bin/wine64", "/srv/MyBannerlordCoopServer.exe", "/srv/ServerTUI.exe"],
+            ["wine64", "--log=/srv/coop/ServerGUI.exe", "/srv/Other.exe"],
         ]:
             with self.subTest(arguments=arguments):
                 self.set_process(*arguments)
