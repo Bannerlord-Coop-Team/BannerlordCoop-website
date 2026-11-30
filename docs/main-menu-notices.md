@@ -16,7 +16,7 @@ The co-op mod shows a small notices panel on the game's main menu. It cycles thr
       "order": 1,
       "imageUrl": "/notices/vote-war-sails-competition.png",
       "caption": "Vote for Co-op in the War Sails competition",
-      "linkUrl": "https://competition.taleworlds.com/vote#community-vote"
+      "linkUrl": "https://competition.taleworlds.com/auth/steam?vote=28"
     }
   ]
 }
@@ -29,7 +29,9 @@ The mod drops any notice that breaks these rules, and hides the panel if none ar
 - `order` is an integer. Notices show in ascending order.
 - `caption` is a single line of 1 to 80 characters. Keep it under about 45 so it fits on one line in the game.
 - `imageUrl` is a root-relative path under `/notices/` ending in `.png`. The file is a real 8-bit RGB or RGBA PNG (not palette), exactly 960x540 and at most 1 MiB. The game shows it at about 480x270, so keep text on the card large.
-- `linkUrl` is an absolute `https` URL on `bannerlordcoop.com` (or `www.`), the ModDB mod page `https://www.moddb.com/mods/bannerlord-coop` (or a page under it), or TaleWorlds' War Sails Modding Competition vote page `https://competition.taleworlds.com/vote` (a `#` fragment is fine, a query isn't, because `?vote=<id>` casts a vote). No credentials or custom ports.
+- `linkUrl` is an absolute `https` web link with no credentials. That is all the mod checks, so a new link needs only a site deploy, never a mod release.
+
+`tests/notices-manifest.test.ts` also keeps links to a curated list, so a typo fails CI: our site (`bannerlordcoop.com` or `www.`), the ModDB mod page `https://www.moddb.com/mods/bannerlord-coop` (or a page under it), and TaleWorlds' War Sails Modding Competition vote page `https://competition.taleworlds.com/vote` (no query) or its Steam vote login `https://competition.taleworlds.com/auth/steam?vote=<entry>`. To link somewhere new, add it to that list in the same PR as the notice.
 
 ## Adding or editing a notice
 

@@ -6,7 +6,7 @@
       "order": 1,
       "imageUrl": "/notices/vote-war-sails-competition.png",
       "caption": "Vote for Co-op in the War Sails competition",
-      "linkUrl": "https://competition.taleworlds.com/vote#community-vote"
+      "linkUrl": "https://competition.taleworlds.com/auth/steam?vote=28"
     },
     {
       "id": "rent-a-server",
