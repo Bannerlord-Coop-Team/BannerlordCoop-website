@@ -12,11 +12,11 @@ The co-op mod shows a small notices panel on the game's main menu. It cycles thr
   "version": 1,
   "notices": [
     {
-      "id": "vote-moddb",
+      "id": "vote-war-sails-competition",
       "order": 1,
-      "imageUrl": "/notices/vote-moddb.png",
-      "caption": "Vote for Co-op in ModDB's Mod of the Year",
-      "linkUrl": "https://www.moddb.com/mods/bannerlord-coop"
+      "imageUrl": "/notices/vote-war-sails-competition.png",
+      "caption": "Vote for Co-op in the War Sails competition",
+      "linkUrl": "https://competition.taleworlds.com/vote#community-vote"
     }
   ]
 }
@@ -29,7 +29,7 @@ The mod drops any notice that breaks these rules, and hides the panel if none ar
 - `order` is an integer. Notices show in ascending order.
 - `caption` is a single line of 1 to 80 characters. Keep it under about 45 so it fits on one line in the game.
 - `imageUrl` is a root-relative path under `/notices/` ending in `.png`. The file is a real 8-bit RGB or RGBA PNG (not palette), exactly 960x540 and at most 1 MiB. The game shows it at about 480x270, so keep text on the card large.
-- `linkUrl` is an absolute `https` URL on `bannerlordcoop.com` (or `www.`), or the ModDB mod page `https://www.moddb.com/mods/bannerlord-coop` (or a page under it). No credentials or custom ports.
+- `linkUrl` is an absolute `https` URL on `bannerlordcoop.com` (or `www.`), the ModDB mod page `https://www.moddb.com/mods/bannerlord-coop` (or a page under it), or TaleWorlds' War Sails Modding Competition vote page `https://competition.taleworlds.com/vote` (a `#` fragment is fine, a query isn't, because `?vote=<id>` casts a vote). No credentials or custom ports.
 
 ## Adding or editing a notice
 
@@ -39,4 +39,4 @@ The mod drops any notice that breaks these rules, and hides the panel if none ar
 
 The mod downloads the manifest and images again on each game launch, with a short timeout, and keeps the last good copy on disk. Players who can't reach the site see that cached copy, or no panel if they have never loaded one. `public/_headers` caches `/notices/*` for five minutes, so an edit reaches players within a few minutes of deploying.
 
-When replacing an image with different artwork, give it a new file name (for example `vote-moddb-2.png`) and update `imageUrl`, so no cache in between keeps serving the old picture under the same URL.
+When replacing an image with different artwork, give it a new file name (for example `vote-war-sails-competition-2.png`) and update `imageUrl`, so no cache in between keeps serving the old picture under the same URL.

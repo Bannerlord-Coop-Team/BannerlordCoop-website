@@ -15,12 +15,15 @@ const ID_PATTERN = /^[a-z0-9-]{1,64}$/u;
 const SITE_HOSTS = new Set(["bannerlordcoop.com", "www.bannerlordcoop.com"]);
 const MODDB_HOSTS = new Set(["moddb.com", "www.moddb.com"]);
 const MODDB_MOD_PATH = "/mods/bannerlord-coop";
+// TaleWorlds' War Sails Modding Competition votes on this one page; a query string is refused because `?vote=<id>` casts a vote.
+const COMPETITION_HOST = "competition.taleworlds.com";
+const COMPETITION_VOTE_PATH = "/vote";
 
 type Notice = { id: unknown; order: unknown; imageUrl: unknown; caption: unknown; linkUrl: unknown };
 
 const manifest = JSON.parse(readFileSync(join(PUBLIC_DIR, "notices", "notices.json"), "utf8")) as { version: unknown; notices: Notice[] };
 
-/** Mirrors the mod's link allowlist: https on our site, or the ModDB mod page the vote runs on. */
+/** Mirrors the mod's link allowlist: https on our site, the ModDB mod page, or the War Sails competition vote page. */
 function isAllowedLink(value: string): boolean {
     let url: URL;
     try {
@@ -30,6 +33,7 @@ function isAllowedLink(value: string): boolean {
     }
     if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return false;
     if (SITE_HOSTS.has(url.hostname)) return true;
+    if (url.hostname === COMPETITION_HOST) return url.pathname === COMPETITION_VOTE_PATH && url.search === "";
     return MODDB_HOSTS.has(url.hostname) && (url.pathname === MODDB_MOD_PATH || url.pathname.startsWith(`${MODDB_MOD_PATH}/`));
 }
 
@@ -58,7 +62,7 @@ test("captions are short single lines", () => {
     }
 });
 
-test("links only go to our site or the ModDB mod page", () => {
+test("links only go to our site, the ModDB mod page or the competition vote page", () => {
     for (const notice of manifest.notices) {
         assert.equal(typeof notice.linkUrl, "string");
         assert.ok(isAllowedLink(notice.linkUrl as string), `${notice.id} link ${String(notice.linkUrl)}`);
@@ -67,6 +71,9 @@ test("links only go to our site or the ModDB mod page", () => {
     assert.equal(isAllowedLink("https://bannerlordcoop.com.example.com/"), false);
     assert.equal(isAllowedLink("https://www.moddb.com/mods/other-mod"), false);
     assert.equal(isAllowedLink("https://user@bannerlordcoop.com/"), false);
+    assert.equal(isAllowedLink("https://competition.taleworlds.com/vote?vote=28"), false);
+    assert.equal(isAllowedLink("https://competition.taleworlds.com/"), false);
+    assert.equal(isAllowedLink("https://taleworlds.com/vote"), false);
 });
 
 test("images are same-site 960x540 truecolor PNGs under 1 MiB", () => {
