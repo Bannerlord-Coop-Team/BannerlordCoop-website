@@ -340,8 +340,26 @@ clear_path() {
 # Renames $1 to exactly $2, never into a folder already at $2.
 move_exact() {
     exists "$2" && return 1
-    mv "$1" "$2"
+    mv -T "$1" "$2"
 }
+
+# Holds a lock beside folder $1 until the installer exits, so two installers
+# never change the same folder: flock when there is one, else an atomic mkdir.
+lock_target() {
+    local lock
+    lock="$(dirname "$1")/.$(basename "$1").installer-lock"
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>>"$lock" || die "Could not create the installer lock $lock."
+        flock -n 9 || die "Another installer is already changing $1. Let it finish, then run this one again."
+        return 0
+    fi
+    if ! mkdir "$lock.d" 2>/dev/null; then
+        die "Another installer is already changing $1. Let it finish, then run this one again." \
+            "If no installer is running, remove $lock.d and try again."
+    fi
+    LOCK_DIR="$lock.d"
+}
+LOCK_DIR=''
 
 # Top level folders where players can keep their own entries beside the shipped
 # ones, so an update replaces only the shipped entries inside them.
@@ -357,7 +375,10 @@ retire_renamed_exes() {
     if [ -f "$root/BannerlordCoopServerManager.exe" ]; then
         [ -f "$stage/ServerGUI.exe" ] || return 0
         [ -f "$root/ServerGUI.exe" ] || return 0
-        [ "$(sha256sum < "$root/ServerGUI.exe")" = "$(sha256sum < "$stage/ServerGUI.exe")" ] || return 0
+        local installed staged
+        installed=$(sha256sum < "$root/ServerGUI.exe") || return 0
+        staged=$(sha256sum < "$stage/ServerGUI.exe") || return 0
+        [ "$installed" = "$staged" ] || return 0
         if ! rm -f "$root/BannerlordCoopServerManager.exe"; then
             printf 'Could not remove the old BannerlordCoopServerManager.exe; Server TUI removes it when it starts.\n'
             return 0
@@ -375,11 +396,12 @@ command_program() {
     while IFS= read -r -d '' arg; do
         # Options, --log=path included, never name the program.
         case "$arg" in -*) continue ;; esac
-        case "$context:$arg" in
-            # wine start switches such as /wait or /unix have no second slash; /d takes a folder.
-            start:/[dD]) context=start-dir; continue ;;
-            start-dir:*) context=start; continue ;;
-            start:/[A-Za-z]*) [ "${arg#/*/}" = "$arg" ] && continue ;;
+        # wine start's own switches; /d, /node, /affinity and /machine take a value.
+        case "$context:${arg,,}" in
+            start:/d|start:/node|start:/affinity|start:/machine|start:/progidopen) context=start-value; continue ;;
+            start-value:*) context=start; continue ;;
+            start:/b|start:/i|start:/l|start:/w|start:/wait|start:/unix|start:/exec|start:/min|start:/max) continue ;;
+            start:/low|start:/normal|start:/high|start:/realtime|start:/abovenormal|start:/belownormal) continue ;;
         esac
         name=${arg##*[/\\]}
         name=${name,,}
@@ -397,16 +419,19 @@ command_program() {
 }
 
 # Whether any process runs a SERVER_PROCESSES exe. Fails closed: a process
-# folder that can't be read stops the install. Tests add a fixture folder
-# with BANNERLORDCOOP_INSTALLER_PROC_ROOT; /proc is always checked too.
+# folder that is missing or can't be listed stops the install. Tests add a
+# fixture folder with BANNERLORDCOOP_INSTALLER_PROC_ROOT; /proc is always read.
 server_process_running() {
     local roots=(/proc) root cmdline program wanted
     [ -n "${BANNERLORDCOOP_INSTALLER_PROC_ROOT:-}" ] && roots+=("$BANNERLORDCOOP_INSTALLER_PROC_ROOT")
     for root in "${roots[@]}"; do
-        [ -d "$root" ] || die "Could not check whether the dedicated server is running: $root is missing."
+        if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+            die "Could not check whether the dedicated server is running: $root can't be read."
+        fi
         for cmdline in "$root"/[0-9]*/cmdline; do
             # /proc command lines are regular files; anything else, such as a FIFO, could block.
-            [ -f "$cmdline" ] && [ -r "$cmdline" ] || continue
+            [ -f "$cmdline" ] || continue
+            [ -r "$cmdline" ] || continue
             program=$(command_program < "$cmdline" 2>/dev/null) || continue
             for wanted in "${SERVER_PROCESSES[@]}"; do
                 [ "$program" = "${wanted,,}" ] && return 0
@@ -442,23 +467,25 @@ restore_owned() {
 # work folder with the rollback copy stays and the message names it.
 fail_update() {
     if restore_owned "$@"; then
-        KEEP_WORK=0
+        WORK_ON_EXIT=delete
         die "The server update failed and was rolled back."
     fi
-    KEEP_WORK=2
+    WORK_ON_EXIT=kept
     die "The server update failed and could not be fully rolled back." \
         "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
 }
 
-# Stops before an install when the server folder is gone but a copy of the old
-# one is left from an install that did not finish, since it holds the saves.
+# Stops when a copy of an earlier server is left from an install that did not
+# finish while the server folder holds no install, since only the copy may hold
+# the saves. A folder with a launcher or install marker is an install.
 assert_no_stranded_install() {
     local copy
-    exists "$SERVER_DIR" && return 0
+    server_launcher "$SERVER_DIR" >/dev/null && return 0
+    [ -f "$SERVER_DIR/.bannerlordcoop-install.json" ] && return 0
     for copy in "$SERVER_DIR.previous" "$SERVER_DIR".replacing.*; do
         exists "$copy" || continue
-        die "The server folder $SERVER_DIR is missing, but an earlier install left your previous server at $copy." \
-            "Rename it back to $SERVER_DIR, then run the installer again."
+        die "The server folder $SERVER_DIR is missing or holds no server, but an earlier install left your previous server at $copy." \
+            "Move it back to $SERVER_DIR, then run the installer again."
     done
 }
 
@@ -476,6 +503,23 @@ carry_shared_entries() {
                 || die "Could not keep $shared/$name from your current install."
         done
     done
+}
+
+# Replaces the server folder with complete stage $1, keeping the player's saves,
+# config and shared folder entries and the old folder as .previous.
+publish_server_stage() {
+    local stage=$1
+    if [ -d "$SERVER_DIR/server-data" ]; then
+        mkdir -p "$stage/server-data"
+        cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
+            || die "Could not preserve server-data (your saves and config)."
+    fi
+    carry_shared_entries "$stage"
+    write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
+    # Checked again right before the publish clears the old .previous copy.
+    assert_no_stranded_install
+    assert_server_stopped
+    publish_dir "$stage" "$SERVER_DIR" keep
 }
 
 select_server_path() {
@@ -705,7 +749,29 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
+# What happens to the work folder at exit: delete; keep while an update changes
+# the server, so a stop part way keeps the rollback copy; kept once a message named it.
+WORK=''
+WORK_ON_EXIT=delete
+# The old install while publish_dir has it moved aside.
+MOVED_ASIDE=''
+on_exit() {
+    rm -rf "$AUTH_WORK"
+    if [ "$WORK_ON_EXIT" = keep ]; then
+        printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
+    elif [ "$WORK_ON_EXIT" = delete ] && [ -n "$WORK" ]; then
+        rm -rf "$WORK"
+    fi
+    if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
+        printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
+    fi
+    [ -z "$LOCK_DIR" ] || rmdir "$LOCK_DIR" 2>/dev/null
+}
+trap on_exit EXIT
+
 if [ "$WANT_SERVER" = 1 ]; then
+    mkdir -p "$(dirname "$SERVER_DIR")" || die "Could not create $(dirname "$SERVER_DIR")."
+    lock_target "$SERVER_DIR"
     assert_server_stopped
     assert_no_stranded_install
 fi
@@ -714,27 +780,9 @@ WORK_BASE=''
 [ "$WANT_SERVER" = 1 ] && WORK_BASE=$(dirname "$SERVER_DIR")
 [ -z "$WORK_BASE" ] && [ "$WANT_CLIENT" = 1 ] && WORK_BASE=$MODULES_DIR
 [ -n "$WORK_BASE" ] && mkdir -p "$WORK_BASE" 2>/dev/null
-WORK=''
 [ -n "$WORK_BASE" ] && WORK=$(mktemp -d "$WORK_BASE/.bannerlordcoop-installer-XXXXXX" 2>/dev/null || true)
 [ -n "$WORK" ] || WORK=$(mktemp -d "${TMPDIR:-/tmp}/bannerlordcoop-installer-XXXXXX") \
     || die "Cannot create a work directory."
-# KEEP_WORK: 0 deletes the work folder at exit. 1 while an update changes the
-# server, so a stop part way keeps the rollback copy; 2 once a message named it.
-KEEP_WORK=0
-# The old install while publish_dir has it moved aside.
-MOVED_ASIDE=''
-on_exit() {
-    rm -rf "$AUTH_WORK"
-    if [ "$KEEP_WORK" = 1 ]; then
-        printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
-    elif [ "$KEEP_WORK" = 0 ]; then
-        rm -rf "$WORK"
-    fi
-    if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
-        printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
-    fi
-}
-trap on_exit EXIT
 
 need_space() {
     local want=$1 path=$2 what=$3 parent avail
@@ -858,7 +906,8 @@ publish_dir() {
         MOVED_ASIDE=$old
     fi
     if ! move_exact "$src" "$dst"; then
-        if [ -n "$old" ] && ! move_exact "$old" "$dst"; then
+        # What a move that stopped part way left at $dst is new files only; the old install goes back there.
+        if [ -n "$old" ] && ! { clear_path "$dst" && move_exact "$old" "$dst"; }; then
             MOVED_ASIDE=''
             die "Could not publish to $dst, and the old install could not be moved back." \
                 "It is kept at $old. Move it back to $dst before you use it."
@@ -970,7 +1019,7 @@ overlay_owned() {
     done
     assert_server_stopped
     # From the first change until the commit or a whole rollback, the rollback copy stays.
-    KEEP_WORK=1
+    WORK_ON_EXIT=keep
     local applied=()
     for relative in "${owned[@]}"; do
         if [ "$relative" = "server-data/mod-config.json" ] && [ -f "$SERVER_DIR/$relative" ]; then
@@ -993,27 +1042,14 @@ overlay_owned() {
     if ! assert_stage "$SERVER_DIR" || ! write_state "$SERVER_DIR" "$installed_base"; then
         fail_update "${applied[@]}"
     fi
-    KEEP_WORK=0
+    WORK_ON_EXIT=delete
     retire_renamed_exes "$SERVER_DIR" "$stage"
 }
 
+# Every server release this installer accepts is incremental (see the metadata
+# check above), so a server always installs as an overlay or a complete stage.
 install_server() {
     printf '\nInstalling the Windows dedicated server...\n'
-    if [ -z "$INC_LAYOUT" ]; then
-        get "$SERVER_ARCHIVE_URI" "$WORK/server.7z" "$FULL_BYTES" "$FULL_SHA" "dedicated server"
-        unz "$WORK/server.7z" "$WORK/stage" "dedicated server" || die "Could not extract the server archive."
-        server_launcher "$WORK/stage" >/dev/null && [ -d "$WORK/stage/engine" ] \
-            || die "The server archive does not contain a valid dedicated server."
-        if [ -d "$SERVER_DIR/server-data" ]; then
-            mkdir -p "$WORK/stage/server-data"
-            cp -a "$SERVER_DIR/server-data/." "$WORK/stage/server-data/" \
-                || die "Could not preserve server-data (your saves and config)."
-        fi
-        publish_dir "$WORK/stage" "$SERVER_DIR" keep
-        printf 'Dedicated server installed: %s\n' "$SERVER_DIR"
-        return 0
-    fi
-
     local state_fp='' state_base='' state_upd='' same_base=0
     if state=$(read_state "$SERVER_DIR/.bannerlordcoop-install.json"); then
         state_fp=$(printf '%s' "$state" | sed -n '1p')
@@ -1043,17 +1079,7 @@ install_server() {
     unz "$WORK/server-update.7z" "$WORK/complete-stage" "dedicated server update" \
         || die "Could not overlay the update."
     assert_stage "$WORK/complete-stage" || die "The downloaded server release is incomplete."
-    if [ -d "$SERVER_DIR/server-data" ]; then
-        mkdir -p "$WORK/complete-stage/server-data"
-        cp -a "$SERVER_DIR/server-data/." "$WORK/complete-stage/server-data/" \
-            || die "Could not preserve server-data (your saves and config)."
-    fi
-    carry_shared_entries "$WORK/complete-stage"
-    write_state "$WORK/complete-stage" "$BASE_SHA" \
-        || die "The install marker could not be written."
-    assert_no_stranded_install
-    assert_server_stopped
-    publish_dir "$WORK/complete-stage" "$SERVER_DIR" keep
+    publish_server_stage "$WORK/complete-stage"
     printf 'Dedicated server installed with an incremental-update base.\n'
     [ -d "$SERVER_DIR.previous" ] && printf 'The previous installation is retained for rollback at %s.previous\n' "$SERVER_DIR"
 }

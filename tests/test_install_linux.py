@@ -4,6 +4,7 @@ No credentials, network, Wine or game install are used. PATH stubs replace curl,
 the browser and poll delays and inject cp, rm and mv faults; a fixture /proc adds processes.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -135,7 +136,19 @@ if source.endswith(os.environ.get("COOP_FAIL_MV", "NO_MATCH")):
     pathlib.Path(target).mkdir(parents=True, exist_ok=True)
     (pathlib.Path(target) / "partial").write_text("partial")
     sys.exit(1)
+if source.endswith(os.environ.get("COOP_MV_RACE", "NO_MATCH")):
+    # Something takes the target's place after the installer checked it was free.
+    pathlib.Path(target).mkdir(parents=True, exist_ok=True)
+    (pathlib.Path(target) / "partial").write_text("other")
 os.execv("/bin/mv", ["mv", *sys.argv[1:]])
+'''
+
+SHA256SUM = r'''#!/usr/bin/env python3
+import os, sys
+# A read that fails, such as a file another program holds, on the file this test names.
+if len(sys.argv) == 1 and os.readlink("/proc/self/fd/0").endswith(os.environ.get("COOP_FAIL_SHA", "NO_MATCH")):
+    sys.exit(1)
+os.execv("/usr/bin/sha256sum", ["sha256sum", *sys.argv[1:]])
 '''
 
 
@@ -158,6 +171,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.write_executable("cp", COPY)
         self.write_executable("rm", RM)
         self.write_executable("mv", MV)
+        self.write_executable("sha256sum", SHA256SUM)
         # The running server check reads command lines from here instead of /proc.
         self.proc = self.root / "proc"
         self.proc.mkdir()
@@ -586,29 +600,68 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((self.server / CUSTOM_MODULE).read_text(), "my-mod")
         self.assertEqual((self.server / "ClientModules/CoodszImageExporter/SubModule.xml").read_text(), "exportersecond")
 
-    def test_missing_server_with_a_kept_copy_stops_before_changes(self):
+    def test_missing_or_empty_server_with_a_kept_copy_stops_before_changes(self):
         for copy in ["BannerlordCoop Dedicated Server.previous", "BannerlordCoop Dedicated Server.replacing.123"]:
-            with self.subTest(copy=copy):
-                kept = self.server.parent / copy
-                (kept / "server-data/Game Saves").mkdir(parents=True)
-                (kept / "server-data/Game Saves/my-save.sav").write_text("my-save")
-                self.assertIn("left your previous server at " + str(kept), self.run_installer(choice=2, success=False))
-                self.assertEqual((kept / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
-                self.assertFalse(self.server.exists())
-                shutil.rmtree(kept)
+            for empty_folder in [False, True]:
+                with self.subTest(copy=copy, empty_folder=empty_folder):
+                    kept = self.server.parent / copy
+                    (kept / "server-data/Game Saves").mkdir(parents=True)
+                    (kept / "server-data/Game Saves/my-save.sav").write_text("my-save")
+                    if empty_folder:
+                        self.server.mkdir(parents=True)
+                    self.assertIn("left your previous server at " + str(kept), self.run_installer(choice=2, success=False))
+                    self.assertEqual((kept / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+                    self.assertEqual(self.server.exists(), empty_folder)
+                    shutil.rmtree(kept)
+                    if empty_folder:
+                        self.server.rmdir()
 
-    def test_failed_publish_keeps_the_old_install_outside_the_new_one(self):
+    def installed_with_a_save(self):
         self.configure_server(launchers=RENAMED)
         self.run_installer(choice=2)
         (self.server / "server-data/Game Saves/my-save.sav").write_text("my-save")
+        installed = (self.server / ".bannerlordcoop-install.json").read_text()
         self.new_base_release("second")
+        return installed
+
+    def assert_old_install_back(self, installed, output):
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed, output)
+        self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+        self.assertEqual(list(self.server.parent.glob("*.replacing.*")), [])
+        self.assertEqual([path.name for path in self.server.iterdir() if path.name in ("partial", "complete-stage")], [])
+
+    def test_failed_publish_puts_the_old_install_back(self):
+        installed = self.installed_with_a_save()
         self.env["COOP_FAIL_MV"] = "/complete-stage"
         output = self.run_installer(choice=2, success=False)
-        kept = list(self.server.parent.glob("BannerlordCoop Dedicated Server.replacing.*"))
-        self.assertEqual(len(kept), 1, output)
-        self.assertIn("It is kept at " + str(kept[0]), output)
-        self.assertEqual((kept[0] / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
-        self.assertEqual(list(self.server.glob("*.replacing.*")), [])
+        self.assertIn("Could not publish to", output)
+        self.assert_old_install_back(installed, output)
+
+    def test_folder_that_appears_mid_publish_never_takes_the_stage_inside(self):
+        installed = self.installed_with_a_save()
+        self.env["COOP_MV_RACE"] = "/complete-stage"
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("Could not publish to", output)
+        self.assert_old_install_back(installed, output)
+
+    def test_second_installer_waits_for_the_lock(self):
+        self.configure_server(launchers=RENAMED)
+        lock = self.server.parent / ".BannerlordCoop Dedicated Server.installer-lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        held = os.open(lock, os.O_WRONLY | os.O_CREAT)
+        self.addCleanup(os.close, held)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        self.assertIn("Another installer is already changing", self.run_installer(choice=2, success=False))
+        self.assertFalse(self.server.exists())
+        fcntl.flock(held, fcntl.LOCK_UN)
+        self.run_installer(choice=2)
+
+    def test_unreadable_server_gui_keeps_the_old_exes(self):
+        self.old_install_with_manager()
+        self.env["COOP_FAIL_SHA"] = "ServerGUI.exe"
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "BannerlordCoopServerManager.exe").read_text(), "old-manager")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
 
     def test_rollback_copy_that_cannot_be_cleared_stops_before_the_install_moves(self):
         self.configure_server(launchers=RENAMED)
@@ -631,15 +684,19 @@ class LinuxInstallerTests(unittest.TestCase):
     def test_process_check_fails_closed_and_keeps_reading_proc(self):
         self.env["BANNERLORDCOOP_INSTALLER_PROC_ROOT"] = str(self.root / "missing")
         self.assertIn("Could not check whether the dedicated server is running", self.run_installer(choice=2, success=False))
+        unreadable = self.root / "unreadable"
+        unreadable.mkdir(mode=0)
+        self.addCleanup(unreadable.chmod, 0o755)
+        self.env["BANNERLORDCOOP_INSTALLER_PROC_ROOT"] = str(unreadable)
+        self.assertIn("Could not check whether the dedicated server is running", self.run_installer(choice=2, success=False))
         self.env["BANNERLORDCOOP_INSTALLER_PROC_ROOT"] = str(self.proc)
         # A real process: the fixture folder adds to /proc and never hides it.
         server = subprocess.Popen(["bash", "-c", "exec -a /srv/coop/ServerTUI.exe /bin/sleep 30"])
         self.addCleanup(server.wait)
         self.addCleanup(server.kill)
         self.assertIn("dedicated server or its manager is running", self.run_installer(choice=2, success=False))
-        server.kill()
-        server.wait()
-        # A FIFO where a command line would be must not block the scan.
+
+    def test_fifo_in_the_process_folder_does_not_block_the_scan(self):
         (self.proc / "77").mkdir()
         os.mkfifo(self.proc / "77/cmdline")
         self.run_installer(choice=2)
@@ -659,6 +716,7 @@ class LinuxInstallerTests(unittest.TestCase):
             ["/srv/coop/ServerGUI.exe", "--type=renderer"],
             ["wine", "start", "/wait", "/unix", "/srv/coop/ServerGUI.exe"],
             ["wine", "start", "/d", "/srv/coop", "ServerTUI.exe"],
+            ["wine", "start", "/ServerTUI.exe"],
         ]:
             with self.subTest(arguments=arguments):
                 self.set_process(*arguments)

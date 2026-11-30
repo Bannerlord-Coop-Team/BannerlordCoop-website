@@ -707,16 +707,57 @@ try {
         throw 'A release from before the rename kept the newer ServerTUI.exe or ServerGUI.exe, or lost its own launcher.'
     }
 
-    # An install that did not finish left the server, saves included, only in the rollback copy.
+    # Ctrl+C skips catch blocks and runs finally blocks; a labelled break unwinds the installer the same way.
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $interruptedRelease = $olderRelease.PSObject.Copy()
+    $interruptedRelease.incremental = $olderRelease.incremental.PSObject.Copy()
+    $interruptedRelease.incremental.update = $olderRelease.incremental.update.PSObject.Copy()
+    $interruptedRelease.incremental.update.sha256 = '2' * 64
+    $interruptedRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('2' * 64) + '/server-update.7z'
+    $script:HostLines = @()
+    function Write-Host {
+        param([object]$Object, [object]$ForegroundColor)
+        $script:HostLines += [string]$Object
+    }
+    function Copy-Item {
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ffmpeg.dll') { break interrupt }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    :interrupt foreach ($once in 1) { Install-Server $interruptedRelease $server 'unused.exe' }
+    Remove-Item -LiteralPath Function:\Copy-Item, Function:\Write-Host
+    $interruptLine = @($script:HostLines | Where-Object { $_ -like 'The server update stopped part way.*' }) | Select-Object -First 1
+    $kept = if ($interruptLine -match 'kept in (.+)\. Copy them back') { $Matches[1] } else { $null }
+    if ($null -eq $kept -or
+        -not (Test-Path -LiteralPath (Join-Path $kept 'release-info.txt') -PathType Leaf) -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('3' * 64)) {
+        throw "An update stopped part way did not keep and name its rollback copy: $($script:HostLines -join ' | ')"
+    }
+    if ($kept) { Remove-Item -LiteralPath (Split-Path -Parent $kept) -Recurse -Force }
+
+    # Another installer holding the server folder's lock keeps this one out.
+    $heldLock = [IO.File]::Open((Join-Path $installRoot '.server.installer-lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $lockMessage = $null
+    try { Install-Server $interruptedRelease $server 'unused.exe' } catch { $lockMessage = $_.Exception.Message } finally { $heldLock.Dispose() }
+    if ($lockMessage -notlike "Another installer is already changing $server. Let it finish*" -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('3' * 64)) {
+        throw "A second installer did not stop at the server folder's lock: $lockMessage"
+    }
+
+    # An install that did not finish left the server, saves included, only in the rollback copy, beside a server
+    # folder that is missing or empty.
     $stranded = Join-Path $installRoot 'stranded-server'
     New-Item -ItemType Directory -Path "$stranded.previous\server-data\Game Saves" -Force | Out-Null
     Set-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Value 'my save'
-    $strandedMessage = $null
-    try { Install-Server $validManifest.server $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
-    if ($strandedMessage -notlike "The server folder $stranded is missing, but an earlier install left your previous server at $stranded.previous.*" -or
-        (Test-Path -LiteralPath $stranded) -or
-        (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
-        throw "An install over a missing server folder did not stop to keep the rollback copy: $strandedMessage"
+    foreach ($emptyFolder in @($false, $true)) {
+        if ($emptyFolder) { New-Item -ItemType Directory -Path $stranded -Force | Out-Null }
+        $strandedMessage = $null
+        try { Install-Server $validManifest.server $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
+        if ($strandedMessage -notlike "The server folder $stranded is missing or holds no server, but an earlier install left your previous server at $stranded.previous.*" -or
+            (Test-Path -LiteralPath $stranded) -ne $emptyFolder -or
+            (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
+            throw "An install over a missing or empty server folder did not stop to keep the rollback copy: $strandedMessage"
+        }
     }
 
     # A new base keeps the client modules players added.
@@ -754,6 +795,47 @@ try {
     if ((Get-ServerLauncherName $fullServer) -cne 'BannerlordCoopServer.exe' -or
         (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe'))) {
         throw 'A full archive from before the rename left the newer ServerTUI.exe or ServerGUI.exe in charge.'
+    }
+
+    # A full archive copied over an install keeps the client modules players added, and drops the nightly marker
+    # before it changes live files, so a copy that stops part way never passes for that nightly.
+    New-Item -ItemType Directory -Path (Join-Path $fullServer 'ClientModules\MyCustomMod') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fullServer 'ClientModules\MyCustomMod\SubModule.xml') -Value 'my mod'
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $fullServer 'ClientModules\MyCustomMod\SubModule.xml'))) {
+        throw 'A full archive install lost the client modules players added.'
+    }
+    Set-Content -LiteralPath (Join-Path $fullServer '.bannerlordcoop-install.json') -Value '{}'
+    $realRobocopy = ${function:Invoke-Robocopy}
+    function Invoke-Robocopy {
+        param($Arguments)
+        throw 'Simulated copy failure.'
+    }
+    $copyMessage = $null
+    try { Install-Server $fullRelease $fullServer 'unused.exe' } catch { $copyMessage = $_.Exception.Message }
+    Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    if ($copyMessage -cne 'Simulated copy failure.' -or
+        (Test-Path -LiteralPath (Join-Path $fullServer '.bannerlordcoop-install.json'))) {
+        throw 'A full archive that stopped part way kept the nightly marker of the install it changed.'
+    }
+
+    # Something that takes the server folder's place mid swap stops the install instead of taking the stage inside it.
+    $raceRelease = $validManifest.server.PSObject.Copy()
+    $raceRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $raceRelease.incremental.baseFingerprint = 'f' * 64
+    $raceRelease.incremental.compatibleBaseFingerprints = @()
+    function Move-Item {
+        param([string]$LiteralPath, [string]$Destination)
+        Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination
+        if ($Destination -like '*.previous') { New-Item -ItemType Directory -Path (Join-Path $LiteralPath 'intruder') -Force | Out-Null }
+    }
+    $raceMessage = $null
+    try { Install-Server $raceRelease $customServer 'unused.exe' } catch { $raceMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Move-Item
+    if ($raceMessage -notlike "*could not be moved back because $customServer is in the way. It is kept at $customServer.previous.*" -or
+        (Test-Path -LiteralPath (Join-Path $customServer 'complete-stage')) -or
+        -not (Test-Path -LiteralPath "$customServer.previous\ClientModules\MyCustomMod\SubModule.xml")) {
+        throw "A folder that took the server's place mid swap did not stop the install: $raceMessage"
     }
 } finally {
     $script:FixtureLaunchers = @('BannerlordCoopServer.exe')

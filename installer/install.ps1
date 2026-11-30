@@ -1380,7 +1380,7 @@ function Remove-ServerItem {
     return "$Path is still there after it was removed."
 }
 
-function Remove-StaleRenamedServerExes {
+function Get-StaleRenamedServerExes {
     param(
         [Parameter(Mandatory = $true)][string]$ServerPath,
         [Parameter(Mandatory = $true)][string]$Stage
@@ -1388,23 +1388,39 @@ function Remove-StaleRenamedServerExes {
 
     # A release from before the rename leaves the newer build's exes stale, and ServerTUI.exe would win over the
     # launcher it ships.
-    if ((Get-ServerLauncherName $Stage) -cne 'BannerlordCoopServer.exe') { return }
-    foreach ($name in @('ServerTUI.exe', 'ServerGUI.exe')) {
-        if (Test-Path -LiteralPath (Join-Path $Stage $name)) { continue }
-        $removeError = Remove-ServerItem (Join-Path $ServerPath $name)
-        if ($removeError) { throw "Could not remove the newer $name this older release replaces. $removeError" }
-    }
+    if ((Get-ServerLauncherName $Stage) -cne 'BannerlordCoopServer.exe') { return @() }
+    return @('ServerTUI.exe', 'ServerGUI.exe' | Where-Object {
+        -not (Test-Path -LiteralPath (Join-Path $Stage $_)) -and (Test-Path -LiteralPath (Join-Path $ServerPath $_))
+    })
 }
 
 function Assert-NoStrandedServerInstall {
     param([Parameter(Mandatory = $true)][string]$ServerPath)
 
-    # An install that did not finish can leave the old server, with its saves, only in the rollback copy.
+    # An install that did not finish can leave the old server, with its saves, only in the rollback copy. A folder with
+    # a launcher or an install marker is an install; a missing or empty one is not, so the copy must not be replaced.
     $previous = "$ServerPath.previous"
-    if (-not (Test-Path -LiteralPath $ServerPath) -and (Test-Path -LiteralPath $previous)) {
-        throw "The server folder $ServerPath is missing, but an earlier install left your previous server at $previous. Rename it back to $ServerPath, then run the installer again."
+    if ($null -ne (Get-ServerLauncherName $ServerPath) -or
+        (Test-Path -LiteralPath (Join-Path $ServerPath '.bannerlordcoop-install.json') -PathType Leaf)) { return }
+    if (Test-Path -LiteralPath $previous) {
+        throw "The server folder $ServerPath is missing or holds no server, but an earlier install left your previous server at $previous. Move it back to $ServerPath, then run the installer again."
     }
 }
+
+function Lock-ServerTarget {
+    param([Parameter(Mandatory = $true)][string]$ServerPath)
+
+    # Held until the install ends, so two installers never change the same server folder.
+    $lock = Join-Path (Split-Path -Parent $ServerPath) ('.' + (Split-Path -Leaf $ServerPath) + '.installer-lock')
+    try {
+        return New-Object IO.FileStream($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    } catch {
+        throw "Another installer is already changing $ServerPath. Let it finish, then run this one again. ($($_.Exception.Message))"
+    }
+}
+
+# Folders where players keep their own entries beside the shipped ones, so an install replaces only the shipped ones.
+$script:SharedServerFolders = @('ClientModules')
 
 function Copy-SharedServerEntries {
     param(
@@ -1412,8 +1428,8 @@ function Copy-SharedServerEntries {
         [Parameter(Mandatory = $true)][string]$Stage
     )
 
-    # Players keep their own entries beside the shipped ones in these folders, so a fresh stage takes them along.
-    foreach ($shared in @('ClientModules')) {
+    # A fresh stage takes along what players added to the shared folders.
+    foreach ($shared in $script:SharedServerFolders) {
         $installed = Join-Path $ServerPath $shared
         if (-not (Test-Path -LiteralPath $installed -PathType Container)) { continue }
         foreach ($entry in @(Get-ChildItem -LiteralPath $installed -Force)) {
@@ -2185,6 +2201,178 @@ function Assert-ServerStopped {
     }
 }
 
+function Update-ServerInPlace {
+    param(
+        [Parameter(Mandatory = $true)][object]$Release,
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$UpdateStage,
+        [Parameter(Mandatory = $true)][object]$Installed,
+        [Parameter(Mandatory = $true)][hashtable]$Workspace
+    )
+
+    $launcher = Get-ServerLauncherName $UpdateStage
+    if ($null -eq $launcher) {
+        throw 'The server update is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
+    }
+    $requiredOwned = @(
+        $launcher,
+        'engine\Modules\Coop',
+        'engine\Modules\DedicatedServer.Windows\SubModule.xml',
+        'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll',
+        'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll',
+        'engine\bin\Win64_Shipping_Server\DedicatedServer.Core.dll',
+        'release-info.txt'
+    )
+    foreach ($relative in $requiredOwned) {
+        if (-not (Test-Path -LiteralPath (Join-Path $UpdateStage $relative))) {
+            throw "The server update is missing $relative."
+        }
+    }
+    $optionalOwned = @(
+        'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.deps.json',
+        'engine\bin\Win64_Shipping_Server\System.Diagnostics.DiagnosticSource.dll',
+        'engine\bin\Win64_Shipping_Server\System.Threading.Channels.dll',
+        'engine\bin\Win64_Shipping_Server\System.Collections.Immutable.dll',
+        'engine\bin\Win64_Shipping_Server\System.Text.Json.dll',
+        'engine\bin\Win64_Shipping_Server\System.Reflection.Metadata.dll',
+        'engine\bin\Win64_Shipping_Server\System.Text.Encoding.CodePages.dll',
+        'engine\bin\Win64_Shipping_Server\System.IO.Pipelines.dll',
+        'engine\bin\Win64_Shipping_Server\System.Text.Encodings.Web.dll',
+        'engine\bin\Win64_Shipping_Server\Microsoft.Bcl.AsyncInterfaces.dll',
+        'engine\bin\Win64_Shipping_Server\default_new_game.sav',
+        'server-data\Game Saves\default_new_game.sav',
+        'server-data\mod-config.json'
+    )
+    # The rest of the update's top level is release owned too, Server GUI and its runtime among it, so the manager
+    # updates together with the launcher. Inside a shared folder only the shipped entries go.
+    $rootOwned = @(Get-ChildItem -LiteralPath $UpdateStage -Force | Where-Object {
+        @('engine', 'server-data') -notcontains $_.Name -and $requiredOwned -notcontains $_.Name -and
+            -not $_.Name.StartsWith('.bannerlordcoop', [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object {
+        if ($_.PSIsContainer -and $script:SharedServerFolders -contains $_.Name) {
+            $shared = $_.Name
+            Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object { Join-Path $shared $_.Name }
+        } else {
+            $_.Name
+        }
+    })
+    $owned = @($requiredOwned) + @($optionalOwned | Where-Object {
+        Test-Path -LiteralPath (Join-Path $UpdateStage $_)
+    }) + $rootOwned + @(Get-StaleRenamedServerExes $ServerPath $UpdateStage)
+    $backup = Join-Path $Workspace.Path 'rollback'
+    $Workspace.Backup = $backup
+    New-Item -ItemType Directory -Path $backup -Force | Out-Null
+    $applied = @()
+    # The server or its manager may have started during the download.
+    Assert-ServerStopped $ServerPath
+    # From the first live change until the commit or a whole rollback the rollback copy stays, since Ctrl+C skips catch.
+    $Workspace.Keep = $true
+    try {
+        foreach ($relative in $owned) {
+            $target = Join-Path $ServerPath $relative
+            if ($relative -eq 'server-data\mod-config.json' -and
+                (Test-Path -LiteralPath $target -PathType Leaf)) {
+                continue
+            }
+            if (Test-Path -LiteralPath $target) {
+                $backupTarget = Join-Path $backup $relative
+                New-Item -ItemType Directory -Path (Split-Path -Parent $backupTarget) -Force | Out-Null
+                Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
+            }
+            $applied += $relative
+            $removeError = Remove-ServerItem $target
+            if ($removeError) {
+                throw "Could not remove the old $relative. Close any program using it and run the installer again. $removeError"
+            }
+            $source = Join-Path $UpdateStage $relative
+            if (-not (Test-Path -LiteralPath $source)) { continue }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
+        }
+        Assert-ServerStage $ServerPath
+        Write-ServerInstallState $ServerPath $Release ([string]$Installed.baseSha256)
+        $Workspace.Keep = $false
+    } catch {
+        $failure = $_
+        $unrestored = @()
+        foreach ($relative in $applied) {
+            $target = Join-Path $ServerPath $relative
+            $backupTarget = Join-Path $backup $relative
+            try {
+                $removeError = Remove-ServerItem $target
+                if ($removeError) { throw $removeError }
+                if (Test-Path -LiteralPath $backupTarget) {
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                    Copy-Item -LiteralPath $backupTarget -Destination $target -Recurse -Force
+                }
+            } catch {
+                $unrestored += $relative
+            }
+        }
+        if ($unrestored.Count -gt 0) {
+            # The workspace holds the only copy of what could not go back, so it stays and this message names it.
+            $Workspace.Reported = $true
+            throw "The server update failed and could not be fully rolled back ($($unrestored -join ', ')). Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server. The update failed because: $($failure.Exception.Message)"
+        }
+        $Workspace.Keep = $false
+        throw $failure
+    }
+    Remove-RenamedServerExes $ServerPath $UpdateStage
+    Unblock-Installation $ServerPath
+    Write-Host 'Dedicated server updated without downloading the unchanged engine and assets.' -ForegroundColor Green
+}
+
+function Publish-ServerStage {
+    param(
+        [Parameter(Mandatory = $true)][object]$Release,
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$Stage,
+        [Parameter(Mandatory = $true)][hashtable]$Workspace
+    )
+
+    if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
+        Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $Stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    }
+    Copy-SharedServerEntries $ServerPath $Stage
+    Write-ServerInstallState $Stage $Release
+    $previous = "$ServerPath.previous"
+    # Checked again right before the old rollback copy is cleared; the first check only saves the download.
+    Assert-NoStrandedServerInstall $ServerPath
+    Assert-ServerStopped $ServerPath
+    # Move-Item would put the install inside a leftover rollback folder.
+    $removeError = Remove-ServerItem $previous
+    if ($removeError) {
+        throw "Could not clear the old rollback copy at $previous. Close anything using it and run the installer again. $removeError"
+    }
+    if (Test-Path -LiteralPath $ServerPath) {
+        Move-Item -LiteralPath $ServerPath -Destination $previous
+        $Workspace.MovedAside = $previous
+    }
+    try {
+        # Move-Item puts the stage inside a folder already there; the installer lock keeps other installers out.
+        if (Test-Path -LiteralPath $ServerPath) { throw "$ServerPath appeared while the installer was replacing it." }
+        Move-Item -LiteralPath $Stage -Destination $ServerPath
+    } catch {
+        $failure = $_
+        if ($Workspace.MovedAside) {
+            $Workspace.MovedAside = $null
+            if (Test-Path -LiteralPath $ServerPath) {
+                throw "The server install failed and the previous installation could not be moved back because $ServerPath is in the way. It is kept at $previous. Move it back to $ServerPath before you start the server. The install failed because: $($failure.Exception.Message)"
+            }
+            try { Move-Item -LiteralPath $previous -Destination $ServerPath } catch {
+                throw "The server install failed and the previous installation could not be moved back. It is kept at $previous. Move it back to $ServerPath before you start the server. The install failed because: $($failure.Exception.Message)"
+            }
+        }
+        throw $failure
+    }
+    $Workspace.MovedAside = $null
+    Unblock-Installation $ServerPath
+    Write-Host 'Dedicated server installed with an incremental-update base.' -ForegroundColor Green
+    if (Test-Path -LiteralPath $previous) {
+        Write-Host "The previous installation is retained for rollback at $previous" -ForegroundColor Green
+    }
+}
+
 function Install-ServerIncremental {
     param(
         [Parameter(Mandatory = $true)][object]$Release,
@@ -2193,14 +2381,10 @@ function Install-ServerIncremental {
     )
 
     Assert-ServerStopped $ServerPath
-    $parent = Split-Path -Parent $ServerPath
-    # New-Item rejects an existing drive root (D:\), so only create a missing parent.
-    if (-not [string]::IsNullOrWhiteSpace($parent) -and
-        -not (Test-Path -LiteralPath $parent -PathType Container)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
-    $work = Join-Path $parent ('.bannerlordcoop-installer-' + [guid]::NewGuid().ToString('N'))
+    $work = Join-Path (Split-Path -Parent $ServerPath) ('.bannerlordcoop-installer-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work -Force | Out-Null
+    # Keep: the rollback copy must outlive this install. Reported: a message already named it.
+    $workspace = @{ Path = $work; Keep = $false; Reported = $false; Backup = $null; MovedAside = $null }
     $incremental = $Release.incremental
     $installed = Get-ServerInstallState $ServerPath
     $compatibleFingerprints = @([string]$incremental.baseFingerprint) + @(
@@ -2208,7 +2392,6 @@ function Install-ServerIncremental {
     )
     $sameBase = $null -ne $installed -and
         $compatibleFingerprints -ccontains [string]$installed.baseFingerprint
-    $keepWork = $false
     try {
         if ($sameBase -and [string]$installed.updateSha256 -ceq [string]$incremental.update.sha256) {
             Write-Host 'The dedicated server is already up to date.' -ForegroundColor Green
@@ -2218,185 +2401,37 @@ function Install-ServerIncremental {
         $updateStage = Join-Path $work 'update-stage'
         Get-Archive ([string]$incremental.update.publicUrl) $updateArchive ([long]$incremental.update.bytes) ([string]$incremental.update.sha256) 'dedicated server update'
         Expand-SevenZipArchive $SevenZip $updateArchive $updateStage 'dedicated server update'
-
         if ($sameBase) {
-            $launcher = Get-ServerLauncherName $updateStage
-            if ($null -eq $launcher) {
-                throw 'The server update is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
-            }
-            $requiredOwned = @(
-                $launcher,
-                'engine\Modules\Coop',
-                'engine\Modules\DedicatedServer.Windows\SubModule.xml',
-                'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll',
-                'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll',
-                'engine\bin\Win64_Shipping_Server\DedicatedServer.Core.dll',
-                'release-info.txt'
-            )
-            foreach ($relative in $requiredOwned) {
-                if (-not (Test-Path -LiteralPath (Join-Path $updateStage $relative))) {
-                    throw "The server update is missing $relative."
-                }
-            }
-            $optionalOwned = @(
-                'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.deps.json',
-                'engine\bin\Win64_Shipping_Server\System.Diagnostics.DiagnosticSource.dll',
-                'engine\bin\Win64_Shipping_Server\System.Threading.Channels.dll',
-                'engine\bin\Win64_Shipping_Server\System.Collections.Immutable.dll',
-                'engine\bin\Win64_Shipping_Server\System.Text.Json.dll',
-                'engine\bin\Win64_Shipping_Server\System.Reflection.Metadata.dll',
-                'engine\bin\Win64_Shipping_Server\System.Text.Encoding.CodePages.dll',
-                'engine\bin\Win64_Shipping_Server\System.IO.Pipelines.dll',
-                'engine\bin\Win64_Shipping_Server\System.Text.Encodings.Web.dll',
-                'engine\bin\Win64_Shipping_Server\Microsoft.Bcl.AsyncInterfaces.dll',
-                'engine\bin\Win64_Shipping_Server\default_new_game.sav',
-                'server-data\Game Saves\default_new_game.sav',
-                'server-data\mod-config.json'
-            )
-            # The rest of the update's top level is release owned too, Server GUI and its runtime among it,
-            # so the manager updates together with the launcher.
-            # Players keep their own entries beside the shipped ones in a shared folder, so only the shipped ones go.
-            $sharedFolders = @('ClientModules')
-            $rootOwned = @(Get-ChildItem -LiteralPath $updateStage -Force | Where-Object {
-                @('engine', 'server-data') -notcontains $_.Name -and $requiredOwned -notcontains $_.Name -and
-                    -not $_.Name.StartsWith('.bannerlordcoop', [StringComparison]::OrdinalIgnoreCase)
-            } | ForEach-Object {
-                if ($_.PSIsContainer -and $sharedFolders -contains $_.Name) {
-                    $shared = $_.Name
-                    Get-ChildItem -LiteralPath $_.FullName -Force | ForEach-Object { Join-Path $shared $_.Name }
-                } else {
-                    $_.Name
-                }
-            })
-            $owned = @($requiredOwned) + @($optionalOwned | Where-Object {
-                Test-Path -LiteralPath (Join-Path $updateStage $_)
-            }) + $rootOwned
-            # A release from before the rename leaves the newer build's exes stale, and ServerTUI.exe would win over
-            # the launcher it ships, so they go with it.
-            if ($launcher -cne 'ServerTUI.exe') {
-                $owned += @('ServerTUI.exe', 'ServerGUI.exe' | Where-Object {
-                    -not (Test-Path -LiteralPath (Join-Path $updateStage $_)) -and (Test-Path -LiteralPath (Join-Path $ServerPath $_))
-                })
-            }
-            $backup = Join-Path $work 'rollback'
-            New-Item -ItemType Directory -Path $backup -Force | Out-Null
-            $applied = @()
-            # The server or its manager may have started during the download.
-            Assert-ServerStopped $ServerPath
-            try {
-                foreach ($relative in $owned) {
-                    $target = Join-Path $ServerPath $relative
-                    if ($relative -eq 'server-data\mod-config.json' -and
-                        (Test-Path -LiteralPath $target -PathType Leaf)) {
-                        continue
-                    }
-                    if (Test-Path -LiteralPath $target) {
-                        $backupTarget = Join-Path $backup $relative
-                        New-Item -ItemType Directory -Path (Split-Path -Parent $backupTarget) -Force | Out-Null
-                        Copy-Item -LiteralPath $target -Destination $backupTarget -Recurse -Force
-                    }
-                    $applied += $relative
-                    $removeError = Remove-ServerItem $target
-                    if ($removeError) {
-                        throw "Could not remove the old $relative. Close any program using it and run the installer again. $removeError"
-                    }
-                    $source = Join-Path $updateStage $relative
-                    if (-not (Test-Path -LiteralPath $source)) { continue }
-                    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-                    Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
-                }
-                Assert-ServerStage $ServerPath
-                Write-ServerInstallState $ServerPath $Release ([string]$installed.baseSha256)
-            } catch {
-                $failure = $_
-                $unrestored = @()
-                foreach ($relative in $applied) {
-                    $target = Join-Path $ServerPath $relative
-                    $backupTarget = Join-Path $backup $relative
-                    try {
-                        $removeError = Remove-ServerItem $target
-                        if ($removeError) { throw $removeError }
-                        if (Test-Path -LiteralPath $backupTarget) {
-                            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-                            Copy-Item -LiteralPath $backupTarget -Destination $target -Recurse -Force
-                        }
-                    } catch {
-                        $unrestored += $relative
-                    }
-                }
-                if ($unrestored.Count -gt 0) {
-                    # The workspace holds the only copy of what could not go back, so it stays.
-                    $keepWork = $true
-                    throw "The server update failed and could not be fully rolled back ($($unrestored -join ', ')). Your previous server files are kept in $backup. Copy them back into $ServerPath before you start the server. The update failed because: $($failure.Exception.Message)"
-                }
-                throw $failure
-            }
-            Remove-RenamedServerExes $ServerPath $updateStage
-            Unblock-Installation $ServerPath
-            Write-Host 'Dedicated server updated without downloading the unchanged engine and assets.' -ForegroundColor Green
+            Update-ServerInPlace $Release $ServerPath $updateStage $installed $workspace
             return
         }
-
         $baseArchive = Join-Path $work 'server-base.7z'
         $stage = Join-Path $work 'complete-stage'
         Get-Archive ([string]$incremental.base.publicUrl) $baseArchive ([long]$incremental.base.bytes) ([string]$incremental.base.sha256) 'dedicated server base'
         Expand-SevenZipArchive $SevenZip $baseArchive $stage 'dedicated server base'
         Expand-SevenZipArchive $SevenZip $updateArchive $stage 'dedicated server update'
         Assert-ServerStage $stage
-        if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
-            Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
-        }
-        Copy-SharedServerEntries $ServerPath $stage
-        Write-ServerInstallState $stage $Release
-        $previous = "$ServerPath.previous"
-        Assert-NoStrandedServerInstall $ServerPath
-        Assert-ServerStopped $ServerPath
-        # Move-Item would put the install inside a leftover rollback folder.
-        $removeError = Remove-ServerItem $previous
-        if ($removeError) {
-            throw "Could not clear the old rollback copy at $previous. Close anything using it and run the installer again. $removeError"
-        }
-        if (Test-Path -LiteralPath $ServerPath) { Move-Item -LiteralPath $ServerPath -Destination $previous }
-        try { Move-Item -LiteralPath $stage -Destination $ServerPath } catch {
-            $failure = $_
-            if (Test-Path -LiteralPath $previous) {
-                try { Move-Item -LiteralPath $previous -Destination $ServerPath } catch {
-                    throw "The server install failed and the previous installation could not be moved back. It is kept at $previous. Rename it to $ServerPath before you start the server. The install failed because: $($failure.Exception.Message)"
-                }
-            }
-            throw $failure
-        }
-        Unblock-Installation $ServerPath
-        Write-Host 'Dedicated server installed with an incremental-update base.' -ForegroundColor Green
-        if (Test-Path -LiteralPath $previous) {
-            Write-Host "The previous installation is retained for rollback at $previous" -ForegroundColor Green
-        }
+        Publish-ServerStage $Release $ServerPath $stage $workspace
     } finally {
-        if (-not $keepWork) {
+        if (-not $workspace.Keep) {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        } elseif (-not $workspace.Reported) {
+            Write-Host "The server update stopped part way. Your previous server files are kept in $($workspace.Backup). Copy them back into $ServerPath before you start the server." -ForegroundColor Yellow
+        }
+        if ($workspace.MovedAside -and (Test-Path -LiteralPath $workspace.MovedAside)) {
+            Write-Host "The install stopped part way. Your previous install is kept at $($workspace.MovedAside). Move it back to $ServerPath before you start the server." -ForegroundColor Yellow
         }
     }
 }
 
-function Install-Server {
+function Install-ServerFullArchive {
     param(
         [Parameter(Mandatory = $true)][object]$Release,
         [Parameter(Mandatory = $true)][string]$ServerPath,
         [Parameter(Mandatory = $true)][string]$SevenZip
     )
 
-    Assert-NoStrandedServerInstall $ServerPath
-    if ($null -ne $Release.incremental) {
-        Install-ServerIncremental $Release $ServerPath $SevenZip
-        return
-    }
-    $parent = Split-Path -Parent $ServerPath
-    # New-Item rejects an existing drive root (D:\), so only create a missing parent.
-    if (-not [string]::IsNullOrWhiteSpace($parent) -and
-        -not (Test-Path -LiteralPath $parent -PathType Container)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
-    $work = Join-Path $parent ('.bannerlordcoop-installer-' + [guid]::NewGuid().ToString('N'))
+    $work = Join-Path (Split-Path -Parent $ServerPath) ('.bannerlordcoop-installer-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work -Force | Out-Null
     try {
         Write-Host ''
@@ -2411,6 +2446,9 @@ function Install-Server {
         }
         if (Test-Path -LiteralPath $ServerPath) { Assert-ServerStopped $ServerPath }
         New-Item -ItemType Directory -Path $ServerPath -Force | Out-Null
+        # A copy that stops part way must not look like the nightly install the marker describes.
+        $removeError = Remove-ServerItem (Join-Path $ServerPath '.bannerlordcoop-install.json')
+        if ($removeError) { throw "Could not remove the old install marker. $removeError" }
         $existingData = Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container
         if ($existingData) {
             Invoke-Robocopy -Arguments @($stage, $ServerPath, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', (Join-Path $stage 'server-data'))
@@ -2419,7 +2457,10 @@ function Install-Server {
             Invoke-Robocopy -Arguments @($stage, $ServerPath, '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
         }
         # The copy lands over an older install, so drop the exes that are not this release's.
-        Remove-StaleRenamedServerExes $ServerPath $stage
+        foreach ($stale in @(Get-StaleRenamedServerExes $ServerPath $stage)) {
+            $removeError = Remove-ServerItem (Join-Path $ServerPath $stale)
+            if ($removeError) { throw "Could not remove the newer $stale this older release replaces. $removeError" }
+        }
         Remove-RenamedServerExes $ServerPath $stage
         Unblock-Installation $ServerPath
         Write-Host "Dedicated server installed: $ServerPath" -ForegroundColor Green
@@ -2428,6 +2469,32 @@ function Install-Server {
         }
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Install-Server {
+    param(
+        [Parameter(Mandatory = $true)][object]$Release,
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$SevenZip
+    )
+
+    $parent = Split-Path -Parent $ServerPath
+    # New-Item rejects an existing drive root (D:\), so only create a missing parent.
+    if (-not [string]::IsNullOrWhiteSpace($parent) -and
+        -not (Test-Path -LiteralPath $parent -PathType Container)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    $lock = Lock-ServerTarget $ServerPath
+    try {
+        Assert-NoStrandedServerInstall $ServerPath
+        if ($null -ne $Release.incremental) {
+            Install-ServerIncremental $Release $ServerPath $SevenZip
+        } else {
+            Install-ServerFullArchive $Release $ServerPath $SevenZip
+        }
+    } finally {
+        $lock.Dispose()
     }
 }
 
