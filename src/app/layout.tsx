@@ -3,28 +3,8 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import { getLocale, getMessages, getOpenGraphLocale, getTranslations } from "@/app/lib/localization/server";
 import { getEnabledLocales } from "@/app/lib/localization/registry";
 import { ImpersonationBanner } from "@/app/components/admin/ImpersonationBanner";
-import { Barlow_Condensed, Cormorant_Garamond, Inter } from "next/font/google";
+import { fontClassName } from "./fonts";
 import "./globals.css";
-
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const cormorantGaramond = Cormorant_Garamond({
-  variable: "--font-cormorant",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
-
-const barlowCondensed = Barlow_Condensed({
-  variable: "--font-barlow",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
 
 
 /** Resolves shared metadata from the same explicit locale cookie as the root document. */
@@ -72,7 +52,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang={locale}
-      className={`${inter.variable} ${cormorantGaramond.variable} ${barlowCondensed.variable} h-full antialiased`}
+      className={fontClassName}
     >
       <body className="min-h-full flex flex-col">
         <LocalizationProvider locale={locale} messages={messages} enabledLocales={getEnabledLocales()}>
