@@ -1100,6 +1100,21 @@ try {
         throw "A .previous whose server-data is a file was not kept: $fileDataMessage"
     }
 
+    # A .previous that can't be read stops the install with the real cause, and both folders stay.
+    $unreadable = New-LinkedServer 'unreadable-copy-server'
+    $lockedFolder = "$unreadable.previous\server-data\Locked"
+    New-Item -ItemType Directory -Path $lockedFolder -Force | Out-Null
+    & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /deny "${me}:(RD)" | Out-Null
+    try {
+        $readMessage = $null
+        try { Get-ServerCopyState "$unreadable.previous" | Out-Null } catch { $readMessage = $_.Exception.Message }
+    } finally {
+        & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /remove:d $me | Out-Null
+    }
+    if ($readMessage -notlike "Could not read $unreadable.previous, so the server was not replaced and $unreadable.previous stays. *denied*") {
+        throw "A .previous that could not be read did not name the real cause: $readMessage"
+    }
+
     # When both are installed, a server with linked saves stops the install before the client changes.
     $bothServer = New-LinkedServer 'both-server'
     New-Item -ItemType Junction -Path "$bothServer\server-data\Profiles" -Target $outsideProfiles | Out-Null

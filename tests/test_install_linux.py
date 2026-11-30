@@ -882,7 +882,8 @@ class LinuxInstallerTests(unittest.TestCase):
         previous = self.kept_copy_with_saves({"only.sav": "only"})
         previous.chmod(0o600)
         self.addCleanup(previous.chmod, 0o755)
-        self.assertIn("for linked folders, so nothing was changed", self.run_installer(choice=2, success=False))
+        self.assertIn("for linked folders, so the server was not replaced and " + str(previous) + " stays",
+                      self.run_installer(choice=2, success=False))
         previous.chmod(0o755)
         self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
@@ -895,7 +896,8 @@ class LinuxInstallerTests(unittest.TestCase):
         (locked / "hidden.sav").write_text("hidden")
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o755)
-        self.assertIn("for linked folders, so nothing was changed", self.run_installer(choice=2, success=False))
+        self.assertIn("for linked folders, so the server was not replaced and " + str(previous) + " stays",
+                      self.run_installer(choice=2, success=False))
         locked.chmod(0o755)
         self.assertEqual((locked / "hidden.sav").read_text(), "hidden")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)

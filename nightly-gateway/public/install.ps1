@@ -2435,7 +2435,7 @@ function Assert-NoLinkedServerSaves {
             }
         }
     } catch {
-        throw "Could not check $ServerPath and $previous for linked folders, so nothing was changed. $($_.Exception.Message)"
+        throw "Could not check $ServerPath and $previous for linked folders, so the server was not replaced and $previous stays. $($_.Exception.Message)"
     }
     if ($links.Count -gt 0) {
         throw "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand. Linked: $($links -join ', ')"
@@ -2448,18 +2448,24 @@ function Get-ServerCopyState {
     # Every entry of recovery copy $Copy and its server-data with its kind, size and change time, links never followed,
     # so a change made while the installer works can be seen. Attribute flags are left out, as reading an online only
     # OneDrive file changes them without changing the file.
-    $items = @()
-    if (Test-ServerPathEntry $Copy) { $items += Get-Item -LiteralPath $Copy -Force }
-    $data = Join-Path $Copy 'server-data'
-    if ($items.Count -gt 0 -and -not (Test-ServerLink $items[0]) -and (Test-ServerPathEntry $data)) {
-        $dataItem = Get-Item -LiteralPath $data -Force
-        $items += $dataItem
-        if ($dataItem.PSIsContainer -and -not (Test-ServerLink $dataItem)) { $items += @((Get-ServerDataTree $data).Entries) }
+    try {
+        $items = @()
+        if (Test-ServerPathEntry $Copy) { $items += Get-Item -LiteralPath $Copy -Force -ErrorAction Stop }
+        $data = Join-Path $Copy 'server-data'
+        # A copy that is a real folder with something at server-data, as a link copy is never read through.
+        $copyHasServerData = $items.Count -gt 0 -and -not (Test-ServerLink $items[0]) -and (Test-ServerPathEntry $data)
+        if ($copyHasServerData) {
+            $dataItem = Get-Item -LiteralPath $data -Force -ErrorAction Stop
+            $items += $dataItem
+            if ($dataItem.PSIsContainer -and -not (Test-ServerLink $dataItem)) { $items += @((Get-ServerDataTree $data).Entries) }
+        }
+        return (@($items | ForEach-Object {
+            $length = if ($_.PSIsContainer) { 0 } else { $_.Length }
+            "$($_.FullName)|$($_.PSIsContainer)|$(Test-ServerLink $_)|$length|$($_.LastWriteTimeUtc.Ticks)"
+        }) | Sort-Object) -join "`n"
+    } catch {
+        throw "Could not read $Copy, so the server was not replaced and $Copy stays. $($_.Exception.Message)"
     }
-    return (@($items | ForEach-Object {
-        $length = if ($_.PSIsContainer) { 0 } else { $_.Length }
-        "$($_.FullName)|$($_.PSIsContainer)|$(Test-ServerLink $_)|$length|$($_.LastWriteTimeUtc.Ticks)"
-    }) | Sort-Object) -join "`n"
 }
 
 function Get-FreeServerPath {

@@ -602,7 +602,7 @@ else:
     report(os.path.join(copy, "server-data"))
 print(", ".join(links))
 PY
-) || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders, so nothing was changed."
+) || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders, so the server was not replaced and $SERVER_DIR.previous stays."
     [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
         "Linked: $links"
 }
@@ -698,7 +698,7 @@ publish_server_stage() {
     assert_no_stranded_install
     assert_no_linked_saves
     local copy_before copy_now
-    copy_before=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so nothing was changed."
+    copy_before=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so the server was not replaced and $SERVER_DIR.previous stays."
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
     # The check above already stopped if the server folder is missing beside a .previous.
     if exists "$SERVER_DIR.previous"; then
@@ -714,7 +714,7 @@ publish_server_stage() {
     assert_server_stopped
     # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
     assert_no_linked_saves
-    copy_now=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so the server was not replaced."
+    copy_now=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so the server was not replaced and $SERVER_DIR.previous stays."
     [ "$copy_now" = "$copy_before" ] || die "$SERVER_DIR.previous changed while the installer worked, so it stays and the server was not replaced." \
         "Run the installer again."
     clear_path "$SERVER_DIR.previous" \
