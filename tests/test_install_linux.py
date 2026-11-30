@@ -113,6 +113,13 @@ if status >= 400 and any(arg.startswith("-") and "f" in arg and not arg.startswi
 COPY = r'''#!/usr/bin/env python3
 import os, pathlib, signal, subprocess, sys
 source = sys.argv[-2]
+if source.endswith("/server-data/.") and os.environ.get("COOP_STAGING_ADDS"):
+    # Something appears in .previous while the installer stages the server data.
+    added = pathlib.Path(os.environ["COOP_STAGING_ADDS"])
+    if os.environ.get("COOP_STAGING_LINK_TO"):
+        added.symlink_to(os.environ["COOP_STAGING_LINK_TO"])
+    else:
+        added.write_text("added")
 if "/update-stage/" in source and source.endswith(os.environ.get("COOP_INTERRUPT_COPY", "NO_MATCH")):
     # Ctrl+C reaches the installer and this copy together.
     os.kill(os.getppid(), signal.SIGINT)
@@ -133,6 +140,16 @@ if "/update-stage/" in source and source.endswith(os.environ.get("COOP_FAIL_COPY
 if "/rollback/" in source and source.endswith(os.environ.get("COOP_FAIL_RESTORE", "NO_MATCH")):
     sys.exit(1)
 os.execv("/bin/cp", ["cp", *sys.argv[1:]])
+'''
+
+MKDIR = r'''#!/usr/bin/env python3
+import os, pathlib, sys
+recreate = pathlib.Path(os.environ["COOP_RECREATE_AFTER_CLEAR"])
+if not os.path.lexists(recreate):
+    # A backup job puts the folder back after the installer cleared it.
+    recreate.mkdir()
+    (recreate / "backup.txt").write_text("backup")
+os.execv("/bin/mkdir", ["mkdir", *sys.argv[1:]])
 '''
 
 RM = r'''#!/usr/bin/env python3
@@ -745,7 +762,7 @@ class LinuxInstallerTests(unittest.TestCase):
         previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
         before = (self.tree_snapshot(self.server), self.tree_snapshot(previous))
         output = self.run_installer(choice=2, success=False)
-        self.assertIn("The updater won't change a server whose saves folder has linked folders, so your saves stay safe.", output)
+        self.assertIn("The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe.", output)
         self.assertIn(str(link), output)
         self.assertFalse(any("/artifacts/" in url for url in self.requests), output)
         self.assertEqual((self.tree_snapshot(self.server), self.tree_snapshot(previous)), before)
@@ -799,6 +816,54 @@ class LinuxInstallerTests(unittest.TestCase):
         previous.symlink_to(self.root / "gone")
         self.assert_linked_saves_stop(previous)
 
+    def test_server_folder_that_links_to_its_kept_copy_stops_before_anything_changes(self):
+        # The publish would clear .previous, which is the server folder itself, and with it the rollback.
+        self.installed_with_a_save()
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        self.server.rename(previous)
+        self.server.symlink_to(previous)
+        self.assert_linked_saves_stop(self.server)
+
+    def staging_adds(self, added, link_to=None):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"only.sav": "only"})
+        self.env["COOP_STAGING_ADDS"] = str(previous / "server-data" / added)
+        if link_to:
+            self.env["COOP_STAGING_LINK_TO"] = str(link_to)
+        output = self.run_installer(choice=2, success=False)
+        self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual(list(self.server.parent.glob("*.replacing.*")), [])
+        return output
+
+    def test_link_made_during_staging_stops_before_the_copy_is_cleared(self):
+        output = self.staging_adds("Late", link_to=self.root)
+        self.assertIn("The updater won't change a server whose saves folder has linked folders or files", output)
+        self.assertIn("Linked: " + str(self.server.parent / "BannerlordCoop Dedicated Server.previous/server-data/Late"), output)
+
+    def test_save_added_during_staging_stops_before_the_copy_is_cleared(self):
+        self.assertIn("changed while the installer worked, so it stays and the server was not replaced",
+                      self.staging_adds("late.sav"))
+
+    def test_kept_copy_made_again_after_the_clear_is_never_cleared_unchecked(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"only.sav": "only"})
+        # mkdir runs in publish_dir after the installer's own clear, so this lands in that gap.
+        self.write_executable("mkdir", MKDIR)
+        self.env["COOP_RECREATE_AFTER_CLEAR"] = str(previous)
+        self.assertIn("appeared while the installer worked, so it stays", self.run_installer(choice=2, success=False))
+        self.assertEqual((previous / "backup.txt").read_text(), "backup")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_kept_copy_server_data_that_is_a_file_keeps_the_copy(self):
+        installed = self.installed_with_a_save()
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        previous.mkdir()
+        (previous / "server-data").write_text("not a folder")
+        self.assertIn("server-data is not a folder", self.run_installer(choice=2, success=False))
+        self.assertEqual((previous / "server-data").read_text(), "not a folder")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
     def test_link_made_during_the_download_stops_before_the_copy_is_cleared(self):
         installed = self.installed_with_a_save()
         previous = self.kept_copy_with_saves({"only.sav": "only"})
@@ -817,7 +882,7 @@ class LinuxInstallerTests(unittest.TestCase):
         previous = self.kept_copy_with_saves({"only.sav": "only"})
         previous.chmod(0o600)
         self.addCleanup(previous.chmod, 0o755)
-        self.assertIn("Could not check", self.run_installer(choice=2, success=False))
+        self.assertIn("for linked folders, so nothing was changed", self.run_installer(choice=2, success=False))
         previous.chmod(0o755)
         self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
@@ -830,7 +895,7 @@ class LinuxInstallerTests(unittest.TestCase):
         (locked / "hidden.sav").write_text("hidden")
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o755)
-        self.assertIn("Could not check", self.run_installer(choice=2, success=False))
+        self.assertIn("for linked folders, so nothing was changed", self.run_installer(choice=2, success=False))
         locked.chmod(0o755)
         self.assertEqual((locked / "hidden.sav").read_text(), "hidden")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)

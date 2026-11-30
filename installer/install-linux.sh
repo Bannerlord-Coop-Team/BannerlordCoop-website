@@ -556,14 +556,14 @@ free_path() {
     printf '%s' "$path"
 }
 
-# Stops before anything changes when the server's server-data, the recovery copy or the
-# copy's server-data is or holds a symlink at any depth. Links are never followed, so no
-# save can sit where the updater doesn't look.
+# Stops before anything changes when the server folder, its server-data, the recovery copy or
+# the copy's server-data is or holds a symlink at any depth. Any link stops the install, so no
+# save sits behind a link the updater doesn't follow.
 assert_no_linked_saves() {
     local links
-    links=$(python3 - "$SERVER_DIR/server-data" "$SERVER_DIR.previous" <<'PY'
+    links=$(python3 - "$SERVER_DIR" "$SERVER_DIR/server-data" "$SERVER_DIR.previous" <<'PY'
 import os, stat, sys
-data, copy = sys.argv[1:3]
+server, data, copy = sys.argv[1:4]
 def unreadable(error):
     # A folder that can't be listed must stop the install, not be skipped.
     raise error
@@ -573,28 +573,67 @@ def entry(path):
         return os.lstat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
+links = []
 def report(root):
     found = entry(root)
     if found is None:
         return
     if stat.S_ISLNK(found.st_mode):
-        print(root)
+        links.append(root)
+        return
+    if not stat.S_ISDIR(found.st_mode):
         return
     for folder, dirs, files in os.walk(root, onerror=unreadable):
         for name in sorted(dirs + files):
             # lstat raises where islink would quietly say no, such as in a folder that can't be searched.
             if stat.S_ISLNK(os.lstat(os.path.join(folder, name)).st_mode):
-                print(os.path.join(folder, name))
-report(data)
-copy_entry = entry(copy)
-if copy_entry is not None and stat.S_ISLNK(copy_entry.st_mode):
-    print(copy)
+                links.append(os.path.join(folder, name))
+def is_link(path):
+    found = entry(path)
+    return found is not None and stat.S_ISLNK(found.st_mode)
+# A server folder that is a link could lead to its own .previous, and the publish would clear its rollback.
+if is_link(server):
+    links.append(server)
+else:
+    report(data)
+if is_link(copy):
+    links.append(copy)
 else:
     report(os.path.join(copy, "server-data"))
+print(", ".join(links))
 PY
-) || die "Could not check $SERVER_DIR/server-data and $SERVER_DIR.previous for linked folders, so nothing was changed."
-    [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders, so your saves stay safe. Replace the link with the real folder, or update by hand." \
+) || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders, so nothing was changed."
+    [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
         "Linked: $links"
+}
+
+# Prints every entry of the recovery copy and its server-data with its type, size and change
+# time, links never followed, so a change made while the installer works can be seen. Callers
+# check its status, as it runs in a subshell where die can't stop the installer.
+recovery_copy_state() {
+    python3 - "$SERVER_DIR.previous" <<'PY'
+import os, stat, sys
+copy = sys.argv[1]
+def unreadable(error):
+    raise error
+def show(path):
+    info = os.lstat(path)
+    print("%r %o %d %d" % (os.path.relpath(path, copy), info.st_mode, info.st_size, info.st_mtime_ns))
+    return info
+try:
+    show(copy)
+except FileNotFoundError:
+    sys.exit(0)
+data = os.path.join(copy, "server-data")
+try:
+    found = show(data)
+except (FileNotFoundError, NotADirectoryError):
+    sys.exit(0)
+if stat.S_ISDIR(found.st_mode):
+    for folder, dirs, files in os.walk(data, onerror=unreadable):
+        for name in sorted(dirs + files):
+            show(os.path.join(folder, name))
+PY
 }
 
 # Copies every regular file in recovery copy $1's server-data that the server folder lacks or
@@ -657,8 +696,9 @@ publish_server_stage() {
     local stage=$1
     # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
     assert_no_stranded_install
-    # Again right before the copy is cleared, as a link made since the first check could hide a save.
     assert_no_linked_saves
+    local copy_before copy_now
+    copy_before=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so nothing was changed."
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
     # The check above already stopped if the server folder is missing beside a .previous.
     if exists "$SERVER_DIR.previous"; then
@@ -672,6 +712,13 @@ publish_server_stage() {
     carry_shared_entries "$stage"
     write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
     assert_server_stopped
+    # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
+    assert_no_linked_saves
+    copy_now=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous, so the server was not replaced."
+    [ "$copy_now" = "$copy_before" ] || die "$SERVER_DIR.previous changed while the installer worked, so it stays and the server was not replaced." \
+        "Run the installer again."
+    clear_path "$SERVER_DIR.previous" \
+        || die "Could not clear the old rollback copy at $SERVER_DIR.previous. Close anything using it and run the installer again."
     publish_dir "$stage" "$SERVER_DIR" keep
 }
 
@@ -1034,10 +1081,10 @@ publish_dir() {
     if [ -d "$dst" ]; then
         # A name no copy has, so no earlier copy is ever removed here.
         old=$(free_path "$dst.replacing.$$")
-        # The caller kept the saves of .previous first; it is clear before the install moves.
-        if [ "$keep" = keep ]; then
-            clear_path "$dst.previous" \
-                || die "Could not clear the old rollback copy at $dst.previous. Close anything using it and run the installer again."
+        # The caller cleared .previous right after checking it; one that is back now was never checked, so it stays.
+        if [ "$keep" = keep ] && exists "$dst.previous"; then
+            die "$dst.previous appeared while the installer worked, so it stays and the server was not replaced." \
+                "Run the installer again."
         fi
         # Set first, so a stop during the move still names it; a move that fails leaves nothing there to name.
         MOVED_ASIDE=$old

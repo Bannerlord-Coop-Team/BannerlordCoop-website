@@ -2410,17 +2410,20 @@ function Save-RecoveredServerData {
 function Assert-NoLinkedServerSaves {
     param([Parameter(Mandatory = $true)][string]$ServerPath)
 
-    # Stops before anything changes when the server's server-data, the recovery copy or the copy's server-data is or
-    # holds a junction or symbolic link at any depth. Links are never followed, so no save can sit where the updater
-    # doesn't look.
+    # Stops before anything changes when the server folder, its server-data, the recovery copy or the copy's server-data
+    # is or holds a junction or symbolic link at any depth. Any link stops the install, so no save sits behind a link
+    # the updater doesn't follow.
     $previous = "$ServerPath.previous"
     $links = @()
     try {
-        $roots = @(Join-Path $ServerPath 'server-data')
-        if ((Test-ServerPathEntry $previous) -and (Test-ServerLink (Get-Item -LiteralPath $previous -Force))) {
-            $links += $previous
-        } else {
-            $roots += Join-Path $previous 'server-data'
+        $roots = @()
+        # A server folder that is a link could lead to its own .previous, and the publish would clear its rollback.
+        foreach ($folder in @($ServerPath, $previous)) {
+            if ((Test-ServerPathEntry $folder) -and (Test-ServerLink (Get-Item -LiteralPath $folder -Force))) {
+                $links += $folder
+            } else {
+                $roots += Join-Path $folder 'server-data'
+            }
         }
         foreach ($root in $roots) {
             if (-not (Test-ServerPathEntry $root)) { continue }
@@ -2432,11 +2435,31 @@ function Assert-NoLinkedServerSaves {
             }
         }
     } catch {
-        throw "Could not check $ServerPath\server-data and $previous for linked folders, so nothing was changed. $($_.Exception.Message)"
+        throw "Could not check $ServerPath and $previous for linked folders, so nothing was changed. $($_.Exception.Message)"
     }
     if ($links.Count -gt 0) {
-        throw "The updater won't change a server whose saves folder has linked folders, so your saves stay safe. Replace the link with the real folder, or update by hand. Linked: $($links -join ', ')"
+        throw "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand. Linked: $($links -join ', ')"
     }
+}
+
+function Get-ServerCopyState {
+    param([Parameter(Mandatory = $true)][string]$Copy)
+
+    # Every entry of recovery copy $Copy and its server-data with its kind, size and change time, links never followed,
+    # so a change made while the installer works can be seen. Attribute flags are left out, as reading an online only
+    # OneDrive file changes them without changing the file.
+    $items = @()
+    if (Test-ServerPathEntry $Copy) { $items += Get-Item -LiteralPath $Copy -Force }
+    $data = Join-Path $Copy 'server-data'
+    if ($items.Count -gt 0 -and -not (Test-ServerLink $items[0]) -and (Test-ServerPathEntry $data)) {
+        $dataItem = Get-Item -LiteralPath $data -Force
+        $items += $dataItem
+        if ($dataItem.PSIsContainer -and -not (Test-ServerLink $dataItem)) { $items += @((Get-ServerDataTree $data).Entries) }
+    }
+    return (@($items | ForEach-Object {
+        $length = if ($_.PSIsContainer) { 0 } else { $_.Length }
+        "$($_.FullName)|$($_.PSIsContainer)|$(Test-ServerLink $_)|$length|$($_.LastWriteTimeUtc.Ticks)"
+    }) | Sort-Object) -join "`n"
 }
 
 function Get-FreeServerPath {
@@ -2464,24 +2487,70 @@ function Test-ServerPathEntry {
 function Test-ServerLink {
     param([Parameter(Mandatory = $true)][object]$Item)
 
-    # Whether $Item is a junction or symbolic link. Other reparse points, such as OneDrive placeholders, deduplicated
-    # files and app aliases, are plain files and folders here.
-    return @('Junction', 'SymbolicLink') -contains [string]$Item.LinkType
+    # Whether $Item is a junction or symbolic link, by the reparse tag in its directory entry: LinkType reads the link
+    # itself and comes back empty when its ACL denies that. Other reparse points, such as OneDrive placeholders,
+    # deduplicated files and app aliases, are plain files and folders here; one whose tag can't be read stops the caller.
+    if (-not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $tag = Get-ServerReparseTag $Item.FullName
+    if ($tag -lt 0) { throw "Could not read what kind of entry $($Item.FullName) is." }
+    # IO_REPARSE_TAG_MOUNT_POINT (junctions) and IO_REPARSE_TAG_SYMLINK.
+    return @(0xA0000003L, 0xA000000CL) -contains $tag
+}
+
+function Get-ServerReparseTag {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # The reparse tag FindFirstFile reports for $Path from its directory entry, 0 for a plain entry, -1 if it can't.
+    if (-not ('BannerlordCoopReparseTag' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class BannerlordCoopReparseTag {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct FindData {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint SizeHigh, SizeLow, Reserved0, Reserved1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr FindFirstFileW(string path, out FindData data);
+    [DllImport("kernel32.dll")]
+    static extern bool FindClose(IntPtr handle);
+    public static long Get(string path) {
+        FindData data;
+        IntPtr handle = FindFirstFileW(path, out data);
+        if (handle == new IntPtr(-1)) return -1;
+        FindClose(handle);
+        return (data.Attributes & 0x400) == 0 ? 0 : (long)data.Reserved0;
+    }
+}
+'@
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    # Paths of 260 characters or more need the long path prefix.
+    if ($full.Length -ge 250 -and -not $full.StartsWith('\\?\')) {
+        $full = if ($full.StartsWith('\\')) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
+    }
+    return [BannerlordCoopReparseTag]::Get($full)
 }
 
 function Get-ServerDataTree {
     param([Parameter(Mandatory = $true)][string]$Root)
 
     # Files: every file under folder $Root and its path relative to it. Links: every junction or symbolic link under it,
-    # never followed. Other reparse folders, such as OneDrive placeholders, are walked like any folder, which
-    # Get-ChildItem -Recurse does not promise. A folder that can't be read throws.
+    # never followed. Entries: everything found. Other reparse folders, such as OneDrive placeholders, are walked like
+    # any folder, which Get-ChildItem -Recurse does not promise. A folder that can't be read throws.
     $files = New-Object Collections.ArrayList
     $links = New-Object Collections.ArrayList
+    $entries = New-Object Collections.ArrayList
     $pending = New-Object Collections.Stack
     $pending.Push(@($Root, ''))
     while ($pending.Count -gt 0) {
         $folder, $relative = $pending.Pop()
         foreach ($entry in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop)) {
+            [void]$entries.Add($entry)
             $entryRelative = if ($relative) { "$relative\$($entry.Name)" } else { $entry.Name }
             if (Test-ServerLink $entry) {
                 [void]$links.Add($entry.FullName)
@@ -2492,7 +2561,7 @@ function Get-ServerDataTree {
             }
         }
     }
-    return @{ Files = $files; Links = $links }
+    return @{ Files = $files; Links = $links; Entries = $entries }
 }
 
 function Publish-ServerStage {
@@ -2505,8 +2574,8 @@ function Publish-ServerStage {
     $previous = "$ServerPath.previous"
     # Only this path clears a rollback copy, so the check sits right before it; an in place update can repair a server.
     Assert-NoStrandedServerInstall $ServerPath
-    # Again right before the copy is cleared, as a link made since the first check could hide a save.
     Assert-NoLinkedServerSaves $ServerPath
+    $copyBefore = Get-ServerCopyState $previous
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
     # The check above already stopped if the server folder is missing beside a .previous.
     if (Test-ServerPathEntry $previous) { Save-RecoveredServerData $previous $ServerPath }
@@ -2516,6 +2585,11 @@ function Publish-ServerStage {
     Copy-SharedServerEntries $ServerPath $Stage
     Write-ServerInstallState $Stage $Release
     Assert-ServerStopped $ServerPath
+    # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
+    Assert-NoLinkedServerSaves $ServerPath
+    if ((Get-ServerCopyState $previous) -cne $copyBefore) {
+        throw "$previous changed while the installer worked, so it stays and the server was not replaced. Run the installer again."
+    }
     # Move-Item would put the install inside a leftover rollback folder.
     $removeError = Remove-ServerItem $previous
     if ($removeError) {

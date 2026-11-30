@@ -912,7 +912,7 @@ try {
         try { Install-Server $newBaseRelease $Server 'unused.exe' } catch { $linkMessage = $_.Exception.Message }
         $after = (Get-TreeSnapshot $Server) + '|' + (Get-TreeSnapshot "$Server.previous")
         if ($null -eq $linkMessage -or
-            -not $linkMessage.StartsWith("The updater won't change a server whose saves folder has linked folders, so your saves stay safe.") -or
+            -not $linkMessage.StartsWith("The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe.") -or
             -not $linkMessage.Contains($Link) -or $after -cne $before -or $script:DownloadedLabels.Count -ne 0) {
             throw "A server with the link $Link did not stop before anything changed: $linkMessage"
         }
@@ -1010,6 +1010,126 @@ try {
     function Get-Archive {
         param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
         New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+
+    # A junction whose ACL denies reading its extended attributes shows no LinkType, but its directory entry still says
+    # it is a junction.
+    $hiddenLink = New-LinkedServer 'hidden-link-server'
+    $hiddenTarget = Join-Path $installRoot 'hidden-target'
+    New-Item -ItemType Directory -Path $hiddenTarget -Force | Out-Null
+    $hiddenJunction = "$hiddenLink\server-data\Hidden"
+    New-Item -ItemType Junction -Path $hiddenJunction -Target $hiddenTarget | Out-Null
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    & "$env:SystemRoot\System32\icacls.exe" $hiddenJunction /deny "${me}:(REA)" | Out-Null
+    try {
+        if (-not [string]::IsNullOrEmpty([string](Get-Item -LiteralPath $hiddenJunction -Force).LinkType)) {
+            throw 'The test could not hide the junction''s LinkType.'
+        }
+        Assert-LinkedSavesStop $hiddenLink $hiddenJunction
+    } finally {
+        & "$env:SystemRoot\System32\icacls.exe" $hiddenJunction /remove:d $me | Out-Null
+    }
+
+    # A server folder that is a junction to its own .previous would lose its rollback when .previous is cleared.
+    $rootLink = Join-Path $installRoot 'root-link-server'
+    Install-Server $validManifest.server "$rootLink.previous" 'unused.exe'
+    New-Item -ItemType Junction -Path $rootLink -Target "$rootLink.previous" | Out-Null
+    Assert-LinkedSavesStop $rootLink $rootLink
+    [IO.Directory]::Delete($rootLink)
+
+    # A link or a save that appears in .previous while the server data is staged stops the install right before
+    # .previous is cleared.
+    $realRobocopy = ${function:Invoke-Robocopy}
+    foreach ($addsLink in @($true, $false)) {
+        $stagingServer = New-LinkedServer "staging-server-$addsLink"
+        New-Item -ItemType Directory -Path "$stagingServer.previous\server-data\Game Saves" -Force | Out-Null
+        [IO.File]::WriteAllText("$stagingServer.previous\server-data\Game Saves\only.sav", 'only')
+        $stagingState = Get-Content -LiteralPath (Join-Path $stagingServer '.bannerlordcoop-install.json') -Raw
+        $script:StagingAdded = $false
+        function Invoke-Robocopy {
+            param($Arguments)
+            # After the real copy, as robocopy would follow a junction into the test folder.
+            & $realRobocopy -Arguments $Arguments
+            if (-not $script:StagingAdded) {
+                $script:StagingAdded = $true
+                if ($addsLink) {
+                    New-Item -ItemType Junction -Path "$stagingServer.previous\server-data\Late" -Target $installRoot | Out-Null
+                } else {
+                    [IO.File]::WriteAllText("$stagingServer.previous\server-data\Game Saves\late.sav", 'late')
+                }
+            }
+        }
+        $stagingMessage = $null
+        try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message }
+        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+        $expectedStop = if ($addsLink) { "The updater won't change a server whose saves folder has linked folders or files*Late*" } else { "*changed while the installer worked, so it stays and the server was not replaced*" }
+        if ($stagingMessage -notlike $expectedStop -or
+            [IO.File]::ReadAllText("$stagingServer.previous\server-data\Game Saves\only.sav") -cne 'only' -or
+            (Get-Content -LiteralPath (Join-Path $stagingServer '.bannerlordcoop-install.json') -Raw) -cne $stagingState) {
+            throw "Something added to .previous during staging did not stop the install before it was cleared: $stagingMessage"
+        }
+        if ($addsLink) { [IO.Directory]::Delete("$stagingServer.previous\server-data\Late") }
+    }
+
+    # An attribute that changes without the file changing, such as when OneDrive brings an online only file down, is
+    # not a change.
+    $flipServer = New-LinkedServer 'attribute-flip-server'
+    New-Item -ItemType Directory -Path "$flipServer.previous\server-data\Game Saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$flipServer.previous\server-data\Game Saves\only.sav", 'only')
+    function Invoke-Robocopy {
+        param($Arguments)
+        & $realRobocopy -Arguments $Arguments
+        $flipped = Get-Item -LiteralPath "$flipServer.previous\server-data\Game Saves\only.sav" -Force
+        $flipped.Attributes = $flipped.Attributes -bxor [IO.FileAttributes]::Archive
+    }
+    try { Install-Server $newBaseRelease $flipServer 'unused.exe' } finally {
+        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    }
+    if ((@(Get-RecoveredSaves $flipServer) -join ',') -cne 'only') {
+        throw 'An attribute change in .previous during staging stopped the install, or its save was not kept.'
+    }
+
+    # A .previous whose server-data is a file is not a folder of saves, so the install stops and keeps it.
+    $fileData = New-LinkedServer 'file-data-server'
+    Remove-Item -LiteralPath "$fileData.previous\server-data" -Recurse -Force
+    [IO.File]::WriteAllText("$fileData.previous\server-data", 'not a folder')
+    $fileDataMessage = $null
+    try { Install-Server $newBaseRelease $fileData 'unused.exe' } catch { $fileDataMessage = $_.Exception.Message }
+    if ($fileDataMessage -notlike '*server-data is not a folder*' -or
+        [IO.File]::ReadAllText("$fileData.previous\server-data") -cne 'not a folder') {
+        throw "A .previous whose server-data is a file was not kept: $fileDataMessage"
+    }
+
+    # When both are installed, a server with linked saves stops the install before the client changes.
+    $bothServer = New-LinkedServer 'both-server'
+    New-Item -ItemType Junction -Path "$bothServer\server-data\Profiles" -Target $outsideProfiles | Out-Null
+    $stubbed = [ordered]@{
+        'Get-InstallerPin' = { $null }
+        'Read-InstallChoice' = { 'Both' }
+        'Get-NightlyAccessToken' = { 'token' }
+        'Get-ReleaseManifest' = { $validManifest }
+        'Get-NightlyDisplayDate' = { 'today' }
+        'Select-ClientModulesPath' = { Join-Path $installRoot 'both-modules' }
+        'Select-ServerPath' = { $bothServer }
+        'Read-YesNo' = { $true }
+        'Assert-ClientUnlocked' = { }
+        'Get-SevenZip' = { 'unused.exe' }
+        'Install-Client' = { $script:ClientInstalled = $true }
+        'Show-InstallationComplete' = { }
+    }
+    $originals = @{}
+    foreach ($stub in $stubbed.GetEnumerator()) {
+        $originals[$stub.Key] = (Get-Item -LiteralPath "Function:\$($stub.Key)").ScriptBlock
+        Set-Item -LiteralPath "Function:\$($stub.Key)" -Value $stub.Value
+    }
+    $script:ClientInstalled = $false
+    $bothMessage = $null
+    try { Invoke-BannerlordCoopInstaller } catch { $bothMessage = $_.Exception.Message } finally {
+        foreach ($stub in $stubbed.GetEnumerator()) { Set-Item -LiteralPath "Function:\$($stub.Key)" -Value $originals[$stub.Key] }
+    }
+    if ($script:ClientInstalled -or $null -eq $bothMessage -or
+        -not $bothMessage.StartsWith("The updater won't change a server whose saves folder has linked folders or files")) {
+        throw "A server with linked saves did not stop the install before the client changed: $bothMessage"
     }
 
     # Only junctions and symbolic links are links. An app alias is another kind of reparse point and stays a plain file.
