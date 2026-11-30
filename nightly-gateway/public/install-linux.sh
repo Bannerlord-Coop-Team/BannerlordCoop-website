@@ -546,111 +546,109 @@ carry_shared_entries() {
     done
 }
 
-# Copies the real bytes of each file in recovery copy $1's server-data, links followed, into
-# <server>/server-data/recovered-<time>/ unless the server folder holds the same bytes there at
-# a real place outside $1. Returns 3 when a link leads nowhere, so the copy can't be proven empty.
-recover_server_data() {
-    local copy=$1 status
-    python3 - "$copy" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" <<'PY'
-import errno, filecmp, os, shutil, stat, sys
-copy, active, stamp = sys.argv[1:4]
-UNPROVEN = 3
-source = os.path.join(copy, "server-data")
-removed = os.path.realpath(copy)
-def inside_removed(path):
-    real = os.path.realpath(path)
-    return real == removed or real.startswith(removed + os.sep)
-# First, as setting the copy aside would take the server's own saves with it: the server's
-# server-data must not lead into the copy.
-if inside_removed(active):
-    sys.exit("%s leads into %s" % (active, copy))
-def unproven(path):
-    print("%s leads nowhere, so it may point at saves that are only in %s." % (path, copy), file=sys.stderr)
-    sys.exit(UNPROVEN)
-def followed(path):
-    # The status of what path leads to, or None for a broken link or link loop; other errors stop the install.
-    try:
-        return os.stat(path)
-    except OSError as error:
-        if error.errno in (errno.ENOENT, errno.ELOOP):
-            return None
-        raise
-if followed(copy) is None:
-    unproven(copy)
-try:
-    os.lstat(source)
-except FileNotFoundError:
-    sys.exit(0)
-source_status = followed(source)
-if source_status is None or not stat.S_ISDIR(source_status.st_mode):
-    unproven(source)
+# Prints $1, or $1.<n> for the first n that no file, folder or link has yet.
+free_path() {
+    local path=$1 n=0
+    while exists "$path"; do
+        n=$((n + 1))
+        path="$1.$n"
+    done
+    printf '%s' "$path"
+}
+
+# Stops before anything changes when the server's server-data, the recovery copy or the
+# copy's server-data is or holds a symlink at any depth. Links are never followed, so no
+# save can sit where the updater doesn't look.
+assert_no_linked_saves() {
+    local links
+    links=$(python3 - "$SERVER_DIR/server-data" "$SERVER_DIR.previous" <<'PY'
+import os, stat, sys
+data, copy = sys.argv[1:3]
 def unreadable(error):
     # A folder that can't be listed must stop the install, not be skipped.
     raise error
-def linked_files(root):
-    # Every file under root through its links, each folder read once. All are listed before any is
-    # copied, so a link back into the server folder can't walk into the recovered folder as it fills.
-    listed, seen = [], set()
-    for folder, dirs, files in os.walk(root, onerror=unreadable, followlinks=True):
-        real = os.path.realpath(folder)
-        if real in seen:
-            dirs[:] = []
-            continue
-        seen.add(real)
-        for name in sorted(files):
-            path = os.path.join(folder, name)
-            if followed(path) is None:
-                unproven(path)
-            listed.append(path)
-    return listed
-def already_kept(path, target):
-    # The server folder holds the same bytes at a real place outside the copy.
-    return os.path.isfile(target) and not inside_removed(target) and filecmp.cmp(path, target, shallow=False)
-listed = linked_files(source)
-recovered = os.path.join(active, "recovered-" + stamp)
-suffix = 1
-while os.path.lexists(recovered):
-    recovered = os.path.join(active, "recovered-%s-%d" % (stamp, suffix))
-    suffix += 1
-carried = 0
+def entry(path):
+    # The entry itself, never what a link points at, or None when there is nothing there.
+    try:
+        return os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+def report(root):
+    found = entry(root)
+    if found is None:
+        return
+    if stat.S_ISLNK(found.st_mode):
+        print(root)
+        return
+    for folder, dirs, files in os.walk(root, onerror=unreadable):
+        for name in sorted(dirs + files):
+            # lstat raises where islink would quietly say no, such as in a folder that can't be searched.
+            if stat.S_ISLNK(os.lstat(os.path.join(folder, name)).st_mode):
+                print(os.path.join(folder, name))
+report(data)
+copy_entry = entry(copy)
+if copy_entry is not None and stat.S_ISLNK(copy_entry.st_mode):
+    print(copy)
+else:
+    report(os.path.join(copy, "server-data"))
+PY
+) || die "Could not check $SERVER_DIR/server-data and $SERVER_DIR.previous for linked folders, so nothing was changed."
+    [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders, so your saves stay safe. Replace the link with the real folder, or update by hand." \
+        "Linked: $links"
+}
+
+# Copies every regular file in recovery copy $1's server-data that the server folder lacks or
+# holds with other bytes into <server>/server-data/recovered-<time>/, so clearing the copy never
+# loses a save. assert_no_linked_saves ran first, so neither tree has links. Any failure keeps it.
+recover_server_data() {
+    local copy=$1 recovered
+    recovered=$(free_path "$SERVER_DIR/server-data/recovered-$(date +%Y%m%d-%H%M%S)")
+    python3 - "$copy/server-data" "$SERVER_DIR/server-data" "$recovered" <<'PY' && return 0
+import filecmp, os, shutil, stat, sys
+source, active, recovered = sys.argv[1:4]
+def unreadable(error):
+    # A folder that can't be listed must stop the install, not be skipped.
+    raise error
 try:
-    for path in listed:
-        relative = os.path.relpath(path, source)
-        if already_kept(path, os.path.join(active, relative)):
-            continue
-        destination = os.path.join(recovered, relative)
-        os.makedirs(os.path.dirname(destination), exist_ok=True)
-        # copy2 follows links, so the real bytes land here, never a link into the copy.
-        shutil.copy2(path, destination)
-        carried += 1
-except BaseException:
-    if os.path.lexists(recovered):
-        print("%s may already hold some of the files." % recovered, file=sys.stderr)
-    raise
+    found = os.lstat(source)
+except FileNotFoundError:
+    sys.exit(0)
+if not stat.S_ISDIR(found.st_mode):
+    sys.exit("%s is not a folder" % source)
+listed = []
+for folder, dirs, files in os.walk(source, onerror=unreadable):
+    for name in sorted(dirs + files):
+        path = os.path.join(folder, name)
+        mode = os.lstat(path).st_mode
+        # The link check ran first; a link now means the folder changed since.
+        if stat.S_ISLNK(mode):
+            sys.exit("%s is a link" % path)
+        # Only regular files hold stored bytes; a FIFO, socket or device does not.
+        if stat.S_ISREG(mode):
+            listed.append(path)
+def already_kept(path, target):
+    # The server folder holds the same bytes at the same place.
+    try:
+        return stat.S_ISREG(os.lstat(target).st_mode) and filecmp.cmp(path, target, shallow=False)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+carried = 0
+for path in listed:
+    relative = os.path.relpath(path, source)
+    if already_kept(path, os.path.join(active, relative)):
+        continue
+    destination = os.path.join(recovered, relative)
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    shutil.copy2(path, destination)
+    carried += 1
 if carried:
     print("Kept %d file(s) from %s that are missing or different in the server folder, in %s. "
           "Your current saves are not changed." % (carried, source, recovered))
 PY
-    status=$?
-    case "$status" in
-        0|3) return "$status" ;;
-    esac
-    die "Could not keep the saves in $copy, so it stays." \
+    local partial=''
+    exists "$recovered" && partial=" $recovered may already hold some of the files."
+    die "Could not keep the saves in $copy, so it stays.$partial" \
         "Copy what you need from $copy/server-data, remove $copy, then run the installer again."
-}
-
-# Renames recovery copy $1 to a .previous-kept-<time> name no copy has, for a copy that may hold saves
-# the installer can't prove are elsewhere. It is never removed; the message says where it went.
-set_copy_aside() {
-    local copy=$1 stamp kept n=0
-    stamp=$(date +%Y%m%d-%H%M%S)
-    kept="$SERVER_DIR.previous-kept-$stamp"
-    while exists "$kept"; do
-        n=$((n + 1))
-        kept="$SERVER_DIR.previous-kept-$stamp-$n"
-    done
-    move_exact "$copy" "$kept" || die "Could not set $copy aside, so it stays and nothing was changed."
-    printf 'Could not prove that %s holds no saves the server folder lacks, so it is kept at %s. Remove it once you no longer need it.\n' "$copy" "$kept"
 }
 
 # Replaces the server folder with complete stage $1, keeping the player's saves,
@@ -659,11 +657,12 @@ publish_server_stage() {
     local stage=$1
     # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
     assert_no_stranded_install
+    # Again right before the copy is cleared, as a link made since the first check could hide a save.
+    assert_no_linked_saves
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
     # The check above already stopped if the server folder is missing beside a .previous.
     if exists "$SERVER_DIR.previous"; then
-        # A copy that can't be proven to hold nothing else is set aside, never cleared.
-        recover_server_data "$SERVER_DIR.previous" || set_copy_aside "$SERVER_DIR.previous"
+        recover_server_data "$SERVER_DIR.previous"
     fi
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
@@ -921,6 +920,8 @@ if [ "$WANT_SERVER" = 1 ]; then
     mkdir -p "$(dirname "$SERVER_DIR")" || die "Could not create $(dirname "$SERVER_DIR")."
     lock_target "$SERVER_DIR"
     assert_server_stopped
+    # Before any download, so a server with linked save folders is left exactly as it is.
+    assert_no_linked_saves
 fi
 
 WORK_BASE=''
@@ -1032,12 +1033,7 @@ publish_dir() {
     local old=""
     if [ -d "$dst" ]; then
         # A name no copy has, so no earlier copy is ever removed here.
-        old="$dst.replacing.$$"
-        local n=0
-        while exists "$old"; do
-            n=$((n + 1))
-            old="$dst.replacing.$$.$n"
-        done
+        old=$(free_path "$dst.replacing.$$")
         # The caller kept the saves of .previous first; it is clear before the install moves.
         if [ "$keep" = keep ]; then
             clear_path "$dst.previous" \
