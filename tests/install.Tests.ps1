@@ -917,9 +917,6 @@ try {
     New-Item -ItemType Directory -Path "$intoCopy.previous\real-saves" -Force | Out-Null
     [IO.File]::WriteAllText("$intoCopy.previous\real-saves\linked.sav", 'linked')
     New-Item -ItemType Junction -Path "$intoCopy.previous\server-data\Game Saves" -Target "$intoCopy.previous\real-saves" | Out-Null
-    New-Item -ItemType Directory -Path "$intoCopy.previous\gone" -Force | Out-Null
-    New-Item -ItemType Junction -Path "$intoCopy.previous\server-data\Broken" -Target "$intoCopy.previous\gone" | Out-Null
-    Remove-Item -LiteralPath "$intoCopy.previous\gone" -Force
     Install-Server $newBaseRelease $intoCopy 'unused.exe'
     if ((Get-RecoveredFiles $intoCopy) -cne 'Game Saves\linked.sav=linked') {
         throw "Saves behind a junction into .previous were not kept as real files: $(Get-RecoveredFiles $intoCopy)"
@@ -952,27 +949,117 @@ try {
         throw "Saves behind junctions outside .previous were not handled: $(Get-RecoveredFiles $outsideLink)"
     }
 
-    # A junction back into the server folder is read once, before anything is copied into it, and a broken junction to
-    # a drive that isn't mounted has no bytes behind it.
+    # A junction back into the server folder is listed before anything is copied into it, so the recovered set is
+    # exact; a junction loop inside .previous is read once.
+    $listServer = New-LinkedServer 'list-first-server'
+    New-Item -ItemType Directory -Path "$listServer.previous\server-data\Game Saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$listServer.previous\server-data\Game Saves\only-previous.sav", 'only previous')
+    [IO.File]::WriteAllText("$listServer.previous\server-data\settings.json", 'settings')
+    New-Item -ItemType Junction -Path "$listServer.previous\server-data\Archive" -Target (Join-Path $listServer 'server-data') | Out-Null
+    $listData = Join-Path $listServer 'server-data'
+    $expectedList = @(@(Get-ChildItem -LiteralPath $listData -Recurse -File -Force | ForEach-Object {
+        'Archive\' + $_.FullName.Substring($listData.Length + 1) + '=' + [IO.File]::ReadAllText($_.FullName)
+    }) + @('Game Saves\only-previous.sav=only previous', 'settings.json=settings') | Sort-Object) -join ','
+    Install-Server $newBaseRelease $listServer 'unused.exe'
+    if ((Get-RecoveredFiles $listServer) -cne $expectedList) {
+        throw "A junction back into the server folder did not list before copying: $(Get-RecoveredFiles $listServer)"
+    }
     $loopServer = New-LinkedServer 'loop-server'
     New-Item -ItemType Directory -Path "$loopServer.previous\server-data\Game Saves" -Force | Out-Null
     [IO.File]::WriteAllText("$loopServer.previous\server-data\Game Saves\only-previous.sav", 'only previous')
-    New-Item -ItemType Junction -Path "$loopServer.previous\server-data\Archive" -Target (Join-Path $loopServer 'server-data') | Out-Null
+    New-Item -ItemType Junction -Path "$loopServer.previous\server-data\Loop" -Target "$loopServer.previous\server-data" | Out-Null
+    Install-Server $newBaseRelease $loopServer 'unused.exe'
+    if ((Get-RecoveredFiles $loopServer) -cne 'Game Saves\only-previous.sav=only previous') {
+        throw "A junction loop in .previous was not read once: $(Get-RecoveredFiles $loopServer)"
+    }
+
+    # A copy that can't be proven to hold nothing else is set aside as .previous-kept-*, never removed: a junction
+    # that leads nowhere, a server-data junction to a drive that isn't mounted, and a .previous that is itself a
+    # broken junction.
+    function Get-KeptAside {
+        param([string]$Server)
+        # The one copy set aside beside $Server, or $null when there is none or more than one.
+        $kept = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Server) -Force -Filter "$(Split-Path -Leaf $Server).previous-kept-*")
+        if ($kept.Count -ne 1) { return $null }
+        return $kept[0].FullName
+    }
+    $danglingServer = New-LinkedServer 'dangling-server'
+    New-Item -ItemType Directory -Path "$danglingServer.previous\CampaignArchive" -Force | Out-Null
+    [IO.File]::WriteAllText("$danglingServer.previous\CampaignArchive\only.sav", 'only')
+    New-Item -ItemType Directory -Path (Join-Path $danglingServer 'CampaignArchive') -Force | Out-Null
+    New-Item -ItemType Junction -Path "$danglingServer.previous\server-data\Campaign" -Target (Join-Path $danglingServer 'CampaignArchive') | Out-Null
+    Remove-Item -LiteralPath (Join-Path $danglingServer 'CampaignArchive') -Force
+    $danglingState = Get-Content -LiteralPath (Join-Path $danglingServer '.bannerlordcoop-install.json') -Raw
+    Install-Server $newBaseRelease $danglingServer 'unused.exe'
+    $danglingKept = Get-KeptAside $danglingServer
+    if ($null -eq $danglingKept -or -not (Test-Path -LiteralPath "$danglingKept\CampaignArchive\only.sav") -or
+        [IO.File]::ReadAllText("$danglingKept\CampaignArchive\only.sav") -cne 'only' -or
+        (Get-Content -LiteralPath "$danglingServer.previous\.bannerlordcoop-install.json" -Raw) -cne $danglingState -or
+        (Get-RecoveredFiles $danglingServer) -cne '') {
+        throw 'A .previous with a junction that leads nowhere was not set aside.'
+    }
+
+    $offlineServer = New-LinkedServer 'offline-server'
+    Remove-Item -LiteralPath "$offlineServer.previous\server-data" -Recurse -Force
     $usedDrives = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
     $freeDrive = @(68..90 | ForEach-Object { ([char]$_).ToString() } | Where-Object { $usedDrives -notcontains $_ }) | Select-Object -Last 1
     $offlineTarget = Join-Path $installRoot 'offline-drive'
-    New-Item -ItemType Directory -Path "$offlineTarget\saves" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$offlineTarget\server-data" -Force | Out-Null
     & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" $offlineTarget
     try {
-        New-Item -ItemType Junction -Path "$loopServer.previous\server-data\Offline" -Target "$($freeDrive):\saves" | Out-Null
+        New-Item -ItemType Junction -Path "$offlineServer.previous\server-data" -Target "$($freeDrive):\server-data" | Out-Null
     } finally {
         & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" '/d'
     }
-    if (-not (Get-Item -LiteralPath "$loopServer.previous\server-data\Offline" -Force).Target) { throw 'The test could not create a junction to a missing drive.' }
-    Install-Server $newBaseRelease $loopServer 'unused.exe'
-    $loopFiles = Get-RecoveredFiles $loopServer
-    if ($loopFiles -notlike '*Game Saves\only-previous.sav=only previous*' -or @($loopFiles -split ',').Count -gt 10) {
-        throw "A junction back into the server folder or to a missing drive was not handled: $loopFiles"
+    if (-not (Get-Item -LiteralPath "$offlineServer.previous\server-data" -Force).Target) { throw 'The test could not create a junction to a missing drive.' }
+    $offlineMessage = $null
+    try { Install-Server $newBaseRelease $offlineServer 'unused.exe' } catch { $offlineMessage = $_.Exception.Message }
+    $offlineKept = Get-KeptAside $offlineServer
+    if ($null -ne $offlineMessage -or $null -eq $offlineKept -or
+        -not (Get-Item -LiteralPath "$offlineKept\server-data" -Force -ErrorAction SilentlyContinue).Target) {
+        throw 'A .previous whose server-data leads to a drive that is not mounted was not set aside.'
+    }
+
+    # Setting a .previous aside would take the server's own saves with it when its server-data leads into that copy,
+    # so the install stops first.
+    $liveInCopy = New-LinkedServer 'live-in-copy-server'
+    $liveInCopyState = Get-Content -LiteralPath (Join-Path $liveInCopy '.bannerlordcoop-install.json') -Raw
+    Remove-Item -LiteralPath "$liveInCopy.previous\server-data" -Recurse -Force
+    New-Item -ItemType Directory -Path "$liveInCopy.previous\LiveSaves\Game Saves", (Join-Path $installRoot 'live-gone') -Force | Out-Null
+    [IO.File]::WriteAllText("$liveInCopy.previous\LiveSaves\Game Saves\live.sav", 'live')
+    New-Item -ItemType Junction -Path "$liveInCopy.previous\server-data" -Target (Join-Path $installRoot 'live-gone') | Out-Null
+    Remove-Item -LiteralPath (Join-Path $installRoot 'live-gone') -Force
+    Remove-Item -LiteralPath (Join-Path $liveInCopy 'server-data') -Recurse -Force
+    New-Item -ItemType Junction -Path (Join-Path $liveInCopy 'server-data') -Target "$liveInCopy.previous\LiveSaves" | Out-Null
+    $liveMessage = $null
+    try { Install-Server $newBaseRelease $liveInCopy 'unused.exe' } catch { $liveMessage = $_.Exception.Message }
+    if ($liveMessage -notlike '*leads into*' -or
+        [IO.File]::ReadAllText((Join-Path $liveInCopy 'server-data\Game Saves\live.sav')) -cne 'live' -or
+        $null -ne (Get-KeptAside $liveInCopy) -or
+        (Get-Content -LiteralPath (Join-Path $liveInCopy '.bannerlordcoop-install.json') -Raw) -cne $liveInCopyState) {
+        throw "A server whose server-data leads into a copy that would be set aside did not stop: $liveMessage"
+    }
+    [IO.Directory]::Delete((Join-Path $liveInCopy 'server-data'))
+
+    $brokenCopy = Join-Path $installRoot 'broken-copy-server'
+    Install-Server $validManifest.server $brokenCopy 'unused.exe'
+    New-Item -ItemType Directory -Path (Join-Path $installRoot 'broken-copy-target') -Force | Out-Null
+    New-Item -ItemType Junction -Path "$brokenCopy.previous" -Target (Join-Path $installRoot 'broken-copy-target') | Out-Null
+    Remove-Item -LiteralPath (Join-Path $installRoot 'broken-copy-target') -Force
+    Install-Server $newBaseRelease $brokenCopy 'unused.exe'
+    $brokenKept = Get-KeptAside $brokenCopy
+    if ($null -eq $brokenKept -or -not (Get-Item -LiteralPath $brokenKept -Force).Target) {
+        throw 'A .previous that is a broken junction was not set aside.'
+    }
+
+    # Only junctions and symbolic links are links. An app alias is another kind of reparse point and stays a plain file.
+    # A reparse point that PowerShell reports with no LinkType, so never a junction or symbolic link standing in.
+    $alias = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and [string]::IsNullOrEmpty([string]$_.LinkType) }) | Select-Object -First 1
+    if ($null -eq $alias) {
+        Write-Host 'No app alias on this PC; skipping the app alias check.' -ForegroundColor Yellow
+    } elseif ((Resolve-ServerRealPath $alias.FullName) -cne $alias.FullName -or $null -ne (Get-ServerLinkTarget $alias)) {
+        throw "An app alias was treated as a link: $($alias.FullName)"
     }
 
     $dataLink = New-LinkedServer 'data-link-server'

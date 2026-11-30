@@ -736,12 +736,69 @@ class LinuxInstallerTests(unittest.TestCase):
         (previous / "server-data/notes").mkdir()
         (previous / "server-data/notes/real.txt").write_text("real")
         (previous / "server-data/notes/alias.txt").symlink_to(previous / "server-data/notes/real.txt")
-        (previous / "server-data/notes/broken.txt").symlink_to(previous / "missing.txt")
         self.run_installer(choice=2)
-        # Linked bytes come along as real files once .previous is gone, and a broken link is skipped.
+        # Linked bytes come along as real files once .previous is gone.
         self.assertEqual(self.recovered_files(), {
             "Game Saves/linked.sav": "linked", "notes/real.txt": "real", "notes/alias.txt": "real",
         })
+
+    def kept_aside(self):
+        kept = list(self.server.parent.glob("BannerlordCoop Dedicated Server.previous-kept-*"))
+        self.assertEqual(len(kept), 1, kept)
+        return kept[0]
+
+    def test_link_that_leads_nowhere_sets_the_kept_copy_aside(self):
+        # An absolute link to a server folder that moved into .previous with the old install now dangles,
+        # and the only save sits behind it in .previous, outside server-data.
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_folder()
+        (previous / "CampaignArchive").mkdir()
+        (previous / "CampaignArchive/only.sav").write_text("only")
+        (previous / "server-data/Campaign").symlink_to(self.server / "CampaignArchive")
+        output = self.run_installer(choice=2)
+        kept = self.kept_aside()
+        self.assertIn("so it is kept at " + str(kept), output)
+        self.assertEqual((kept / "CampaignArchive/only.sav").read_text(), "only")
+        self.assertEqual((self.server.parent / "BannerlordCoop Dedicated Server.previous/.bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual(self.recovered_files(), {})
+
+    def test_server_data_linked_into_a_copy_that_would_be_set_aside_stops(self):
+        # Setting this .previous aside would take the server's own saves with it, so the install stops first.
+        installed = self.installed_with_a_save()
+        previous = self.server.parent / "BannerlordCoop Dedicated Server.previous"
+        (previous / "LiveSaves/Game Saves").mkdir(parents=True)
+        (previous / "LiveSaves/Game Saves/live.sav").write_text("live")
+        (previous / "server-data").symlink_to(self.root / "gone")
+        data = self.server / "server-data"
+        shutil.rmtree(data)
+        data.symlink_to(previous / "LiveSaves")
+        self.assertIn("leads into", self.run_installer(choice=2, success=False))
+        self.assertEqual((data / "Game Saves/live.sav").read_text(), "live")
+        self.assertEqual(list(self.server.parent.glob("*.previous-kept-*")), [])
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_kept_copy_that_cannot_be_searched_stops(self):
+        installed = self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"only.sav": "only"})
+        previous.chmod(0o600)
+        self.addCleanup(previous.chmod, 0o755)
+        self.assertIn("Could not keep the saves in " + str(previous), self.run_installer(choice=2, success=False))
+        previous.chmod(0o755)
+        self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_kept_copy_that_is_a_dangling_link_is_set_aside(self):
+        self.installed_with_a_save()
+        (self.server.parent / "BannerlordCoop Dedicated Server.previous").symlink_to(self.root / "gone")
+        self.assertIn("so it is kept at", self.run_installer(choice=2))
+        self.assertTrue(self.kept_aside().is_symlink())
+
+    def test_link_loop_in_the_kept_copy_is_read_once(self):
+        self.installed_with_a_save()
+        previous = self.kept_copy_with_saves({"only-previous.sav": "only-previous"})
+        (previous / "server-data/Loop").symlink_to(previous / "server-data")
+        self.run_installer(choice=2)
+        self.assertEqual(self.recovered_files(), {"Game Saves/only-previous.sav": "only-previous"})
 
     # Profiles is a folder the release does not ship, so the server's link to it survives the publish.
     def test_server_save_behind_a_link_into_the_kept_copy_does_not_count(self):
@@ -771,18 +828,18 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((outside / "shared.json").read_text(), "shared")
         self.assertEqual((other / "only-here.json").read_text(), "only-here")
 
-    def test_link_back_into_the_server_folder_is_read_once(self):
+    def test_link_back_into_the_server_folder_lists_before_copying(self):
         self.installed_with_a_save()
         previous = self.kept_copy_with_saves({"only-previous.sav": "only-previous"})
         # A top level file is read before any folder, so the recovered folder exists before the walk follows
         # this link into the server folder, where it would keep walking into the recovered folder as it fills.
         (previous / "server-data/settings.json").write_text("settings")
         (previous / "server-data/Archive").symlink_to(self.server / "server-data")
+        data = self.server / "server-data"
+        expected = {"Archive/" + str(path.relative_to(data)): path.read_text() for path in data.rglob("*") if path.is_file()}
+        expected.update({"Game Saves/only-previous.sav": "only-previous", "settings.json": "settings"})
         self.run_installer(choice=2)
-        recovered = self.recovered_files()
-        self.assertEqual(recovered["Game Saves/only-previous.sav"], "only-previous")
-        self.assertEqual(recovered["settings.json"], "settings")
-        self.assertLess(len(recovered), 10, recovered)
+        self.assertEqual(self.recovered_files(), expected)
 
     def test_link_to_a_save_that_cannot_be_read_keeps_the_kept_copy(self):
         installed = self.installed_with_a_save()

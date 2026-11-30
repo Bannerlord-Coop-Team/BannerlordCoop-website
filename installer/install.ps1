@@ -1378,10 +1378,10 @@ function Remove-ServerItem {
 
     # Returns why the path is still there, or $null once it is gone. A held file can stop a recursive remove part way,
     # and a copy would then land inside what is left.
-    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    if (-not (Test-ServerPathEntry $Path)) { return $null }
     $removeErrors = $null
     Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable removeErrors
-    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    if (-not (Test-ServerPathEntry $Path)) { return $null }
     if ($removeErrors) { return [string]$removeErrors[0].Exception.Message }
     return "$Path is still there after it was removed."
 }
@@ -1417,7 +1417,7 @@ function Assert-NoStrandedServerInstall {
     # An install that did not finish can leave the old server, with its saves, only in the rollback copy. Unless the
     # server folder holds a whole server, neither folder is touched.
     $previous = "$ServerPath.previous"
-    if ((Test-ServerInstallComplete $ServerPath) -or -not (Test-Path -LiteralPath $previous)) { return }
+    if ((Test-ServerInstallComplete $ServerPath) -or -not (Test-ServerPathEntry $previous)) { return }
     if (-not (Test-Path -LiteralPath $ServerPath)) {
         throw "The server folder $ServerPath is missing, but an earlier install left your previous server at $previous. Move it back to $ServerPath, then run the installer again."
     }
@@ -2374,28 +2374,44 @@ function Save-RecoveredServerData {
 
     # Copies the real bytes of each file in recovery copy $Copy's server-data, links followed, into
     # <server>\server-data\recovered-<time> unless the server folder holds the same bytes there at a real place outside
-    # $Copy, so clearing the copy never loses a save. Any failure keeps the copy.
+    # $Copy. Returns $false when a link leads nowhere, so the copy can't be proven to hold nothing else.
     $source = Join-Path $Copy 'server-data'
-    if (-not (Test-Path -LiteralPath $source -PathType Container)) { return }
     $active = Join-Path $ServerPath 'server-data'
     $removed = Resolve-ServerRealPath $Copy
     $recovered = $null
     try {
-        # The recovered folder must not itself sit in the tree that is about to go.
-        if ($null -eq $removed -or (Test-PathInside (Resolve-ServerRealPath $active) $removed -NullIsInside)) {
-            throw "$active leads into $Copy."
+        # First, as setting the copy aside would take the server's own saves with it: the server's server-data must
+        # not lead into the copy, by its own path or its target.
+        $activeReal = Resolve-ServerRealPath $active
+        if ($null -eq $activeReal) { throw "Could not follow the link at $active." }
+        $intoCopyPath = Test-PathInside $activeReal ([IO.Path]::GetFullPath($Copy))
+        $intoCopyTarget = $null -ne $removed -and (Test-PathInside $activeReal $removed)
+        if ($intoCopyPath -or $intoCopyTarget) { throw "$active leads into $Copy." }
+        if ($null -eq $removed -or -not (Test-Path -LiteralPath $removed)) {
+            Write-Host "Could not follow the link at $Copy." -ForegroundColor Yellow
+            return $false
+        }
+        if (-not (Test-ServerPathEntry $source)) { return $true }
+        $listing = Get-LinkedTreeFiles $source
+        if ($null -ne $listing.Unproven) {
+            Write-Host "$($listing.Unproven) leads nowhere, so it may point at saves that are only in $Copy." -ForegroundColor Yellow
+            return $false
         }
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $recovered = Join-Path $active "recovered-$stamp"
         for ($suffix = 1; Test-Path -LiteralPath $recovered; $suffix++) { $recovered = Join-Path $active "recovered-$stamp-$suffix" }
         $carried = 0
-        foreach ($file in @(Get-LinkedTreeFiles $source)) {
+        # The files were all listed before this first copy, so a link back into the server folder can't walk into
+        # the recovered folder as it fills.
+        foreach ($file in @($listing.Files)) {
             $target = Join-Path $active $file.Relative
-            # Only two reads that both succeed can match; a read that fails stops here, so the copy stays.
-            if ((Test-Path -LiteralPath $target -PathType Leaf) -and
-                -not (Test-PathInside (Resolve-ServerRealPath $target) $removed -NullIsInside) -and
+            # The server folder holds the same bytes at a real place outside the copy. Only two reads that both succeed
+            # can match; a read that fails stops here, so the copy stays.
+            $alreadyKept = (Test-Path -LiteralPath $target -PathType Leaf) -and
+                -not (Test-PathInside (Resolve-ServerRealPath $target) $removed) -and
                 (Get-FileHash -LiteralPath $target -Algorithm SHA256 -ErrorAction Stop).Hash -eq
-                (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256 -ErrorAction Stop).Hash) { continue }
+                (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($alreadyKept) { continue }
             $destination = Join-Path $recovered $file.Relative
             New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
             # Copy-Item reads through links, so the real bytes land here, never a link into the copy.
@@ -2409,6 +2425,52 @@ function Save-RecoveredServerData {
     if ($carried -gt 0) {
         Write-Host "Kept $carried file(s) from $source that are missing or different in the server folder, in $recovered. Your current saves are not changed." -ForegroundColor Yellow
     }
+    return $true
+}
+
+function Move-ServerCopyAside {
+    param(
+        [Parameter(Mandatory = $true)][string]$Copy,
+        [Parameter(Mandatory = $true)][string]$ServerPath
+    )
+
+    # Renames a recovery copy that may hold saves the installer can't prove are elsewhere to a .previous-kept-<time>
+    # name no copy has. It is never removed; the message says where it went.
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $kept = "$ServerPath.previous-kept-$stamp"
+    for ($suffix = 1; Test-ServerPathEntry $kept; $suffix++) { $kept = "$ServerPath.previous-kept-$stamp-$suffix" }
+    # Directory.Move renames to exactly that path and fails if anything is there; for a link it moves the link.
+    try { [IO.Directory]::Move($Copy, $kept) } catch {
+        throw "Could not set $Copy aside, so it stays and nothing was changed. $($_.Exception.Message)"
+    }
+    Write-Host "Could not prove that $Copy holds no saves the server folder lacks, so it is kept at $kept. Remove it once you no longer need it." -ForegroundColor Yellow
+}
+
+function Test-ServerPathEntry {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # Whether anything is at $Path, a link whose target is gone included; Test-Path follows links and misses those. Only
+    # a missing path is absent; any other error, such as access denied, stops the caller.
+    try {
+        [void][IO.File]::GetAttributes($Path)
+        return $true
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+        return $false
+    }
+}
+
+function Get-ServerLinkTarget {
+    param([Parameter(Mandatory = $true)][object]$Item)
+
+    # The target of a junction or symbolic link, or $null for anything else. Other reparse points, such as OneDrive
+    # placeholders, deduplicated files and app aliases, are plain files and folders here.
+    if (@('Junction', 'SymbolicLink') -notcontains [string]$Item.LinkType) { return $null }
+    $target = [string]@($Item.Target)[0]
+    if ([string]::IsNullOrEmpty($target)) { return '' }
+    # A symbolic link to a share can report its target as UNC\host\share.
+    if ($target.StartsWith('UNC\', [StringComparison]::OrdinalIgnoreCase)) { $target = '\\' + $target.Substring(4) }
+    if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine([IO.Path]::GetDirectoryName($Item.FullName), $target) }
+    return $target
 }
 
 function Resolve-ServerRealPath {
@@ -2427,12 +2489,10 @@ function Resolve-ServerRealPath {
     for ($index = 0; $index -lt $parts.Count; $index++) {
         $current = [IO.Path]::Combine($current, $parts[$index])
         $item = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
-        if ($null -eq $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-        $target = [string]@($item.Target)[0]
-        if ([string]::IsNullOrEmpty($target)) { return $null }
-        # A symbolic link to a share can report its target as UNC\host\share.
-        if ($target.StartsWith('UNC\', [StringComparison]::OrdinalIgnoreCase)) { $target = '\\' + $target.Substring(4) }
-        if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine([IO.Path]::GetDirectoryName($current), $target) }
+        if ($null -eq $item) { continue }
+        $target = Get-ServerLinkTarget $item
+        if ($null -eq $target) { continue }
+        if ($target -eq '') { return $null }
         $rest = @($parts | Select-Object -Skip ($index + 1))
         $next = if ($rest.Count -gt 0) { [IO.Path]::Combine($target, ($rest -join '\')) } else { $target }
         return Resolve-ServerRealPath $next ($Depth + 1)
@@ -2443,12 +2503,11 @@ function Resolve-ServerRealPath {
 function Test-PathInside {
     param(
         [AllowNull()][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Root,
-        [switch]$NullIsInside
+        [Parameter(Mandatory = $true)][string]$Root
     )
 
-    # Whether real path $Path is $Root or under it; a path that could not be resolved counts as inside when asked.
-    if ([string]::IsNullOrEmpty($Path)) { return [bool]$NullIsInside }
+    # Whether real path $Path is $Root or under it; a path that could not be resolved counts as inside.
+    if ([string]::IsNullOrEmpty($Path)) { return $true }
     $base = $Root.TrimEnd('\')
     return $Path.Equals($base, [StringComparison]::OrdinalIgnoreCase) -or
         $Path.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)
@@ -2457,31 +2516,35 @@ function Test-PathInside {
 function Get-LinkedTreeFiles {
     param([Parameter(Mandatory = $true)][string]$Root)
 
-    # Every file under $Root and its path relative to it, through the junctions and links Get-ChildItem -Recurse
-    # skips. A broken link has no bytes and is left out; a link loop is read once; a folder that can't be read throws.
+    # Files: every file under $Root and its path relative to it, through the junctions and links Get-ChildItem -Recurse
+    # skips, each folder read once. Unproven: the first link that leads nowhere, when there is one. A folder that can't
+    # be read throws.
+    $files = New-Object Collections.ArrayList
     $seen = @{}
     $pending = New-Object Collections.Stack
     $pending.Push(@($Root, ''))
     while ($pending.Count -gt 0) {
         $folder, $relative = $pending.Pop()
         $real = Resolve-ServerRealPath $folder
-        if ($null -eq $real) { throw "Could not follow the link at $folder." }
+        if ($null -eq $real -or -not (Test-Path -LiteralPath $real)) { return @{ Files = $null; Unproven = $folder } }
         if ($seen.ContainsKey($real.ToLowerInvariant())) { continue }
         $seen[$real.ToLowerInvariant()] = $true
         foreach ($entry in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop)) {
             $entryRelative = if ($relative) { "$relative\$($entry.Name)" } else { $entry.Name }
-            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            if ($null -ne (Get-ServerLinkTarget $entry)) {
                 $linkTarget = Resolve-ServerRealPath $entry.FullName
-                if ($null -eq $linkTarget) { throw "Could not follow the link at $($entry.FullName)." }
-                if (-not (Test-Path -LiteralPath $linkTarget)) { continue }
+                if ($null -eq $linkTarget -or -not (Test-Path -LiteralPath $linkTarget)) {
+                    return @{ Files = $null; Unproven = $entry.FullName }
+                }
             }
             if ($entry.PSIsContainer) {
                 $pending.Push(@($entry.FullName, $entryRelative))
             } else {
-                [pscustomobject]@{ Path = $entry.FullName; Relative = $entryRelative }
+                [void]$files.Add([pscustomobject]@{ Path = $entry.FullName; Relative = $entryRelative })
             }
         }
     }
+    return @{ Files = $files; Unproven = $null }
 }
 
 function Publish-ServerStage {
@@ -2496,8 +2559,9 @@ function Publish-ServerStage {
     Assert-NoStrandedServerInstall $ServerPath
     # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
     # The check above already stopped if the server folder is missing beside a .previous.
-    if (Test-Path -LiteralPath $previous) {
-        Save-RecoveredServerData $previous $ServerPath
+    if (Test-ServerPathEntry $previous) {
+        # A copy that can't be proven to hold nothing else is set aside, never cleared.
+        if (-not (Save-RecoveredServerData $previous $ServerPath)) { Move-ServerCopyAside $previous $ServerPath }
     }
     if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
         Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $Stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
