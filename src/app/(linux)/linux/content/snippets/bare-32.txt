@@ -1,0 +1,1 @@
+$HOME/Games/BannerlordCoop/server-data/server-config.json

@@ -41,16 +41,11 @@
 
   --font-sans: var(--font-inter);
   --font-display: var(--font-cormorant);
-  --font-display-heavy: var(--font-cormorant-heavy);
   --font-label: var(--font-barlow);
 }
 
 * {
   box-sizing: border-box;
-}
-
-.font-display.font-black {
-  font-family: var(--font-cormorant-heavy), Georgia, serif;
 }
 
 html {

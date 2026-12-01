@@ -1,12 +1,17 @@
-import snippets from "./content/snippets.json";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import snippetFiles from "./content/snippet-files.json";
 import { oneshotScript } from "./oneshot-script";
 
+const snippetsDir = join(dirname(fileURLToPath(import.meta.url)), "content/snippets");
 const ONESHOT_PREFIX = "code-oneshot-";
-const snippetsById = snippets as Record<string, string>;
+const files = snippetFiles as Record<string, string>;
 
-/** The exact text a Copy button writes. Oneshot ids are assembled; every other id is stored whole. */
+/** The exact text a Copy button writes. Oneshot ids are assembled; every other id is a source file. */
 export function scriptText(id: string): string {
-    const text = id.startsWith(ONESHOT_PREFIX) ? oneshotScript(id.slice(ONESHOT_PREFIX.length)) : snippetsById[id];
-    if (!text) throw new Error(`Missing script: ${id}`);
-    return text;
+    if (id.startsWith(ONESHOT_PREFIX)) return oneshotScript(id.slice(ONESHOT_PREFIX.length));
+    const file = files[id];
+    if (!file) throw new Error(`Missing script: ${id}`);
+    return readFileSync(join(snippetsDir, file), "utf8");
 }

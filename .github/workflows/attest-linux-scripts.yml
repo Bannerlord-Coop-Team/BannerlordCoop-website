@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - cursor/linux-guide-review-fixes
     paths:
       - 'public/linux/scripts/**'
       - '.github/workflows/attest-linux-scripts.yml'

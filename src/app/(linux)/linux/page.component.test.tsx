@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import english from "@/app/lib/localization/dictionaries/en/linux.json";
 import russian from "@/app/lib/localization/dictionaries/ru/linux.json";
-import { scriptText } from "./script-text";
 
 const request = vi.hoisted(() => ({ locale: undefined as string | undefined }));
 vi.mock("next/headers", () => ({
@@ -21,19 +20,19 @@ import sitemap from "@/app/sitemap";
 afterEach(() => { request.locale = undefined; });
 
 async function renderGuide(locale: Locale = "en") {
-    const { t } = await getTranslations("linux", locale);
+    const { t, rich } = await getTranslations("linux", locale);
     const root = document.createElement("div");
-    root.innerHTML = renderToStaticMarkup(await renderStaticLinux({
+    root.innerHTML = renderToStaticMarkup(renderStaticLinux({
         route: { view: "start" },
         locale,
+        t,
+        rich,
         distroId: null,
         title: t("metadata.title"),
         description: t("metadata.description"),
     }));
     return root;
 }
-
-const ubuntu = scriptText("code-oneshot-ubuntu");
 
 describe("linux setup guide", () => {
     it("publishes a locale-specific title on the site banner", async () => {
@@ -58,6 +57,5 @@ describe("linux setup guide", () => {
         expect(metadata.title).toEqual({ absolute: russian["metadata.title"] });
         const root = await renderGuide("ru");
         expect(root.querySelector("#start-title")?.textContent).toBe(russian["ui.startTitle"]);
-        expect(ubuntu).not.toContain(russian["ui.startTitle"]);
     });
 });

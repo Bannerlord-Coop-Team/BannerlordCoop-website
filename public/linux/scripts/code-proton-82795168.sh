@@ -126,4 +126,8 @@ export STEAM_COMPAT_APP_ID=261550 SteamAppId=261550 SteamGameId=261550
 unset PROTON_ENABLE_WAYLAND
 mkdir -p "$STEAM_COMPAT_DATA_PATH" "$DATA_DIR"
 cd "$SERVER_DIR"
+if [ "${COOP_PRINT_PROTON:-}" = "1" ]; then
+  printf "PROTON=%s\n" "$PROTON"
+  exit 0
+fi
 exec "$PROTON" run "$SERVER_DIR/BannerlordCoopServer.exe" --data-dir "Z:$DATA_DIR" --no-watchdog "$@"

@@ -1,0 +1,7 @@
+{
+  "saveName": "<server-name>",
+  "autosaveMinutes": 5,
+  "password": "<your-password>",
+  "logFile": true,
+  "steam": true
+}

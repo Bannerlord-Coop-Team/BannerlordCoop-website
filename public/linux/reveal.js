@@ -59,4 +59,12 @@
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arm);
     else arm();
+
+    window.whenGuideReady = function (callback) {
+        if (window.__linuxRevealed) {
+            callback();
+            return;
+        }
+        document.addEventListener("linux-guide-ready", callback, { once: true });
+    };
 })();

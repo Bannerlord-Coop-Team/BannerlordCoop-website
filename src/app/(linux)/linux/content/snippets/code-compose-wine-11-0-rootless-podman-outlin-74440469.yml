@@ -1,0 +1,29 @@
+# compose.yaml — rootless podman-compose / Docker Compose compatible outline.
+# Validated engine in guide tests: rootless Podman + Wine 11.0 image (not Docker Engine).
+# No privileged mode, no docker.sock mounts, no added capabilities.
+services:
+  coop:
+    image: docker.io/tianon/wine:11.0.0
+    # Or: build: .  using the Dockerfile above (adds xvfb/winbind).
+    network_mode: host
+    stdin_open: true
+    tty: true
+    environment:
+      WINEPREFIX: /data/pfx
+      WINEARCH: win64
+      WINEDLLOVERRIDES: mscoree,mshtml=
+      DISPLAY: ":99"
+    volumes:
+      - ./DedicatedServer:/server:ro
+      - ./isolated-data:/data
+    working_dir: /server
+    command:
+      - wine
+      - BannerlordCoopServer.exe
+      - --data-dir
+      - /data
+      - --no-watchdog
+    # Provide Xvfb on the host (Xvfb :99 -extension MIT-SHM) or a sibling service
+    # sharing the host network namespace. Do not publish only TCP; allow UDP join port.
+    # Console: podman compose attach coop   (or docker compose attach coop)
+    # Stop/restart only this project; never a live host service on UDP 4200.

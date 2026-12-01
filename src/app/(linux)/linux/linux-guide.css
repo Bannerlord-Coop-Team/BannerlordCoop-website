@@ -92,13 +92,6 @@ html:has(.linux-guide) {
   --linux-navbar-h: 4rem;
 }
 
-/* Next.js can wrap the page in a streaming div (#S:0). Unwrap it on guide
-   pages so the site header, guide, and step bar are body's flex children
-   and sticky positioning keeps working. */
-html:has(.linux-guide) body > div[id^="S:"] {
-  display: contents;
-}
-
 html:has(.linux-subnav) {
   --linux-subnav-h: 3.5rem;
   scroll-padding-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h));
@@ -136,13 +129,13 @@ html:has(.linux-subnav) .linux-skip:focus {
 
 /* 44px hit area on a coarse pointer. The slop is invisible, so the glyph stays put. */
 @media (pointer: coarse), (max-width: 480px) {
-  body:has(.linux-guide) :is(header, footer) :is(a, button, summary),
+  .linux-shell :is(header, footer) :is(a, button, summary),
   .linux-guide :is(p, li, dd, figcaption) a,
   .linux-guide .linux-term-btn {
     position: relative;
   }
 
-  body:has(.linux-guide) :is(header, footer) :is(a, button, summary)::before,
+  .linux-shell :is(header, footer) :is(a, button, summary)::before,
   .linux-guide :is(p, li, dd, figcaption) a::before,
   .linux-guide .linux-term-btn::before {
     content: "";
@@ -162,16 +155,11 @@ html:has(.linux-subnav) .linux-skip:focus {
   scroll-margin-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
 }
 
-body:has(.linux-backdrop-layer) header {
-  position: sticky;
-  top: 0;
+.linux-shell-header {
   z-index: 50;
+  background: var(--background, #0d0e0b);
 }
 
-body:has(.linux-backdrop-layer) > :not(.linux-backdrop-layer):not(.linux-backdrop-veil):not(header):not(.linux-skip):not(.linux-wizard-bar) {
-  position: relative;
-  z-index: 1;
-}
 
 .linux-glass {
   background:
@@ -631,13 +619,13 @@ html.linux-glass-wait .linux-backdrop-veil {
 .linux-guide :is(button, summary):not(.linux-term-btn):is(:hover, :focus, :focus-visible, :active),
 .linux-guide a.no-underline,
 .linux-guide a.no-underline:is(:hover, :focus, :focus-visible, :active, :visited),
-body:has(.linux-guide) header :is(button, summary, a.no-underline),
-body:has(.linux-guide) header :is(button, summary, a.no-underline):is(:hover, :focus, :focus-visible, :active, :visited) {
+.linux-shell header :is(button, summary, a.no-underline),
+.linux-shell header :is(button, summary, a.no-underline):is(:hover, :focus, :focus-visible, :active, :visited) {
   text-decoration-line: none;
 }
 
 .linux-guide :is(button, summary, a.no-underline):focus-visible,
-body:has(.linux-guide) header :is(button, summary, a.no-underline):focus-visible {
+.linux-shell header :is(button, summary, a.no-underline):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
@@ -976,6 +964,27 @@ body:has(.linux-guide) header :is(button, summary, a.no-underline):focus-visible
   font-weight: 400;
 }
 
+.linux-guide .linux-term {
+  position: fixed;
+  inset: auto;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  box-sizing: border-box;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.5;
+  max-width: min(22rem, calc(100vw - 24px));
+  width: max-content;
+}
+
 .linux-guide .linux-term-btn {
   display: inline-block;
   box-sizing: border-box;
@@ -1157,7 +1166,7 @@ body:has(.linux-guide) header :is(button, summary, a.no-underline):focus-visible
   }
 }
 
-body:has(#linux-guide) footer .text-foreground-dim {
+.linux-shell footer .text-foreground-dim {
   color: var(--foreground-muted);
 }
 
@@ -1305,61 +1314,7 @@ body:has(#linux-guide) footer .text-foreground-dim {
   color: #c4b48a;
 }
 
-html[data-distro] .distro-panel { display: none; }
-html[data-distro="ubuntu"] .distro-panel[data-for~="script-ubuntu"],
-html[data-distro="debian"] .distro-panel[data-for~="script-debian"],
-html[data-distro="mint"] .distro-panel[data-for~="script-mint"],
-html[data-distro="fedora"] .distro-panel[data-for~="script-fedora"],
-html[data-distro="arch"] .distro-panel[data-for~="script-arch"],
-html[data-distro="manjaro"] .distro-panel[data-for~="script-manjaro"],
-html[data-distro="suse"] .distro-panel[data-for~="script-suse"],
-html[data-distro="bazzite"] .distro-panel[data-for~="script-bazzite"],
-html[data-distro="deck"] .distro-panel[data-for~="script-deck"],
-html[data-distro="nix"] .distro-panel[data-for~="script-nix"],
-html[data-distro="other"] .distro-panel[data-for~="script-other"],
-html[data-family="debian"] .distro-panel[data-for~="family-debian"],
-html[data-family="fedora"] .distro-panel[data-for~="family-fedora"],
-html[data-family="arch"] .distro-panel[data-for~="family-arch"],
-html[data-family="suse"] .distro-panel[data-for~="family-suse"],
-html[data-family="immutable"] .distro-panel[data-for~="family-immutable"],
-html[data-family="deck"] .distro-panel[data-for~="family-deck"],
-html[data-family="nix"] .distro-panel[data-for~="family-nix"],
-html[data-family="other"] .distro-panel[data-for~="family-other"] { display: block; }
-.distro-picked { display: none; }
-html[data-distro="ubuntu"] [data-pick="ubuntu"] .distro-picked,
-html[data-distro="debian"] [data-pick="debian"] .distro-picked,
-html[data-distro="mint"] [data-pick="mint"] .distro-picked,
-html[data-distro="fedora"] [data-pick="fedora"] .distro-picked,
-html[data-distro="arch"] [data-pick="arch"] .distro-picked,
-html[data-distro="manjaro"] [data-pick="manjaro"] .distro-picked,
-html[data-distro="suse"] [data-pick="suse"] .distro-picked,
-html[data-distro="bazzite"] [data-pick="bazzite"] .distro-picked,
-html[data-distro="deck"] [data-pick="deck"] .distro-picked,
-html[data-distro="nix"] [data-pick="nix"] .distro-picked,
-html[data-distro="other"] [data-pick="other"] .distro-picked { display: block; }
-html[data-distro="ubuntu"] [data-pick="ubuntu"] > button,
-html[data-distro="debian"] [data-pick="debian"] > button,
-html[data-distro="mint"] [data-pick="mint"] > button,
-html[data-distro="fedora"] [data-pick="fedora"] > button,
-html[data-distro="arch"] [data-pick="arch"] > button,
-html[data-distro="manjaro"] [data-pick="manjaro"] > button,
-html[data-distro="suse"] [data-pick="suse"] > button,
-html[data-distro="bazzite"] [data-pick="bazzite"] > button,
-html[data-distro="deck"] [data-pick="deck"] > button,
-html[data-distro="nix"] [data-pick="nix"] > button,
-html[data-distro="other"] [data-pick="other"] > button { border-color: var(--gold); }
-.distro-chip { display: none; min-width: 0; max-width: 100%; }
-html[data-distro="ubuntu"] .distro-chip[data-for="ubuntu"],
-html[data-distro="debian"] .distro-chip[data-for="debian"],
-html[data-distro="mint"] .distro-chip[data-for="mint"],
-html[data-distro="fedora"] .distro-chip[data-for="fedora"],
-html[data-distro="arch"] .distro-chip[data-for="arch"],
-html[data-distro="manjaro"] .distro-chip[data-for="manjaro"],
-html[data-distro="suse"] .distro-chip[data-for="suse"],
-html[data-distro="bazzite"] .distro-chip[data-for="bazzite"],
-html[data-distro="deck"] .distro-chip[data-for="deck"],
-html[data-distro="nix"] .distro-chip[data-for="nix"],
-html[data-distro="other"] .distro-chip[data-for="other"] { display: flex; }
+.linux-guide .distro-chip { display: flex; min-width: 0; max-width: 100%; }
 
 .linux-tabs { position: relative; }
 .linux-tabs > .linux-tab-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

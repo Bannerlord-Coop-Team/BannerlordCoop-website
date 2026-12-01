@@ -10,114 +10,65 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i0.0"
-                }
-              ]
+              "action": {
+                "key": "msg.overview.blocks.0.steps.0.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.0"
-                },
-                {
-                  "t": "code",
-                  "v": ".7z"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.2"
+              "action": {
+                "key": "msg.overview.blocks.0.steps.1.action",
+                "slots": {
+                  "ext_7z_ext": {
+                    "t": "code",
+                    "v": ".7z"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i2.0"
-                },
-                {
-                  "t": "code",
-                  "v": "server-config.json"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i2.2"
+              "action": {
+                "key": "msg.overview.blocks.0.steps.2.action",
+                "slots": {
+                  "config": {
+                    "t": "code",
+                    "v": "server-config.json"
+                  }
                 }
-              ]
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.overview.b1.0"
-            },
-            {
-              "t": "strong",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b1.1.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.overview.b1.2"
-            },
-            {
-              "t": "term",
-              "termKey": "faq.faq-proton.label0",
-              "defKey": "faq.faq-proton.def0"
-            },
-            {
-              "t": "text",
-              "k": "faq.faq-ports.gap11"
-            },
-            {
-              "t": "term",
-              "termKey": "faq.faq-proton.label1",
-              "defKey": "faq.faq-proton.def1"
-            },
-            {
-              "t": "text",
-              "k": "section.overview.b1.6"
-            },
-            {
-              "t": "strong",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b1.7.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.overview.b1.8"
-            },
-            {
-              "t": "term",
-              "termKey": "faq.faq-epic-steam.label0",
-              "defKey": "faq.faq-epic-steam.def0"
-            },
-            {
-              "t": "strong",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.overview.b1.10.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.overview.b1.11"
+          "lead": {
+            "key": "msg.overview.blocks.0.lead",
+            "slots": {
+              "strong": {
+                "t": "strong",
+                "key": "section.overview.b1.1.0"
+              },
+              "term_0": {
+                "t": "term",
+                "termKey": "faq.faq-proton.label0",
+                "defKey": "faq.faq-proton.def0"
+              },
+              "term_1": {
+                "t": "term",
+                "termKey": "faq.faq-proton.label1",
+                "defKey": "faq.faq-proton.def1"
+              },
+              "strong2": {
+                "t": "strong",
+                "key": "section.overview.b1.7.0"
+              },
+              "term_02": {
+                "t": "term",
+                "termKey": "faq.faq-epic-steam.label0",
+                "defKey": "faq.faq-epic-steam.def0"
+              },
+              "strong3": {
+                "t": "strong",
+                "key": "section.overview.b1.10.0"
+              }
             }
-          ]
+          }
         }
       ]
     },
@@ -131,12 +82,9 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b0.0"
-                }
-              ],
+              "action": {
+                "key": "msg.terminal.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -149,12 +97,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-ubuntu",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab0.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -167,12 +112,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-debian",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab1.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -185,12 +127,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-mint",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab2.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.2.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -203,12 +142,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-fedora",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab3.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.3.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -221,12 +157,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-arch",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab4.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.4.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -239,12 +172,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-manjaro",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab5.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.5.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -257,12 +187,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-suse",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab6.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.6.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -275,12 +202,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-bazzite",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab7.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.7.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -293,12 +217,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-deck",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab8.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.8.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -311,12 +232,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-nix",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab9.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.9.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -329,12 +247,9 @@
                         {
                           "type": "code",
                           "id": "code-oneshot-other",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab10.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.terminal.blocks.0.steps.0.blocks.0.tabs.10.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash",
                           "oneshot": true
                         }
@@ -346,91 +261,58 @@
               ]
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b3.c1.b1.i0.0"
-                }
-              ]
+              "action": {
+                "key": "msg.terminal.blocks.0.steps.1.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b3.c1.b1.i1.0"
-                }
-              ]
+              "action": {
+                "key": "msg.terminal.blocks.0.steps.2.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b3.c1.b1.i2.0"
-                }
-              ]
+              "action": {
+                "key": "msg.terminal.blocks.0.steps.3.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b3.c1.b1.i3.0"
-                }
-              ]
+              "action": {
+                "key": "msg.terminal.blocks.0.steps.4.action"
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.terminal.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.terminal.blocks.0.lead"
+          },
           "before": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b2.0"
-                }
-              ],
+              "c": {
+                "key": "msg.terminal.blocks.0.before.0.c"
+              },
               "role": "safe"
             },
             {
               "type": "h3",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.terminal.b3.c0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.terminal.blocks.0.before.1.c"
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.terminal.b3.c0.b1.i0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.terminal.b3.c0.b1.i1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.terminal.b3.c0.b1.i2.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.terminal.b3.c0.b1.i3.0"
-                  }
-                ]
+                {
+                  "key": "msg.terminal.blocks.0.before.2.items.0"
+                },
+                {
+                  "key": "msg.terminal.blocks.0.before.2.items.1"
+                },
+                {
+                  "key": "msg.terminal.blocks.0.before.2.items.2"
+                },
+                {
+                  "key": "msg.terminal.blocks.0.before.2.items.3"
+                }
               ]
             }
           ],
@@ -448,52 +330,38 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.configure.b2.0"
-                },
-                {
-                  "t": "text",
-                  "k": "section.configure.b2.2"
-                }
-              ],
+              "action": {
+                "key": "msg.configure.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "code",
                   "id": "bare-32",
-                  "title": [
-                    {
-                      "t": "text",
-                      "k": "section.configure.b3.title.0"
-                    }
-                  ],
+                  "title": {
+                    "key": "msg.configure.blocks.0.steps.0.blocks.0.title"
+                  },
                   "langKey": "code.lang.Text",
                   "bare": true
                 }
               ]
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.configure.b4.summary.0"
-                },
-                {
-                  "t": "code",
-                  "v": "server-config.json"
+              "action": {
+                "key": "msg.configure.blocks.0.steps.1.action",
+                "slots": {
+                  "config": {
+                    "t": "code",
+                    "v": "server-config.json"
+                  }
                 }
-              ],
+              },
               "blocks": [
                 {
                   "type": "code",
                   "id": "code-server-config-json-2242099",
-                  "title": [
-                    {
-                      "t": "text",
-                      "k": "section.configure.b4.d0.b0.title.0"
-                    }
-                  ],
+                  "title": {
+                    "key": "msg.configure.blocks.0.steps.1.blocks.0.title"
+                  },
                   "langKey": "code.lang.JSON"
                 },
                 {
@@ -505,102 +373,106 @@
                   "rows": [
                     {
                       "cells": [
-                        [
-                          {
-                            "t": "code",
-                            "v": "saveName"
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.0.cells.0",
+                          "slots": {
+                            "saveName": {
+                              "t": "code",
+                              "v": "saveName"
+                            }
                           }
-                        ],
-                        [
-                          {
-                            "t": "text",
-                            "k": "section.configure.b5.r0.c1.0"
-                          },
-                          {
-                            "t": "code",
-                            "v": ".sav"
-                          },
-                          {
-                            "t": "text",
-                            "k": "section.variables.b0.dd6.2"
+                        },
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.0.cells.1",
+                          "slots": {
+                            "sav_ext": {
+                              "t": "code",
+                              "v": ".sav"
+                            }
                           }
-                        ]
+                        }
                       ]
                     },
                     {
                       "cells": [
-                        [
-                          {
-                            "t": "code",
-                            "v": "password"
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.1.cells.0",
+                          "slots": {
+                            "password": {
+                              "t": "code",
+                              "v": "password"
+                            }
                           }
-                        ],
-                        [
-                          {
-                            "t": "text",
-                            "k": "section.configure.b5.r1.c1.0"
-                          }
-                        ]
+                        },
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.1.cells.1"
+                        }
                       ]
                     },
                     {
                       "cells": [
-                        [
-                          {
-                            "t": "code",
-                            "v": "steam"
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.2.cells.0",
+                          "slots": {
+                            "steam": {
+                              "t": "code",
+                              "v": "steam"
+                            }
                           }
-                        ],
-                        [
-                          {
-                            "t": "code",
-                            "v": "true"
-                          },
-                          {
-                            "t": "text",
-                            "k": "section.configure.b5.r3.c1.1"
+                        },
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.2.cells.1",
+                          "slots": {
+                            "true": {
+                              "t": "code",
+                              "v": "true"
+                            }
                           }
-                        ]
+                        }
                       ]
                     },
                     {
                       "cells": [
-                        [
-                          {
-                            "t": "code",
-                            "v": "logFile"
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.3.cells.0",
+                          "slots": {
+                            "logFile": {
+                              "t": "code",
+                              "v": "logFile"
+                            }
                           }
-                        ],
-                        [
-                          {
-                            "t": "text",
-                            "k": "section.configure.b5.r4.c1.0"
-                          },
-                          {
-                            "t": "code",
-                            "v": "logs/"
+                        },
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.3.cells.1",
+                          "slots": {
+                            "logs": {
+                              "t": "code",
+                              "v": "logs/"
+                            }
                           }
-                        ]
+                        }
                       ]
                     },
                     {
                       "cells": [
-                        [
-                          {
-                            "t": "code",
-                            "v": "autosaveMinutes"
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.4.cells.0",
+                          "slots": {
+                            "autosaveMinutes": {
+                              "t": "code",
+                              "v": "autosaveMinutes"
+                            }
                           }
-                        ],
-                        [
-                          {
-                            "t": "code",
-                            "v": "0"
-                          },
-                          {
-                            "t": "text",
-                            "k": "section.configure.b5.r5.c1.1"
+                        },
+                        {
+                          "key": "msg.configure.blocks.0.steps.1.blocks.1.rows.4.cells.1",
+                          "slots": {
+                            "code_0": {
+                              "t": "code",
+                              "v": "0"
+                            }
                           }
-                        ]
+                        }
                       ]
                     }
                   ]
@@ -608,28 +480,20 @@
               ]
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.configure.b6.0"
-                },
-                {
-                  "t": "code",
-                  "v": "--data-dir '/absolute/path'"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.2"
+              "action": {
+                "key": "msg.configure.blocks.0.steps.2.action",
+                "slots": {
+                  "data_dir_absolute_path": {
+                    "t": "code",
+                    "v": "--data-dir '/absolute/path'"
+                  }
                 }
-              ]
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.configure.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.configure.blocks.0.lead"
+          },
           "before": [
             {
               "type": "callout",
@@ -639,29 +503,20 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.configure.b0.b0.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "eula=true"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.configure.b0.b0.2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-epic-steam.label0",
-                      "defKey": "faq.faq-epic-steam.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.configure.b0.b0.4"
+                  "c": {
+                    "key": "msg.configure.blocks.0.before.0.blocks.0.c",
+                    "slots": {
+                      "eula_true": {
+                        "t": "code",
+                        "v": "eula=true"
+                      },
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-epic-steam.label0",
+                        "defKey": "faq.faq-epic-steam.def0"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             },
@@ -672,71 +527,43 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.configure.b1.b0.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "server-config.json"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.configure.b1.b0.2"
-                    },
-                    {
-                      "t": "code",
-                      "v": "steam"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap11"
-                    },
-                    {
-                      "t": "code",
-                      "v": "password"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap11"
-                    },
-                    {
-                      "t": "code",
-                      "v": "saveName"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.configure.b1.b0.10"
-                    },
-                    {
-                      "t": "code",
-                      "v": "<your-password>"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.download.b2.3.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "<server-name>"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.configure.b1.b0.14"
+                  "c": {
+                    "key": "msg.configure.blocks.0.before.1.blocks.0.c",
+                    "slots": {
+                      "config": {
+                        "t": "code",
+                        "v": "server-config.json"
+                      },
+                      "steam": {
+                        "t": "code",
+                        "v": "steam"
+                      },
+                      "password": {
+                        "t": "code",
+                        "v": "password"
+                      },
+                      "saveName": {
+                        "t": "code",
+                        "v": "saveName"
+                      },
+                      "your_password": {
+                        "t": "code",
+                        "v": "<your-password>"
+                      },
+                      "server_name": {
+                        "t": "code",
+                        "v": "<server-name>"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.configure.steamChoice"
-                }
-              ]
+              "c": {
+                "key": "msg.configure.blocks.0.before.2.c"
+              }
             }
           ],
           "recover": true
@@ -753,20 +580,15 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b0.0"
-                },
-                {
-                  "t": "code",
-                  "v": "[DedicatedServer] SERVING"
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b0.2"
+              "action": {
+                "key": "msg.launch.blocks.0.steps.0.action",
+                "slots": {
+                  "DedicatedServer_SERVING": {
+                    "t": "code",
+                    "v": "[DedicatedServer] SERVING"
+                  }
                 }
-              ],
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -780,12 +602,9 @@
                         {
                           "type": "code",
                           "id": "code-proton-82795168",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "faq.faq-proton.gap5"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ]
@@ -800,94 +619,54 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab1.b0.b0.0"
-                                },
-                                {
-                                  "t": "code",
-                                  "v": "steam:false"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "faq.faq-ports.gap11"
-                                },
-                                {
-                                  "t": "term",
-                                  "termKey": "section.launch.b0.b1.4.term",
-                                  "defKey": "section.launch.b0.b1.4.def"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab1.b0.b0.4"
-                                },
-                                {
-                                  "t": "strong",
-                                  "c": [
-                                    {
-                                      "t": "text",
-                                      "k": "section.launch.b1.tab1.b0.b0.5.0"
-                                    },
-                                    {
-                                      "t": "term",
-                                      "termKey": "faq.faq-proton.label1",
-                                      "defKey": "faq.faq-proton.def1"
-                                    },
-                                    {
-                                      "t": "text",
-                                      "k": "section.launch.b0.b1.7.0"
+                              "c": {
+                                "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.blocks.0.c",
+                                "slots": {
+                                  "steam_false": {
+                                    "t": "code",
+                                    "v": "steam:false"
+                                  },
+                                  "term": {
+                                    "t": "term",
+                                    "termKey": "section.launch.b0.b1.4.term",
+                                    "defKey": "section.launch.b0.b1.4.def"
+                                  },
+                                  "strong": {
+                                    "t": "strong",
+                                    "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.blocks.0.c.strong5",
+                                    "slots": {
+                                      "term_1": {
+                                        "t": "term",
+                                        "termKey": "faq.faq-proton.label1",
+                                        "defKey": "faq.faq-proton.def1"
+                                      }
                                     }
-                                  ]
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b0.b1.8"
-                                },
-                                {
-                                  "t": "term",
-                                  "termKey": "faq.faq-proton.label2",
-                                  "defKey": "faq.faq-proton.def2"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab1.b0.b0.8"
-                                },
-                                {
-                                  "t": "strong",
-                                  "c": [
-                                    {
-                                      "t": "text",
-                                      "k": "section.launch.b1.tab1.b0.b0.9.0"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab1.b0.b0.10"
-                                },
-                                {
-                                  "t": "term",
-                                  "termKey": "faq.faq-proton.label0",
-                                  "defKey": "faq.faq-proton.def0"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab1.b0.b0.12"
+                                  },
+                                  "term_2": {
+                                    "t": "term",
+                                    "termKey": "faq.faq-proton.label2",
+                                    "defKey": "faq.faq-proton.def2"
+                                  },
+                                  "strong2": {
+                                    "t": "strong",
+                                    "key": "section.launch.b1.tab1.b0.b0.9.0"
+                                  },
+                                  "term_0": {
+                                    "t": "term",
+                                    "termKey": "faq.faq-proton.label0",
+                                    "defKey": "faq.faq-proton.def0"
+                                  }
                                 }
-                              ]
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-wine-launch-1100646",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.launch.wineScript"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.1.blocks.1.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ]
@@ -902,24 +681,18 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.launch.b1.tab2.b0.b0.0"
-                                }
-                              ]
+                              "c": {
+                                "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.2.blocks.0.blocks.0.c"
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-umu-2800646",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "faq.faq-proton.label3"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.launch.blocks.0.steps.0.blocks.0.tabs.2.blocks.1.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ]
@@ -927,80 +700,52 @@
                   ]
                 }
               ],
-              "note": [
-                {
-                  "t": "code",
-                  "v": "\"steam\": false"
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b1.1"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-epic-steam.label0",
-                  "defKey": "faq.faq-epic-steam.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b1.3"
-                },
-                {
-                  "t": "term",
-                  "termKey": "section.launch.b0.b1.4.term",
-                  "defKey": "section.launch.b0.b1.4.def",
-                  "labelKey": "section.launch.b0.b1.4.label"
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b1.5"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-proton.label1",
-                  "defKey": "faq.faq-proton.def1"
-                },
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.launch.b0.b1.7.0"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b1.8"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-proton.label2",
-                  "defKey": "faq.faq-proton.def2"
-                },
-                {
-                  "t": "text",
-                  "k": "section.launch.b0.b1.10"
+              "note": {
+                "key": "msg.launch.blocks.0.steps.0.note",
+                "slots": {
+                  "steam_false": {
+                    "t": "code",
+                    "v": "\"steam\": false"
+                  },
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-epic-steam.label0",
+                    "defKey": "faq.faq-epic-steam.def0"
+                  },
+                  "term": {
+                    "t": "term",
+                    "termKey": "section.launch.b0.b1.4.term",
+                    "defKey": "section.launch.b0.b1.4.def",
+                    "labelKey": "section.launch.b0.b1.4.label"
+                  },
+                  "term_1": {
+                    "t": "term",
+                    "termKey": "faq.faq-proton.label1",
+                    "defKey": "faq.faq-proton.def1"
+                  },
+                  "strong": {
+                    "t": "strong",
+                    "key": "section.launch.b0.b1.7.0"
+                  },
+                  "term_2": {
+                    "t": "term",
+                    "termKey": "faq.faq-proton.label2",
+                    "defKey": "faq.faq-proton.def2"
+                  }
                 }
-              ]
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.launch.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.launch.blocks.0.lead"
+          },
           "check": [
             {
               "type": "code",
               "id": "code-ready-check-65772305",
-              "title": [
-                {
-                  "t": "text",
-                  "k": "section.launch.b2.title.0"
-                }
-              ],
+              "title": {
+                "key": "msg.launch.blocks.0.check.0.title"
+              },
               "langKey": "code.lang.Bash"
             }
           ],
@@ -1008,12 +753,9 @@
           "before": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.launch.dataFallback"
-                }
-              ]
+              "c": {
+                "key": "msg.launch.blocks.0.before.0.c"
+              }
             }
           ]
         }
@@ -1029,12 +771,9 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.firewall.b0.label"
-                }
-              ],
+              "action": {
+                "key": "msg.firewall.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -1047,12 +786,9 @@
                         {
                           "type": "code",
                           "id": "code-ufw-51623524",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.firewall.b0.tab0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.firewall.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -1068,12 +804,9 @@
                         {
                           "type": "code",
                           "id": "code-firewalld-25960623",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.firewall.b0.tab1"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.firewall.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -1091,12 +824,9 @@
                         {
                           "type": "code",
                           "id": "code-iptables-16551329",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.firewall.b0.tab2"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.firewall.blocks.0.steps.0.blocks.0.tabs.2.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -1110,12 +840,9 @@
                         {
                           "type": "code",
                           "id": "code-firewall-deck-4200",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab5"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.firewall.blocks.0.steps.0.blocks.0.tabs.3.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -1129,12 +856,9 @@
                         {
                           "type": "code",
                           "id": "code-firewall-nix-4200",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab9"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.firewall.blocks.0.steps.0.blocks.0.tabs.4.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -1147,12 +871,9 @@
               ]
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.firewall.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.firewall.blocks.0.lead"
+          },
           "recover": true
         }
       ]
@@ -1167,12 +888,9 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.service.b0.label"
-                }
-              ],
+              "action": {
+                "key": "msg.service.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -1185,12 +903,9 @@
                         {
                           "type": "code",
                           "id": "code-install-a-new-isolated-user-service-43365780",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.service.b0.tab0.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.service.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ]
@@ -1205,20 +920,15 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.service.b0.tab1.b0.b0.0"
-                                },
-                                {
-                                  "t": "code",
-                                  "v": "run"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.service.b0.tab1.b0.b0.2"
+                              "c": {
+                                "key": "msg.service.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.blocks.0.c",
+                                "slots": {
+                                  "run": {
+                                    "t": "code",
+                                    "v": "run"
+                                  }
                                 }
-                              ]
+                              }
                             }
                           ]
                         }
@@ -1229,12 +939,9 @@
               ]
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.service.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.service.blocks.0.lead"
+          },
           "recover": true
         }
       ]
@@ -1249,64 +956,41 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i0.0"
-                }
-              ]
+              "action": {
+                "key": "msg.client.blocks.0.steps.0.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i1.0"
-                },
-                {
-                  "t": "code",
-                  "v": "Modules/"
-                },
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i1.2"
+              "action": {
+                "key": "msg.client.blocks.0.steps.1.action",
+                "slots": {
+                  "Modules": {
+                    "t": "code",
+                    "v": "Modules/"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i2.0"
-                }
-              ]
+              "action": {
+                "key": "msg.client.blocks.0.steps.2.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i3.0"
-                },
-                {
-                  "t": "code",
-                  "v": "steam:true"
-                },
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i3.2"
-                },
-                {
-                  "t": "text",
-                  "k": "section.client.b1.i3.4"
+              "action": {
+                "key": "msg.client.blocks.0.steps.3.action",
+                "slots": {
+                  "steam_true": {
+                    "t": "code",
+                    "v": "steam:true"
+                  }
                 }
-              ]
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.client.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.client.blocks.0.lead"
+          },
           "before": [
             {
               "type": "callout",
@@ -1315,12 +999,9 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.client.b0.b0.0"
-                    }
-                  ]
+                  "c": {
+                    "key": "msg.client.blocks.0.before.0.blocks.0.c"
+                  }
                 }
               ]
             }
@@ -1338,52 +1019,34 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.backups.b1.i0.0"
-                }
-              ]
+              "action": {
+                "key": "msg.backups.blocks.0.steps.0.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.backups.b1.i1.0"
-                },
-                {
-                  "t": "code",
-                  "v": "<saveName>.backup1"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap11"
-                },
-                {
-                  "t": "code",
-                  "v": ".backup2"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.2"
+              "action": {
+                "key": "msg.backups.blocks.0.steps.1.action",
+                "slots": {
+                  "saveName_backup1": {
+                    "t": "code",
+                    "v": "<saveName>.backup1"
+                  },
+                  "backup2_ext": {
+                    "t": "code",
+                    "v": ".backup2"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.backups.b1.i2.0"
-                }
-              ]
+              "action": {
+                "key": "msg.backups.blocks.0.steps.2.action"
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.backups.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.backups.blocks.0.lead"
+          },
           "before": [
             {
               "type": "callout",
@@ -1392,12 +1055,9 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.backups.b0.b0.0"
-                    }
-                  ]
+                  "c": {
+                    "key": "msg.backups.blocks.0.before.0.blocks.0.c"
+                  }
                 }
               ]
             }
@@ -1423,254 +1083,155 @@
             {
               "id": "trouble-steamapi",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r0.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r0.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r0.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.0.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.0.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.0.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-4",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r1.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r1.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r1.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.1.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.1.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.1.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-2",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r7.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r7.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r7.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.2.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.2.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.2.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-3",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r8.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r8.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r8.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.3.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.3.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.3.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-9-10",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r9.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r9.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r9.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.4.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.4.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.4.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-11",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r10.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r10.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r10.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.5.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.5.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.5.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-exit-25",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r2.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r2.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r2.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.6.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.6.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.6.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-no-udp",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r3.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r3.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r3.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.7.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.7.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.7.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-joining-stalls",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r4.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r4.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r4.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.8.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.8.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.8.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-cannot-join",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r5.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r5.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r5.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.9.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.9.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.9.cells.2"
+                }
               ]
             },
             {
               "id": "trouble-module-mismatch",
               "cells": [
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r6.c0.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r6.c1.0"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "section.troubleshooting.b0.r6.c2.0"
-                  }
-                ]
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.10.cells.0"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.10.cells.1"
+                },
+                {
+                  "key": "msg.troubleshooting.blocks.0.rows.10.cells.2"
+                }
               ]
             }
           ]
@@ -1685,132 +1246,93 @@
       "blocks": [
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b0.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.0.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-versions-match.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-versions-match.gap3"
+              "c": {
+                "key": "msg.faq.blocks.0.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-versions-match.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-versions-match.gap5"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.0.blocks.1.c"
+              }
             }
           ],
           "id": "faq-versions-match"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b1.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.1.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-cant-connect.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-cant-connect.label0",
-                      "defKey": "faq.faq-cant-connect.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-cant-connect.gap3"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-cant-connect.label1",
-                      "defKey": "faq.faq-cant-connect.def1"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-cant-connect.gap4"
+              "c": {
+                "key": "msg.faq.blocks.1.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.1.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-cant-connect.label0",
+                        "defKey": "faq.faq-cant-connect.def0"
+                      },
+                      "term_1": {
+                        "t": "term",
+                        "termKey": "faq.faq-cant-connect.label1",
+                        "defKey": "faq.faq-cant-connect.def1"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-cant-connect.gap8"
-                  },
-                  {
-                    "t": "term",
-                    "termKey": "faq.faq-cant-connect.label2",
-                    "defKey": "faq.faq-cant-connect.def2"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-cant-connect.gap9"
+                {
+                  "key": "msg.faq.blocks.1.blocks.1.items.0",
+                  "slots": {
+                    "term_2": {
+                      "t": "term",
+                      "termKey": "faq.faq-cant-connect.label2",
+                      "defKey": "faq.faq-cant-connect.def2"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-cant-connect.gap11"
-                  },
-                  {
-                    "t": "term",
-                    "termKey": "faq.faq-cant-connect.label3",
-                    "defKey": "faq.faq-cant-connect.def3"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-cant-connect.gap12"
+                },
+                {
+                  "key": "msg.faq.blocks.1.blocks.1.items.1",
+                  "slots": {
+                    "term_3": {
+                      "t": "term",
+                      "termKey": "faq.faq-cant-connect.label3",
+                      "defKey": "faq.faq-cant-connect.def3"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "em",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-cant-connect.gap15"
-                      }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-cant-connect.gap16"
+                },
+                {
+                  "key": "msg.faq.blocks.1.blocks.1.items.2",
+                  "slots": {
+                    "emphasis": {
+                      "t": "em",
+                      "key": "faq.faq-cant-connect.gap15"
+                    }
                   }
-                ]
+                }
               ]
             }
           ],
@@ -1818,116 +1340,73 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b2.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.2.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-platforms.gap1"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.2.blocks.0.c"
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "strong",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap5"
-                      }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-platforms.gap6"
-                  },
-                  {
-                    "t": "em",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap7"
-                      }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-platforms.gap8"
+                {
+                  "key": "msg.faq.blocks.2.blocks.1.items.0",
+                  "slots": {
+                    "strong": {
+                      "t": "strong",
+                      "key": "faq.faq-platforms.gap5"
+                    },
+                    "emphasis": {
+                      "t": "em",
+                      "key": "faq.faq-platforms.gap7"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "strong",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap11"
-                      }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-platforms.gap12"
+                },
+                {
+                  "key": "msg.faq.blocks.2.blocks.1.items.1",
+                  "slots": {
+                    "strong": {
+                      "t": "strong",
+                      "key": "faq.faq-platforms.gap11"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "strong",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap15"
-                      },
-                      {
-                        "t": "term",
-                        "termKey": "faq.faq-platforms.label0",
-                        "defKey": "faq.faq-platforms.def0"
-                      },
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap16"
+                },
+                {
+                  "key": "msg.faq.blocks.2.blocks.1.items.2",
+                  "slots": {
+                    "strong": {
+                      "t": "strong",
+                      "key": "msg.faq.blocks.2.blocks.1.items.2.strong0",
+                      "slots": {
+                        "term_0": {
+                          "t": "term",
+                          "termKey": "faq.faq-platforms.label0",
+                          "defKey": "faq.faq-platforms.def0"
+                        }
                       }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-platforms.gap17"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "strong",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap20"
-                      },
-                      {
-                        "t": "term",
-                        "termKey": "faq.faq-platforms.label1",
-                        "defKey": "faq.faq-platforms.def1"
-                      },
-                      {
-                        "t": "text",
-                        "k": "faq.faq-platforms.gap21"
+                },
+                {
+                  "key": "msg.faq.blocks.2.blocks.1.items.3",
+                  "slots": {
+                    "strong": {
+                      "t": "strong",
+                      "key": "msg.faq.blocks.2.blocks.1.items.3.strong0",
+                      "slots": {
+                        "term_1": {
+                          "t": "term",
+                          "termKey": "faq.faq-platforms.label1",
+                          "defKey": "faq.faq-platforms.def1"
+                        }
                       }
-                    ]
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-platforms.gap22"
+                    }
                   }
-                ]
+                }
               ]
             }
           ],
@@ -1935,87 +1414,59 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b3.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.3.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-proton.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-proton.label0",
-                      "defKey": "faq.faq-proton.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-proton.gap3"
+              "c": {
+                "key": "msg.faq.blocks.3.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.3.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-proton.label0",
+                        "defKey": "faq.faq-proton.def0"
+                      }
                     }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-proton.gap4"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-proton.gap5"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-proton.gap6"
+                  },
+                  "faq_faq_proton_gap5": {
+                    "t": "code",
+                    "k": "faq.faq-proton.gap5"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-proton.gap9"
-                  },
-                  {
-                    "t": "term",
-                    "termKey": "faq.faq-proton.label1",
-                    "defKey": "faq.faq-proton.def1"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-proton.gap10"
+                {
+                  "key": "msg.faq.blocks.3.blocks.1.items.0",
+                  "slots": {
+                    "term_1": {
+                      "t": "term",
+                      "termKey": "faq.faq-proton.label1",
+                      "defKey": "faq.faq-proton.def1"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-proton.gap12"
-                  },
-                  {
-                    "t": "term",
-                    "termKey": "faq.faq-proton.label2",
-                    "defKey": "faq.faq-proton.def2"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-proton.gap13"
+                },
+                {
+                  "key": "msg.faq.blocks.3.blocks.1.items.1",
+                  "slots": {
+                    "term_2": {
+                      "t": "term",
+                      "termKey": "faq.faq-proton.label2",
+                      "defKey": "faq.faq-proton.def2"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-proton.gap19"
-                  }
-                ]
+                },
+                {
+                  "key": "msg.faq.blocks.3.blocks.1.items.2"
+                }
               ]
             }
           ],
@@ -2023,85 +1474,55 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b4.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.4.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-server-crash.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-server-crash.label0",
-                      "defKey": "faq.faq-server-crash.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-server-crash.gap3"
+              "c": {
+                "key": "msg.faq.blocks.4.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.4.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-server-crash.label0",
+                        "defKey": "faq.faq-server-crash.def0"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ol",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-server-crash.gap7"
+                {
+                  "key": "msg.faq.blocks.4.blocks.1.items.0"
+                },
+                {
+                  "key": "msg.faq.blocks.4.blocks.1.items.1"
+                },
+                {
+                  "key": "msg.faq.blocks.4.blocks.1.items.2",
+                  "slots": {
+                    "faq_faq_server_crash_gap12": {
+                      "t": "code",
+                      "k": "faq.faq-server-crash.gap12"
+                    },
+                    "faq_faq_server_crash_gap14": {
+                      "t": "code",
+                      "k": "faq.faq-server-crash.gap14"
+                    },
+                    "emphasis": {
+                      "t": "em",
+                      "key": "faq.faq-server-crash.gap19"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-server-crash.gap9"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-server-crash.gap11"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-server-crash.gap12"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-server-crash.gap13"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-server-crash.gap14"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-server-crash.gap15"
-                  },
-                  {
-                    "t": "br"
-                  },
-                  {
-                    "t": "em",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-server-crash.gap19"
-                      }
-                    ]
-                  }
-                ]
+                }
               ],
               "className": "step-cards"
             }
@@ -2110,102 +1531,73 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b5.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.5.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-workshop-updates.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-updates.gap3"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-workshop-updates.label0",
-                  "defKey": "faq.faq-workshop-updates.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-updates.gap4"
+              "c": {
+                "key": "msg.faq.blocks.5.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-workshop-updates.gap2"
+                  },
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-workshop-updates.label0",
+                    "defKey": "faq.faq-workshop-updates.def0"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-updates.gap6"
-                },
-                {
-                  "t": "em",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-workshop-updates.gap7"
-                    }
-                  ]
+              "c": {
+                "key": "msg.faq.blocks.5.blocks.1.c",
+                "slots": {
+                  "emphasis": {
+                    "t": "em",
+                    "key": "faq.faq-workshop-updates.gap7"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-workshop-updates"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b6.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.6.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-gpu-display.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-gpu-display.label0",
-                      "defKey": "faq.faq-server-crash.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-gpu-display.gap3"
+              "c": {
+                "key": "msg.faq.blocks.6.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.6.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-gpu-display.label0",
+                        "defKey": "faq.faq-server-crash.def0"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-gpu-display.gap12"
-                  }
-                ]
+                {
+                  "key": "msg.faq.blocks.6.blocks.1.items.0"
+                }
               ]
             }
           ],
@@ -2213,62 +1605,43 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b7.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.7.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-update-safely.gap2"
-                    }
-                  ]
+              "c": {
+                "key": "msg.faq.blocks.7.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-update-safely.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ol",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-update-safely.gap6"
+                {
+                  "key": "msg.faq.blocks.7.blocks.1.items.0"
+                },
+                {
+                  "key": "msg.faq.blocks.7.blocks.1.items.1",
+                  "slots": {
+                    "faq_faq_update_safely_gap9": {
+                      "t": "code",
+                      "k": "faq.faq-update-safely.gap9"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-update-safely.gap8"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-update-safely.gap9"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-update-safely.gap10"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-update-safely.gap12"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-update-safely.gap14"
-                  }
-                ]
+                },
+                {
+                  "key": "msg.faq.blocks.7.blocks.1.items.2"
+                },
+                {
+                  "key": "msg.faq.blocks.7.blocks.1.items.3"
+                }
               ],
               "className": "step-cards"
             }
@@ -2277,152 +1650,112 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b8.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.8.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-keep-running.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-keep-running.label0",
-                      "defKey": "faq.faq-keep-running.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-keep-running.gap3"
+              "c": {
+                "key": "msg.faq.blocks.8.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.8.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-keep-running.label0",
+                        "defKey": "faq.faq-keep-running.def0"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-keep-running.gap6"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-keep-running.gap7"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-keep-running.gap8"
+              "c": {
+                "key": "msg.faq.blocks.8.blocks.1.c",
+                "slots": {
+                  "faq_faq_keep_running_gap7": {
+                    "t": "code",
+                    "k": "faq.faq-keep-running.gap7"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-keep-running.gap12"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.8.blocks.2.c"
+              }
             }
           ],
           "id": "faq-keep-running"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b9.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.9.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-logs-saves.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-proton.label0",
-                      "defKey": "faq.faq-proton.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-logs-saves.gap3"
+              "c": {
+                "key": "msg.faq.blocks.9.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.9.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-proton.label0",
+                        "defKey": "faq.faq-proton.def0"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "code",
-                  "k": "faq.faq-logs-saves.gap7"
+              "c": {
+                "key": "msg.faq.blocks.9.blocks.1.c",
+                "slots": {
+                  "faq_faq_logs_saves_gap7": {
+                    "t": "code",
+                    "k": "faq.faq-logs-saves.gap7"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap11"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-logs-saves.gap12"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap13"
+                {
+                  "key": "msg.faq.blocks.9.blocks.2.items.0",
+                  "slots": {
+                    "faq_faq_logs_saves_gap12": {
+                      "t": "code",
+                      "k": "faq.faq-logs-saves.gap12"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap15"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-logs-saves.gap16"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap13"
-                  },
-                  {
-                    "t": "br"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap20"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-logs-saves.gap21"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-logs-saves.gap22"
+                },
+                {
+                  "key": "msg.faq.blocks.9.blocks.2.items.1",
+                  "slots": {
+                    "faq_faq_logs_saves_gap16": {
+                      "t": "code",
+                      "k": "faq.faq-logs-saves.gap16"
+                    },
+                    "faq_faq_logs_saves_gap21": {
+                      "t": "code",
+                      "k": "faq.faq-logs-saves.gap21"
+                    }
                   }
-                ]
+                }
               ]
             }
           ],
@@ -2430,121 +1763,82 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b10.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.10.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-dedicated-download.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-dedicated-download.gap3"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-dedicated-download.gap4"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-dedicated-download.gap5"
+              "c": {
+                "key": "msg.faq.blocks.10.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-dedicated-download.gap2"
+                  },
+                  "faq_faq_dedicated_download_gap4": {
+                    "t": "code",
+                    "k": "faq.faq-dedicated-download.gap4"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-dedicated-download.gap7"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-dedicated-download.label0",
-                  "defKey": "faq.faq-dedicated-download.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-dedicated-download.gap8"
-                },
-                {
-                  "t": "em",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-dedicated-download.gap9"
-                    }
-                  ]
+              "c": {
+                "key": "msg.faq.blocks.10.blocks.1.c",
+                "slots": {
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-dedicated-download.label0",
+                    "defKey": "faq.faq-dedicated-download.def0"
+                  },
+                  "emphasis": {
+                    "t": "em",
+                    "key": "faq.faq-dedicated-download.gap9"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-dedicated-download"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b11.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.11.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-watchdog.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-watchdog.gap3"
+              "c": {
+                "key": "msg.faq.blocks.11.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-watchdog.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-watchdog.gap6"
+                {
+                  "key": "msg.faq.blocks.11.blocks.1.items.0"
+                },
+                {
+                  "key": "msg.faq.blocks.11.blocks.1.items.1",
+                  "slots": {
+                    "faq_faq_watchdog_gap9": {
+                      "t": "code",
+                      "k": "faq.faq-watchdog.gap9"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "code",
-                    "k": "faq.faq-watchdog.gap9"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-watchdog.gap10"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-watchdog.gap12"
-                  }
-                ]
+                },
+                {
+                  "key": "msg.faq.blocks.11.blocks.1.items.2"
+                }
               ]
             }
           ],
@@ -2552,236 +1846,161 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b12.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.12.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-workshop-ds.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-workshop-ds.label0",
-                      "defKey": "faq.faq-workshop-updates.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-workshop-ds.gap3"
-                    },
-                    {
-                      "t": "code",
-                      "k": "faq.faq-workshop-ds.gap4"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-workshop-ds.gap5"
+              "c": {
+                "key": "msg.faq.blocks.12.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.12.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-workshop-ds.label0",
+                        "defKey": "faq.faq-workshop-updates.def0"
+                      },
+                      "faq_faq_workshop_ds_gap4": {
+                        "t": "code",
+                        "k": "faq.faq-workshop-ds.gap4"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-ds.gap8"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.12.blocks.1.c"
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-ds.gap10"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-workshop-ds.gap11"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-workshop-ds.gap12"
+              "c": {
+                "key": "msg.faq.blocks.12.blocks.2.c",
+                "slots": {
+                  "faq_faq_workshop_ds_gap11": {
+                    "t": "code",
+                    "k": "faq.faq-workshop-ds.gap11"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-workshop-ds"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b13.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.13.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-ports.label0",
-                      "defKey": "faq.faq-ports.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap3"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-ports.label1",
-                      "defKey": "faq.faq-ports.def1"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap4"
-                    },
-                    {
-                      "t": "code",
-                      "k": "faq.faq-ports.gap5"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ports.gap6"
+              "c": {
+                "key": "msg.faq.blocks.13.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.13.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-ports.label0",
+                        "defKey": "faq.faq-ports.def0"
+                      },
+                      "term_1": {
+                        "t": "term",
+                        "termKey": "faq.faq-ports.label1",
+                        "defKey": "faq.faq-ports.def1"
+                      },
+                      "faq_faq_ports_gap5": {
+                        "t": "code",
+                        "k": "faq.faq-ports.gap5"
+                      }
                     }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap7"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap9"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-ports.label2",
-                  "defKey": "faq.faq-cant-connect.def2"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap10"
+              "c": {
+                "key": "msg.faq.blocks.13.blocks.1.c",
+                "slots": {
+                  "term_2": {
+                    "t": "term",
+                    "termKey": "faq.faq-ports.label2",
+                    "defKey": "faq.faq-cant-connect.def2"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-ports"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b14.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.14.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-no-udp-eula.gap2"
-                    },
-                    {
-                      "t": "term",
-                      "termKey": "faq.faq-no-udp-eula.label0",
-                      "defKey": "faq.faq-no-udp-eula.def0"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-no-udp-eula.gap3"
+              "c": {
+                "key": "msg.faq.blocks.14.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.14.blocks.0.c.strong0",
+                    "slots": {
+                      "term_0": {
+                        "t": "term",
+                        "termKey": "faq.faq-no-udp-eula.label0",
+                        "defKey": "faq.faq-no-udp-eula.def0"
+                      }
                     }
-                  ]
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ol",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap7"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-no-udp-eula.gap8"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap9"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-no-udp-eula.gap10"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap11"
+                {
+                  "key": "msg.faq.blocks.14.blocks.1.items.0",
+                  "slots": {
+                    "faq_faq_no_udp_eula_gap8": {
+                      "t": "code",
+                      "k": "faq.faq-no-udp-eula.gap8"
+                    },
+                    "faq_faq_no_udp_eula_gap10": {
+                      "t": "code",
+                      "k": "faq.faq-no-udp-eula.gap10"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap13"
+                },
+                {
+                  "key": "msg.faq.blocks.14.blocks.1.items.1"
+                },
+                {
+                  "key": "msg.faq.blocks.14.blocks.1.items.2",
+                  "slots": {
+                    "faq_faq_no_udp_eula_gap16": {
+                      "t": "code",
+                      "k": "faq.faq-no-udp-eula.gap16"
+                    },
+                    "emphasis": {
+                      "t": "em",
+                      "key": "faq.faq-no-udp-eula.gap21"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap15"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-no-udp-eula.gap16"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-no-udp-eula.gap17"
-                  },
-                  {
-                    "t": "br"
-                  },
-                  {
-                    "t": "em",
-                    "c": [
-                      {
-                        "t": "text",
-                        "k": "faq.faq-no-udp-eula.gap21"
-                      }
-                    ]
-                  }
-                ]
+                }
               ],
               "className": "step-cards"
             }
@@ -2790,172 +2009,115 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b15.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.15.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-linux-deck.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-linux-deck.gap3"
+              "c": {
+                "key": "msg.faq.blocks.15.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-linux-deck.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-linux-deck.gap5"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.15.blocks.1.c"
+              }
             }
           ],
           "id": "faq-linux-deck"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b16.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.16.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-host-and-play.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-host-and-play.gap3"
+              "c": {
+                "key": "msg.faq.blocks.16.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-host-and-play.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-host-and-play.gap5"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-host-and-play.label0",
-                  "defKey": "faq.faq-server-crash.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-host-and-play.gap6"
-                },
-                {
-                  "t": "em",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-host-and-play.gap7"
-                    }
-                  ]
+              "c": {
+                "key": "msg.faq.blocks.16.blocks.1.c",
+                "slots": {
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-host-and-play.label0",
+                    "defKey": "faq.faq-server-crash.def0"
+                  },
+                  "emphasis": {
+                    "t": "em",
+                    "key": "faq.faq-host-and-play.gap7"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-host-and-play"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b17.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.17.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-difficulty.gap2"
-                    },
-                    {
-                      "t": "code",
-                      "k": "faq.faq-difficulty.gap3"
-                    },
-                    {
-                      "t": "text",
-                      "k": "faq.faq-difficulty.gap4"
+              "c": {
+                "key": "msg.faq.blocks.17.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "msg.faq.blocks.17.blocks.0.c.strong0",
+                    "slots": {
+                      "faq_faq_difficulty_gap3": {
+                        "t": "code",
+                        "k": "faq.faq-difficulty.gap3"
+                      }
                     }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-difficulty.gap5"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-difficulty.gap6"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-difficulty.gap4"
+                  },
+                  "faq_faq_difficulty_gap6": {
+                    "t": "code",
+                    "k": "faq.faq-difficulty.gap6"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "ul",
               "items": [
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-difficulty.gap10"
+                {
+                  "key": "msg.faq.blocks.17.blocks.1.items.0"
+                },
+                {
+                  "key": "msg.faq.blocks.17.blocks.1.items.1",
+                  "slots": {
+                    "faq_faq_difficulty_gap13": {
+                      "t": "code",
+                      "k": "faq.faq-difficulty.gap13"
+                    }
                   }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-difficulty.gap12"
-                  },
-                  {
-                    "t": "code",
-                    "k": "faq.faq-difficulty.gap13"
-                  },
-                  {
-                    "t": "text",
-                    "k": "faq.faq-difficulty.gap14"
-                  }
-                ],
-                [
-                  {
-                    "t": "text",
-                    "k": "faq.faq-difficulty.gap16"
-                  }
-                ]
+                },
+                {
+                  "key": "msg.faq.blocks.17.blocks.1.items.2"
+                }
               ]
             }
           ],
@@ -2963,167 +2125,117 @@
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b18.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.18.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-epic-steam.gap2"
-                    }
-                  ]
+              "c": {
+                "key": "msg.faq.blocks.18.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-epic-steam.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-epic-steam.gap5"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-epic-steam.label0",
-                  "defKey": "faq.faq-epic-steam.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-epic-steam.gap6"
+              "c": {
+                "key": "msg.faq.blocks.18.blocks.1.c",
+                "slots": {
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-epic-steam.label0",
+                    "defKey": "faq.faq-epic-steam.def0"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-epic-steam"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b19.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.19.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-client-server-match.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-client-server-match.gap3"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-client-server-match.label0",
-                  "defKey": "faq.faq-server-crash.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-client-server-match.gap4"
+              "c": {
+                "key": "msg.faq.blocks.19.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-client-server-match.gap2"
+                  },
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-client-server-match.label0",
+                    "defKey": "faq.faq-server-crash.def0"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-client-server-match.gap6"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-client-server-match.gap7"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-client-server-match.gap8"
-                },
-                {
-                  "t": "code",
-                  "k": "faq.faq-client-server-match.gap9"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-client-server-match.gap10"
+              "c": {
+                "key": "msg.faq.blocks.19.blocks.1.c",
+                "slots": {
+                  "faq_faq_client_server_match_gap7": {
+                    "t": "code",
+                    "k": "faq.faq-client-server-match.gap7"
+                  },
+                  "faq_faq_client_server_match_gap9": {
+                    "t": "code",
+                    "k": "faq.faq-client-server-match.gap9"
+                  }
                 }
-              ]
+              }
             }
           ],
           "id": "faq-client-server-match"
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.faq.b20.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.faq.blocks.20.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "strong",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "faq.faq-ai-assistant.gap2"
-                    }
-                  ]
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ai-assistant.gap3"
+              "c": {
+                "key": "msg.faq.blocks.20.blocks.0.c",
+                "slots": {
+                  "strong": {
+                    "t": "strong",
+                    "key": "faq.faq-ai-assistant.gap2"
+                  }
                 }
-              ]
+              }
             },
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "faq.faq-ai-assistant.gap5"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.20.blocks.1.c"
+              }
             },
             {
               "type": "p",
               "role": "note",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "ui.aiPromptNote"
-                }
-              ]
+              "c": {
+                "key": "msg.faq.blocks.20.blocks.2.c"
+              }
             },
             {
               "type": "code",
               "id": "ai-prompt-pre",
-              "title": [
-                {
-                  "t": "text",
-                  "k": "section.faq.b20.d2.b0.title.0"
-                }
-              ],
+              "title": {
+                "key": "msg.faq.blocks.20.blocks.3.title"
+              },
               "langKey": "code.lang.Text",
               "download": {
                 "href": "/linux/guide.md",
@@ -3134,34 +2246,21 @@
             },
             {
               "type": "details",
-              "summary": [
-                {
-                  "t": "text",
-                  "k": "section.faq.b20.d3.b0.summary.0"
-                }
-              ],
+              "summary": {
+                "key": "msg.faq.blocks.20.blocks.4.summary"
+              },
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.faq.b20.d3.b0.d0.b0.0"
-                    },
-                    {
-                      "t": "strong",
-                      "c": [
-                        {
-                          "t": "text",
-                          "k": "ui.downloadMd"
-                        }
-                      ]
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.faq.b20.d3.b0.d0.b0.2"
+                  "c": {
+                    "key": "msg.faq.blocks.20.blocks.4.blocks.0.c",
+                    "slots": {
+                      "strong": {
+                        "t": "strong",
+                        "key": "ui.downloadMd"
+                      }
                     }
-                  ],
+                  },
                   "role": "muted"
                 }
               ],
@@ -3180,314 +2279,223 @@
       "blocks": [
         {
           "type": "p",
-          "c": [
+          "c": {
+            "key": "msg.linux-notes.blocks.0.c"
+          }
+        },
+        {
+          "type": "details",
+          "summary": {
+            "key": "msg.linux-notes.blocks.1.summary"
+          },
+          "blocks": [
             {
-              "t": "text",
-              "k": "section.linux-notes.b0.0"
+              "type": "p",
+              "c": {
+                "key": "msg.linux-notes.blocks.1.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b1.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.2.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b1.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.2.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b2.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.3.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b2.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.3.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b3.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.4.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b3.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.4.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b4.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.5.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b4.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.5.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b5.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.6.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b5.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.6.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b6.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.7.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b6.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.7.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b7.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.8.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b7.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.8.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b8.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.9.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b8.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.9.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b9.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.10.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b9.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.10.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b10.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.11.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b10.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.11.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b11.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.12.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b11.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.12.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b12.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.13.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b12.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.13.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b13.summary.0"
-            }
-          ],
+          "summary": {
+            "key": "msg.linux-notes.blocks.14.summary"
+          },
           "blocks": [
             {
               "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b13.d0.b0.0"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "details",
-          "summary": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b14.summary.0"
-            }
-          ],
-          "blocks": [
-            {
-              "type": "p",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.linux-notes.b14.d0.b0.0"
-                }
-              ]
+              "c": {
+                "key": "msg.linux-notes.blocks.14.blocks.0.c"
+              }
             }
           ]
         },
         {
           "type": "code",
           "id": "code-dockerfile-wine-11-0-validated-outline-71121604",
-          "title": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b15.title.0"
-            }
-          ],
-          "langKey": "code.lang.Dockerfile"
+          "title": {
+            "key": "msg.linux-notes.blocks.15.title"
+          },
+          "langKey": "code.lang.Dockerfile",
+          "optional": true
         },
         {
           "type": "code",
           "id": "code-compose-wine-11-0-rootless-podman-outlin-74440469",
-          "title": [
-            {
-              "t": "text",
-              "k": "section.linux-notes.b16.title.0"
-            }
-          ],
-          "langKey": "code.lang.YAML"
+          "title": {
+            "key": "msg.linux-notes.blocks.16.title"
+          },
+          "langKey": "code.lang.YAML",
+          "optional": true
         }
       ]
     },
@@ -3501,96 +2509,64 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i0.0"
-                },
-                {
-                  "t": "code",
-                  "v": "sudo"
-                },
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i0.2"
+              "action": {
+                "key": "msg.agents.blocks.0.steps.0.action",
+                "slots": {
+                  "sudo": {
+                    "t": "code",
+                    "v": "sudo"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i1.0"
-                }
-              ]
+              "action": {
+                "key": "msg.agents.blocks.0.steps.1.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i2.0"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-epic-steam.label0",
-                  "defKey": "faq.faq-epic-steam.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.2"
+              "action": {
+                "key": "msg.agents.blocks.0.steps.2.action",
+                "slots": {
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-epic-steam.label0",
+                    "defKey": "faq.faq-epic-steam.def0"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i3.0"
-                }
-              ]
+              "action": {
+                "key": "msg.agents.blocks.0.steps.3.action"
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.agents.b0.i4.0"
-                },
-                {
-                  "t": "code",
-                  "v": "$HOME"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap11"
-                },
-                {
-                  "t": "term",
-                  "termKey": "section.deps.b0.tab4.b1.title.0.term",
-                  "defKey": "section.deps.b0.tab4.b1.title.0.def",
-                  "labelKey": "section.deps.b0.tab4.b1.title.0.label"
-                },
-                {
-                  "t": "text",
-                  "k": "faq.faq-ports.gap11"
-                },
-                {
-                  "t": "term",
-                  "termKey": "faq.faq-platforms.label0",
-                  "defKey": "faq.faq-platforms.def0"
-                },
-                {
-                  "t": "text",
-                  "k": "section.overview.b2.i1.2"
+              "action": {
+                "key": "msg.agents.blocks.0.steps.4.action",
+                "slots": {
+                  "HOME": {
+                    "t": "code",
+                    "v": "$HOME"
+                  },
+                  "term": {
+                    "t": "term",
+                    "termKey": "section.deps.b0.tab4.b1.title.0.term",
+                    "defKey": "section.deps.b0.tab4.b1.title.0.def",
+                    "labelKey": "section.deps.b0.tab4.b1.title.0.label"
+                  },
+                  "term_0": {
+                    "t": "term",
+                    "termKey": "faq.faq-platforms.label0",
+                    "defKey": "faq.faq-platforms.def0"
+                  }
                 }
-              ]
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.agents.sub"
-            }
-          ]
+          "lead": {
+            "key": "msg.agents.blocks.0.lead"
+          }
         }
       ]
     },
@@ -3604,154 +2580,143 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.variables.b2.title.0"
-                }
-              ],
+              "action": {
+                "key": "msg.variables.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "code",
                   "id": "code-environment-8227218",
-                  "title": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b2.title.0"
-                    }
-                  ],
+                  "title": {
+                    "key": "msg.variables.blocks.0.steps.0.blocks.0.title"
+                  },
                   "langKey": "code.lang.Bash"
                 }
               ]
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.variables.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.variables.blocks.0.lead"
+          },
           "before": [
             {
               "type": "dl",
               "items": [
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<STEAMROOT>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.0.dt",
+                    "slots": {
+                      "STEAMROOT": {
+                        "t": "code",
+                        "v": "<STEAMROOT>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd0.0"
-                    }
-                  ]
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.0.dd"
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<SERVER_DIR>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.1.dt",
+                    "slots": {
+                      "SERVER_DIR": {
+                        "t": "code",
+                        "v": "<SERVER_DIR>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd1.0"
-                    }
-                  ]
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.1.dd"
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<COOP_DATA>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.2.dt",
+                    "slots": {
+                      "COOP_DATA": {
+                        "t": "code",
+                        "v": "<COOP_DATA>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd2.0"
-                    }
-                  ]
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.2.dd"
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<SAVE_NAME>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.3.dt",
+                    "slots": {
+                      "SAVE_NAME": {
+                        "t": "code",
+                        "v": "<SAVE_NAME>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd3.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": ".sav"
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.3.dd",
+                    "slots": {
+                      "sav_ext": {
+                        "t": "code",
+                        "v": ".sav"
+                      }
                     }
-                  ]
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<SERVER_PASSWORD>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.4.dt",
+                    "slots": {
+                      "SERVER_PASSWORD": {
+                        "t": "code",
+                        "v": "<SERVER_PASSWORD>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd4.0"
-                    }
-                  ]
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.4.dd"
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "COOP_VERSION"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.5.dt",
+                    "slots": {
+                      "COOP_VERSION": {
+                        "t": "code",
+                        "v": "COOP_VERSION"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd5.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "v0.1.7"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd5.2"
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.5.dd",
+                    "slots": {
+                      "v0_1_7": {
+                        "t": "code",
+                        "v": "v0.1.7"
+                      }
                     }
-                  ]
+                  }
                 },
                 {
-                  "dt": [
-                    {
-                      "t": "code",
-                      "v": "<UDP_PORT>"
+                  "dt": {
+                    "key": "msg.variables.blocks.0.before.0.items.6.dt",
+                    "slots": {
+                      "UDP_PORT": {
+                        "t": "code",
+                        "v": "<UDP_PORT>"
+                      }
                     }
-                  ],
-                  "dd": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd6.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "4200"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.variables.b0.dd6.2"
+                  },
+                  "dd": {
+                    "key": "msg.variables.blocks.0.before.0.items.6.dd",
+                    "slots": {
+                      "code_4200": {
+                        "t": "code",
+                        "v": "4200"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -3759,37 +2724,27 @@
           "extra": [
             {
               "type": "details",
-              "summary": [
-                {
-                  "t": "text",
-                  "k": "section.variables.b1.label.0"
-                },
-                {
-                  "t": "code",
-                  "v": "SERVER_DIR"
-                },
-                {
-                  "t": "text",
-                  "k": "section.variables.b1.label.2"
+              "summary": {
+                "key": "msg.variables.blocks.0.extra.0.summary",
+                "slots": {
+                  "SERVER_DIR": {
+                    "t": "code",
+                    "v": "SERVER_DIR"
+                  }
                 }
-              ],
+              },
               "blocks": [
                 {
                   "type": "field",
-                  "label": [
-                    {
-                      "t": "text",
-                      "k": "section.variables.b1.label.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "SERVER_DIR"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.variables.b1.label.2"
+                  "label": {
+                    "key": "msg.variables.blocks.0.extra.0.blocks.0.label",
+                    "slots": {
+                      "SERVER_DIR": {
+                        "t": "code",
+                        "v": "SERVER_DIR"
+                      }
                     }
-                  ],
+                  },
                   "placeholder": "$HOME/Games/BannerlordCoop/server"
                 }
               ]
@@ -3808,12 +2763,9 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.deps.b0.label"
-                }
-              ],
+              "action": {
+                "key": "msg.deps.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -3826,12 +2778,9 @@
                         {
                           "type": "code",
                           "id": "code-apt-60837352",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab0.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3846,12 +2795,9 @@
                         {
                           "type": "code",
                           "id": "code-dnf-85923249",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab1.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3866,12 +2812,9 @@
                         {
                           "type": "code",
                           "id": "code-pacman-79745825",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab2.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.2.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3886,12 +2829,9 @@
                         {
                           "type": "code",
                           "id": "code-zypper-95307813",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab3.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.3.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3910,42 +2850,36 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.deps.b0.tab4.b0.b0.0"
-                                },
-                                {
-                                  "t": "code",
-                                  "v": "distrobox"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.deps.b0.tab4.b0.b0.2"
-                                },
-                                {
-                                  "t": "code",
-                                  "v": "rpm-ostree"
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.deps.b0.tab4.b0.b0.4"
+                              "c": {
+                                "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.4.blocks.0.blocks.0.c",
+                                "slots": {
+                                  "distrobox": {
+                                    "t": "code",
+                                    "v": "distrobox"
+                                  },
+                                  "rpm_ostree": {
+                                    "t": "code",
+                                    "v": "rpm-ostree"
+                                  }
                                 }
-                              ]
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-distrobox-26746609",
-                          "title": [
-                            {
-                              "t": "term",
-                              "termKey": "section.deps.b0.tab4.b1.title.0.term",
-                              "defKey": "section.deps.b0.tab4.b1.title.0.def",
-                              "labelKey": "section.deps.b0.tab4.b1.title.0.label"
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.4.blocks.1.title",
+                            "slots": {
+                              "term": {
+                                "t": "term",
+                                "termKey": "section.deps.b0.tab4.b1.title.0.term",
+                                "defKey": "section.deps.b0.tab4.b1.title.0.def",
+                                "labelKey": "section.deps.b0.tab4.b1.title.0.label"
+                              }
                             }
-                          ],
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3961,12 +2895,9 @@
                         {
                           "type": "code",
                           "id": "code-nix-28769868",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab5.b0.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.5.blocks.0.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -3985,24 +2916,18 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.deps.b0.tab6.b0.b0.0"
-                                }
-                              ]
+                              "c": {
+                                "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.6.blocks.0.blocks.0.c"
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-verify-75258262",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.deps.b0.tab6.b1.title.0"
-                            }
-                          ],
+                          "title": {
+                            "key": "msg.deps.blocks.0.steps.0.blocks.0.tabs.6.blocks.1.title"
+                          },
                           "langKey": "code.lang.Bash"
                         }
                       ],
@@ -4016,12 +2941,9 @@
               ]
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.deps.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.deps.blocks.0.lead"
+          },
           "check": [
             {
               "type": "callout",
@@ -4030,16 +2952,15 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "code",
-                      "v": "command -v curl python3 ss"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.deps.b1.b0.1"
+                  "c": {
+                    "key": "msg.deps.blocks.0.check.0.blocks.0.c",
+                    "slots": {
+                      "command_v_curl_python3_ss": {
+                        "t": "code",
+                        "v": "command -v curl python3 ss"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -4058,12 +2979,9 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.steam.b1.label"
-                }
-              ],
+              "action": {
+                "key": "msg.steam.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "tabs",
@@ -4076,13 +2994,14 @@
                         {
                           "type": "code",
                           "id": "code-steam-ubuntu",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab0.b0.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.0.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "ubuntu",
+                            "mint"
+                          ]
                         }
                       ],
                       "scripts": [
@@ -4096,13 +3015,13 @@
                         {
                           "type": "code",
                           "id": "code-steam-debian",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab1"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.1.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "debian"
+                          ]
                         }
                       ],
                       "script": "debian"
@@ -4113,13 +3032,13 @@
                         {
                           "type": "code",
                           "id": "code-steam-fedora",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab1.b0.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.2.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "fedora"
+                          ]
                         }
                       ],
                       "families": [
@@ -4132,24 +3051,24 @@
                         {
                           "type": "code",
                           "id": "code-steam-arch",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab4"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.3.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "arch"
+                          ]
                         },
                         {
                           "type": "code",
                           "id": "code-steam-manjaro",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab5"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.3.blocks.1.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "manjaro"
+                          ]
                         }
                       ],
                       "families": [
@@ -4162,13 +3081,13 @@
                         {
                           "type": "code",
                           "id": "code-steam-suse",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.terminal.b1.tab6"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.4.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "suse"
+                          ]
                         }
                       ],
                       "families": [
@@ -4181,13 +3100,13 @@
                         {
                           "type": "code",
                           "id": "code-steam-immutable",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab4.b0.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.5.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "bazzite"
+                          ]
                         }
                       ],
                       "families": [
@@ -4204,25 +3123,22 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.steam.b1.tab5.b0.b0.0"
-                                }
-                              ]
+                              "c": {
+                                "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.6.blocks.0.blocks.0.c"
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-steamos-inspection-55952700",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab5.b1.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.6.blocks.1.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "deck"
+                          ]
                         }
                       ],
                       "families": [
@@ -4235,13 +3151,13 @@
                         {
                           "type": "code",
                           "id": "code-steam-nix",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab6.b0.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.7.blocks.0.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "nix"
+                          ]
                         }
                       ],
                       "families": [
@@ -4258,33 +3174,28 @@
                           "blocks": [
                             {
                               "type": "p",
-                              "c": [
-                                {
-                                  "t": "text",
-                                  "k": "section.steam.b0.b0.0"
-                                },
-                                {
-                                  "t": "code",
-                                  "v": "~/.var/app/com.valvesoftware.Steam/..."
-                                },
-                                {
-                                  "t": "text",
-                                  "k": "section.steam.b0.b0.2"
+                              "c": {
+                                "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.8.blocks.0.blocks.0.c",
+                                "slots": {
+                                  "var_app_com_valvesoftware_Steam": {
+                                    "t": "code",
+                                    "v": "~/.var/app/com.valvesoftware.Steam/..."
+                                  }
                                 }
-                              ]
+                              }
                             }
                           ]
                         },
                         {
                           "type": "code",
                           "id": "code-steam-flatpak",
-                          "title": [
-                            {
-                              "t": "text",
-                              "k": "section.steam.b1.tab7.b0.title.0"
-                            }
-                          ],
-                          "langKey": "code.lang.Bash"
+                          "title": {
+                            "key": "msg.steam.blocks.0.steps.0.blocks.0.tabs.8.blocks.1.title"
+                          },
+                          "langKey": "code.lang.Bash",
+                          "distros": [
+                            "other"
+                          ]
                         }
                       ],
                       "families": [
@@ -4296,12 +3207,9 @@
               ]
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.steam.sub"
-            }
-          ],
+          "lead": {
+            "key": "msg.steam.blocks.0.lead"
+          },
           "recover": true
         }
       ]
@@ -4316,113 +3224,63 @@
           "type": "flow",
           "steps": [
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.download.b3.i0.0"
-                }
-              ],
+              "action": {
+                "key": "msg.download.blocks.0.steps.0.action"
+              },
               "blocks": [
                 {
                   "type": "code",
                   "id": "code-resolve-latest-client-server-preferred-87734510",
-                  "title": [
-                    {
-                      "t": "text",
-                      "k": "section.download.b4.title.0"
-                    }
-                  ],
+                  "title": {
+                    "key": "msg.download.blocks.0.steps.0.blocks.0.title"
+                  },
                   "langKey": "code.lang.Bash"
                 }
               ]
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.download.b3.i1.0"
-                },
-                {
-                  "t": "code",
-                  "v": "client-module/Coop"
-                },
-                {
-                  "t": "text",
-                  "k": "section.download.b3.i1.2"
-                },
-                {
-                  "t": "code",
-                  "v": "Modules/"
-                },
-                {
-                  "t": "text",
-                  "k": "section.download.b3.i1.4"
+              "action": {
+                "key": "msg.download.blocks.0.steps.1.action",
+                "slots": {
+                  "client_module_Coop": {
+                    "t": "code",
+                    "v": "client-module/Coop"
+                  },
+                  "Modules": {
+                    "t": "code",
+                    "v": "Modules/"
+                  }
                 }
-              ]
+              }
             },
             {
-              "action": [
-                {
-                  "t": "text",
-                  "k": "section.download.b3.i2.0"
-                }
-              ]
+              "action": {
+                "key": "msg.download.blocks.0.steps.2.action"
+              }
             }
           ],
-          "lead": [
-            {
-              "t": "text",
-              "k": "section.download.b2.0"
-            },
-            {
-              "t": "strong",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.download.b2.1.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.download.b2.2"
-            },
-            {
-              "t": "em",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.download.b2.3.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.download.b2.4"
-            },
-            {
-              "t": "a",
-              "href": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop/releases",
-              "c": [
-                {
-                  "t": "text",
-                  "k": "section.download.b2.5.0"
-                }
-              ]
-            },
-            {
-              "t": "text",
-              "k": "section.download.b2.6"
-            },
-            {
-              "t": "code",
-              "v": "COOP_VERSION"
-            },
-            {
-              "t": "text",
-              "k": "section.download.b2.8"
+          "lead": {
+            "key": "msg.download.blocks.0.lead",
+            "slots": {
+              "strong": {
+                "t": "strong",
+                "key": "section.download.b2.1.0"
+              },
+              "emphasis": {
+                "t": "em",
+                "key": "section.download.b2.3.0"
+              },
+              "link": {
+                "t": "a",
+                "key": "section.download.b2.5.0",
+                "href": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop/releases"
+              },
+              "COOP_VERSION": {
+                "t": "code",
+                "v": "COOP_VERSION"
+              }
             }
-          ],
+          },
           "before": [
             {
               "type": "callout",
@@ -4431,20 +3289,15 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.download.b0.b0.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "manifest.json"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.download.b0.b0.2"
+                  "c": {
+                    "key": "msg.download.blocks.0.before.0.blocks.0.c",
+                    "slots": {
+                      "manifest_json": {
+                        "t": "code",
+                        "v": "manifest.json"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             },
@@ -4455,20 +3308,15 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.download.b1.b0.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "Modules/Coop"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.download.b1.b0.2"
+                  "c": {
+                    "key": "msg.download.blocks.0.before.1.blocks.0.c",
+                    "slots": {
+                      "Modules_Coop": {
+                        "t": "code",
+                        "v": "Modules/Coop"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -4481,28 +3329,19 @@
               "blocks": [
                 {
                   "type": "p",
-                  "c": [
-                    {
-                      "t": "text",
-                      "k": "section.download.b6.b0.0"
-                    },
-                    {
-                      "t": "code",
-                      "v": "server/BannerlordCoopServer.exe"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.download.b6.b0.2"
-                    },
-                    {
-                      "t": "code",
-                      "v": "client-module/Coop/SubModule.xml"
-                    },
-                    {
-                      "t": "text",
-                      "k": "section.download.b6.b0.4"
+                  "c": {
+                    "key": "msg.download.blocks.0.check.0.blocks.0.c",
+                    "slots": {
+                      "server_BannerlordCoopServer_exe": {
+                        "t": "code",
+                        "v": "server/BannerlordCoopServer.exe"
+                      },
+                      "client_module_Coop_SubModule_xml": {
+                        "t": "code",
+                        "v": "client-module/Coop/SubModule.xml"
+                      }
                     }
-                  ]
+                  }
                 }
               ]
             }
@@ -4511,22 +3350,16 @@
           "extra": [
             {
               "type": "details",
-              "summary": [
-                {
-                  "t": "text",
-                  "k": "section.download.b5.title.0"
-                }
-              ],
+              "summary": {
+                "key": "msg.download.blocks.0.extra.0.summary"
+              },
               "blocks": [
                 {
                   "type": "code",
                   "id": "code-version-pin-installed-client-check-14939572",
-                  "title": [
-                    {
-                      "t": "text",
-                      "k": "section.download.b5.title.0"
-                    }
-                  ],
+                  "title": {
+                    "key": "msg.download.blocks.0.extra.0.blocks.0.title"
+                  },
                   "langKey": "code.lang.Bash"
                 }
               ]

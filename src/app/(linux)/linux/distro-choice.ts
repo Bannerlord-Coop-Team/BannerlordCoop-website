@@ -22,9 +22,6 @@ const STEAM_DISTRO: Record<string, string> = {
     "code-steam-flatpak": "other",
 };
 
-/** Family for each known distro id, taken from the catalog so a new entry is picked up automatically. */
-export const DISTRO_FAMILIES: Record<string, string> = Object.fromEntries(distros.map((distro) => [distro.id, distro.family]));
-
 /** A stored id is used only when it is one of the guide's distros. */
 export function knownDistroId(id: string | null | undefined): string | null {
     if (!id) return null;

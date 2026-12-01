@@ -1,4 +1,7 @@
-import parts from "./content/oneshot-parts.json";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import distroSpecs from "./content/oneshot-distros.json";
 
 type DistroSpec = {
     title: string;
@@ -11,23 +14,28 @@ type DistroSpec = {
     summary: string;
 };
 
-const distros = parts.distros as Record<string, DistroSpec>;
+const distros = distroSpecs as Record<string, DistroSpec>;
+const partsDir = join(dirname(fileURLToPath(import.meta.url)), "content/oneshot-parts");
+
+/** Reads one oneshot fragment from its source file. */
+function readPart(...bits: string[]): string {
+    return readFileSync(join(partsDir, ...bits), "utf8");
+}
 
 /** Joins the shared oneshot body with one distro's header, packages, and firewall. */
 export function oneshotScript(distroId: string): string {
     const spec = distros[distroId];
     if (!spec) throw new Error(`Unknown oneshot distro: ${distroId}`);
-    const header = parts.headerTemplate
+    const header = readPart("headerTemplate.sh")
         .replace("@@TITLE@@", spec.title)
         .replace("@@STEP1@@", spec.step1)
         .replace("@@STEP4@@", spec.step4);
-    const checks = part(parts.checks, spec.checks, "checks");
-    const tools = wrapStep("tools", part(parts.tools, spec.tools, "tools"));
-    const seven = wrapStep("seven", part(parts.seven, spec.seven, "seven"));
-    const firewall = wrapStep("firewall", part(parts.firewall, spec.firewall, "firewall"));
-    const summary = part(parts.summary, spec.summary, "summary");
-    if (!parts.preflight) throw new Error("Missing oneshot preflight fragment");
-    return header + checks + parts.preflight + tools + seven + parts.resolve + parts.unpack + parts.launcher + firewall + summary;
+    const checks = readPart("checks", `${spec.checks}.sh`);
+    const tools = wrapStep("tools", readPart("tools", `${spec.tools}.sh`));
+    const seven = wrapStep("seven", readPart("seven", `${spec.seven}.sh`));
+    const firewall = wrapStep("firewall", readPart("firewall", `${spec.firewall}.sh`));
+    const summary = readPart("summary", `${spec.summary}.sh`);
+    return header + checks + readPart("preflight.sh") + tools + seven + readPart("resolve.sh") + readPart("unpack.sh") + readPart("launcher.sh") + firewall + summary;
 }
 
 /** Wraps a distro fragment so reruns skip a step already marked done in COOP_DIR. */
@@ -39,11 +47,4 @@ else
 ${body}  mark_done "${name}"
 fi
 `;
-}
-
-/** Reads one named fragment and refuses a missing piece instead of emitting a hole. */
-function part(group: Record<string, string>, name: string, label: string): string {
-    const text = group[name];
-    if (!text) throw new Error(`Missing oneshot ${label} fragment: ${name}`);
-    return text;
 }

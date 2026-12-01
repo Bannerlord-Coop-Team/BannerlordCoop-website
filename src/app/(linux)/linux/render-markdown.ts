@@ -1,33 +1,14 @@
-import { sections, type Block, type Inline, type Section } from "./guide-model";
+import { sections, type Block, type Section } from "./guide-model";
+import type { RichText } from "./guide-content";
+import { richPlain } from "./static-inline";
 import { withGuideLiterals, type GuideTranslate } from "./guide-literals";
 import { scriptText } from "./script-text";
 
 type Translate = GuideTranslate;
 
-/** Flattens inline nodes, including glossary labels, into markdown text. */
-function inline(nodes: Inline[], t: Translate): string {
-    return nodes.map((node) => {
-        switch (node.t) {
-            case "text":
-                return t(node.k);
-            case "br":
-                return "\n";
-            case "code":
-                return `\`${node.k ? t(node.k) : node.v ?? ""}\``;
-            case "strong":
-                return `**${inline(node.c, t)}**`;
-            case "em":
-                return `*${inline(node.c, t)}*`;
-            case "a":
-                return `[${inline(node.c, t)}](${node.href})`;
-            case "term":
-                return t(node.labelKey ?? node.termKey);
-            default: {
-                const unreachable: never = node;
-                throw new Error(`Unknown inline: ${JSON.stringify(unreachable)}`);
-            }
-        }
-    }).join("");
+/** Flattens one complete message, including glossary labels, into markdown text. */
+function inline(text: RichText, t: Translate): string {
+    return richPlain(text, t);
 }
 
 /** Renders one content block, embedding scripts byte for byte. */
@@ -44,15 +25,18 @@ function block(value: Block, alone: boolean, t: Translate): string[] {
         case "callout":
             return [`**${t(value.titleKey)}**`, "", ...value.blocks.flatMap((child) => block(child, alone, t))];
         case "tabs": {
-            const heads = value.layout === "stack"
-                ? value.tabs.flatMap((tab, index) => [
-                    ...(index === 0 ? [`### ${t("ui.recommended")}`, ""] : index === 1 ? [`### ${t("ui.alternatives")}`, ""] : []),
-                    `#### ${t(tab.labelKey)}`,
-                    "",
-                    ...tab.blocks.flatMap((child) => block(child, alone, t)),
-                ])
-                : value.tabs.flatMap((tab) => [`#### ${t(tab.labelKey)}`, "", ...tab.blocks.flatMap((child) => block(child, alone, t))]);
-            return heads;
+            if (value.layout !== "stack") {
+                return value.tabs.flatMap((tab) => [`#### ${t(tab.labelKey)}`, "", ...tab.blocks.flatMap((child) => block(child, alone, t))]);
+            }
+            return value.tabs.flatMap((tab, index) => {
+                if (index === 0) {
+                    return [`### ${t("ui.recommended")}`, "", `#### ${t(tab.labelKey)}`, "", ...tab.blocks.flatMap((child) => block(child, alone, t))];
+                }
+                if (index === 1) {
+                    return [`### ${t("ui.alternatives")}`, "", `#### ${t(tab.labelKey)}`, "", ...tab.blocks.flatMap((child) => block(child, alone, t))];
+                }
+                return [`#### ${t(tab.labelKey)}`, "", ...tab.blocks.flatMap((child) => block(child, alone, t))];
+            });
         }
         case "code":
             return [`**${inline(value.title, t)}**`, "", "```", scriptText(value.id).replace(/\n$/, ""), "```", ""];

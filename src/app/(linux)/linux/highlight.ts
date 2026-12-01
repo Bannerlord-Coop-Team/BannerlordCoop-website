@@ -8,16 +8,32 @@ export function tokensToText(tokens: Token[]): string {
     return tokens.map((token) => token.text).join("");
 }
 
-/** Paints a script with static spans. Unknown languages still wrap the text so every block is tokenised. */
+/** Paints a script with static spans. The language id is a token, never a translated label. */
 export function highlight(source: string, language: string): Token[] {
-    const name = language.toLowerCase();
-    if (name.includes("json")) return mergeTokens(scanJson(source));
-    if (name.includes("yaml") || name.includes("yml")) return mergeTokens(scanYaml(source));
-    if (name.includes("nix")) return mergeTokens(scanCode(source, { hash: true, keywords: new Set("let in inherit with import rec if then else assert or".split(" ")) }));
-    if (name.includes("docker")) return mergeTokens(scanCode(source, { hash: true, keywords: new Set("from run cmd copy add env arg expose workdir user volume entrypoint healthcheck shell stop signal onbuild maintainer".split(" ")), wordsUpper: true }));
-    if (name.includes("ini") || name.includes("toml") || name.includes("conf")) return mergeTokens(scanIni(source));
-    if (name.includes("text") || name.trim() === "") return source ? [{ kind: "text", text: source }] : [];
-    return mergeTokens(scanCode(source, { hash: true, keywords: BASH_KEYWORDS }));
+    switch (language) {
+        case "json":
+            return mergeTokens(scanJson(source));
+        case "yaml":
+        case "yml":
+            return mergeTokens(scanYaml(source));
+        case "dockerfile":
+            return mergeTokens(scanCode(source, { hash: true, keywords: new Set("from run cmd copy add env arg expose workdir user volume entrypoint healthcheck shell stop signal onbuild maintainer".split(" ")), wordsUpper: true }));
+        case "text":
+        case "":
+            return source ? [{ kind: "text", text: source }] : [];
+        case "bash":
+        case "sh":
+        default:
+            return mergeTokens(scanCode(source, { hash: true, keywords: BASH_KEYWORDS }));
+    }
+}
+
+/** Line count and whether a listing starts collapsed. */
+export const COLLAPSE_LINES = 24;
+
+export function planListing(source: string, oneshot?: boolean): { lineCount: number; collapsed: boolean } {
+    const lineCount = source.length === 0 ? 0 : source.split("\n").length;
+    return { lineCount, collapsed: Boolean(oneshot) || lineCount > COLLAPSE_LINES };
 }
 
 /** One span per run of the same colour. Joining the text still yields the original source. */
@@ -31,6 +47,7 @@ function mergeTokens(tokens: Token[]): Token[] {
     return merged;
 }
 
+/** Tokenises JSON so strings, keys, and literals keep their colour. */
 function scanJson(source: string): Token[] {
     const out: Token[] = [];
     let i = 0;
@@ -69,6 +86,7 @@ function scanJson(source: string): Token[] {
     return out;
 }
 
+/** Tokenises YAML, including comments and quoted values. */
 function scanYaml(source: string): Token[] {
     const out: Token[] = [];
     const lines = source.split(/(\n)/);
@@ -97,41 +115,7 @@ function scanYaml(source: string): Token[] {
     return out;
 }
 
-function scanIni(source: string): Token[] {
-    const out: Token[] = [];
-    const lines = source.split(/(\n)/);
-    for (const line of lines) {
-        if (line === "\n") {
-            out.push({ kind: "text", text: line });
-            continue;
-        }
-        const comment = line.match(/^(\s*)([#;].*)$/);
-        if (comment) {
-            if (comment[1]) out.push({ kind: "text", text: comment[1] });
-            out.push({ kind: "comment", text: comment[2] });
-            continue;
-        }
-        const section = line.match(/^(\s*)(\[[^\]]*\])(.*)$/);
-        if (section) {
-            if (section[1]) out.push({ kind: "text", text: section[1] });
-            out.push({ kind: "keyword", text: section[2] });
-            if (section[3]) out.push({ kind: "text", text: section[3] });
-            continue;
-        }
-        const key = line.match(/^(\s*)([^=\n]+?)(\s*)(=)(.*)$/);
-        if (key) {
-            out.push({ kind: "text", text: key[1] });
-            out.push({ kind: "key", text: key[2] });
-            if (key[3]) out.push({ kind: "text", text: key[3] });
-            out.push({ kind: "punct", text: key[4] });
-            out.push(...scanCode(key[5], { hash: false, keywords: new Set() }));
-            continue;
-        }
-        out.push({ kind: "text", text: line });
-    }
-    return out;
-}
-
+/** Tokenises shell or Dockerfile source with hash comments and the given keywords. */
 function scanCode(source: string, options: { hash: boolean; keywords: Set<string>; wordsUpper?: boolean }): Token[] {
     const out: Token[] = [];
     let i = 0;
@@ -189,6 +173,7 @@ function scanCode(source: string, options: { hash: boolean; keywords: Set<string
     return out;
 }
 
+/** Index just after a quoted string, honouring simple backslash escapes. */
 function endOfString(source: string, start: number, quote: string): number {
     let i = start + 1;
     while (i < source.length) {

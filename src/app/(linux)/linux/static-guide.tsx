@@ -1,53 +1,56 @@
 import Link from "next/link";
+import { Footer } from "@/app/components/layout/Footer";
 import { JsonLd, SITE_URL, organizationNode } from "@/app/lib/structured-data";
-import { getTranslations } from "@/app/lib/localization/server";
-import { resolveLocale } from "@/app/lib/localization/registry";
+import type { Locale, Translator } from "@/app/lib/localization/types";
 import distroData from "./content/distros.json";
-import { checklistSections, ONESHOT_SECTION, routeLabels, routePath, sectionsById, showsDistroChip, wizardFlowFor, wizardNeighbors, wizardSteps, type Distro, type GuideRoute, type WizardFlow, type WizardStep } from "./guide-model";
+import { checklistSections, ONESHOT_SECTION, routeLabels, routePath, sectionAnchor, sectionsById, showsDistroChip, TROUBLESHOOTING_SECTION, wizardFlowFor, wizardNeighbors, wizardSteps, type Distro, type GuideRoute, type WizardFlow, type WizardStep } from "./guide-model";
 import { choiceCard, goldButton, pageFrame, primaryButton, titleClass } from "./guide-styles";
-import { Icon } from "./icons";
+import { ChevronDown, CircleHelp } from "lucide-react";
 import "./linux-guide.css";
-import { faqSection, StaticGuideSection, StaticSection } from "./static-blocks";
+import { faqSection, StaticGuideSection, StaticSection, type GuideCtx } from "./static-blocks";
 import { scopeSvg } from "./views/svg";
 import { LangIconSprite } from "./lang-icons";
 import { readableNameTint } from "./distro-tint";
 import { withGuideLiterals } from "./guide-literals";
 import { GuideInteractions } from "./guide-interactions";
-import { DISTRO_FAMILIES } from "./distro-choice";
 
 const distros = distroData as Distro[];
 
-/** Server render of one guide route. Locale, distro and title are passed in by the page shell. */
-export async function renderStaticLinux(options: {
+/** Server render of one guide route. Locale, translations, distro and title are passed in by the page shell. */
+export function renderStaticLinux(options: {
     route: GuideRoute;
-    locale: string;
+    locale: Locale;
+    t: Translator["t"];
+    rich: Translator["rich"];
     distroId: string | null;
     title: string;
     description: string;
     resume?: string | null;
     flow?: WizardFlow;
-    family?: string | null;
 }) {
-    const { title, description } = options;
-    const locale = resolveLocale(options.locale);
-    const linux = await getTranslations("linux", locale);
-    const t = withGuideLiterals(linux.t);
+    const { title, description, locale } = options;
+    const t = withGuideLiterals(options.t);
     const selectedId = options.distroId;
     const selected = distros.find((distro) => distro.id === selectedId) ?? null;
     const route = options.route;
     const step = route.view === "wizard" ? route.step : undefined;
     const flow: WizardFlow = step ? wizardFlowFor(step, options.flow) : "manual";
-    const path = routePath(route);
+    const path = routePath(route, flow);
     const labels = routeLabels(route, t, flow);
     const activeSteps = route.view === "wizard" ? wizardSteps(flow) : [];
-    const canDistro = showsDistroChip(route, selectedId ?? "pending");
+    const canDistro = showsDistroChip(route);
     const herePath = path;
-    const englishNotes = locale === "en";
-    const compactLayout = locale === "en";
-    const view = route.view === "manual" && route.section === "faq" ? "faq"
-        : route.view === "manual" && route.section === ONESHOT_SECTION ? "script"
-        : route.view === "manual" ? "checklist"
-        : route.view;
+    const ctx: GuideCtx = { t, rich: options.rich, distro: selected, alone: false };
+    let view: "start" | "distro" | "faq" | "script" | "checklist" | "wizard" | "done";
+    switch (route.view) {
+        case "manual":
+            if (route.section === "faq") view = "faq";
+            else if (route.section === ONESHOT_SECTION) view = "script";
+            else view = "checklist";
+            break;
+        default:
+            view = route.view;
+    }
     return (
         <>
             <a className="linux-skip no-underline" href="#linux-guide">Skip to content</a>
@@ -83,14 +86,12 @@ export async function renderStaticLinux(options: {
                                 </Link>
                                 <span className="subnav-sep" aria-hidden="true" />
                             </div>
-                            {canDistro ? (
+                            {canDistro && selected ? (
                                 <div className="flex min-w-0 max-w-full items-center justify-self-end" role="group" aria-label={t("nav.dYour").replace(/[:：]\s*$/, "")}>
-                                    {distros.map((distro) => (
-                                        <Link key={distro.id} className="distro-chip subnav-distro inline-flex min-h-12 items-center gap-2 border-l border-white/15 px-2 no-underline" data-for={distro.id} style={{ ["--d" as string]: distro.color, ["--ig" as string]: distro.glyph }} href={`/linux/distro?resume=${encodeURIComponent(herePath)}`} aria-label={`${t(distro.nameKey)} — change distro`}>
-                                            <span className={`subnav-mark inline-grid h-6 w-6 place-items-center ${distro.art ? "is-art overflow-hidden" : ""}`} style={distro.art ? undefined : { backgroundColor: `rgb(${distro.color})` }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: scopeSvg(distro.svg, "subnav") }} />
-                                            <strong className="subnav-distro-name max-w-44 truncate font-label text-base font-semibold" style={{ color: readableNameTint(distro.color) }}>{t(distro.nameKey)}</strong>
-                                        </Link>
-                                    ))}
+                                    <Link className="distro-chip subnav-distro is-picked inline-flex min-h-12 items-center gap-2 border-l border-white/15 px-2 no-underline" data-for={selected.id} style={{ ["--d" as string]: selected.color, ["--ig" as string]: selected.glyph }} href={`/linux/distro?resume=${encodeURIComponent(herePath)}`} aria-label={`${t(selected.nameKey)} — change distro`}>
+                                        <span className={`subnav-mark inline-grid h-6 w-6 place-items-center ${selected.art ? "is-art overflow-hidden" : ""}`} style={selected.art ? undefined : { backgroundColor: `rgb(${selected.color})` }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: scopeSvg(selected.svg, "subnav") }} />
+                                        <strong className="subnav-distro-name max-w-44 truncate font-label text-base font-semibold" style={{ color: readableNameTint(selected.color) }}>{t(selected.nameKey)}</strong>
+                                    </Link>
                                 </div>
                             ) : null}
                         </div>
@@ -103,26 +104,27 @@ export async function renderStaticLinux(options: {
                 )}
                 {view === "start" && <StaticStart t={t} />}
                 {view === "distro" && <StaticDistro t={t} selectedId={selectedId} resume={options?.resume ?? null} />}
-                {view === "checklist" && <StaticChecklist t={t} distro={selected} englishNotes={englishNotes} compactLayout={compactLayout} />}
+                {view === "checklist" && <StaticChecklist ctx={ctx} />}
                 {view === "script" && sectionsById.get(ONESHOT_SECTION) && (
                     <section aria-labelledby="manual-title">
                         <div className={`${pageFrame} py-12 sm:py-16`}>
-                            <StaticGuideSection section={sectionsById.get(ONESHOT_SECTION)!} t={t} distro={selected} alone englishNotes={englishNotes} compactLayout={compactLayout} />
+                            <StaticGuideSection section={sectionsById.get(ONESHOT_SECTION)!} ctx={{ ...ctx, alone: true }} />
                         </div>
                     </section>
                 )}
-                {view === "wizard" && step && <StaticStep t={t} step={step} distro={selected} englishNotes={englishNotes} compactLayout={compactLayout} />}
+                {view === "wizard" && step && <StaticStep ctx={ctx} step={step} />}
                 {view === "done" && <StaticDone t={t} />}
                 {view === "faq" && (
                     <section aria-labelledby="manual-title">
                         <div className={`${pageFrame} py-12 sm:py-16`}>
-                            <StaticSection section={faqSection()} t={t} englishNotes={englishNotes} compactLayout={compactLayout} />
+                            <StaticSection section={faqSection()} ctx={ctx} />
                         </div>
                     </section>
                 )}
             </main>
+            <Footer />
             {view === "wizard" && step && <StaticStepBar t={t} step={step} nextLabel={labels.nextLabel} flow={flow} label={labels.progress} />}
-            <GuideInteractions distroId={selectedId} family={options.family ?? (selectedId ? DISTRO_FAMILIES[selectedId] ?? null : null)} />
+            <GuideInteractions />
         </>
     );
 }
@@ -194,7 +196,8 @@ function StaticDistro({ t, selectedId, resume }: { t: (key: string) => string; s
     );
 }
 
-function StaticChecklist({ t, distro, englishNotes, compactLayout }: { t: (key: string) => string; distro: Distro | null; englishNotes: boolean; compactLayout: boolean }) {
+function StaticChecklist({ ctx }: { ctx: GuideCtx }) {
+    const { t } = ctx;
     return (
         <section aria-labelledby="manual-title">
             <div className={`${pageFrame} py-12 sm:py-16`}>
@@ -203,25 +206,20 @@ function StaticChecklist({ t, distro, englishNotes, compactLayout }: { t: (key: 
                     <button type="button" className="linux-fold inline-flex min-h-12 items-center border-0 bg-transparent px-1 font-label text-sm font-semibold uppercase tracking-[0.12em] text-gold" data-expand={t("notes.expandAll")} data-collapse={t("notes.collapseAll")}>{t("notes.expandAll")}</button>
                 </div>
                 <div className="linux-stages mt-4">
-                    {checklistSections.map((section, index) => <StaticGuideSection key={section.id} section={section} t={t} distro={distro} englishNotes={englishNotes} compactLayout={compactLayout} stageIndex={index} />)}
+                    {checklistSections.map((section, index) => <StaticGuideSection key={section.id} section={section} ctx={ctx} stageIndex={index} />)}
                 </div>
             </div>
         </section>
     );
 }
 
-function stepHref(step: WizardStep, flow: WizardFlow) {
-    const href = `/linux/step/${step}`;
-    return flow === "script" ? `${href}?flow=script` : href;
-}
-
-function StaticStep({ t, step, distro, englishNotes, compactLayout }: { t: (key: string) => string; step: WizardStep; distro: Distro | null; englishNotes: boolean; compactLayout: boolean }) {
+function StaticStep({ ctx, step }: { ctx: GuideCtx; step: WizardStep }) {
     const section = sectionsById.get(step);
     if (!section) return null;
     return (
         <section aria-labelledby="wizard-title">
             <div className={`${pageFrame} wizard-copy py-12 sm:py-16`}>
-                <StaticGuideSection section={section} t={t} distro={distro} wizard alone englishNotes={englishNotes} compactLayout={compactLayout} />
+                <StaticGuideSection section={section} ctx={{ ...ctx, alone: true }} wizard />
             </div>
         </section>
     );
@@ -229,28 +227,30 @@ function StaticStep({ t, step, distro, englishNotes, compactLayout }: { t: (key:
 
 /** Previous, Help, and Next. A body child after the guide, so it sticks to the bottom of the
     screen while reading and stops above the footer at the end of the page. */
-function StaticStepBar({ t, step, nextLabel, flow, label }: { t: (key: string) => string; step: WizardStep; nextLabel: string; flow: WizardFlow; label: string }) {
+function StaticStepBar({ t, step, nextLabel, flow, label }: { t: Translator["t"]; step: WizardStep; nextLabel: string; flow: WizardFlow; label: string }) {
     const neighbors = wizardNeighbors(step, flow);
-    const nextDestination = neighbors.next.view === "wizard" ? t(sectionsById.get(neighbors.next.step)?.titleKey ?? "ui.finish") : t("ui.finish");
+    const previousHref = neighbors.previous ? routePath(neighbors.previous, flow) : "";
+    const nextHref = routePath(neighbors.next, flow);
+    const nextFull = neighbors.next.view === "wizard" ? t("ui.nextColon", { title: nextLabel }) : nextLabel;
     return (
         <nav className="linux-wizard-bar z-20 flex flex-nowrap items-stretch justify-center px-3 py-3" aria-label={label}>
             <div className="linux-wizard-bar-inner">
-            {neighbors.previous && (
-                <Link className={`${goldButton} wizard-btn wizard-btn-prev no-underline`} href={neighbors.previous.view === "wizard" ? stepHref(neighbors.previous.step, flow) : routePath(neighbors.previous)} aria-label={t("ui.previous")} title={t("ui.previous")}>
-                    <Icon name="chevron" className="wizard-btn-icon wizard-btn-icon-prev" />
-                    <span className="wizard-btn-label">{t("ui.previous")}</span>
+                {neighbors.previous && (
+                    <Link className={`${goldButton} wizard-btn wizard-btn-prev no-underline`} href={previousHref} aria-label={t("ui.previous")} title={t("ui.previous")}>
+                        <ChevronDown className="wizard-btn-icon wizard-btn-icon-prev" aria-hidden="true" />
+                        <span className="wizard-btn-label">{t("ui.previous")}</span>
+                    </Link>
+                )}
+                <Link className={`${goldButton} wizard-btn wizard-btn-help no-underline`} href={`/linux/checklist#${sectionAnchor(TROUBLESHOOTING_SECTION)}`} aria-label={t("ui.help")} title={t("ui.help")}>
+                    <CircleHelp className="wizard-btn-icon" aria-hidden="true" />
+                    <span className="wizard-btn-label">{t("ui.help")}</span>
                 </Link>
-            )}
-            <Link className={`${goldButton} wizard-btn wizard-btn-help no-underline`} href={`/linux/checklist#sec-troubleshooting`} aria-label={t("ui.help")} title={t("ui.help")}>
-                <Icon name="help" className="wizard-btn-icon" />
-                <span className="wizard-btn-label">{t("ui.help")}</span>
-            </Link>
-            <Link className={`${primaryButton} wizard-btn wizard-btn-next no-underline`} href={neighbors.next.view === "wizard" ? stepHref(neighbors.next.step, flow) : routePath(neighbors.next)} aria-label={nextLabel} title={nextLabel}>
-                <span className="wizard-btn-next-text">
-                    <span className="wizard-next-full">{nextLabel}</span>
-                    <span className="wizard-next-short">{nextDestination}</span>
-                </span>
-            </Link>
+                <Link className={`${primaryButton} wizard-btn wizard-btn-next no-underline`} href={nextHref} aria-label={nextFull} title={nextFull}>
+                    <span className="wizard-btn-next-text">
+                        <span className="wizard-next-full">{nextFull}</span>
+                        <span className="wizard-next-short">{nextLabel}</span>
+                    </span>
+                </Link>
             </div>
         </nav>
     );
@@ -264,7 +264,7 @@ function StaticDone({ t }: { t: (key: string) => string }) {
                 <p className="mt-4 max-w-xl text-foreground">{t("ui.doneBody")}</p>
                 <p className="mt-4 max-w-xl text-foreground">{t("ui.doneRecap")}</p>
                 <div className="mt-6 flex flex-wrap gap-3">
-                    <Link className={`${goldButton} no-underline`} href={`/linux/checklist#sec-troubleshooting`}>{t("section.troubleshooting.title")}</Link>
+                    <Link className={`${goldButton} no-underline`} href={`/linux/checklist#${sectionAnchor(TROUBLESHOOTING_SECTION)}`}>{t("section.troubleshooting.title")}</Link>
                     <Link className={`${primaryButton} no-underline`} href="/linux/faq">{t("section.faq.title")}</Link>
                 </div>
             </div>

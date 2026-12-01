@@ -1,7 +1,4 @@
 {
-  "repository": "jflessenkemper/BannerlordCoop-website",
-  "upstreamRepository": "Bannerlord-Coop-Team/BannerlordCoop-website",
-  "attestationUrl": null,
   "scripts": [
     {
       "id": "ai-prompt-pre",
@@ -266,12 +263,12 @@
     {
       "id": "code-proton-82795168",
       "file": "code-proton-82795168.sh",
-      "sha256": "e88c31341b1b1be82aa5bb6c01da04b012c46bafb17a0f48963e0f3d3334368c",
-      "bytes": 5420,
+      "sha256": "2fe77c140bc19079fd4fdb09fc8318a97ebbeb172f894cd6cbe8ddfb634cace5",
+      "bytes": 5509,
       "attestationUrl": null,
-      "virusTotalUrl": "https://www.virustotal.com/gui/file/e88c31341b1b1be82aa5bb6c01da04b012c46bafb17a0f48963e0f3d3334368c",
-      "detections": "0/72",
-      "analysed": "2026-11-27"
+      "virusTotalUrl": "https://www.virustotal.com/gui/file/2fe77c140bc19079fd4fdb09fc8318a97ebbeb172f894cd6cbe8ddfb634cace5",
+      "detections": null,
+      "analysed": null
     },
     {
       "id": "code-ready-check-65772305",

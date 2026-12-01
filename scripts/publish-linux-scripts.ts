@@ -1,10 +1,11 @@
-import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadContentManifest, manifestPath, nextManifest, publicDir, publishedManifestPath, publishedScripts } from "./linux-scripts-lib";
+import { manifestPath, nextManifest, publicDir, publishedManifestPath, publishedScripts } from "./linux-scripts-lib";
 
 mkdirSync(publicDir, { recursive: true });
 const scripts = publishedScripts();
-const document = nextManifest(loadContentManifest(), scripts);
+const current = JSON.parse(readFileSync(manifestPath, "utf8"));
+const document = nextManifest(current, scripts);
 const json = `${JSON.stringify(document, null, 2)}\n`;
 writeFileSync(manifestPath, json);
 writeFileSync(publishedManifestPath, json);

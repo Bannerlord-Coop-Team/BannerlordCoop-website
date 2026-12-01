@@ -22,7 +22,8 @@ F
   printf '#!/bin/sh\nexit 1\n' > "$d/bin/apt"
   printf '#!/bin/sh\nexit 0\n' > "$d/bin/7zz"
   printf '#!/bin/sh\nexit 0\n' > "$d/bin/steam"
-  chmod +x "$d/bin/sudo" "$d/bin/apt-get" "$d/bin/apt" "$d/bin/7zz" "$d/bin/steam"
+  printf '#!/bin/sh\nexit 0\n' > "$d/bin/sleep"
+  chmod +x "$d/bin/sudo" "$d/bin/apt-get" "$d/bin/apt" "$d/bin/7zz" "$d/bin/steam" "$d/bin/sleep"
 }
 
 skip_package_steps() {
@@ -57,7 +58,7 @@ F
   write_test_bins "$d"
   out="$d/out"
   set +e
-  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" COOP_DIR="$d/install" COOP_YES=1 COOP_LOG="$d/coop-setup.log" \
+  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" GITHUB_TOKEN=ghp_testsecret123 COOP_DIR="$d/install" COOP_YES=1 COOP_LOG="$d/coop-setup.log" \
     timeout 20 bash "$GEN" >"$out" 2>&1
   rc=$?
   set -e
@@ -67,7 +68,9 @@ F
     fail "COOP_YES non-interactive low-disk (rc=$rc)"; sed -n '1,80p' "$out"
   fi
   # must not hang: timeout 124 would fail the check above
-  if grep -E 'Bearer [A-Za-z0-9]|ghp_|GITHUB_TOKEN=' "$d/coop-setup.log" 2>/dev/null | grep -v REDACTED; then
+  if grep -F "ghp_testsecret123" "$d/coop-setup.log" "$out" 2>/dev/null; then
+    fail "log leaked the test token"
+  elif grep -E 'Bearer [A-Za-z0-9]|ghp_|GITHUB_TOKEN=' "$d/coop-setup.log" 2>/dev/null | grep -v REDACTED; then
     fail "log leaked a secret"
   else
     pass "log has no secrets"
@@ -130,7 +133,7 @@ F
   skip_package_steps "$d"
   out="$d/out1"
   set +e
-  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" \
+  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" GITHUB_TOKEN=ghp_testsecret123 \
     COOP_DIR="$d/install" COOP_YES=1 COOP_SKIP_SERVER=1 COOP_LOG="$d/coop-setup.log" \
     timeout 120 bash "$GEN" >"$out" 2>&1
   rc=$?
@@ -146,7 +149,7 @@ F
   touch "$d/curl-allow"
   out="$d/out2"
   set +e
-  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" \
+  env -i HOME="$d" PATH="$d/bin:/usr/bin:/bin" GITHUB_TOKEN=ghp_testsecret123 \
     COOP_DIR="$d/install" COOP_YES=1 COOP_SKIP_SERVER=1 COOP_LOG="$d/coop-setup.log" \
     timeout 120 bash "$GEN" --resume >"$out" 2>&1
   rc=$?
@@ -289,4 +292,4 @@ test_wrong_path_prompt
 
 printf '\nResilience tests: %s passed, %s failed\n' "$PASS" "$FAIL"
 rm -f "$GEN"
-[ "$FAIL" -eq 0 ] && [ "$PASS" -ge 4 ]
+[ "$FAIL" -eq 0 ] && [ "$PASS" -eq 5 ]

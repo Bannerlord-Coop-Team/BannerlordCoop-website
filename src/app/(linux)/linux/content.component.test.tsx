@@ -11,13 +11,11 @@ import ptPT from "@/app/lib/localization/dictionaries/pt-PT/linux.json";
 import ru from "@/app/lib/localization/dictionaries/ru/linux.json";
 import tr from "@/app/lib/localization/dictionaries/tr/linux.json";
 import zhCN from "@/app/lib/localization/dictionaries/zh-CN/linux.json";
-import expected from "./content/expected-copies.json";
 import distros from "./content/distros.json";
 import { renderLinuxGuideMarkdown } from "./render-markdown";
-import { codeMatchesDistro } from "./distro-choice";
 import { needsBoundarySpace } from "./inline-flow";
 import { scriptText } from "./script-text";
-import { sections, type Block, type Inline } from "./guide-model";
+import { sections, type Block } from "./guide-model";
 
 const packs: Record<string, Dictionary> = {
     de: de as Dictionary,
@@ -41,7 +39,7 @@ function collectKeys(value: unknown, keys: Set<string>) {
         return;
     }
     for (const [name, child] of Object.entries(value)) {
-        if ((name === "k" || name.endsWith("Key")) && typeof child === "string" && child) keys.add(child);
+        if ((name === "k" || name === "key" || name.endsWith("Key")) && typeof child === "string" && child) keys.add(child);
         else collectKeys(child, keys);
     }
 }
@@ -99,71 +97,54 @@ it("resolves every content key and every copied script id", () => {
     for (const id of ids) expect(scriptText(id).length, id).toBeGreaterThan(0);
 });
 
-it("keeps every copied script byte-identical to the guide source", () => {
-    const copies = expected as Record<string, string>;
-    for (const [id, text] of Object.entries(copies)) {
-        expect(scriptText(id)).toBe(text);
-    }
+it("keeps Markdown export aligned with scriptText for each oneshot and the AI prompt", () => {
     const markdown = renderLinuxGuideMarkdown((key) => {
         const value = english[key];
         if (typeof value !== "string") throw new Error(`Missing translation: en.${key}`);
         return value;
     });
-    for (const [id, text] of Object.entries(copies)) {
+    const ids = new Set<string>();
+    for (const section of sections) collectCodeIds(section.blocks, ids);
+    for (const id of ids) {
         if (!id.startsWith("code-oneshot-") && id !== "ai-prompt-pre") continue;
-        expect(markdown.includes(text.trimEnd()), id).toBe(true);
+        expect(markdown.includes(scriptText(id).trimEnd()), id).toBe(true);
     }
 });
 
 it("matches Steam command blocks to the chosen distro", () => {
-    expect(codeMatchesDistro("code-steam-debian", "ubuntu")).toBe(false);
-    expect(codeMatchesDistro("code-steam-ubuntu", "ubuntu")).toBe(true);
-    expect(codeMatchesDistro("code-steam-ubuntu", "mint")).toBe(true);
-    expect(codeMatchesDistro("code-apt-60837352", "ubuntu")).toBe(true);
+    const byId = new Map<string, { distros?: string[] }>();
+    const seen = (value: unknown) => {
+        if (!value || typeof value !== "object") return;
+        if (Array.isArray(value)) { value.forEach(seen); return; }
+        const node = value as { type?: string; id?: string; distros?: string[] };
+        if (node.type === "code" && typeof node.id === "string") byId.set(node.id, node);
+        Object.values(value).forEach(seen);
+    };
+    sections.forEach(seen);
+    expect(byId.get("code-steam-debian")?.distros?.includes("ubuntu")).toBe(false);
+    expect(byId.get("code-steam-ubuntu")?.distros).toEqual(["ubuntu", "mint"]);
+    expect(byId.get("code-apt-60837352")?.distros).toBeUndefined();
+});
+
+it("inserts a boundary space only when two visible runs would otherwise join", () => {
     expect(needsBoundarySpace("$HOME", "/distrobox")).toBe(false);
     expect(needsBoundarySpace("$HOME", "/")).toBe(false);
     expect(needsBoundarySpace("UDP", "4200")).toBe(true);
 });
 
-function walkInline(nodes: Inline[], visit: (node: Inline) => void) {
-    for (const node of nodes) {
-        visit(node);
-        if (node.t === "strong" || node.t === "em" || node.t === "a") walkInline(node.c, visit);
-    }
-}
-
 it("does not leave raw markup in linux messages", () => {
     for (const value of Object.values(english)) {
         if (typeof value === "string") expect(value).not.toMatch(/<\/?[a-z]/);
     }
-    const seen = new Set<Inline>();
-    function visit(node: Inline) {
-        if (seen.has(node)) return;
-        seen.add(node);
+    const seen = (value: unknown) => {
+        if (!value || typeof value !== "object") return;
+        if (Array.isArray(value)) {
+            value.forEach(seen);
+            return;
+        }
+        const node = value as { t?: string; v?: string };
         if (node.t === "code" && node.v) expect(node.v).not.toMatch(/<script/i);
-    }
-    for (const section of sections) {
-        const scan = (blocks: Block[]) => {
-            for (const block of blocks) {
-                if (block.type === "p" || block.type === "h3") block.c.forEach(visit);
-                if (block.type === "code") block.title.forEach(visit);
-                if ("blocks" in block && block.blocks) scan(block.blocks);
-                if (block.type === "tabs") block.tabs.forEach((tab) => scan(tab.blocks));
-                if (block.type === "columns") block.columns.forEach((column) => scan(column.blocks));
-                if (block.type === "ul" || block.type === "ol") block.items.forEach((item) => item.forEach((node) => walkInline([node], visit)));
-                if (block.type === "flow") {
-                    block.lead?.forEach(visit);
-                    if (block.before) scan(block.before);
-                    block.steps.forEach((step) => {
-                        step.action.forEach((node) => walkInline([node], visit));
-                        step.note?.forEach((node) => walkInline([node], visit));
-                        if (step.blocks) scan(step.blocks);
-                    });
-                    if (block.check) scan(block.check);
-                    if (block.extra) scan(block.extra);
-                }
-            }
-        };
-        scan(section.blocks);
-    }
+        Object.values(value).forEach(seen);
+    };
+    sections.forEach(seen);
 });

@@ -53,11 +53,7 @@ function addSteamclient(steamroot) {
 }
 
 function wrapScript(dest) {
-    const text = readFileSync(published, "utf8").replace(
-        /exec "\$PROTON" run .*/,
-        'printf "PROTON=%s\\n" "$PROTON"\nexit 0',
-    );
-    writeFileSync(dest, text);
+    writeFileSync(dest, readFileSync(published, "utf8"));
     chmodSync(dest, 0o755);
 }
 
@@ -72,7 +68,7 @@ function makeHome() {
 }
 
 function runPicker(home, extraEnv = {}) {
-    const env = { ...process.env, ...extraEnv, HOME: home, LANG: "C" };
+    const env = { ...process.env, ...extraEnv, HOME: home, LANG: "C", COOP_PRINT_PROTON: "1" };
     delete env.PROTON;
     delete env.STEAMROOT;
     delete env.STEAM_COMPAT_DATA_PATH;

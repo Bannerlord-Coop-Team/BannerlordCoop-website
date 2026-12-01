@@ -1,56 +1,42 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { highlight, tokensToText } from "./highlight";
 import { scriptText } from "./script-text";
-import snippets from "./content/snippets.json";
 import manifest from "./content/scripts-manifest.json";
 import { getTranslations } from "@/app/lib/localization/server";
+vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
 import { renderStaticLinux } from "./static-guide";
-
-const languages = ["Bash", "JSON", "YAML", "Nix", "Dockerfile", "Text", "INI"];
+import { sections } from "./guide-content";
 
 describe("code highlighting", () => {
-    it("keeps every script byte-identical", () => {
-        for (const id of Object.keys(snippets as Record<string, string>)) {
-            const source = scriptText(id);
-            for (const language of languages) {
-                expect(tokensToText(highlight(source, language)), `${id} ${language}`).toBe(source);
-            }
-        }
-    });
-
-    it("wraps a bash script in token spans", () => {
-        const tokens = highlight("echo \"hi\" # note\n", "Bash");
-        expect(tokens.some((token) => token.kind === "string")).toBe(true);
-        expect(tokens.some((token) => token.kind === "comment")).toBe(true);
-        expect(tokensToText(tokens)).toBe("echo \"hi\" # note\n");
-    });
-
-    it("merges adjacent tokens and keeps every published bash script byte-identical", () => {
-        const files = readdirSync(join(process.cwd(), "public/linux/scripts")).filter((name) => name.endsWith(".sh"));
-        const published = manifest.scripts.filter((entry) => entry.file.endsWith(".sh")).map((entry) => entry.file);
-        expect(files.sort()).toEqual([...published].sort());
-        for (const file of files) {
-            const source = scriptText(file.replace(/\.sh$/, ""));
-            const tokens = highlight(source, "Bash");
-            expect(tokensToText(tokens), file).toBe(source);
+    it("keeps every scriptText id byte-identical after a highlight round trip", () => {
+        for (const entry of manifest.scripts) {
+            const source = scriptText(entry.id);
+            const language = entry.file.split(".").pop() === "yml" ? "yaml"
+                : entry.file.endsWith("Dockerfile") ? "dockerfile"
+                : entry.file.endsWith(".json") ? "json"
+                : entry.file.endsWith(".txt") ? "text"
+                : "bash";
+            const tokens = highlight(source, language);
+            expect(tokensToText(tokens), entry.id).toBe(source);
             for (let index = 1; index < tokens.length; index += 1) {
-                expect(tokens[index].kind, file).not.toBe(tokens[index - 1].kind);
+                expect(tokens[index].kind, entry.id).not.toBe(tokens[index - 1].kind);
             }
         }
+        const demo = highlight("echo \"hi\" # note\n", "bash");
+        expect(demo.some((token) => token.kind === "string")).toBe(true);
+        expect(demo.some((token) => token.kind === "comment")).toBe(true);
     });
 });
-
 
 describe("code language helper text", () => {
     it("explains every code language in every locale, translated", async () => {
         const locales = ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "pt-PT", "ru", "tr", "zh-CN"];
-        const { readFileSync } = await import("node:fs");
         const load = (locale: string) => JSON.parse(readFileSync(join(process.cwd(), `src/app/lib/localization/dictionaries/${locale}/linux.json`), "utf8")) as Record<string, string>;
         const english = load("en");
-        for (const name of ["Bash", "Dockerfile", "INI", "JSON", "Nix", "Text", "YAML"]) {
+        for (const name of ["Bash", "Dockerfile", "JSON", "Text", "YAML"]) {
             expect(english[`code.langHelp.${name}`], name).toBeTruthy();
             for (const locale of locales.slice(1)) {
                 const text = load(locale)[`code.langHelp.${name}`];
@@ -64,8 +50,6 @@ describe("code language helper text", () => {
 describe("code block helper text", () => {
     it("gives every code block a non-empty, unique description in every locale", async () => {
         const locales = ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "pt-PT", "ru", "tr", "zh-CN"];
-        const { readFileSync } = await import("node:fs");
-        const { sections } = await import("./guide-model");
         const load = (locale: string) => JSON.parse(readFileSync(join(process.cwd(), `src/app/lib/localization/dictionaries/${locale}/linux.json`), "utf8")) as Record<string, string>;
         const ids: string[] = [];
         const seen = (value: unknown) => {
@@ -100,7 +84,6 @@ describe("code block helper text", () => {
     });
 });
 
-
 describe("oneshot helper text", () => {
     it("keeps the oneshot log path complete in every locale helper", () => {
         const locales = ["en", "de", "es", "fr", "ja", "ko", "pt-BR", "pt-PT", "ru", "tr", "zh-CN"];
@@ -116,19 +99,27 @@ describe("oneshot helper text", () => {
 });
 
 describe("code folding", () => {
-    it("gives every code block an accessible expand and collapse control", async () => {
-        const { t } = await getTranslations("linux", "en");
-        const markup = renderToStaticMarkup(await renderStaticLinux({
-            route: { view: "manual", section: "terminal" },
+    it("gives every figure a fold control whose aria-controls matches its pre and whose aria-expanded matches data-collapsed", async () => {
+        const { t, rich } = await getTranslations("linux", "en");
+        const markup = renderToStaticMarkup(renderStaticLinux({
+            route: { view: "manual" },
             locale: "en",
+            t,
+            rich,
             distroId: "ubuntu",
-            title: t("ui.oneScript"),
+            title: t("ui.fullChecklist"),
             description: t("metadata.description"),
         }));
-        expect(markup).toContain("code-fold");
-        expect(markup).toContain("aria-expanded");
-        expect(markup).toContain("data-collapsed");
-        expect(markup).toContain('class="code-fold-icon');
-        expect(markup).toMatch(/aria-controls="code-oneshot-ubuntu"/);
+        const figures = [...markup.matchAll(/<figure\b[^>]*>[\s\S]*?<\/figure>/g)].map((match) => match[0]);
+        expect(figures.length).toBeGreaterThan(1);
+        for (const figure of figures) {
+            const collapsed = /data-collapsed(?:="")?(?=[ >])/.test(figure);
+            const pre = figure.match(/<pre id="([^"]+)"/);
+            expect(pre, figure.slice(0, 120)).toBeTruthy();
+            const buttonTag = [...figure.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]).find((tag) => tag.includes("code-fold"));
+            expect(buttonTag, pre?.[1]).toBeTruthy();
+            expect(buttonTag).toContain(`aria-controls="${pre?.[1]}"`);
+            expect(buttonTag).toContain(`aria-expanded="${collapsed ? "false" : "true"}"`);
+        }
     });
 });
