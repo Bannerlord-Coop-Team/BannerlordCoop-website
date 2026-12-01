@@ -148,13 +148,13 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
                         </div>
                     </div>
                     <Suspense fallback={<DirectoryLoading label={t("page.public")} />}>
-                        {publicInventory.then(({ allServers, publicServersError }) => <>
+                        {readPublicDirectorySnapshot(publicInventory).then(({ allServers, publicServersError, renderedAt }) => <>
                             <p className="mb-4 text-sm text-foreground-muted">
                                 {publicServersError ? t("page.unavailable") : t("page.publicCount", { count: allServers.length, countLabel: number(allServers.length) })}
                             </p>
                         {publicServersError ? (
                             <p role="alert" className="border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">{t(publicServersError)}</p>
-                        ) : <AllServersDirectory servers={allServers} renderedAt={Date.now()} initialQuery={publicDirectoryQuery} />}
+                        ) : <AllServersDirectory servers={allServers} renderedAt={renderedAt} initialQuery={publicDirectoryQuery} />}
                         </>)}
                     </Suspense>
                 </section>
@@ -162,6 +162,11 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
             </main>
         </LocalizationProvider>
     );
+}
+
+/** Timestamps the directory snapshot once all upstream pages are available for rendering. */
+async function readPublicDirectorySnapshot(inventory: ReturnType<typeof loadPublicInventory>) {
+    return { ...await inventory, renderedAt: Date.now() };
 }
 
 /** Private requests share one verified user/session pair for this render. */
