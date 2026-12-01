@@ -54,11 +54,12 @@ test("rejects nonpublic operations, methods, invalid pagination and disallowed o
 });
 
 test("rejects unexpected fields instead of leaking infrastructure or private inventory", async () => {
-    const current = { ...server, playerCount: 0, releaseChannel: "stable", passwordProtected: true };
+    const current = { ...server, playerCount: 0, playerCountExpiresAt: "2026-12-01T04:05:59.000Z", releaseChannel: "stable", passwordProtected: true };
     for (const item of [{ ...current, ownerDiscordId: "secret-owner" }, { ...server, agentPort: 9876 }, { ...server, accessRole: "owner" },
         { ...server, visibility: "private" }, { ...server, connectionIp: "internal-hostname" }, { ...server, gamePorts: [0] },
         { ...server, playerCount: 0 }, { ...current, playerCount: -1 }, { ...current, playerCount: 1.5 },
         { ...current, playerCount: Number.MAX_SAFE_INTEGER + 1 }, { ...current, releaseChannel: "preview" },
+        { ...current, playerCountExpiresAt: null }, { ...current, playerCountExpiresAt: "invalid" }, { ...current, playerCount: null },
         { ...current, passwordProtected: "secret-password" }, { ...current, password: "secret-password" }, { ...current, gamePasswordSecretRef: "private-ref" }]) {
         const response = await handler(async () => ok({ items: [item], nextCursor: null }))(request());
         assert.equal(response.status, 502);

@@ -16,6 +16,7 @@ vi.mock("@/app/lib/hosting/my-servers-server", () => ({ listAllMyServers: mocks.
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: (props: unknown) => { mocks.navbar(props); return <nav>Navigation</nav>; } }));
 vi.mock("@/app/components/servers/ServerOnboarding", () => ({ ServerOnboarding: ({ userId, summary }: { userId: string; summary: unknown }) => <div data-user={userId}>{summary ? "Trusted onboarding snapshot" : "Unavailable snapshot"}</div>, GamePasswordNotice: () => <p>Discord password controls</p> }));
 vi.mock("@/app/components/servers/AllServersDirectory", () => ({ AllServersDirectory: (props: unknown) => { mocks.directory(props); return <div>Public directory</div>; } }));
+vi.mock("@/app/components/servers/PublicDirectoryRefresh", () => ({ PublicDirectoryRefresh: () => null }));
 import ServersPage, { generateMetadata } from "./page";
 import ServersLoading from "./loading";
 import { localeDefinitions } from "@/app/lib/localization/registry";

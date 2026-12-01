@@ -20,11 +20,29 @@ export function AllServersDirectory({
 }) {
     const { t, number, locale } = useTranslations("servers");
     const [query, setQuery] = useState(initialQuery);
+    const [checkedAt, setCheckedAt] = useState<number | null>(null);
     useEffect(() => {
         const onPopState = () => setQuery(parsePublicDirectoryQuery(Object.fromEntries(new URLSearchParams(window.location.search))));
         window.addEventListener("popstate", onPopState);
         return () => window.removeEventListener("popstate", onPopState);
     }, []);
+    useEffect(() => {
+        const deadlines = servers.flatMap(server => server.playerCountExpiresAt ? [Date.parse(server.playerCountExpiresAt)] : []);
+        let timer: number | undefined;
+        function check() {
+            window.clearTimeout(timer);
+            const now = Date.now();
+            setCheckedAt(now);
+            const next = Math.min(...deadlines.filter(time => time > now));
+            if (Number.isFinite(next)) timer = window.setTimeout(check, next - now);
+        }
+        check();
+        document.addEventListener("visibilitychange", check);
+        return () => {
+            window.clearTimeout(timer);
+            document.removeEventListener("visibilitychange", check);
+        };
+    }, [servers]);
 
     const filteredServers = useMemo(() => {
         const search = query.q.trim().toLocaleLowerCase(locale);
@@ -43,7 +61,9 @@ export function AllServersDirectory({
             password,
         }[query.sort];
 
-        return servers.filter(server =>
+        return servers.map(server => checkedAt !== null && server.playerCountExpiresAt
+            && Date.parse(server.playerCountExpiresAt) <= checkedAt ? { ...server, players: null } : server
+        ).filter(server =>
             (!query.open || server.passwordProtected === false) &&
             (!query.active || (server.players ?? 0) > 0) &&
             (query.release === "all" || server.releaseChannel === query.release) &&
@@ -51,7 +71,7 @@ export function AllServersDirectory({
                 server.connectionType.toLocaleLowerCase(locale).includes(search) ||
                 (server.connectionType === "Direct" && t("table.direct").toLocaleLowerCase(locale).includes(search))),
         ).sort((a, b) => compare(a, b) || names.compare(a.name, b.name));
-    }, [query, servers, t, locale]);
+    }, [query, servers, t, locale, checkedAt]);
 
     function update(patch: Partial<PublicDirectoryQuery>) {
         const next = { ...query, ...patch };

@@ -9,6 +9,7 @@ export type PublicServerSummary = {
     connectionIp: string | null;
     gamePorts: number[];
     playerCount?: number | null;
+    playerCountExpiresAt?: string | null;
     releaseChannel?: ReleaseChannel;
     passwordProtected?: boolean;
 };
@@ -48,11 +49,12 @@ export function parsePublicServerPage(value: unknown): PublicServerPage {
     }
     const ids = new Set<string>();
     const legacyKeys = ["serverId", "displayName", "friendlyRegion", "observedGameState", "connectionIp", "gamePorts"];
-    const keys = [...legacyKeys, "playerCount", "releaseChannel", "passwordProtected"];
+    const keys = [...legacyKeys, "playerCount", "playerCountExpiresAt", "releaseChannel", "passwordProtected"];
     const items = value.items.map(item => {
         if (!isRecord(item) || (!hasExactKeys(item, legacyKeys) && (!hasExactKeys(item, keys)
                 || (item.releaseChannel !== "stable" && item.releaseChannel !== "nightly")
                 || typeof item.passwordProtected !== "boolean"
+                || (item.playerCount === null ? item.playerCountExpiresAt !== null : !timestamp(item.playerCountExpiresAt))
                 || (item.playerCount !== null && (typeof item.playerCount !== "number" || !Number.isSafeInteger(item.playerCount) || item.playerCount < 0))))
             || typeof item.serverId !== "string" || !SERVER_ID.test(item.serverId)
             || !isDisplayName(item.displayName) || (item.friendlyRegion !== null && !text(item.friendlyRegion, 128))

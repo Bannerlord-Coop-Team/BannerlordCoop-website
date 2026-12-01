@@ -9,6 +9,7 @@ import { composeOnboarding, identityStep, type AccountStatus } from "@/app/lib/h
 import { Navbar } from "@/app/components/layout/Navbar";
 import { NavbarFallback } from "@/app/components/layout/NavbarFallback";
 import { AllServersDirectory } from "@/app/components/servers/AllServersDirectory";
+import { PublicDirectoryRefresh } from "@/app/components/servers/PublicDirectoryRefresh";
 import { parsePublicDirectoryQuery } from "@/app/components/servers/public-directory-query";
 import {
     ServerDirectoryTable,
@@ -135,6 +136,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
                 </section>
 
                 <section className="mt-14" aria-labelledby="all-servers-heading">
+                    <PublicDirectoryRefresh />
                     <div className="mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                         <div>
                             <p className="font-label text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-gold">
@@ -261,6 +263,7 @@ async function loadPublicInventory() {
             joinUrl: "",
             connectionAddress: connectionAddress(server.connectionIp, server.gamePorts),
             players: server.playerCount ?? null,
+            playerCountExpiresAt: server.playerCountExpiresAt,
             releaseChannel: server.releaseChannel,
             passwordProtected: server.passwordProtected,
         }));

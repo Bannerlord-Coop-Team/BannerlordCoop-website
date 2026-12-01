@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AllServersDirectory } from "./AllServersDirectory";
 import { ServerDirectoryTable } from "./ServerDirectoryTable";
 import { LocalizationProvider } from "@/app/lib/localization/client";
@@ -42,6 +42,37 @@ it("renders zero, active and unknown counts next to the public release badges", 
         ["—", ["Direct", "Nightly"]],
         ["—", ["Direct"]],
     ]);
+});
+
+it("expires a displayed count at its deadline and removes it from Has players", async () => {
+    vi.useFakeTimers();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const start = new Date("2026-12-01T04:00:00.000Z");
+    vi.setSystemTime(start);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const deadline = new Date(start.valueOf() + 1000).toISOString();
+    const render = (active: boolean) => <LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
+        <AllServersDirectory key={String(active)} servers={[{ ...entry, players: 7, playerCountExpiresAt: deadline }]}
+            initialQuery={parsePublicDirectoryQuery({ active: active ? "1" : "" })} />
+    </LocalizationProvider>;
+    try {
+        await act(async () => root.render(render(false)));
+        expect(container.querySelector("tbody tr td:nth-child(2) span:last-child")?.textContent).toBe("7");
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(container.querySelector("tbody tr td:nth-child(2) span:last-child")?.textContent).toBe("—");
+
+        vi.setSystemTime(start);
+        await act(async () => root.render(render(true)));
+        expect(container.querySelector("tbody tr")).not.toBeNull();
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(container.querySelector("tbody tr")).toBeNull();
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        vi.useRealTimers();
+    }
 });
 
 it("sorts and combines directory filters while retaining unrelated URL state", async () => {

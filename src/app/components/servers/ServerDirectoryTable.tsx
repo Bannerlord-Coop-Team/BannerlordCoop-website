@@ -15,6 +15,7 @@ export type ManagedServerDirectoryEntry = Omit<
     "players" | "status"
 > & {
     players: number | null;
+    playerCountExpiresAt?: string | null;
     status: HostedServerStatus | "Unknown" | "Asleep" | "Starting";
     releaseChannel?: ReleaseChannel;
     passwordProtected?: boolean;
