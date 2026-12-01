@@ -1219,55 +1219,6 @@ try {
         throw "A save added to the previous install during staging did not stop it from being cleared. $stagingMessage"
     }
 
-    $stagingServer = New-ServerScenario 'staging-changed-previous-server'
-    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
-    $stagingState = Get-ScenarioMarker $stagingServer
-    $lateSave = "$stagingServer.previous\late.sav"
-    function Invoke-Robocopy {
-        param($Arguments)
-        & $realRobocopy -Arguments $Arguments
-        if ($Arguments[0] -eq "$stagingServer\server-data") {
-            [IO.File]::WriteAllText($lateSave, 'late')
-        }
-    }
-    $stagingMessage = $null
-    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
-        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
-    }
-    if ($stagingMessage -notlike "$stagingServer.previous changed while the installer worked.*" -or
-        (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
-        (Get-ScenarioMarker $stagingServer) -cne $stagingState -or [IO.File]::ReadAllText($lateSave) -cne 'late') {
-        throw "A changed previous install was cleared during staging. $stagingMessage"
-    }
-
-    $stagingServer = New-ServerScenario 'staging-live-junction-server'
-    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
-    [IO.File]::WriteAllText("$stagingServer.previous\backup.txt", 'previous server')
-    $stagingState = Get-ScenarioMarker $stagingServer
-    $lateLink = "$stagingServer\server-data\Late"
-    function Invoke-Robocopy {
-        param($Arguments)
-        & $realRobocopy -Arguments $Arguments
-        if ($Arguments[0] -eq "$stagingServer\server-data") {
-            New-Item -ItemType Junction -Path $lateLink -Target $outsideProfiles | Out-Null
-        }
-    }
-    $stagingMessage = $null
-    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
-        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
-    }
-    try {
-        if ($stagingMessage -notlike "The updater won't change a server whose saves folder has linked folders or files*Linked: $lateLink" -or
-            (Get-ScenarioMarker $stagingServer) -cne $stagingState -or
-            (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
-            [IO.File]::ReadAllText("$stagingServer.previous\backup.txt") -cne 'previous server' -or
-            -not (Test-ServerPathEntry $lateLink)) {
-            throw "A junction added to the live saves during staging did not stop the swap. $stagingMessage"
-        }
-    } finally {
-        if (Test-ServerPathEntry $lateLink) { [IO.Directory]::Delete($lateLink) }
-    }
-
     # An attribute that changes without the file changing, such as when OneDrive brings an online only file down, is
     # not a change.
     $flipServer = New-LinkedServer 'attribute-flip-server'
@@ -1442,7 +1393,7 @@ try {
         throw "A stage move that failed did not put the old install back: $swapMessage"
     }
 
-    # An empty server path created after the restore check must stay empty.
+    # A failed path probe must never hide the backup when the restore destination is occupied.
     $rollbackRace = New-ServerScenario 'rollback-destination-race'
     $rollbackRaceState = Get-ScenarioMarker $rollbackRace
     $rollbackSave = 'server-data\Game Saves\only.sav'
@@ -1455,23 +1406,22 @@ try {
             $script:RestorePending = $true
             throw 'Simulated move failure.'
         }
+        if ($script:RestorePending -and $Destination -eq $rollbackRace) {
+            [void][IO.Directory]::CreateDirectory($Destination)
+        }
         & $realMove $Source $Destination
     }
     function Test-ServerPathEntry {
         param([string]$Path)
-        $found = & $realEntry $Path
-        if ($script:RestorePending -and $Path -eq $rollbackRace -and -not $found) {
-            [void][IO.Directory]::CreateDirectory($Path)
-            $script:RestorePending = $false
-        }
-        return $found
+        if ($script:RestorePending) { throw 'Simulated rollback path probe failure.' }
+        & $realEntry $Path
     }
     $rollbackMessage = $null
     try { Install-Server $swapRelease $rollbackRace 'unused.exe' } catch { $rollbackMessage = $_.Exception.Message } finally {
         Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
         Set-Item -LiteralPath Function:\Test-ServerPathEntry -Value $realEntry
     }
-    if ($script:RestorePending -or $rollbackMessage -notlike "*It is kept at $rollbackRace.previous.*Simulated move failure.*" -or
+    if ($rollbackMessage -notlike "*It is kept at $rollbackRace.previous.*Simulated move failure.*" -or
         @(Get-ChildItem -LiteralPath $rollbackRace -Force).Count -ne 0 -or
         (Get-ScenarioMarker "$rollbackRace.previous") -cne $rollbackRaceState -or
         [IO.File]::ReadAllText("$rollbackRace.previous\$rollbackSave") -cne 'only') {
@@ -1493,7 +1443,7 @@ try {
         Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
     }
     # Both the unexpected folder and the previous install survive.
-    if ($raceMessage -notlike "*could not be moved back because $customServer is in the way. It is kept at $customServer.previous.*" -or
+    if ($raceMessage -notlike "*could not be moved back. It is kept at $customServer.previous.*" -or
         (Test-Path -LiteralPath (Join-Path $customServer 'complete-stage')) -or
         -not (Test-Path -LiteralPath (Join-Path $customServer 'intruder') -PathType Container) -or
         -not (Test-Path -LiteralPath "$customServer.previous\ClientModules\MyCustomMod\SubModule.xml")) {

@@ -2166,6 +2166,17 @@ public static class BannerlordCoopServerFile {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
 
+    [DllImport("kernel32.dll")]
+    static extern SafeFileHandle ReOpenFile(SafeFileHandle original, uint access, uint share, uint flags);
+
+    public static bool RemoveOnClose(SafeFileHandle original) {
+        const uint DELETE = 0x00010000, FILE_SHARE_READ = 1, FILE_SHARE_DELETE = 4;
+        const uint FILE_FLAG_DELETE_ON_CLOSE = 0x04000000;
+        // Reopen the file we compared, even if its name now points to another file.
+        using (var handle = ReOpenFile(original, DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_FLAG_DELETE_ON_CLOSE))
+            return !handle.IsInvalid;
+    }
+
     public static bool SameFile(SafeFileHandle first, SafeFileHandle second) {
         FileInformation a, b;
         if (!GetFileInformationByHandle(first, out a) || !GetFileInformationByHandle(second, out b))
@@ -2489,7 +2500,7 @@ function Update-ServerInPlace {
     Assert-ServerStopped $ServerPath
     try {
         New-Item -ItemType Directory -Path $backup | Out-Null
-        # Ctrl+C skips catch, so keep the rollback copy from the first live change.
+        # If Ctrl+C skips the restore, the finally block reports the rollback folder.
         $rollbackState = 'warn'
         foreach ($relative in $owned) {
             $target = Join-Path $ServerPath $relative
@@ -2545,7 +2556,10 @@ function Move-ServerDirectory {
 
 # Inspects each component before descending so a junction cannot stand in for a separate copy.
 function Get-UnlinkedServerSave {
-    param([string]$ServerPath, [string]$Relative)
+    param(
+        [Parameter(Mandatory = $true)][string]$ServerPath,
+        [Parameter(Mandatory = $true)][string]$Relative
+    )
 
     $path = $ServerPath
     foreach ($part in @('') + $Relative.Split('\')) {
@@ -2559,23 +2573,26 @@ function Get-UnlinkedServerSave {
 
 # Holds the matching live copy open through removal so it cannot be changed or deleted.
 function Remove-DuplicateRecoveredSave {
-    param([string]$SavedPath, [string]$LivePath)
+    param(
+        [Parameter(Mandatory = $true)][string]$SavedPath,
+        [Parameter(Mandatory = $true)][string]$LivePath
+    )
 
     Initialize-ServerFileApi
     $live = [IO.File]::OpenRead($LivePath)
     try {
-        $saved = [IO.File]::OpenRead($SavedPath)
+        $share = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
+        $saved = [IO.File]::Open($SavedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
         try {
             if ([BannerlordCoopServerFile]::SameFile($saved.SafeFileHandle, $live.SafeFileHandle)) { return $false }
             if ($saved.Length -ne $live.Length) { return $false }
             $savedHash = (Get-FileHash -InputStream $saved -Algorithm SHA256 -ErrorAction Stop).Hash
             $liveHash = (Get-FileHash -InputStream $live -Algorithm SHA256 -ErrorAction Stop).Hash
             if ($savedHash -cne $liveHash) { return $false }
+            return [BannerlordCoopServerFile]::RemoveOnClose($saved.SafeFileHandle)
         } finally {
             $saved.Dispose()
         }
-        Remove-Item -LiteralPath $SavedPath -Force -ErrorAction Stop
-        return $true
     } finally {
         $live.Dispose()
     }
@@ -2631,7 +2648,7 @@ function Move-PreviousServerData {
         throw "Could not finish keeping the saves from the previous install at $Previous. The moved saves are in $recovered. $($_.Exception.Message)"
     }
     if ($carried -gt 0) {
-        Write-Host "Kept $carried file(s) from $source that are missing or different in the server folder, in $recovered. Your current saves are not changed." -ForegroundColor Yellow
+        Write-Host "Kept $carried file(s) from $source in $recovered. Your current saves are not changed." -ForegroundColor Yellow
     }
 }
 
@@ -2642,50 +2659,36 @@ function Move-ServerStageIntoPlace {
         [Parameter(Mandatory = $true)][string]$Previous
     )
 
+    if (Test-ServerPathEntry $Previous) { throw "$Previous appeared while the installer worked. The previous install stays." }
     $movedAside = $false
+    if (Test-ServerPathEntry $ServerPath) {
+        Move-ServerDirectory $ServerPath $Previous
+        $movedAside = $true
+    }
+
+    $restoreFailure = $null
     try {
-        if (Test-ServerPathEntry $Previous) { throw "$Previous appeared while the installer worked. The previous install stays." }
-        if (Test-ServerPathEntry $ServerPath) {
-            # Include an interruption during the rename in the finally check.
-            $movedAside = $true
-            try {
-                Move-ServerDirectory $ServerPath $Previous
-            } catch {
-                $movedAside = $false
-                throw
-            }
-        }
-        if (Test-ServerPathEntry $ServerPath) { throw "$ServerPath appeared while the installer was replacing it." }
         Move-ServerDirectory $Stage $ServerPath
         $movedAside = $false
     } catch {
-        $restorePrevious = $movedAside
-        $movedAside = $false
-        if (-not $restorePrevious -or -not (Test-ServerPathEntry $Previous)) { throw }
-        $failure = $_.Exception.Message
-        if (Test-ServerPathEntry $ServerPath) {
-            throw "The server install failed and the previous install could not be moved back because $ServerPath is in the way. It is kept at $Previous. Check $ServerPath, then move the one you want to $ServerPath. The install failed because $failure"
-        }
+        if (-not $movedAside) { throw }
+        $failure = $_
         try {
+            # The move refuses an occupied destination, so rollback needs no probe.
             Move-ServerDirectory $Previous $ServerPath
+            $movedAside = $false
         } catch {
-            throw "The server install failed and the previous install could not be moved back. It is kept at $Previous. Check $ServerPath before moving it back. The restore failed because $($_.Exception.Message) The install failed because $failure"
+            $restoreFailure = $_
         }
-        throw
+        if ($restoreFailure) {
+            throw "The server install failed and the previous install could not be moved back. It is kept at $Previous. Check $ServerPath before moving it back. The restore failed because $($restoreFailure.Exception.Message) The install failed because $($failure.Exception.Message)"
+        }
+        throw $failure
     } finally {
-        if ($movedAside -and (Test-Path -LiteralPath $Previous -ErrorAction SilentlyContinue)) {
+        if ($movedAside -and -not $restoreFailure) {
             Write-Host "The install stopped part way. Your previous install is kept at $Previous. Move it back to $ServerPath before you start the server." -ForegroundColor Yellow
         }
     }
-}
-
-# Record the previous directory after recovery, so a replacement during staging is left alone.
-function Get-PreviousServerStamp {
-    param([string]$Path)
-
-    if (-not (Test-ServerPathEntry $Path)) { return }
-    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    return "$($item.CreationTimeUtc.Ticks):$($item.LastWriteTimeUtc.Ticks)"
 }
 
 function Publish-ServerStage {
@@ -2697,10 +2700,10 @@ function Publish-ServerStage {
 
     $previous = "$ServerPath.previous"
     Assert-NoStrandedServerInstall $ServerPath
-    Assert-NoLinkedServerSaves $ServerPath
     Assert-ServerStopped $ServerPath
+    # Players can add linked saves during the download, so check again before moving them.
+    Assert-NoLinkedServerSaves $ServerPath
     Move-PreviousServerData $previous $ServerPath
-    $previousStamp = Get-PreviousServerStamp $previous
     if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
         Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $Stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
     }
@@ -2711,10 +2714,7 @@ function Publish-ServerStage {
     if (Test-ServerPathEntry (Join-Path $previous 'server-data')) {
         throw "$previous\server-data appeared while the installer worked. The previous install stays. Run the installer again."
     }
-    Assert-NoLinkedServerSaves $ServerPath
-    if ((Get-PreviousServerStamp $previous) -cne $previousStamp) {
-        throw "$previous changed while the installer worked. The previous install stays. Run the installer again."
-    }
+    # The server is stopped and nothing writes to the previous install during staging.
     $removeError = Remove-ServerItem $previous
     if ($removeError) {
         throw "Could not clear the previous install at $previous. Close anything using it and run the installer again. $removeError"

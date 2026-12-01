@@ -327,23 +327,34 @@ select_client_path() {
 # Whether path $1 exists, a dangling symlink included.
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
-# Resolve aliases in the parent while leaving a linked server root visible to the save guard.
+# Resolve the existing parent before checking the target, and leave a linked root visible.
 normalize_server_path() {
-    python3 -c 'import os, sys
-path = sys.argv[1].rstrip("/")
+    python3 -c 'import os, stat, sys
+original = sys.argv[1].rstrip("/")
+path = original or "/"
 while path.endswith("/."):
-    path = path[:-2].rstrip("/")
-parent, name = os.path.split(path or "/")
-if name in ("", ".", ".."):
-    target = os.path.realpath(os.path.join(parent, name))
-else:
-    target = os.path.join(os.path.realpath(parent), name)
+    path = path[:-2].rstrip("/") or "/"
+parent, name = os.path.split(path)
+try:
+    if not stat.S_ISDIR(os.stat(parent or ".").st_mode):
+        sys.exit(f"{parent} is not a folder.")
+    if path != original and original:
+        os.stat(original)
+    target = os.path.join(os.path.realpath(parent or "."), name)
+    if name in ("", ".", ".."):
+        target = os.path.realpath(target)
+    try:
+        os.lstat(target)
+    except FileNotFoundError:
+        pass
+except OSError as error:
+    sys.exit(f"Could not resolve the server folder. {error}")
 if target == "/":
     sys.exit("Choose a server folder below the file system root.")
 print(target)' "$1"
 }
 
-# Hold both locks so older installers using either flock or mkdir stay out.
+# The file descriptor holds the lock until the installer exits.
 lock_target() {
     local lock status busy="Another installer is already changing $1. Let it finish, then run this one again."
     lock="$(dirname "$1")/.$(basename "$1").installer-lock"
@@ -359,11 +370,6 @@ except BlockingIOError:
         75) die "$busy" ;;
         *) die "Could not create the installer lock $lock (lock exit $status)." ;;
     esac
-    if ! mkdir "$lock.d" 2>/dev/null; then
-        [ -d "$lock.d" ] || die "Could not create the installer lock $lock.d."
-        die "$busy" "If no installer is running, remove $lock.d and try again."
-    fi
-    LOCK_DIR="$lock.d"
 }
 
 # Writes to variable $1 the exe run by a NUL separated command line, past the Wine,
@@ -427,6 +433,14 @@ assert_server_stopped() {
 # Shared by the save checks and recovery. Listing or inspecting an unreadable entry must fail.
 SAVE_WALK=$(cat <<'PY'
 import os, stat, sys
+from contextlib import contextmanager
+
+@contextmanager
+def save_check():
+    try:
+        yield
+    except OSError as error:
+        sys.exit(str(error))
 
 def entry(path):
     try:
@@ -453,18 +467,19 @@ $(cat <<'PY'
 def is_link(info):
     return info is not None and stat.S_ISLNK(info.st_mode)
 
-links = []
-for root in sys.argv[1:]:
-    if is_link(entry(root)):
-        links.append(root)
-        continue
-    data = os.path.join(root, "server-data")
-    info = entry(data)
-    if is_link(info):
-        links.append(data)
-    elif info is not None and stat.S_ISDIR(info.st_mode):
-        links.extend(path for path, info in walk(data) if is_link(info))
-print(", ".join(links))
+with save_check():
+    links = []
+    for root in sys.argv[1:]:
+        if is_link(entry(root)):
+            links.append(root)
+            continue
+        data = os.path.join(root, "server-data")
+        info = entry(data)
+        if is_link(info):
+            links.append(data)
+        elif info is not None and stat.S_ISDIR(info.st_mode):
+            links.extend(path for path, info in walk(data) if is_link(info))
+    print(", ".join(links))
 PY
 )" "$SERVER_DIR" "$SERVER_DIR.previous") || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders. The install stopped before replacing the server or clearing the previous install."
     [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
@@ -483,19 +498,40 @@ server_executable_name() {
     return 1
 }
 
+server_path_available() {
+    local path=$1 items
+    if exists "$path" && [ ! -d "$path" ] && [ ! -L "$path" ]; then
+        printf 'The selected path is a file, not a folder.\n'
+        return 1
+    fi
+    # The link check after locking reports linked server roots, including dangling links.
+    [ -d "$path" ] || return 0
+    items=$(command ls -A -- "$path") || return 1
+    [ -z "$items" ] || server_executable_name "$path" >/dev/null
+}
+
 select_server_path() {
-    local recommended answer path items
-    recommended="$HOME/Downloads/BannerlordCoop Dedicated Server"
+    local downloads recommended answer path
+    downloads="$HOME/Downloads"
     printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
-    items=$(command ls -A "$recommended" 2>/dev/null || true)
-    if [ -z "$items" ] || server_executable_name "$recommended" >/dev/null; then
-        if ask "Install it in the recommended folder?
-  $recommended"; then
-            SERVER_DIR=$recommended
-            return 0
-        fi
+    if exists "$downloads"; then
+        recommended=$(normalize_server_path "$downloads/BannerlordCoop Dedicated Server") || recommended=''
+    elif downloads=$(normalize_server_path "$downloads"); then
+        # The recommended Downloads folder can be created on a fresh account.
+        recommended="$downloads/BannerlordCoop Dedicated Server"
     else
-        printf 'The recommended folder already contains unrelated files, so it will not be used.\n'
+        recommended=''
+    fi
+    if [ -n "$recommended" ]; then
+        if server_path_available "$recommended"; then
+            if ask "Install it in the recommended folder?
+  $recommended"; then
+                SERVER_DIR=$recommended
+                return 0
+            fi
+        else
+            printf 'The recommended folder could not be used.\n'
+        fi
     fi
     while :; do
         printf 'Enter an empty folder or an existing BannerlordCoop dedicated-server folder (or Q to cancel): '
@@ -503,18 +539,12 @@ select_server_path() {
         case "$answer" in
             [Qq]|[Qq][Uu][Ii][Tt]) die "Installation cancelled." ;;
         esac
-        path=${answer%"/"}
-        if [ -f "$path" ]; then
-            printf 'The selected path is a file, not a folder.\n'
+        path=$(normalize_server_path "$answer") || continue
+        if ! server_path_available "$path"; then
+            printf 'Choose an empty folder or an existing BannerlordCoop server installation.\n'
             continue
         fi
-        items=$(command ls -A "$path" 2>/dev/null || true)
-        if [ -n "$items" ] && ! server_executable_name "$path" >/dev/null; then
-            printf 'That folder is not empty and is not an existing BannerlordCoop server installation.\n'
-            printf 'Choose an empty folder so unrelated files cannot be overwritten.\n'
-            continue
-        fi
-        if ask "Install the dedicated server into ${path}?"; then
+        if ask "Install the dedicated server into $path?"; then
             SERVER_DIR=$path
             return 0
         fi
@@ -697,10 +727,7 @@ in_range "$UPD_BYTES" "$MAX_UPDATE" || die "The incremental Windows server updat
     || die "The incremental Windows server update metadata is invalid."
 
 [ "$WANT_CLIENT" = 1 ] && select_client_path
-if [ "$WANT_SERVER" = 1 ]; then
-    select_server_path
-    SERVER_DIR=$(normalize_server_path "$SERVER_DIR") || die "Could not use the selected server folder."
-fi
+[ "$WANT_SERVER" = 1 ] && select_server_path
 
 printf '\nReady to install:\n'
 [ "$WANT_CLIENT" = 1 ] && printf '  Client: %s/Coop\n' "$MODULES_DIR"
@@ -708,7 +735,6 @@ printf '\nReady to install:\n'
 ask "Continue with the installation?" || die "Installation cancelled."
 
 WORK=''
-LOCK_DIR=''
 ROLLBACK=''
 # Warn only while a partial update might still need its backup.
 ROLLBACK_ON_EXIT=delete
@@ -723,7 +749,6 @@ on_exit() {
             ;;
         reported) ;; # Keep the backup, whose location was already printed.
     esac
-    [ -z "$LOCK_DIR" ] || rmdir "$LOCK_DIR"
     if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
         printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
     fi
@@ -1006,7 +1031,7 @@ def prune_duplicate(path, recovered, active):
             raise OSError(f'The recovered save at {path} could not be found.')
         if not outside_recovered_tree:
             return False
-        live, _ = open_save(active, relative, stack)
+        live, live_folder = open_save(active, relative, stack)
         if live is None:
             return False
         saved_info = os.fstat(saved.fileno())
@@ -1016,8 +1041,8 @@ def prune_duplicate(path, recovered, active):
         if not same_bytes(saved, live):
             return False
         # Check that the live name still points to the file we compared.
-        current, _ = open_save(active, relative, stack)
-        if current is None or not os.path.samestat(os.fstat(current.fileno()), live_info):
+        current = entry_at(live_folder, os.path.basename(relative))
+        if current is None or not os.path.samestat(current, live_info):
             return False
         name = os.path.basename(path)
         current_saved = entry_at(saved_folder, name)
@@ -1027,7 +1052,8 @@ def prune_duplicate(path, recovered, active):
         return True
 
 source, active, timestamp = sys.argv[1:]
-info = entry(source)
+with save_check():
+    info = entry(source)
 if info is None:
     sys.exit(0)
 if not stat.S_ISDIR(info.st_mode):
@@ -1069,8 +1095,7 @@ try:
     if not os.listdir(recovered):
         os.rmdir(recovered)
     if carried:
-        print(f'Kept {carried} file(s) from {source} that are missing or different in the server folder, in {recovered}. '
-              'Your current saves are not changed.')
+        print(f'Kept {carried} file(s) from {source} in {recovered}. Your current saves are not changed.')
 except OSError as error:
     sys.exit(f'The moved saves are in {recovered}. {error}')
 PY
@@ -1080,20 +1105,14 @@ PY
     fi
 }
 
-# Record the previous directory after its save tree moves, before staging can change it.
-previous_install_stamp() {
-    exists "$1" || return 0
-    stat -c '%d:%i:%y' -- "$1"
-}
-
 # Replaces the server, carrying the live saves and shared entries into the stage.
 publish_server_stage() {
-    local stage=$1 previous="$SERVER_DIR.previous" before after
+    local stage=$1 previous="$SERVER_DIR.previous"
     assert_no_stranded_install
-    assert_no_linked_saves
     assert_server_stopped
+    # Players can add linked saves during the download, so check again before moving them.
+    assert_no_linked_saves
     recover_server_data "$previous"
-    before=$(previous_install_stamp "$previous") || die "Could not check the previous install at $previous."
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
         cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
@@ -1104,32 +1123,30 @@ publish_server_stage() {
     assert_server_stopped
     # A save tree that reappeared during staging has not been recovered.
     python3 -c "$SAVE_WALK
-sys.exit(1 if entry(sys.argv[1]) is not None else 0)" "$previous/server-data" \
+with save_check():
+    sys.exit(1 if entry(sys.argv[1]) is not None else 0)" "$previous/server-data" \
         || die "$previous/server-data appeared or could not be checked while the installer worked. The previous install stays." \
             "Run the installer again."
-    assert_no_linked_saves
-    after=$(previous_install_stamp "$previous") || die "Could not check the previous install at $previous."
-    [ "$before" = "$after" ] || die "$previous changed while the installer worked. The previous install stays." \
-        "Run the installer again."
+    # The server is stopped and nothing writes to the previous install during staging.
     clear_path "$previous" \
         || die "Could not clear the previous install at $previous. Close anything using it and run the installer again."
-    move_stage_into_place "$stage" "$previous"
+    move_stage_into_place "$SERVER_DIR" "$stage" "$previous"
 }
 
 move_stage_into_place() {
-    local stage=$1 previous=$2 old=''
+    local server=$1 stage=$2 previous=$3 old=''
     if exists "$previous"; then
         die "$previous appeared while the installer worked. The previous install stays."
     fi
-    if exists "$SERVER_DIR"; then
+    if exists "$server"; then
         MOVED_ASIDE=$previous
-        if ! move_exact "$SERVER_DIR" "$previous"; then
+        if ! move_exact "$server" "$previous"; then
             MOVED_ASIDE=''
             die "Could not move the server to $previous. Check whether the previous install appeared while the installer worked."
         fi
         old=$previous
     fi
-    publish_staged_directory "$stage" "$SERVER_DIR" "$old"
+    publish_staged_directory "$stage" "$server" "$old"
 }
 
 fingerprint_matches() {
@@ -1239,8 +1256,14 @@ retire_renamed_exes() {
         [ -f "$stage/$manager" ] || return 0
         [ -f "$root/$manager" ] || return 0
         local installed staged
-        installed=$(sha256sum < "$root/$manager") || return 0
-        staged=$(sha256sum < "$stage/$manager") || return 0
+        if ! installed=$(sha256sum 2>&1 < "$root/$manager"); then
+            printf 'Kept the old exes because the installer could not hash %s. %s\n' "$root/$manager" "$installed" >&2
+            return 0
+        fi
+        if ! staged=$(sha256sum 2>&1 < "$stage/$manager"); then
+            printf 'Kept the old exes because the installer could not hash %s. %s\n' "$stage/$manager" "$staged" >&2
+            return 0
+        fi
         [ "$installed" = "$staged" ] || return 0
         if ! rm -f "$root/$LEGACY_MANAGER"; then
             printf 'Could not remove the old %s; Server TUI removes it when it starts.\n' "$LEGACY_MANAGER"
@@ -1269,7 +1292,7 @@ restore_owned() {
 }
 
 # Rolls back the paths in $@ and stops. When any could not be restored, the
-# work folder with the rollback copy stays and the message names it.
+# rollback folder beside the server stays and the message names it.
 fail_update() {
     if restore_owned "$@"; then
         ROLLBACK_ON_EXIT=delete

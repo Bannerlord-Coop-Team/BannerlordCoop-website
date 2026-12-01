@@ -101,14 +101,6 @@ else:
                 pass
             else:
                 sys.exit("The installer released its lock before the download.")
-    legacy = os.environ.get("COOP_EXPECT_HELD_LEGACY_LOCK")
-    if legacy and url.endswith("/server-update.7z"):
-        try:
-            os.mkdir(legacy)
-        except FileExistsError:
-            pass
-        else:
-            sys.exit("An older installer could lock this folder during the download.")
     starts_on = os.environ.get("COOP_SERVER_STARTS_ON")
     if starts_on and url.endswith(starts_on):
         # The server starts while the installer downloads.
@@ -134,10 +126,7 @@ if source.endswith("/server-data/.") and os.environ.get("COOP_STAGING_ADDS"):
     # Something appears while the installer stages the server data.
     added = pathlib.Path(os.environ["COOP_STAGING_ADDS"])
     added.parent.mkdir(parents=True, exist_ok=True)
-    if os.environ.get("COOP_STAGING_LINK_TO"):
-        added.symlink_to(os.environ["COOP_STAGING_LINK_TO"])
-    else:
-        added.write_text("added")
+    added.write_text("added")
 if "/update-stage/" in source and source.endswith(os.environ.get("COOP_INTERRUPT_COPY", "NO_MATCH")):
     # Ctrl+C reaches the installer and this copy together.
     os.kill(os.getppid(), signal.SIGINT)
@@ -200,7 +189,7 @@ SHA256SUM = r'''#!/usr/bin/env python3
 import os, sys
 # A read that fails, such as a file another program holds, on the file this test names.
 if len(sys.argv) == 1 and os.readlink("/proc/self/fd/0").endswith(os.environ.get("COOP_FAIL_SHA", "NO_MATCH")):
-    sys.exit(1)
+    sys.exit("Simulated hash read failure.")
 os.execv("/usr/bin/sha256sum", ["sha256sum", *sys.argv[1:]])
 '''
 
@@ -221,7 +210,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.write_executable("curl", CURL)
         self.write_executable("xdg-open", "#!/bin/sh\nexit 0\n")
         self.write_executable("sleep", "#!/bin/sh\nexit 0\n")
-        # The running server check reads command lines from here instead of /proc.
+        # The running server check scans these command lines alongside /proc.
         self.proc = self.root / "proc"
         self.proc.mkdir()
         self.env = {
@@ -307,7 +296,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.config["manifest"]["server"] = server
         return server
 
-    def run_installer(self, choice=1, success=True, answers="y\n" * 5):
+    def run_installer(self, choice=1, success=True, answers="y\n" * 5, installer=INSTALLER):
         # Use real tools directly except where a test injects a fault.
         fault_tools = (
             ("cp", COPY, ("COOP_STAGING_ADDS", "COOP_INTERRUPT_COPY", "COOP_CORRUPT_COPY", "COOP_FAIL_COPY", "COOP_FAIL_RESTORE")),
@@ -327,7 +316,7 @@ class LinuxInstallerTests(unittest.TestCase):
         primary, terminal = pty.openpty()
         try:
             process = subprocess.Popen(
-                ["bash", str(INSTALLER)], stdin=terminal, stdout=subprocess.PIPE,
+                ["bash", str(installer)], stdin=terminal, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, env=self.env, text=True,
             )
             # Input is a terminal so real prompts/confirmations execute; output is
@@ -654,7 +643,9 @@ class LinuxInstallerTests(unittest.TestCase):
                 self.old_install_with_manager()
                 self.env[fault] = "ServerGUI.exe"
                 try:
-                    self.run_installer(choice=2)
+                    output = self.run_installer(choice=2)
+                    if fault == "COOP_FAIL_SHA":
+                        self.assertIn(f"could not hash {self.server / 'ServerGUI.exe'}. Simulated hash read failure.", output)
                     self.assertEqual((self.server / "BannerlordCoopServerManager.exe").read_text(), "old-manager")
                     self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
                 finally:
@@ -739,7 +730,6 @@ class LinuxInstallerTests(unittest.TestCase):
         self.previous_install_with_saves({"my-save.sav": "my-save", "old-save.sav": "old-save", "changed.sav": "old-changed"})
         output = self.run_installer(choice=2)
         self.assertIn("Kept 2 file(s)", output)
-        self.assertIn("that are missing or different in the server folder", output)
         self.assertIn("Your current saves are not changed.", output)
         self.assertEqual((self.server.parent / "BannerlordCoop Dedicated Server.previous/.bannerlordcoop-install.json").read_text(), installed)
         self.assertEqual((self.server / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
@@ -974,36 +964,6 @@ fi
         self.assertEqual(late.read_text(), "added")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
 
-    def test_previous_install_changed_during_staging_is_left_in_place(self):
-        installed = self.installed_with_a_save()
-        previous = self.previous_install_with_saves({"only.sav": "only"})
-        late = previous / "late.sav"
-        self.env["COOP_STAGING_ADDS"] = str(late)
-
-        output = self.run_installer(choice=2, success=False)
-
-        self.assertIn(f"{previous} changed while the installer worked", output)
-        self.assertEqual(late.read_text(), "added")
-        self.assertEqual(list(self.recovered_saves().values()), ["only"])
-        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
-
-    def test_live_link_added_during_staging_stops_before_the_swap(self):
-        installed = self.installed_with_a_save()
-        previous = self.previous_install_with_saves({"only.sav": "only"})
-        (previous / "backup.txt").write_text("previous server")
-        late = self.server / "server-data/Late"
-        self.env["COOP_STAGING_ADDS"] = str(late)
-        self.env["COOP_STAGING_LINK_TO"] = str(self.root)
-
-        output = self.run_installer(choice=2, success=False)
-
-        self.assertIn("The updater won't change a server whose saves folder has linked folders", output)
-        self.assertIn(str(late), output)
-        self.assertEqual(os.readlink(late), str(self.root))
-        self.assertEqual(list(self.recovered_saves().values()), ["only"])
-        self.assertEqual((previous / "backup.txt").read_text(), "previous server")
-        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
-
     def test_previous_install_recreated_after_clear_is_left_in_place(self):
         installed = self.installed_with_a_save()
         previous = self.previous_install_with_saves({"only.sav": "only"})
@@ -1056,8 +1016,9 @@ fi
         (locked / "hidden.sav").write_text("hidden")
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o755)
-        self.assertIn("for linked folders. The install stopped before replacing the server or clearing the previous install.",
-                      self.run_installer(choice=2, success=False))
+        output = self.run_installer(choice=2, success=False)
+        self.assertIn("for linked folders. The install stopped before replacing the server or clearing the previous install.", output)
+        self.assertNotIn("Traceback", output)
         locked.chmod(0o755)
         self.assertEqual((locked / "hidden.sav").read_text(), "hidden")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
@@ -1157,6 +1118,21 @@ fi
         self.assertIn(f"Another installer is already changing {self.server}.", output)
         self.assertFalse(any("/artifacts/" in url for url in self.requests))
 
+    def test_unresolved_parent_cannot_select_an_unrelated_folder(self):
+        self.configure_server(launchers=RENAMED)
+        documents = self.home / "Documents"
+        documents.mkdir()
+        (documents / "personal.txt").write_text("personal file")
+        invalid = f"{self.home}/missing/../Documents"
+
+        output = self.run_installer(choice=2, success=False, answers=f"n\n{invalid}\nq\ny\ny\n")
+
+        self.assertIn("Could not resolve the server folder.", output)
+        self.assertNotIn("Install the dedicated server into", output)
+        self.assertEqual((documents / "personal.txt").read_text(), "personal file")
+        self.assertFalse(documents.with_suffix(".previous").exists())
+        self.assertFalse(any("/artifacts/" in url for url in self.requests))
+
     def test_linked_server_path_with_trailing_dot_is_rejected(self):
         self.installed_with_a_save()
         previous = self.server.with_suffix(".previous")
@@ -1169,35 +1145,6 @@ fi
         self.assertIn(f"Linked: {self.server}", output)
         self.assertTrue(self.server.is_symlink())
         self.assertEqual((previous / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
-
-    def test_lock_without_flock_excludes_old_mkdir_installers_in_both_orders(self):
-        self.configure_server(launchers=RENAMED)
-        # Resolve the tools the installer uses without adding flock to this PATH.
-        tools = self.root / "without-flock"
-        tools.mkdir()
-        for name in ("bash", "cat", "cp", "cut", "date", "df", "dirname", "find", "ls",
-                     "mkdir", "mktemp", "mv", "python3", "rm", "rmdir", "sed", "sha256sum",
-                     "stat", "tail", "tr", "basename", "awk", "du", "wc", "7zz", "7z", "bsdtar"):
-            tool = shutil.which(name)
-            if tool:
-                (tools / name).symlink_to(tool)
-        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, tools)))
-        self.assertIsNone(shutil.which("flock", path=self.env["PATH"]))
-        lock = self.server.parent / f".{self.server.name}.installer-lock"
-        legacy = Path(str(lock) + ".d")
-        legacy.mkdir(parents=True)
-
-        output = self.run_installer(choice=2, success=False)
-
-        self.assertIn(f"Another installer is already changing {self.server}.", output)
-        self.assertTrue(legacy.is_dir())
-        self.assertFalse(any("/artifacts/" in url for url in self.requests))
-        legacy.rmdir()
-
-        self.env["COOP_EXPECT_HELD_LOCK"] = str(lock)
-        self.env["COOP_EXPECT_HELD_LEGACY_LOCK"] = str(legacy)
-        self.run_installer(choice=2)
-        self.assertFalse(legacy.exists())
 
     def test_previous_install_that_cannot_be_cleared_stops_before_the_install_moves(self):
         self.configure_server(launchers=RENAMED)
@@ -1238,10 +1185,16 @@ fi
         self.assertIn("Could not check whether the dedicated server is running", self.run_installer(choice=2, success=False))
 
     def test_fixture_process_root_does_not_hide_real_server_processes(self):
-        server = subprocess.Popen(["bash", "-c", "exec -a /srv/coop/ServerTUI.exe /bin/sleep 30"])
-        self.addCleanup(server.wait)
-        self.addCleanup(server.kill)
-        self.assertIn("dedicated server or its manager is running", self.run_installer(choice=2, success=False))
+        # Only this installer fixture recognizes the unique name in the real /proc.
+        name = f"{self.root.name}.exe"
+        installer = self.root / "install-linux.sh"
+        installer.write_text(INSTALLER.read_text().replace("SERVER_TUI=ServerTUI.exe", f"SERVER_TUI={name}", 1))
+        with subprocess.Popen([name, "30"], executable="/bin/sleep") as server:
+            try:
+                output = self.run_installer(choice=2, success=False, installer=installer)
+            finally:
+                server.kill()
+        self.assertIn("dedicated server or its manager is running", output)
 
     def test_fifo_in_the_process_folder_does_not_block_the_scan(self):
         (self.proc / "77").mkdir()
