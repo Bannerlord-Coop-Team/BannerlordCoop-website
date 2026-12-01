@@ -711,6 +711,7 @@ class LinuxInstallerTests(unittest.TestCase):
 
         self.assertIn(f"could not recognize {previous} as a previous server install", output)
         self.assertEqual((self.tree_snapshot(self.server), self.tree_snapshot(previous)), before)
+        self.assertFalse((self.server.parent / f".{self.server.name}.installer-lock").exists())
         self.assertFalse((self.modules / COOP_DLL).exists())
         self.assertFalse(any("/artifacts/" in url for url in self.requests))
 

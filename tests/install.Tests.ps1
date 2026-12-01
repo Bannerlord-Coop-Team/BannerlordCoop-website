@@ -915,6 +915,19 @@ try {
         throw 'A whole server beside a previous install did not install, or did not keep only the saves it lacked.'
     }
 
+    $readOnlyServer = New-ServerScenario 'read-only-save-server'
+    $liveSave = "$readOnlyServer\server-data\Game Saves\same.sav"
+    [IO.File]::WriteAllText($liveSave, 'same save')
+    New-PreviousInstall $readOnlyServer @{ 'same.sav' = 'same save' }
+    [IO.File]::SetAttributes("$readOnlyServer.previous\server-data\Game Saves\same.sav", [IO.FileAttributes]::ReadOnly)
+    $readOnlyOutput = Install-Server $newBaseRelease $readOnlyServer 'unused.exe' 6>&1 | Out-String
+    if ((Get-ServerInstallState $readOnlyServer).baseFingerprint -cne $newBaseRelease.incremental.baseFingerprint -or
+        (@(Get-RecoveredSaves $readOnlyServer) -join ',') -cne 'same save' -or
+        [IO.File]::ReadAllText($liveSave) -cne 'same save' -or
+        $readOnlyOutput -notmatch 'Kept 1 file\(s\)') {
+        throw 'A read-only duplicate save was not kept while replacing the server.'
+    }
+
     $lookalike = Join-Path $installRoot 'lookalike-server'
     $lookalikeFiles = @{ 'ServerTUI.exe' = 'server'; '.bannerlordcoop-install.json' = '{}' }
     foreach ($engineFile in @($incompleteServers['empty launcher beside a whole engine'].Keys | Where-Object { $_ -like 'engine\*' })) {
@@ -933,7 +946,7 @@ try {
 
     $heldSave = New-ServerScenario 'held-save-server'
     $heldState = Get-ScenarioMarker $heldSave
-    [IO.File]::WriteAllText("$heldSave\server-data\Game Saves\locked.sav", 'current')
+    [IO.File]::WriteAllText("$heldSave\server-data\Game Saves\locked.sav", 'active')
     New-PreviousInstall $heldSave @{ 'locked.sav' = 'locked'; 'another.sav' = 'unique' }
     $realMove = ${function:Move-ServerDirectory}
     $script:LockedSave = $null
@@ -1078,19 +1091,22 @@ try {
     $linkedModules = Join-Path $linkedModulesServer 'ClientModules'
     New-Item -ItemType Junction -Path $linkedModules -Target $outsideModules | Out-Null
     $linkedModulesBefore = (Get-TreeSnapshot $linkedModulesServer) + '|' + (Get-TreeSnapshot $outsideModules)
-    $linkedModulesMessage = $null
-    $priorLaunchers = $script:FixtureLaunchers
-    try {
-        $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
-        Install-Server $renamedRelease $linkedModulesServer 'unused.exe'
-    } catch {
-        $linkedModulesMessage = $_.Exception.Message
-    } finally {
-        $script:FixtureLaunchers = $priorLaunchers
-    }
-    $linkedModulesAfter = (Get-TreeSnapshot $linkedModulesServer) + '|' + (Get-TreeSnapshot $outsideModules)
-    if ($linkedModulesMessage -notlike "*$linkedModules is a linked folder*" -or $linkedModulesAfter -cne $linkedModulesBefore) {
-        throw "An incremental update did not stop before writing through the ClientModules junction. $linkedModulesMessage"
+    foreach ($release in @($renamedRelease, $strandedFull)) {
+        $linkedModulesMessage = $null
+        $priorLaunchers = $script:FixtureLaunchers
+        try {
+            $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+            Install-Server $release $linkedModulesServer 'unused.exe'
+        } catch {
+            $linkedModulesMessage = $_.Exception.Message
+        } finally {
+            $script:FixtureLaunchers = $priorLaunchers
+        }
+        $linkedModulesAfter = (Get-TreeSnapshot $linkedModulesServer) + '|' + (Get-TreeSnapshot $outsideModules)
+        if ($linkedModulesMessage -notlike "*$linkedModules is a linked folder*" -or $linkedModulesAfter -cne $linkedModulesBefore) {
+            $layout = if ($null -eq $release.incremental) { 'pinned install' } else { 'incremental update' }
+            throw "The $layout did not stop before writing through the ClientModules junction. $linkedModulesMessage"
+        }
     }
 
     $liveLink = New-LinkedServer 'live-link-server'
@@ -1221,24 +1237,6 @@ try {
         (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
         (Get-ScenarioMarker $stagingServer) -cne $stagingState -or [IO.File]::ReadAllText($lateSave) -cne 'late') {
         throw "A save added to the previous install during staging did not stop it from being cleared. $stagingMessage"
-    }
-
-    # An attribute that changes without the file changing, such as when OneDrive brings an online only file down, is
-    # not a change.
-    $flipServer = New-LinkedServer 'attribute-flip-server'
-    New-Item -ItemType Directory -Path "$flipServer.previous\server-data\Game Saves" -Force | Out-Null
-    [IO.File]::WriteAllText("$flipServer.previous\server-data\Game Saves\only.sav", 'only')
-    function Invoke-Robocopy {
-        param($Arguments)
-        $flipped = Get-ChildItem -Path "$flipServer\server-data\recovered-*\Game Saves\only.sav" -File
-        $flipped.Attributes = $flipped.Attributes -bxor [IO.FileAttributes]::Archive
-        & $realRobocopy -Arguments $Arguments
-    }
-    try { Install-Server $newBaseRelease $flipServer 'unused.exe' } finally {
-        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
-    }
-    if ((@(Get-RecoveredSaves $flipServer) -join ',') -cne 'only') {
-        throw 'An attribute change in .previous during staging stopped the install, or its save was not kept.'
     }
 
     # A .previous whose server-data is a file is not a folder of saves, so the install stops and keeps it.

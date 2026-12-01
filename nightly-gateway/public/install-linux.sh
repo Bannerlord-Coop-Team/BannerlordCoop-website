@@ -466,7 +466,7 @@ PY
 
 # Stops when the server folder, the previous install or either save tree has a link.
 assert_no_linked_saves() {
-    local links
+    local server=$1 links
     links=$(python3 -c "$SAVE_WALK
 $(cat <<'PY'
 def is_link(info):
@@ -486,7 +486,7 @@ with save_check():
             links.extend(path for path, info in walk(data) if is_link(info))
     print(", ".join(links))
 PY
-)" "$SERVER_DIR" "$SERVER_DIR.previous") || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders. The install stopped before replacing the server or clearing the previous install."
+)" "$server" "$server.previous") || die "Could not check $server and $server.previous for linked folders. The install stopped before replacing the server or clearing the previous install."
     [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
         "Linked: $links"
 }
@@ -504,11 +504,20 @@ server_executable_name() {
 }
 
 assert_previous_install_owned() {
-    local previous="$SERVER_DIR.previous"
+    local previous="$1.previous"
     exists "$previous" || return 0
+    # Report links and access errors before trying to read the ownership markers.
+    if [ -L "$previous" ] || { [ -d "$previous" ] && [ ! -x "$previous" ]; }; then
+        assert_no_linked_saves "$1"
+    fi
     [ -f "$previous/.bannerlordcoop-install.json" ] && return 0
     server_executable_name "$previous" >/dev/null && return 0
     die "The installer could not recognize $previous as a previous server install. Move that folder somewhere safe, then run the installer again."
+}
+
+assert_server_folders_safe() {
+    assert_no_linked_saves "$1"
+    assert_previous_install_owned "$1"
 }
 
 server_path_available() {
@@ -761,12 +770,12 @@ on_exit() {
 trap on_exit EXIT
 
 if [ "$WANT_SERVER" = 1 ]; then
+    assert_previous_install_owned "$SERVER_DIR"
     mkdir -p "$(dirname "$SERVER_DIR")" || die "Could not create $(dirname "$SERVER_DIR")."
     lock_target "$SERVER_DIR"
     assert_server_stopped
     # Before any download, so a server with linked save folders is left exactly as it is.
-    assert_no_linked_saves
-    assert_previous_install_owned
+    assert_server_folders_safe "$SERVER_DIR"
 fi
 
 WORK_BASE=''
@@ -983,8 +992,8 @@ publish_dir() {
 
 # Renames the previous install's save tree into the live tree before pruning exact duplicates.
 recover_server_data() {
-    local previous=$1
-    if ! python3 -c "$SAVE_WALK
+    local previous=$1 output
+    if ! output=$(python3 -c "$SAVE_WALK
 $(cat <<'PY'
 from filecmp import cmp
 
@@ -1045,10 +1054,10 @@ try:
 except OSError as error:
     sys.exit(f'The moved saves are in {recovered}. {error}')
 PY
-)" "$previous/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)"
-    then
-        die "Could not finish keeping the saves from the previous install."
+)" "$previous/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" 2>&1); then
+        die "$output"
     fi
+    [ -z "$output" ] || printf '%s\n' "$output"
 }
 
 # Replaces the server, carrying the live saves and shared entries into the stage.
@@ -1057,8 +1066,7 @@ publish_server_stage() {
     assert_no_stranded_install
     assert_server_stopped
     # Players can add linked saves during the download, so check again before moving them.
-    assert_no_linked_saves
-    assert_previous_install_owned
+    assert_server_folders_safe "$SERVER_DIR"
     recover_server_data "$previous"
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
@@ -1081,15 +1089,20 @@ with save_check():
 }
 
 move_stage_into_place() {
-    local server=$1 stage=$2 previous=$3 old=''
-    # An empty destination has no server install to keep.
-    if exists "$server" && ! rmdir -- "$server" 2>/dev/null; then
-        MOVED_ASIDE=$previous
-        if ! move_exact "$server" "$previous"; then
-            MOVED_ASIDE=''
-            die "Could not move the server to $previous. Check whether the previous install appeared while the installer worked."
+    local server=$1 stage=$2 previous=$3 old='' entries
+    if exists "$server"; then
+        entries=$(command ls -Ab -- "$server") || die "Could not list the server folder at $server."
+        if [ -z "$entries" ]; then
+            # An empty destination has no server install to keep.
+            rmdir -- "$server" || die "Could not remove the empty server folder at $server."
+        else
+            MOVED_ASIDE=$previous
+            if ! move_exact "$server" "$previous"; then
+                MOVED_ASIDE=''
+                die "Could not move the server to $previous. Check whether the previous install appeared while the installer worked."
+            fi
+            old=$previous
         fi
-        old=$previous
     fi
     publish_staged_directory "$stage" "$server" "$old"
 }
@@ -1250,9 +1263,10 @@ fail_update() {
 
 # Check from the server root down before backing up or changing any owned path.
 assert_unlinked_update_parents() {
-    local relative parent
+    local server=$1 relative parent
+    shift
     for relative in "$@"; do
-        parent=$SERVER_DIR
+        parent=$server
         while [[ $relative = */* ]]; do
             parent="$parent/${relative%%/*}"
             [ ! -L "$parent" ] || die "Could not update the server because $parent is a linked folder. Replace the link with the real folder, or update by hand."
@@ -1267,7 +1281,7 @@ overlay_owned() {
     local stage=$1 installed_base=$2 relative
     server_update_owned_paths "$stage" "$SERVER_DIR"
     local owned=("${UPDATE_OWNED[@]}")
-    assert_unlinked_update_parents "${owned[@]}"
+    assert_unlinked_update_parents "$SERVER_DIR" "${owned[@]}"
     ROLLBACK=$(mktemp -d "$(dirname "$SERVER_DIR")/.bannerlordcoop-rollback-XXXXXX") \
         || die "Could not create a rollback folder beside $SERVER_DIR."
     for relative in "${owned[@]}"; do
