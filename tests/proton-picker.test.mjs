@@ -17,6 +17,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const published = join(root, "public/linux/scripts/code-proton-82795168.sh");
 
+const skipUnlessLinux = { skip: process.platform !== "linux" && "Run on Linux or WSL." };
+
 function writeExecutable(path, body = "#!/bin/sh\nexit 0\n") {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, body);
@@ -87,7 +89,7 @@ function picked(result) {
     return line ? line.slice("PROTON=".length) : "";
 }
 
-test("recorded config_info Proton wins over a newer GE build and Experimental", () => {
+test("recorded config_info Proton wins over a newer GE build and Experimental", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addSteamclient(steamroot);
@@ -105,7 +107,7 @@ test("recorded config_info Proton wins over a newer GE build and Experimental", 
     }
 });
 
-test("newest GE-Proton is preferred over official numbered Proton when no prefix is recorded", () => {
+test("newest GE-Proton is preferred over official numbered Proton when no prefix is recorded", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addSteamclient(steamroot);
@@ -123,7 +125,7 @@ test("newest GE-Proton is preferred over official numbered Proton when no prefix
     }
 });
 
-test("never auto-picks Experimental or Hotfix; official numbered Proton is used instead", () => {
+test("never auto-picks Experimental or Hotfix; official numbered Proton is used instead", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addSteamclient(steamroot);
@@ -140,7 +142,7 @@ test("never auto-picks Experimental or Hotfix; official numbered Proton is used 
     }
 });
 
-test("Experimental and Hotfix alone are not auto-selected", () => {
+test("Experimental and Hotfix alone are not auto-selected", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addSteamclient(steamroot);
@@ -155,7 +157,7 @@ test("Experimental and Hotfix alone are not auto-selected", () => {
     }
 });
 
-test("creates the usual ~/.steam steamclient links when the library is in STEAMROOT", () => {
+test("creates the usual ~/.steam steamclient links when the library is in STEAMROOT", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addSteamclient(steamroot);
@@ -173,7 +175,7 @@ test("creates the usual ~/.steam steamclient links when the library is in STEAMR
     }
 });
 
-test("exits with a clear error when steamclient is missing", () => {
+test("exits with a clear error when steamclient is missing", skipUnlessLinux, () => {
     const { home, steamroot } = makeHome();
     try {
         addProton(steamroot, "Proton 10.0");

@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Deixe War Sails desligado (modOptions.warSails, o padrão), a menos que todo o grupo tenha o DLC e o mesmo build.",
   "section.troubleshooting.b0.r10.c0.0": "Código de saída 11",
   "section.troubleshooting.b0.r10.c1.0": "Oficial: o save não pôde ser carregado.",
-  "section.troubleshooting.b0.r10.c2.0": "Verifique o saveName e o arquivo de save; tente um save novo se o atual não carregar."
+  "section.troubleshooting.b0.r10.c2.0": "Verifique o saveName e o arquivo de save; tente um save novo se o atual não carregar.",
+  "notes.skipIfScript": "Pule esta etapa se você já executou o script.",
+  "notes.ifItStops": "Se parar",
+  "notes.ifItStopsBody": "Leia as últimas linhas no terminal. Corrija essa etapa e execute o script de novo.",
+  "notes.ifCommandStops": "Leia o erro, corrija essa linha e execute de novo.",
+  "notes.handSummary": "Configurar na mão",
+  "notes.optionalTime": "Opcional, cerca de 10 min",
+  "notes.checkItWorked": "Confira se funcionou",
+  "notes.resumeStep": "Ao escolher uma, você volta à etapa que tinha deixado.",
+  "notes.expandAll": "Expandir tudo",
+  "notes.collapseAll": "Recolher tudo"
 }

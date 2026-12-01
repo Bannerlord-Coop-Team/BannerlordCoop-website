@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Laissez War Sails désactivé (modOptions.warSails, la valeur par défaut), sauf si tout le groupe a le DLC et le même build.",
   "section.troubleshooting.b0.r10.c0.0": "Code de sortie 11",
   "section.troubleshooting.b0.r10.c1.0": "Officiel : la sauvegarde n'a pas pu être chargée.",
-  "section.troubleshooting.b0.r10.c2.0": "Vérifiez saveName et le fichier de sauvegarde, puis essayez une nouvelle sauvegarde si l'existante ne se charge pas."
+  "section.troubleshooting.b0.r10.c2.0": "Vérifiez saveName et le fichier de sauvegarde, puis essayez une nouvelle sauvegarde si l'existante ne se charge pas.",
+  "notes.skipIfScript": "Ignorez cette étape si vous avez déjà lancé le script.",
+  "notes.ifItStops": "S’il s’arrête",
+  "notes.ifItStopsBody": "Lisez les dernières lignes du terminal. Corrigez cette étape, puis relancez le script.",
+  "notes.ifCommandStops": "Lisez l’erreur, corrigez cette ligne, puis relancez-la.",
+  "notes.handSummary": "Configurer à la main",
+  "notes.optionalTime": "Facultatif, environ 10 min",
+  "notes.checkItWorked": "Vérifier que cela a fonctionné",
+  "notes.resumeStep": "Votre choix vous ramène à l’étape que vous aviez quittée.",
+  "notes.expandAll": "Tout déplier",
+  "notes.collapseAll": "Tout replier"
 }

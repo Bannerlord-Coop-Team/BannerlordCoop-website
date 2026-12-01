@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Оставьте War Sails выключенным (modOptions.warSails, значение по умолчанию), если только у всей группы нет DLC и той же сборки.",
   "section.troubleshooting.b0.r10.c0.0": "Код выхода 11",
   "section.troubleshooting.b0.r10.c1.0": "Официально: сохранение не удалось загрузить.",
-  "section.troubleshooting.b0.r10.c2.0": "Проверьте saveName и файл сохранения; если текущее не загружается, попробуйте новое."
+  "section.troubleshooting.b0.r10.c2.0": "Проверьте saveName и файл сохранения; если текущее не загружается, попробуйте новое.",
+  "notes.skipIfScript": "Пропустите это, если вы уже запустили скрипт.",
+  "notes.ifItStops": "Если остановилось",
+  "notes.ifItStopsBody": "Прочитайте последние строки в терминале. Исправьте этот шаг и запустите скрипт снова.",
+  "notes.ifCommandStops": "Прочитайте ошибку, исправьте эту строку и выполните её снова.",
+  "notes.handSummary": "Настроить вручную",
+  "notes.optionalTime": "По желанию, около 10 мин",
+  "notes.checkItWorked": "Проверить, что всё получилось",
+  "notes.resumeStep": "Выбор вернёт вас к шагу, на котором вы остановились.",
+  "notes.expandAll": "Развернуть всё",
+  "notes.collapseAll": "Свернуть всё"
 }

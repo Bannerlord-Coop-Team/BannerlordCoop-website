@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "全員が DLC と同じビルドを持っている場合を除き、War Sails はオフ（modOptions.warSails、既定値）のままにします。",
   "section.troubleshooting.b0.r10.c0.0": "終了コード 11",
   "section.troubleshooting.b0.r10.c1.0": "公式: セーブを読み込めませんでした。",
-  "section.troubleshooting.b0.r10.c2.0": "saveName とセーブファイルを確認し、読み込めない場合は新しいセーブを試します。"
+  "section.troubleshooting.b0.r10.c2.0": "saveName とセーブファイルを確認し、読み込めない場合は新しいセーブを試します。",
+  "notes.skipIfScript": "スクリプトを実行済みなら、この手順は飛ばしてください。",
+  "notes.ifItStops": "途中で止まったら",
+  "notes.ifItStopsBody": "ターミナルの最後の行を読んで、その手順を直してからスクリプトを再実行してください。",
+  "notes.ifCommandStops": "エラーを読んでその行を直し、もう一度実行してください。",
+  "notes.handSummary": "手作業で設定する",
+  "notes.optionalTime": "任意、約10分",
+  "notes.checkItWorked": "うまくいったか確認する",
+  "notes.resumeStep": "選ぶと、離れた手順に戻ります。",
+  "notes.expandAll": "すべて展開",
+  "notes.collapseAll": "すべて折りたたむ"
 }

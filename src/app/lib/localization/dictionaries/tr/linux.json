@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Tüm grubun DLC’si ve aynı yapısı yoksa War Sails’i kapalı tutun (modOptions.warSails, varsayılan).",
   "section.troubleshooting.b0.r10.c0.0": "Çıkış kodu 11",
   "section.troubleshooting.b0.r10.c1.0": "Resmî: kayıt yüklenemedi.",
-  "section.troubleshooting.b0.r10.c2.0": "saveName ve kayıt dosyasını kontrol edin; mevcut kayıt yüklenmezse yeni bir kayıt deneyin."
+  "section.troubleshooting.b0.r10.c2.0": "saveName ve kayıt dosyasını kontrol edin; mevcut kayıt yüklenmezse yeni bir kayıt deneyin.",
+  "notes.skipIfScript": "Betiği çalıştırdıysanız bu adımı atlayın.",
+  "notes.ifItStops": "Durursa",
+  "notes.ifItStopsBody": "Uçbirimdeki son satırları okuyun. O adımı düzeltip betiği yeniden çalıştırın.",
+  "notes.ifCommandStops": "Hatayı okuyun, o satırı düzeltin ve yeniden çalıştırın.",
+  "notes.handSummary": "Elle kurun",
+  "notes.optionalTime": "İsteğe bağlı, yaklaşık 10 dk",
+  "notes.checkItWorked": "Çalıştığını kontrol edin",
+  "notes.resumeStep": "Birini seçince kaldığınız adıma dönersiniz.",
+  "notes.expandAll": "Tümünü genişlet",
+  "notes.collapseAll": "Tümünü daralt"
 }

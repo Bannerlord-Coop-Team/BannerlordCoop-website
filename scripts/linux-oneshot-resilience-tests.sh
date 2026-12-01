@@ -75,12 +75,6 @@ F
   rm -rf "$d"
 }
 
-# --- Test: missing disk space (explicit) ---
-test_missing_disk() {
-  # covered above; keep a named alias in the summary
-  :
-}
-
 # --- Test: interrupted download then --resume ---
 test_interrupted_download_resume() {
   local d out rc sha name
@@ -277,13 +271,8 @@ PY
     if grep -q "not a Steam library" "$d/pty.log" 2>/dev/null || grep -q "That path is not" "$d/pty.log"; then
       pass "wrong path rejected then valid library accepted"
     else
-      # accepted valid path; check the log mentions the rejected path
-      if grep -q "does/not/exist" "$d/pty.log" "$d/coop-setup.log" 2>/dev/null; then
-        pass "wrong path rejected then valid library accepted"
-      else
-        fail "steam-root written but bad path was not clearly rejected"
-        sed -n '1,160p' "$d/pty.log" 2>/dev/null || true
-      fi
+      fail "steam-root written but bad path was not clearly rejected"
+      sed -n '1,160p' "$d/pty.log" 2>/dev/null || true
     fi
   else
     fail "wrong path prompt did not accept the valid library"

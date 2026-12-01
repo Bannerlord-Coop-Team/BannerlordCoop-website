@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Translator } from "@/app/lib/localization/types";
 import { FAQ_SECTION, sectionsById, type Block, type Distro, type GuideTab, type Inline, type Section } from "./guide-model";
 import { COPY_RESET_MS, cx, glassCard, PARAGRAPH_ROLE_CLASS, sectionTitleClass } from "./guide-styles";
-import { codeMatchesDistro, HAND_SECTIONS, HAND_SUMMARY, IF_COMMAND_STOPS, IF_IT_STOPS, IF_IT_STOPS_BODY, OPTIONAL_CODES, OPTIONAL_TIME, SKIP_IF_SCRIPT } from "./english-code";
+import { HAND_SECTIONS, OPTIONAL_CODES } from "./english-code";
+import { codeMatchesDistro } from "./distro-choice";
 import manifest from "./content/scripts-manifest.json";
 import { highlight, type Token } from "./highlight";
 import { inlineVisible, isPunctuationJoin, needsBoundarySpace } from "./inline-flow";
@@ -13,12 +14,12 @@ import { Icon } from "./icons";
 type Translate = Translator["t"];
 
 /** Renders the FAQ answers without a client component. */
-export function StaticSection({ section, t, annotate = false }: { section: Section; t: Translate; annotate?: boolean }) {
+export function StaticSection({ section, t, englishNotes = false, compactLayout = false }: { section: Section; t: Translate; englishNotes?: boolean; compactLayout?: boolean }) {
     return (
         <div className="border-b border-white/10 py-6" id={`sec-${section.id}`}>
             <h1 className={sectionTitleClass} id="manual-title" tabIndex={-1}>{t(section.titleKey)}</h1>
-            <div className={annotate ? "linux-flow mt-4" : "mt-4"}>
-                <StaticBlocks blocks={hoistWarnings(section.blocks)} t={t} annotate={annotate} />
+            <div className={compactLayout ? "linux-flow mt-4" : "mt-4"}>
+                <StaticBlocks blocks={hoistWarnings(section.blocks)} t={t} englishNotes={englishNotes} compactLayout={compactLayout} />
             </div>
         </div>
     );
@@ -36,7 +37,7 @@ const beforeYouStartLabel = "mt-6 mb-2 font-label text-sm font-semibold tracking
 const flowLabel = "mt-6 mb-2 font-label text-sm font-semibold uppercase tracking-[0.22em] text-gold";
 
 /** One section in task order: lead, prerequisites, steps, check, recovery, then optional extras. */
-function StaticFlow({ block, t, distro, alone, annotate }: { block: Extract<Block, { type: "flow" }>; t: Translate; distro: Distro | null; alone: boolean; annotate: boolean }) {
+function StaticFlow({ block, t, distro, alone, englishNotes, compactLayout }: { block: Extract<Block, { type: "flow" }>; t: Translate; distro: Distro | null; alone: boolean; englishNotes: boolean; compactLayout: boolean }) {
     return (
         <div className="linux-flow-steps">
             {block.lead && <p className="leading-relaxed"><StaticInline nodes={block.lead} t={t} /></p>}
@@ -44,7 +45,7 @@ function StaticFlow({ block, t, distro, alone, annotate }: { block: Extract<Bloc
                 <div>
                     <p className={beforeYouStartLabel}>{t("ui.beforeYouStart")}</p>
                     <div className="linux-block-stack">
-                        <StaticBlocks blocks={block.before} t={t} distro={distro} alone={alone} annotate={annotate} />
+                        <StaticBlocks blocks={block.before} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                     </div>
                 </div>
             )}
@@ -52,26 +53,26 @@ function StaticFlow({ block, t, distro, alone, annotate }: { block: Extract<Bloc
                 {block.steps.map((step, stepIndex) => (
                     <li key={stepIndex} className={`${glassCard} relative min-h-12 py-3 pl-14 pr-3`}>
                         {step.action.length > 0 && <div className="leading-relaxed"><StaticInline nodes={step.action} t={t} /></div>}
-                        {step.blocks && step.blocks.length > 0 && <div className="step-follow"><StaticBlocks blocks={step.blocks} t={t} distro={distro} alone={alone} annotate={annotate} /></div>}
+                        {step.blocks && step.blocks.length > 0 && <div className="step-follow"><StaticBlocks blocks={step.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} /></div>}
                         {step.note && step.note.length > 0 && <p className="mt-2 leading-relaxed"><StaticInline nodes={step.note} t={t} /></p>}
                     </li>
                 ))}
             </ol>
             {block.check && block.check.length > 0 && (
                 <div>
-                    <p className={flowLabel}>Check it worked</p>
-                    <StaticBlocks blocks={block.check} t={t} distro={distro} alone={alone} annotate={annotate} />
+                    <p className={flowLabel}>{t("notes.checkItWorked")}</p>
+                    <StaticBlocks blocks={block.check} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                 </div>
             )}
-            {block.recover && (
+            {block.recover && englishNotes && (
                 <div className="linux-note">
-                    <p className="linux-note-label">{IF_IT_STOPS}</p>
-                    <p>{block.recover === "script" ? IF_IT_STOPS_BODY : IF_COMMAND_STOPS}</p>
+                    <p className="linux-note-label">{t("notes.ifItStops")}</p>
+                    <p>{block.recover === "script" ? t("notes.ifItStopsBody") : t("notes.ifCommandStops")}</p>
                 </div>
             )}
             {block.extra && block.extra.length > 0 && (
                 <div>
-                    <StaticBlocks blocks={block.extra} t={t} distro={distro} alone={alone} annotate={annotate} />
+                    <StaticBlocks blocks={block.extra} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                 </div>
             )}
         </div>
@@ -92,7 +93,7 @@ function StepCards({ items, t }: { items: Inline[][]; t: Translate }) {
 }
 
 /** Renders guide blocks without a client component. */
-function StaticBlocks({ blocks, t, distro = null, alone = false, annotate = false, flat = false, deferCode = false }: { blocks: Block[]; t: Translate; distro?: Distro | null; alone?: boolean; annotate?: boolean; flat?: boolean; deferCode?: boolean }) {
+function StaticBlocks({ blocks, t, distro = null, alone = false, englishNotes = false, compactLayout = false, flat = false, deferCode = false }: { blocks: Block[]; t: Translate; distro?: Distro | null; alone?: boolean; englishNotes?: boolean; compactLayout?: boolean; flat?: boolean; deferCode?: boolean }) {
     return (
         <>
             {blocks.map((block, index) => {
@@ -106,51 +107,51 @@ function StaticBlocks({ blocks, t, distro = null, alone = false, annotate = fals
                     case "ul":
                     case "ol":
                         if (flat) return <div key={index} className="grid gap-2">{block.items.map((item, itemIndex) => <p key={itemIndex} className="m-0 leading-relaxed"><StaticInline nodes={item} t={t} /></p>)}</div>;
-                        if (block.className === "step-cards" || (annotate && block.type === "ol")) return <StepCards key={index} items={block.items} t={t} />;
+                        if (block.className === "step-cards" || (compactLayout && block.type === "ol")) return <StepCards key={index} items={block.items} t={t} />;
                         return block.type === "ul"
                             ? <ul key={index} className="list-disc space-y-1 pl-5">{block.items.map((item, itemIndex) => <li key={itemIndex}><StaticInline nodes={item} t={t} /></li>)}</ul>
                             : <ol key={index} className="list-decimal space-y-1 pl-5">{block.items.map((item, itemIndex) => <li key={itemIndex}><StaticInline nodes={item} t={t} /></li>)}</ol>;
                     case "callout": {
-                        if (annotate) {
+                        if (compactLayout) {
                             return (
                                 <div key={index} id={block.id} className="linux-note linux-callout">
                                     <p className="linux-note-label">{t(block.titleKey)}</p>
-                                    <StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} annotate={annotate} flat />
+                                    <StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} flat />
                                 </div>
                             );
                         }
                         return (
                             <div key={index} id={block.id} className="linux-callout my-4 border border-white/20 bg-surface px-4 py-3 text-foreground">
                                 <p className={cx("mb-1 font-label text-sm font-semibold uppercase tracking-[0.08em]", calloutTone(block.kind))}>{t(block.titleKey)}</p>
-                                <StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} annotate={annotate} />
+                                <StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                             </div>
                         );
                     }
                     case "tabs":
-                        return <StaticTabs key={index} block={block} t={t} distro={distro} alone={alone} annotate={annotate} />;
+                        return <StaticTabs key={index} block={block} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />;
                     case "details":
                         return (
                             <details key={index} id={block.id} className={cx(glassCard, "my-2 px-4")}>
                                 <summary className="flex min-h-12 cursor-pointer items-center gap-2 py-2 font-semibold">
                                     <StaticInline nodes={block.summary} t={t} />
-                                    {annotate && block.id === "faq-ai-assistant" ? <span className="font-normal text-foreground-muted">· {OPTIONAL_TIME}</span> : null}
+                                    {englishNotes && block.id === "faq-ai-assistant" ? <span className="font-normal text-foreground-muted">· {t("notes.optionalTime")}</span> : null}
                                 </summary>
-                                <div className="pb-3"><StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} annotate={annotate} /></div>
+                                <div className="pb-3"><StaticBlocks blocks={block.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} /></div>
                             </details>
                         );
                     case "sectionRefs":
                         if (block.when === "alone" && !alone) return null;
                         return (
                             <details key={index} className={`${glassCard} my-2 px-4`}>
-                                <summary className="flex min-h-12 cursor-pointer items-center gap-2 py-2 font-semibold">{annotate ? HAND_SUMMARY : <StaticInline nodes={block.summary} t={t} />}</summary>
+                                <summary className="flex min-h-12 cursor-pointer items-center gap-2 py-2 font-semibold">{englishNotes ? t("notes.handSummary") : <StaticInline nodes={block.summary} t={t} />}</summary>
                                 {block.ids.map((id) => {
                                     const section = sectionsById.get(id);
                                     if (!section) throw new Error(`Missing folded section: ${id}`);
                                     return (
                                         <section key={id} className="mt-4 border-t border-white/10 pt-3">
                                             <h3 className="font-label text-sm font-semibold uppercase tracking-[0.08em] text-gold">{t(section.titleKey)}</h3>
-                                            {annotate && HAND_SECTIONS.has(id) ? <p className="mb-3 text-foreground">{SKIP_IF_SCRIPT}</p> : null}
-                                            <StaticBlocks blocks={hoistWarnings(section.blocks)} t={t} distro={distro} alone={alone} annotate={annotate} />
+                                            {englishNotes && HAND_SECTIONS.has(id) ? <p className="mb-3 text-foreground">{t("notes.skipIfScript")}</p> : null}
+                                            <StaticBlocks blocks={hoistWarnings(section.blocks)} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                                         </section>
                                     );
                                 })}
@@ -177,13 +178,13 @@ function StaticBlocks({ blocks, t, distro = null, alone = false, annotate = fals
                             </label>
                         );
                     case "flow":
-                        return <StaticFlow key={index} block={block} t={t} distro={distro} alone={alone} annotate={annotate} />;
+                        return <StaticFlow key={index} block={block} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />;
                     case "columns":
-                        if (annotate) {
+                        if (compactLayout) {
                             return (
                                 <div key={index} className="linux-columns">
                                     {block.columns.map((column, columnIndex) => (
-                                        <div key={columnIndex} className="linux-note"><StaticBlocks blocks={column.blocks} t={t} distro={distro} alone={alone} annotate={annotate} flat /></div>
+                                        <div key={columnIndex} className="linux-note"><StaticBlocks blocks={column.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} flat /></div>
                                     ))}
                                 </div>
                             );
@@ -191,25 +192,25 @@ function StaticBlocks({ blocks, t, distro = null, alone = false, annotate = fals
                         return (
                             <div key={index} className="grid gap-3 sm:grid-cols-2">
                                 {block.columns.map((column, columnIndex) => (
-                                    <div key={columnIndex} className={`${glassCard} rounded-sm px-4 py-3`}><StaticBlocks blocks={column.blocks} t={t} distro={distro} alone={alone} annotate={annotate} /></div>
+                                    <div key={columnIndex} className={`${glassCard} rounded-sm px-4 py-3`}><StaticBlocks blocks={column.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} /></div>
                                 ))}
                             </div>
                         );
                     case "code":
-                        if (annotate && distro && !codeMatchesDistro(block.id, distro.id) && !deferCode) return null;
                         if (deferCode) return <StaticCode key={index} block={block} t={t} defer />;
-                        if (annotate && OPTIONAL_CODES.has(block.id)) {
+                        if (distro && !codeMatchesDistro(block.id, distro.id)) return null;
+                        if (englishNotes && OPTIONAL_CODES.has(block.id)) {
                             return (
                                 <details key={index} className={cx(glassCard, "my-2 px-4")}>
                                     <summary className="flex min-h-12 cursor-pointer items-center gap-2 py-2 font-semibold">
                                         <span><StaticInline nodes={block.title} t={t} /></span>
-                                        <span className="font-normal text-foreground-muted">· {OPTIONAL_TIME}</span>
+                                        <span className="font-normal text-foreground-muted">· {t("notes.optionalTime")}</span>
                                     </summary>
-                                    <div className="pb-3"><StaticCode block={block} t={t} annotate={annotate} /></div>
+                                    <div className="pb-3"><StaticCode block={block} t={t} /></div>
                                 </details>
                             );
                         }
-                        return <StaticCode key={index} block={block} t={t} annotate={annotate} />;
+                        return <StaticCode key={index} block={block} t={t} />;
                     default: {
                         const unreachable: never = block;
                         throw new Error(`Unknown block: ${(unreachable as { type?: string }).type ?? "missing"}`);
@@ -270,7 +271,7 @@ function renderInlineNode(node: Inline, t: Translate, key: string): ReactNode {
 
 /** A glossary term: dotted button, and a popover that opens on hover, focus or tap. Shared by prose and code headers. */
 function TermPopover({ idPart, label, title, definition, detail }: { idPart: string; label: string; title: string; definition: string; detail?: string }) {
-    const popoverId = nextTermPopoverId(idPart);
+    const popoverId = `linux-term-${idPart}-${useId().replace(/:/g, "")}`;
     return (
         <span>
             <button
@@ -310,9 +311,9 @@ function publishedScript(id: string) {
 const DEFER_LINES = 60;
 
 /** A script listing with a copy button the page script wires up. The copied text is the published file, with nothing added. */
-function StaticCode({ block, t, defer = false }: { block: Extract<Block, { type: "code" }>; t: Translate; annotate?: boolean; defer?: boolean }) {
+function StaticCode({ block, t, defer = false }: { block: Extract<Block, { type: "code" }>; t: Translate; defer?: boolean }) {
     const source = defer ? "" : scriptText(block.id);
-    return <CodeFigure id={block.id} scriptId={block.id} title={block.title} plainTitle="" source={source} t={t} oneshot={block.oneshot} download={block.download} langKey={block.langKey} src={defer ? `/linux/scripts/${publishedScript(block.id)?.file ?? `${block.id}.sh`}` : undefined} />;
+    return <CodeFigure block={block} source={source} t={t} defer={defer} />;
 }
 
 /** Visible lines kept in the first layout; the rest is painted when it nears the screen. */
@@ -356,7 +357,10 @@ function splitTokens(tokens: Token[], offset: number): { head: Token[]; tail: To
     return { head, tail };
 }
 
-function CodeFigure({ id, scriptId, title, plainTitle, source, t, oneshot, download, langKey, src }: { id: string; scriptId: string; title: Inline[]; plainTitle: string; source: string; t: Translate; oneshot?: boolean; download?: Extract<Block, { type: "code" }>["download"]; langKey: string; src?: string }) {
+function CodeFigure({ block, source, t, defer = false }: { block: Extract<Block, { type: "code" }>; source: string; t: Translate; defer?: boolean }) {
+    const { id, title, oneshot, download, langKey } = block;
+    const scriptId = block.id;
+    const src = defer ? `/linux/scripts/${publishedScript(block.id)?.file ?? `${block.id}.sh`}` : undefined;
     const published = publishedScript(scriptId);
     const marker = published ? (
         <a className="code-bar-item code-trust-mark no-underline" href={published.virusTotalUrl} data-virustotal data-script-id={scriptId} data-sha256={published.sha256} aria-label={t("ui.virusTotalLabel")} target="_blank" rel="noopener noreferrer">
@@ -364,7 +368,7 @@ function CodeFigure({ id, scriptId, title, plainTitle, source, t, oneshot, downl
             <Icon name="check" className="code-trust-tick" />
         </a>
     ) : null;
-    const caption = plainTitle || <StaticInline nodes={title} t={t} />;
+    const caption = <StaticInline nodes={title} t={t} />;
     const tokens = highlight(source, t(langKey));
     const headChars = headCharCount(source, HEAD_LINES);
     const { head, tail } = splitTokens(tokens, headChars);
@@ -447,43 +451,26 @@ function StaticTable({ block, t }: { block: Extract<Block, { type: "table" }>; t
     );
 }
 
-const guideIds = { tabGroup: 0, term: 0 };
-
-/** Starts tab and glossary ids at zero for one page render. */
-export function resetGuideIds() {
-    guideIds.tabGroup = 0;
-    guideIds.term = 0;
-}
-
-function nextTermPopoverId(idPart: string) {
-    guideIds.term += 1;
-    return `linux-term-${guideIds.term}-${idPart}`;
-}
-
-function nextTabGroupId() {
-    guideIds.tabGroup += 1;
-    return `tabg-${guideIds.tabGroup}`;
-}
 
 /** Distro-scoped tabs show only the matching panel. Other sets use radio buttons, so no script is required. */
-function StaticTabs({ block, t, distro, alone, annotate = false }: { block: Extract<Block, { type: "tabs" }>; t: Translate; distro: Distro | null; alone: boolean; annotate?: boolean; id?: string }) {
-    const id = nextTabGroupId();
+function StaticTabs({ block, t, distro, alone, englishNotes = false, compactLayout = false }: { block: Extract<Block, { type: "tabs" }>; t: Translate; distro: Distro | null; alone: boolean; englishNotes?: boolean; compactLayout?: boolean }) {
+    const id = `tabg-${useId().replace(/:/g, "")}`;
     const selective = block.tabs.some((tab) => tab.script || tab.scripts || tab.families);
     if (selective) {
-    const tabs = block.tabs;
-    return (
-        <div>
-            {tabs.map((tab) => {
-                const token = [...(tab.scripts ?? []), ...(tab.script ? [tab.script] : [])].map((id) => `script-${id}`).concat((tab.families ?? []).map((family) => `family-${family}`)).join(" ");
-                const active = !distro || tabMatches(tab, distro, true);
-                return (
-                    <div key={tab.labelKey} className="distro-panel" data-for={token || "all"} role="group" aria-label={t(tab.labelKey)}>
-                        <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} annotate={annotate} deferCode={!active} />
-                    </div>
-                );
-            })}
-        </div>
-    );
+        const tabs = block.tabs;
+        return (
+            <div>
+                {tabs.map((tab) => {
+                    const token = [...(tab.scripts ?? []), ...(tab.script ? [tab.script] : [])].map((scriptId) => `script-${scriptId}`).concat((tab.families ?? []).map((family) => `family-${family}`)).join(" ");
+                    const active = !distro || tabMatches(tab, distro, true);
+                    return (
+                        <div key={tab.labelKey} className="distro-panel" data-for={token || "all"} role="group" aria-label={t(tab.labelKey)}>
+                            <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} deferCode={!active} />
+                        </div>
+                    );
+                })}
+            </div>
+        );
     }
     const visible = block.tabs.filter((tab) => tabMatches(tab, distro, false));
     if (block.layout === "stack") {
@@ -493,14 +480,14 @@ function StaticTabs({ block, t, distro, alone, annotate = false }: { block: Extr
             <div className="linux-stack">
                 <p className="mb-2 font-label text-sm font-semibold tracking-[0.08em] text-gold">{t("ui.recommended")}</p>
                 <p className="mb-2 font-semibold">{t(first.labelKey)}</p>
-                <StaticBlocks blocks={first.blocks} t={t} distro={distro} alone={alone} annotate={annotate} />
+                <StaticBlocks blocks={first.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                 {rest.length > 0 && (
                     <>
                         <p className={stackLabel}>{t("ui.alternatives")}</p>
                         {rest.map((tab) => (
                             <div key={tab.labelKey} className="linux-stack-item">
                                 <p className="mb-2 font-semibold">{t(tab.labelKey)}</p>
-                                <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} annotate={annotate} />
+                                <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                             </div>
                         ))}
                     </>
@@ -521,7 +508,7 @@ function StaticTabs({ block, t, distro, alone, annotate = false }: { block: Extr
             <div className="linux-tab-panels">
                 {visible.map((tab, position) => (
                     <div key={tab.labelKey} id={`${id}-panel-${position}`}>
-                        <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} annotate={annotate} />
+                        <StaticBlocks blocks={tab.blocks} t={t} distro={distro} alone={alone} englishNotes={englishNotes} compactLayout={compactLayout} />
                     </div>
                 ))}
             </div>
@@ -530,13 +517,13 @@ function StaticTabs({ block, t, distro, alone, annotate = false }: { block: Extr
 }
 
 /** One guide section. The wizard and a focused manual page use the page heading. Checklist stages are numbered disclosures. */
-export function StaticGuideSection({ section, t, distro = null, wizard = false, alone = false, annotate = false, stageIndex = null }: { section: Section; t: Translate; distro?: Distro | null; wizard?: boolean; alone?: boolean; annotate?: boolean; stageIndex?: number | null }) {
+export function StaticGuideSection({ section, t, distro = null, wizard = false, alone = false, englishNotes = false, compactLayout = false, stageIndex = null }: { section: Section; t: Translate; distro?: Distro | null; wizard?: boolean; alone?: boolean; englishNotes?: boolean; compactLayout?: boolean; stageIndex?: number | null }) {
     const pageHeading = wizard || alone;
     const Heading = pageHeading ? "h1" : "h2";
     const body = (
         <>
-            {annotate && HAND_SECTIONS.has(section.id) ? <p className="mb-3 text-foreground">{SKIP_IF_SCRIPT}</p> : null}
-            <StaticBlocks blocks={section.blocks} t={t} distro={distro} alone={alone || wizard} annotate={annotate} />
+            {englishNotes && HAND_SECTIONS.has(section.id) ? <p className="mb-3 text-foreground">{t("notes.skipIfScript")}</p> : null}
+            <StaticBlocks blocks={section.blocks} t={t} distro={distro} alone={alone || wizard} englishNotes={englishNotes} compactLayout={compactLayout} />
         </>
     );
     if (stageIndex != null) {
@@ -546,14 +533,14 @@ export function StaticGuideSection({ section, t, distro = null, wizard = false, 
                     <span className="linux-stage-num">{stageIndex + 1}</span>
                     <Heading className={sectionTitleClass}>{t(section.titleKey)}</Heading>
                 </summary>
-                <div className={annotate ? "linux-flow linux-stage-body mt-2" : "linux-stage-body mt-2"}>{body}</div>
+                <div className={compactLayout ? "linux-flow linux-stage-body mt-2" : "linux-stage-body mt-2"}>{body}</div>
             </details>
         );
     }
     return (
         <div className={wizard ? undefined : "border-b border-white/10 py-6"} id={wizard ? undefined : `sec-${section.id}`}>
             <Heading className={sectionTitleClass} id={wizard ? "wizard-title" : alone ? "manual-title" : undefined} tabIndex={pageHeading ? -1 : undefined}>{t(section.titleKey)}</Heading>
-            <div className={annotate ? "linux-flow mt-4" : "mt-4"}>{body}</div>
+            <div className={compactLayout ? "linux-flow mt-4" : "mt-4"}>{body}</div>
         </div>
     );
 }

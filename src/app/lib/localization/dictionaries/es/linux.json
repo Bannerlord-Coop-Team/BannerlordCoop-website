@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Deja War Sails desactivado (modOptions.warSails, el valor predeterminado) salvo que todo el grupo tenga el DLC y el mismo build.",
   "section.troubleshooting.b0.r10.c0.0": "Código de salida 11",
   "section.troubleshooting.b0.r10.c1.0": "Oficial: la partida no se pudo cargar.",
-  "section.troubleshooting.b0.r10.c2.0": "Comprueba saveName y el archivo de guardado; prueba una partida nueva si la actual no carga."
+  "section.troubleshooting.b0.r10.c2.0": "Comprueba saveName y el archivo de guardado; prueba una partida nueva si la actual no carga.",
+  "notes.skipIfScript": "Omite esto si ya ejecutaste el script.",
+  "notes.ifItStops": "Si se detiene",
+  "notes.ifItStopsBody": "Lee las últimas líneas del terminal. Corrige ese paso y vuelve a ejecutar el script.",
+  "notes.ifCommandStops": "Lee el error, corrige esa línea y vuelve a ejecutarla.",
+  "notes.handSummary": "Configúralo a mano",
+  "notes.optionalTime": "Opcional, unos 10 min",
+  "notes.checkItWorked": "Comprueba que funcionó",
+  "notes.resumeStep": "Al elegir una, volverás al paso que habías dejado.",
+  "notes.expandAll": "Expandir todo",
+  "notes.collapseAll": "Contraer todo"
 }

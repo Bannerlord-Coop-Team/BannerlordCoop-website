@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Keep War Sails off (modOptions.warSails, the default) unless every player has the DLC and the same build.",
   "section.troubleshooting.b0.r10.c0.0": "Exit code 11",
   "section.troubleshooting.b0.r10.c1.0": "Official: the save would not load.",
-  "section.troubleshooting.b0.r10.c2.0": "Check saveName and the save file, then try a new save if the existing one will not load."
+  "section.troubleshooting.b0.r10.c2.0": "Check saveName and the save file, then try a new save if the existing one will not load.",
+  "notes.skipIfScript": "Skip this if you ran the script.",
+  "notes.ifItStops": "If it stops",
+  "notes.ifItStopsBody": "Read the last lines in the terminal. Fix that step, then run the script again.",
+  "notes.ifCommandStops": "Read the error, fix that line, and run it again.",
+  "notes.handSummary": "Set it up by hand",
+  "notes.optionalTime": "Optional, about 10 min",
+  "notes.checkItWorked": "Check it worked",
+  "notes.resumeStep": "Choosing one brings you back to the step you left.",
+  "notes.expandAll": "Expand all",
+  "notes.collapseAll": "Collapse all"
 }

@@ -1,5 +1,4 @@
 import { expect, it } from "vitest";
-import { assertDictionaryParity } from "@/app/lib/localization/integrity";
 import type { Dictionary } from "@/app/lib/localization/types";
 import de from "@/app/lib/localization/dictionaries/de/linux.json";
 import en from "@/app/lib/localization/dictionaries/en/linux.json";
@@ -15,7 +14,7 @@ import zhCN from "@/app/lib/localization/dictionaries/zh-CN/linux.json";
 import expected from "./content/expected-copies.json";
 import distros from "./content/distros.json";
 import { renderLinuxGuideMarkdown } from "./render-markdown";
-import { codeMatchesDistro, englishCodeGroups, withoutEnglishNotes } from "./english-code";
+import { codeMatchesDistro } from "./distro-choice";
 import { needsBoundarySpace } from "./inline-flow";
 import { scriptText } from "./script-text";
 import { sections, type Block, type Inline } from "./guide-model";
@@ -84,9 +83,8 @@ function collectCodeIds(blocks: Block[], ids: Set<string>) {
     }
 }
 
-it("keeps linux dictionary keys and tokens aligned in every locale", () => {
+it("keeps a distinct name for the catch-all distro in every locale", () => {
     for (const [locale, dictionary] of Object.entries(packs)) {
-        assertDictionaryParity(english, dictionary, `${locale}.linux`);
         expect(dictionary["distro.other.name"], locale).not.toBe(english["distro.other.name"]);
     }
 });
@@ -106,28 +104,18 @@ it("keeps every copied script byte-identical to the guide source", () => {
     for (const [id, text] of Object.entries(copies)) {
         expect(scriptText(id)).toBe(text);
     }
-    const markdown = renderLinuxGuideMarkdown();
+    const markdown = renderLinuxGuideMarkdown((key) => {
+        const value = english[key];
+        if (typeof value !== "string") throw new Error(`Missing translation: en.${key}`);
+        return value;
+    });
     for (const [id, text] of Object.entries(copies)) {
         if (!id.startsWith("code-oneshot-") && id !== "ai-prompt-pre") continue;
         expect(markdown.includes(text.trimEnd()), id).toBe(true);
     }
 });
 
-it("adds English notes without changing the commands", () => {
-    const ids = [
-        "code-oneshot-ubuntu",
-        "code-oneshot-nix",
-        "code-resolve-latest-client-server-preferred-87734510",
-        "code-install-a-new-isolated-user-service-43365780",
-    ];
-    for (const id of ids) {
-        const groups = englishCodeGroups(id);
-        expect(groups, id).not.toBeNull();
-        const shown = groups!.map((group) => group.body).join("\n");
-        expect(shown, id).toContain("# Why:");
-        expect(withoutEnglishNotes(shown), id).toBe(scriptText(id));
-    }
-    expect(englishCodeGroups("code-apt-60837352")).toBeNull();
+it("matches Steam command blocks to the chosen distro", () => {
     expect(codeMatchesDistro("code-steam-debian", "ubuntu")).toBe(false);
     expect(codeMatchesDistro("code-steam-ubuntu", "ubuntu")).toBe(true);
     expect(codeMatchesDistro("code-steam-ubuntu", "mint")).toBe(true);

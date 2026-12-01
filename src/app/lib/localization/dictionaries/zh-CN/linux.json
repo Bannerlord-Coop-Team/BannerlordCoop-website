@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "除非全员都有该 DLC 且使用同一构建，否则请保持关闭 War Sails（modOptions.warSails，默认值）。",
   "section.troubleshooting.b0.r10.c0.0": "退出代码 11",
   "section.troubleshooting.b0.r10.c1.0": "官方：存档无法加载。",
-  "section.troubleshooting.b0.r10.c2.0": "检查 saveName 和存档文件；若现有存档无法加载，请尝试新存档。"
+  "section.troubleshooting.b0.r10.c2.0": "检查 saveName 和存档文件；若现有存档无法加载，请尝试新存档。",
+  "notes.skipIfScript": "如果已经运行过脚本，请跳过此步。",
+  "notes.ifItStops": "如果中途停止",
+  "notes.ifItStopsBody": "阅读终端里的最后几行。修好该步骤后再重新运行脚本。",
+  "notes.ifCommandStops": "阅读错误信息，修好该行后再运行一次。",
+  "notes.handSummary": "手动设置",
+  "notes.optionalTime": "可选，约 10 分钟",
+  "notes.checkItWorked": "检查是否成功",
+  "notes.resumeStep": "选好后会回到你离开的那一步。",
+  "notes.expandAll": "全部展开",
+  "notes.collapseAll": "全部折叠"
 }

@@ -144,6 +144,20 @@ export function parsePathname(pathname: string): GuideRoute {
     return { view: "start" };
 }
 
+/** Canonical in-guide href. Language is the site locale cookie, not a path prefix. */
+export function guideHref(path: string): string {
+    return path;
+}
+
+/** A return path is accepted only when it stays on the Linux guide. */
+export function safeGuidePath(value: string | null | undefined): string | null {
+    if (!value) return null;
+    if (value.includes("//") || value.includes("\\") || value.includes("..")) return null;
+    const pathOnly = value.split("?")[0].split("#")[0];
+    if (pathOnly === "/linux" || pathOnly.startsWith("/linux/")) return value;
+    return null;
+}
+
 /** Hash for a route. The menu is `#start` so an empty URL can stay the canonical page. */
 export function routeHash(route: GuideRoute): string {
     if (route.view === "start") return "#start";
@@ -186,14 +200,6 @@ export function parseRoute(hash: string, ids: ReadonlySet<string> = sectionIds):
 }
 
 type Translate = (key: string, params?: TranslationParams) => string;
-
-/** Splits a wizard crumb into the path and the current step. Other pages stay one label. */
-export function wizardCrumb(here: string): { trail: string; step: string } | null {
-    const mark = " / ";
-    const index = here.indexOf(mark);
-    if (index < 0) return null;
-    return { trail: here.slice(0, index), step: here.slice(index + mark.length) };
-}
 
 /** Labels for the subnav and the wizard footer, one branch per view. */
 export function routeLabels(route: GuideRoute, t: Translate, flow: WizardFlow = "manual"): { here: string; shortHere: string; progress: string; nextLabel: string } {

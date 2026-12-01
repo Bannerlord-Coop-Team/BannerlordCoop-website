@@ -1,4 +1,4 @@
-/** Linux routes render their own chrome and do not load the site client shell. */
+/** Linux routes use the site header and footer from the shared page shell. */
 export default function LinuxGroupLayout({ children }: LayoutProps<"/">) {
     return children;
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import sections from "./content/sections.json";
@@ -10,7 +10,7 @@ type Json = { type?: string; id?: string; langKey?: string; [key: string]: unkno
 
 const root = join(process.cwd(), "public/linux/scripts");
 type ManifestEntry = (typeof manifestJson)["scripts"][number] & { engines?: string[] };
-const manifest = manifestJson as Omit<typeof manifestJson, "scripts"> & { scripts: ManifestEntry[] };
+type Manifest = Omit<typeof manifestJson, "scripts"> & { scripts: ManifestEntry[] };
 const manifestPath = join(process.cwd(), "src/app/(linux)/linux/content/scripts-manifest.json");
 const publishedManifestPath = join(root, "scripts-manifest.json");
 
@@ -56,44 +56,8 @@ function publishedScripts() {
 it("publishes each runnable script unchanged and keeps the manifest on those hashes", () => {
     const scripts = publishedScripts();
     expect(scripts.length).toBeGreaterThan(10);
-    if (process.env.UPDATE_LINUX_SCRIPTS === "1") {
-        mkdirSync(root, { recursive: true });
-        const prior = new Map(manifest.scripts.map((entry) => [entry.id, entry]));
-        const next = scripts.map((script) => {
-            const previous = prior.get(script.id);
-            const same = previous?.sha256 === script.sha256;
-            return {
-                id: script.id,
-                file: script.file,
-                sha256: script.sha256,
-                bytes: script.bytes,
-                attestationUrl: same ? (previous?.attestationUrl ?? null) : null,
-                virusTotalUrl: `https://www.virustotal.com/gui/file/${script.sha256}`,
-                detections: same ? (previous?.detections ?? null) : null,
-                analysed: same ? (previous?.analysed ?? null) : null,
-                ...(same && previous?.engines?.length ? { engines: previous.engines } : {}),
-            };
-        });
-        const hashesChanged = next.some((entry) => entry.attestationUrl === null && prior.has(entry.id));
-        const document = {
-            repository: manifest.repository,
-            upstreamRepository: manifest.upstreamRepository,
-            attestationUrl: hashesChanged ? null : manifest.attestationUrl,
-            scripts: next,
-        };
-        const json = JSON.stringify(document, null, 2) + "\n";
-        writeFileSync(manifestPath, json);
-        writeFileSync(publishedManifestPath, json);
-        for (const script of scripts) writeFileSync(join(root, script.file), script.body);
-        const sums = scripts.map((script) => `${script.sha256}  ${script.file}`).join("\n") + "\n";
-        writeFileSync(join(root, "SHA256SUMS"), sums);
-        for (const name of readdirSync(root)) {
-            if (name !== "SHA256SUMS" && name !== "scripts-manifest.json" && !scripts.some((script) => script.file === name)) unlinkSync(join(root, name));
-        }
-    }
-
-    const recorded = JSON.parse(readFileSync(manifestPath, "utf8")) as typeof manifest;
-    const published = JSON.parse(readFileSync(publishedManifestPath, "utf8")) as typeof manifest;
+    const recorded = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
+    const published = JSON.parse(readFileSync(publishedManifestPath, "utf8")) as Manifest;
     expect(published).toEqual(recorded);
     expect(recorded.scripts.map((entry) => entry.id)).toEqual(scripts.map((script) => script.id));
     const sums = readFileSync(join(root, "SHA256SUMS"), "utf8");

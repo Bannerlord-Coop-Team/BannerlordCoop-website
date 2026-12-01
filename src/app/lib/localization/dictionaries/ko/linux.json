@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "모두 DLC와 같은 빌드를 가진 경우가 아니라면 War Sails는 꺼 두세요(modOptions.warSails, 기본값).",
   "section.troubleshooting.b0.r10.c0.0": "종료 코드 11",
   "section.troubleshooting.b0.r10.c1.0": "공식: 저장 파일을 불러오지 못했어요.",
-  "section.troubleshooting.b0.r10.c2.0": "saveName과 저장 파일을 확인한 뒤, 기존 저장이 안 불러와지면 새 저장을 시도하세요."
+  "section.troubleshooting.b0.r10.c2.0": "saveName과 저장 파일을 확인한 뒤, 기존 저장이 안 불러와지면 새 저장을 시도하세요.",
+  "notes.skipIfScript": "스크립트를 이미 실행했다면 이 단계는 건너뛰세요.",
+  "notes.ifItStops": "중간에 멈추면",
+  "notes.ifItStopsBody": "터미널의 마지막 줄을 읽고 해당 단계를 고친 다음 스크립트를 다시 실행하세요.",
+  "notes.ifCommandStops": "오류를 읽고 해당 줄을 고친 다음 다시 실행하세요.",
+  "notes.handSummary": "직접 설정하기",
+  "notes.optionalTime": "선택 사항, 약 10분",
+  "notes.checkItWorked": "잘 되었는지 확인",
+  "notes.resumeStep": "하나를 고르면 떠나던 단계로 돌아갑니다.",
+  "notes.expandAll": "모두 펼치기",
+  "notes.collapseAll": "모두 접기"
 }

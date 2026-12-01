@@ -664,5 +664,15 @@
   "section.troubleshooting.b0.r9.c2.0": "Lass War Sails aus (modOptions.warSails, die Vorgabe), es sei denn, alle Spieler haben die DLC und denselben Build.",
   "section.troubleshooting.b0.r10.c0.0": "Exit-Code 11",
   "section.troubleshooting.b0.r10.c1.0": "Offiziell: Der Spielstand ließ sich nicht laden.",
-  "section.troubleshooting.b0.r10.c2.0": "Prüfe saveName und die Speicherdatei; lege einen neuen Spielstand an, wenn der vorhandene nicht lädt."
+  "section.troubleshooting.b0.r10.c2.0": "Prüfe saveName und die Speicherdatei; lege einen neuen Spielstand an, wenn der vorhandene nicht lädt.",
+  "notes.skipIfScript": "Überspringe das, wenn du das Skript ausgeführt hast.",
+  "notes.ifItStops": "Wenn es stehen bleibt",
+  "notes.ifItStopsBody": "Lies die letzten Zeilen im Terminal. Behebe diesen Schritt und führe das Skript erneut aus.",
+  "notes.ifCommandStops": "Lies den Fehler, korrigiere diese Zeile und führe sie erneut aus.",
+  "notes.handSummary": "Von Hand einrichten",
+  "notes.optionalTime": "Optional, etwa 10 Min.",
+  "notes.checkItWorked": "Prüfen, ob es geklappt hat",
+  "notes.resumeStep": "Mit der Auswahl kehrst du zu dem Schritt zurück, den du verlassen hast.",
+  "notes.expandAll": "Alle aufklappen",
+  "notes.collapseAll": "Alle zuklappen"
 }

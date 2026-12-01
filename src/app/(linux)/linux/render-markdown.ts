@@ -1,15 +1,11 @@
-import english from "@/app/lib/localization/dictionaries/en/linux.json";
 import { sections, type Block, type Inline, type Section } from "./guide-model";
 import { scriptText } from "./script-text";
 
-const messages = english as Record<string, string>;
+type Translate = (key: string) => string;
 
-/** English text for a dictionary key. Missing keys fail here the same way the page does. */
-function text(key: string): string {
-    const value = messages[key];
-    if (value == null) throw new Error(`Missing translation: en.${key}`);
-    return value;
-}
+let text: Translate = (key) => {
+    throw new Error(`Markdown translator was not set (${key})`);
+};
 
 /** Flattens inline nodes, including glossary labels, into markdown text. */
 function inline(nodes: Inline[]): string {
@@ -83,15 +79,15 @@ function block(value: Block, alone: boolean): string[] {
         case "flow":
             return [
                 ...(value.lead ? [inline(value.lead), ""] : []),
-                ...(value.before ? ["Before you start", "", ...value.before.flatMap((child) => block(child, alone))] : []),
+                ...(value.before ? [text("ui.beforeYouStart"), "", ...value.before.flatMap((child) => block(child, alone))] : []),
                 ...value.steps.flatMap((step, index) => [
                     `${index + 1}. ${inline(step.action)}`,
                     "",
                     ...(step.blocks ? step.blocks.flatMap((child) => block(child, alone)) : []),
                     ...(step.note ? [inline(step.note), ""] : []),
                 ]),
-                ...(value.check ? ["Check it worked", "", ...value.check.flatMap((child) => block(child, alone))] : []),
-                ...(value.recover ? ["If it stops", "", value.recover === "script" ? "Read the last lines in the terminal. Fix that step, then run the script again." : "Read the error, fix that line, and run it again.", ""] : []),
+                ...(value.check ? [text("notes.checkItWorked"), "", ...value.check.flatMap((child) => block(child, alone))] : []),
+                ...(value.recover ? [text("notes.ifItStops"), "", value.recover === "script" ? text("notes.ifItStopsBody") : text("notes.ifCommandStops"), ""] : []),
                 ...(value.extra ? value.extra.flatMap((child) => block(child, alone)) : []),
             ];
         default: {
@@ -108,8 +104,14 @@ function sectionBlocks(section: Section, alone: boolean): string[] {
 }
 
 /** Builds the downloadable English reference from the same sections and scripts as the page. */
-export function renderLinuxGuideMarkdown(): string {
-    const lines = [`# ${text("metadata.title")}`, "", text("metadata.description"), ""];
-    for (const section of sections) lines.push(...sectionBlocks(section, true));
-    return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
+export function renderLinuxGuideMarkdown(t: Translate): string {
+    const previous = text;
+    text = t;
+    try {
+        const lines = [`# ${text("metadata.title")}`, "", text("metadata.description"), ""];
+        for (const section of sections) lines.push(...sectionBlocks(section, true));
+        return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
+    } finally {
+        text = previous;
+    }
 }

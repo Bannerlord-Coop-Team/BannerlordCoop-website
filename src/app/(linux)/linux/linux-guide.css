@@ -35,6 +35,16 @@
   opacity: 0;
 }
 
+@media (scripting: none) {
+  .linux-backdrop-layer {
+    background-image: url("/images/linux/backdrop.webp");
+  }
+  .linux-backdrop-veil {
+    opacity: 0;
+  }
+}
+
+
 /* The picture sits above the page background and under the header, guide, and footer. */
 html:has(.linux-guide) {
   color-scheme: dark;
@@ -883,13 +893,6 @@ body:has(.linux-guide) header :is(button, summary, a.no-underline):focus-visible
   margin: 0 0 0.5rem;
 }
 
-.linux-guide .code-trust-cmd {
-  margin: 0 0 0.5rem;
-  white-space: pre-wrap;
-  font-family: ui-monospace, monospace;
-  font-size: 0.82rem;
-}
-
 /* The UA popover rule uses inset:0, height:fit-content, overflow:auto. Once
    left/top are set, bottom:0 still stretches the box and a scrollbar appears
    when the help text wraps. Size to the text instead; placement script keeps
@@ -1333,16 +1336,6 @@ html[data-distro="other"] .distro-chip[data-for="other"] { display: flex; }
 @media (max-width: 560px) {
   .linux-guide .subnav-distro {
     padding-inline: 0.35rem;
-  }
-
-  .linux-guide .subnav-here[data-short] {
-    font-size: 0;
-  }
-
-  .linux-guide .subnav-here[data-short]::after {
-    content: attr(data-short);
-    font-size: 1rem;
-    font-weight: 600;
   }
 
   .linux-guide table thead {
