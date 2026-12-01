@@ -310,18 +310,29 @@ select_client_path() {
     done
 }
 
+server_executable_name() {
+    local dir=$1 name
+    for name in ServerTUI.exe BannerlordCoopServer.exe; do
+        if [ -f "$dir/$name" ]; then
+            printf '%s\n' "$name"
+            return 0
+        fi
+    done
+    return 1
+}
+
 select_server_path() {
     local recommended answer path items
     recommended="$HOME/Downloads/BannerlordCoop Dedicated Server"
     printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
     items=$(command ls -A "$recommended" 2>/dev/null || true)
-    if { [ -z "$items" ] || [ -f "$recommended/BannerlordCoopServer.exe" ]; } \
+    if { [ -z "$items" ] || server_executable_name "$recommended" >/dev/null; } \
         && ask "Install it in the recommended folder?
   $recommended"; then
         SERVER_DIR=$recommended
         return 0
     fi
-    if [ -n "$items" ] && [ ! -f "$recommended/BannerlordCoopServer.exe" ]; then
+    if [ -n "$items" ] && ! server_executable_name "$recommended" >/dev/null; then
         printf 'The recommended folder already contains unrelated files, so it will not be used.\n'
     fi
     while :; do
@@ -336,7 +347,7 @@ select_server_path() {
             continue
         fi
         items=$(command ls -A "$path" 2>/dev/null || true)
-        if [ -n "$items" ] && [ ! -f "$path/BannerlordCoopServer.exe" ]; then
+        if [ -n "$items" ] && ! server_executable_name "$path" >/dev/null; then
             printf 'That folder is not empty and is not an existing BannerlordCoop server installation.\n'
             printf 'Choose an empty folder so unrelated files cannot be overwritten.\n'
             continue
@@ -537,7 +548,7 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-if [ "$WANT_SERVER" = 1 ] && pgrep -f 'BannerlordCoopServer\.exe' >/dev/null 2>&1; then
+if [ "$WANT_SERVER" = 1 ] && pgrep -f '(ServerTUI|BannerlordCoopServer)\.exe' >/dev/null 2>&1; then
     die "The dedicated server is running. Stop it before installing an update."
 fi
 
@@ -604,8 +615,11 @@ get() {
 
 assert_stage() {
     local root=$1 required
+    server_executable_name "$root" >/dev/null || {
+        printf 'The server release is missing ServerTUI.exe or BannerlordCoopServer.exe.\n' >&2
+        return 1
+    }
     for required in \
-        "BannerlordCoopServer.exe" \
         "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
         "engine/Modules/Native/SubModule.xml" \
         "engine/Modules/Coop/SubModule.xml" \
@@ -704,9 +718,11 @@ install_client() {
 }
 
 overlay_owned() {
-    local stage=$1 installed_base=$2
+    local stage=$1 installed_base=$2 server_executable
+    server_executable=$(server_executable_name "$stage") \
+        || die "The server update is missing ServerTUI.exe or BannerlordCoopServer.exe."
     local required=(
-        "BannerlordCoopServer.exe"
+        "$server_executable"
         "engine/Modules/Coop"
         "engine/Modules/DedicatedServer.Windows/SubModule.xml"
         "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
@@ -782,7 +798,7 @@ install_server() {
     if [ -z "$INC_LAYOUT" ]; then
         get "$SERVER_ARCHIVE_URI" "$WORK/server.7z" "$FULL_BYTES" "$FULL_SHA" "dedicated server"
         unz "$WORK/server.7z" "$WORK/stage" "dedicated server" || die "Could not extract the server archive."
-        [ -f "$WORK/stage/BannerlordCoopServer.exe" ] && [ -d "$WORK/stage/engine" ] \
+        server_executable_name "$WORK/stage" >/dev/null && [ -d "$WORK/stage/engine" ] \
             || die "The server archive does not contain a valid dedicated server."
         if [ -d "$SERVER_DIR/server-data" ]; then
             mkdir -p "$WORK/stage/server-data"
