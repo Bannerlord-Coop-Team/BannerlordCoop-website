@@ -9,7 +9,7 @@ This website integration does not establish backend support or deployment availa
 ## Public-directory contract and backend requirements
 
 - New servers are private by default. Migration 088 preserves an existing Public preference only when the latest visibility receipt proves the current owner chose Public; inherited or unproven preferences become visibly Private so the owner can opt in again.
-- Public servers appear in the anonymous `/servers` directory with their game IP and port.
+- Public servers appear in the anonymous `/servers` directory with their game IP and port, release channel, verified password protection, and a player count when a reliable observation is current.
 - Private server addresses are returned only to callers already authorized for that server. A hidden button is not an authorization boundary.
 - Authorized users can copy the game endpoint as `IP:port` (bracketed IPv6).
 - Changing visibility does not change game connection permissions, firewall rules, passwords, or player allowlists.
@@ -26,7 +26,9 @@ The control plane owns visibility persistence, authorization, and public project
 
 Owner-facing visibility updates use the authenticated user API and optimistic concurrency. Only the current owner may change visibility; manager, support, and administrator rows remain read-only in this user API. The merged CP #143 authenticated summary exposes stored connection fields using its existing durable owner/shared-access checks; the website consumes that authorized response without inventing a different access policy. CP #144 preserves that policy. The older #107 owner/manager-only endpoint restriction is not assumed or enforced by the website; any change needs explicit backend policy agreement. UI hiding is only presentation, not authorization.
 
-Public data is limited to the server identity/name, friendly region, observed game state, and game endpoint. No owner identities, infrastructure identifiers, agent ports, credentials, or invented player counts are published. Public pages must not fall back to sample or private server data on failure.
+Public data consists of the server identity and name, friendly region, observed game state, game endpoint, release channel, password-protection flag, and nullable player count and expiry. Unknown and expired counts display as a dash and are excluded from Has players. A reliable zero is displayed as 0. The password flag follows the verified effective launch, with unverified launches labeled Password unknown. Owner identities, infrastructure identifiers, agent ports, and credentials stay private. Public pages must not fall back to sample or private server data on failure.
+
+The directory groups verified open, unknown and verified protected servers in that order, then sorts by highest known player count and name within each group. Hide password-protected keeps unknown entries. The website and Edge support the opt-in `X-Public-Password-State: 1` contract. The Edge and Control Plane preserve boolean responses for callers that omit the header. Deploy the website and Edge before the Control Plane. Visitors can search by name, choose a sort, and filter by password protection, release channel, or whether anyone is playing. Filter and sort settings are shareable in the directory URL. The page refreshes once a minute while visible and on return when a refresh is due.
 
 The server-side request sends only the closed `public-servers` envelope, with no
 authorization, cookie or API key. It retains the shared deadline, bounded paging,
@@ -55,6 +57,10 @@ classDiagram
         displayName
         friendlyRegion
         observedGameState
+        releaseChannel
+        playerCount
+        playerCountExpiresAt
+        passwordProtected
         connectionIp
         gamePorts
     }
@@ -84,6 +90,7 @@ Authenticated Join uses the merged [CP #143](https://github.com/Bannerlord-Coop-
 Visibility persistence and mutation use the authenticated API. The website public directory calls the separate anonymous integration below; an authenticated endpoint alone is not public consent or evidence that the required public backend route exists.
 
 - Anonymous Edge `GET /functions/v1/public-servers?limit=100&cursor=...` calls only CP `POST /v1/public/control-plane`, operation `public-servers`, input `{cursor, limit}`. The normal version-1 correlated success envelope uses `result: {items, nextCursor}`. The Edge accepts cursors up to 2048 characters; the paired backend enforces its tighter 1024-character cursor limit. Page size is capped at 100 and game port arrays at 32. This does not alter the existing private API cursor limit.
+- Each updated item includes `releaseChannel: "stable" | "nightly"`, `playerCount: number | null`, `playerCountExpiresAt: string | null`, and `passwordProtected: boolean`. The expiry is a UTC timestamp paired with a known count. The website and Edge parsers also accept the exact older item shape, displaying unknown player count and omitting the channel and password badges until the fields arrive. Deploy both updated consumers before enabling the expanded control-plane response.
 - Authenticated Edge `POST /functions/v1/my-servers` accepts action `set-server-visibility` with `serverId`, `visibility`, and `expectedUpdatedAt`, plus the caller's UUID `x-request-id`. It forwards the unchanged bearer to CP `/v1/user/control-plane`, operation `set-server-visibility`. CP #144 success is synchronous `{outcome: "updated" | "existing", serverId, visibility, updatedAt}` in the normal `result` envelope, not a job. The Edge and client require that exact result. The mounted setting retains the UUID and exact input across uncertain retries; a changed authoritative generation starts a new request. Success refreshes My Servers rather than treating an old replay receipt as current state. CP enforces durable idempotency and current ownership.
 - The new public Edge function deliberately has `verify_jwt = false`; `my-servers` retains `verify_jwt = true`. Both reuse the existing `CONTROL_PLANE_ADMIN_URL` origin and `CONTROL_PLANE_WEB_ORIGINS` allowlist. No service-role key or user session is sent to the public endpoint.
 

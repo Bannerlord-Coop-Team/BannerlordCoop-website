@@ -37,6 +37,21 @@ test("shared contracts change every importing source digest, including type-only
   }
 });
 
+test("a missing downloaded type-only file allows repair while the source digest still rejects the package", async (t) => {
+  const root = await fixture(t, { "_shared/public.ts": 'import type { Contract } from "./contract.ts";' });
+  const expected = await sources(root, "public-servers");
+  await rm(path.join(root, "supabase/functions/_shared/contract.ts"));
+  await assert.rejects(sources(root, "public-servers"), { code: "ENOENT" });
+  const files = await sources(root, "public-servers", { downloaded: true });
+  const metadata = { slug: "public-servers", version: 1, status: "ACTIVE", verify_jwt: false };
+  assert.equal(matchesDeployment(expected, files, metadata, "public-servers"), false);
+  let reads = 0;
+  assert.equal((await ensureDeployment({ name: "public-servers", expected, mode: "deploy",
+    read: async () => ({ files: ++reads === 1 ? files : expected, metadata }), deploy: async () => {} })).outcome, "deployed");
+  await writeFile(path.join(root, "supabase/functions/_shared/public.ts"), 'import "./contract.ts";');
+  await assert.rejects(sources(root, "public-servers", { downloaded: true }), { code: "ENOENT" });
+});
+
 test("rejects imports outside the bundle and unsupported dynamic or external imports", async (t) => {
   for (const source of ['import "../../outside.ts";', 'import("npm:unreviewed");', "import(name);", 'require(name);']) {
     const root = await fixture(t, { "my-servers/index.ts": source });
@@ -133,6 +148,7 @@ test("repository graph captures the live bug's configuration module and JWT poli
   const files = await sources(root, "my-servers");
   assert.ok(files.get("_shared/managed-server-configuration.ts").includes("ManagedVoiceConfiguration"));
   assert.ok(files.get("_shared/managed-server-configuration.ts").includes("coopClansEnabled"));
+  assert.ok(!(await sources(root, "public-servers")).has("_shared/server-release-contract.ts"));
   checkAuthentication(await readFile(path.join(root, "supabase/config.toml"), "utf8"));
 });
 

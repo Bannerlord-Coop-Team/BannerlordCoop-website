@@ -57,11 +57,12 @@ export const MOD_CHUNK_PATH = "/api/v1/mods/uploads/chunk";
 /** Routes that carry a caller-generated `requestId` and replay on resend. */
 const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "delete"]);
 
-// Unanchored grammars shared by the field validators and the typed error-message parser, so they cannot drift.
-const MOD_ID_BODY = String.raw`[A-Za-z0-9_.-]{1,64}`;
+// Unanchored grammars shared by the field validators and the typed error-message parser. MOD_ID_CHARACTERS
+// bounds only characters and length, so every capture of it must also pass isModId.
+const MOD_ID_CHARACTERS = "[A-Za-z0-9_. -]{1,64}";
 const ISSUE_BODY = String.raw`[a-z][a-z-]{0,47}(?::[A-Za-z0-9 _.+-]{1,128})?`;
-const MOD_ID_PATTERN = new RegExp(`^${MOD_ID_BODY}$`, "u");
-const CATALOG_MOD_ID_PATTERN = /^(?!\.\.$| |.*(?: {2}| $))[A-Za-z0-9_. -]{1,64}$/u;
+/** The lookahead also refuses `..`, a leading or trailing space and two spaces in a row. */
+const MOD_ID_PATTERN = new RegExp(String.raw`^(?!\.\.$| |.*(?: {2}| $))${MOD_ID_CHARACTERS}$`, "u");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SHA256 = /^[a-f0-9]{64}$/u;
 const CALLER_SHA256 = /^[A-Fa-f0-9]{64}$/u;
@@ -69,7 +70,7 @@ const VERSION = /^[A-Za-z0-9._+-]{1,64}$/u;
 const NAME = /^[^\p{C}]+$/u;
 const ISSUE = new RegExp(`^${ISSUE_BODY}$`, "u");
 /** The suffix the control plane appends to a typed error message: ` Module: <Id>.`, optionally then ` Issue: <issue>.`. */
-const REFUSAL_SUFFIX = new RegExp(String.raw` Module: (${MOD_ID_BODY})\.(?: Issue: (${ISSUE_BODY})\.)?$`, "u");
+const REFUSAL_SUFFIX = new RegExp(String.raw` Module: (${MOD_ID_CHARACTERS})\.(?: Issue: (${ISSUE_BODY})\.)?$`, "u");
 const STATUS = /^[a-z][a-z-]{0,31}$/u;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/u;
 const CHUNK_INDEX = /^(?:0|[1-9][0-9]{0,2})$/u;
@@ -152,11 +153,6 @@ export function isModMutationRoute(route: ModJsonRoute): boolean {
 /** Whether a value has the module id shape (owner, image or dependency id). */
 export function isModId(value: unknown): value is string {
     return typeof value === "string" && MOD_ID_PATTERN.test(value);
-}
-
-/** Catalog reads support spaced ids ahead of upload support. */
-function isCatalogModId(value: unknown): value is string {
-    return typeof value === "string" && CATALOG_MOD_ID_PATTERN.test(value);
 }
 
 /** Whether a value has the closed error-code shape the API and the website's routes use. */
@@ -352,7 +348,8 @@ export function parseModUploadStatus(value: unknown, uploadId?: string): ModUplo
 /** Returns the module and any issue the control plane appends to a typed error message, or null when it names no module. */
 export function modRefusalFromErrorMessage(message: string): { modId: string; issue: string | null } | null {
     const match = REFUSAL_SUFFIX.exec(message);
-    return match === null ? null : { modId: match[1], issue: match[2] ?? null };
+    if (match === null || !isModId(match[1])) return null;
+    return { modId: match[1], issue: match[2] ?? null };
 }
 
 /** Whether a value has the installed-mod issue shape (`kind` or `kind:value`). */
@@ -368,7 +365,7 @@ function parseModEntry(value: unknown): ModEntry {
     const keys = runsOnEntryKeys(reportsRunsOn, value.runsOnLocked === true);
     exact(value, reportsReorderable ? [...keys, "reorderable"] : keys);
     if (reportsReorderable && typeof value.reorderable !== "boolean") throw new Error("Invalid mod reorderable flag");
-    if (!isCatalogModId(value.id) || !(isModName(value.name) || isCatalogModId(value.name))) throw new Error("Invalid mod identity");
+    if (!isModId(value.id) || !(isModName(value.name) || isModId(value.name))) throw new Error("Invalid mod identity");
     if (value.version !== "" && !isModVersion(value.version)) throw new Error("Invalid mod version");
     if (typeof value.enabled !== "boolean" || typeof value.pinned !== "boolean" || typeof value.required !== "boolean" || (value.pinned && value.required)) {
         throw new Error("Invalid mod flags");
@@ -376,7 +373,7 @@ function parseModEntry(value: unknown): ModEntry {
     if (!boundedInteger(value.sizeBytes, MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES)) throw new Error("Invalid mod size");
     if (value.sha256 !== null && !isSha256(value.sha256)) throw new Error("Invalid mod digest");
     // Older runners can report the parent component as dependency metadata. The catalog compares these ids as strings.
-    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isCatalogModId(id))) throw new Error("Invalid mod dependencies");
+    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isModId(id))) throw new Error("Invalid mod dependencies");
     if (!Array.isArray(value.issues) || value.issues.length > 64 || !value.issues.every(isModIssue)) throw new Error("Invalid mod issues");
     const entry: ModEntry = {
         id: value.id, name: value.name as string, version: value.version as string, enabled: value.enabled, pinned: value.pinned, required: value.required,

@@ -1,6 +1,7 @@
 import { unzipSync } from "fflate";
 import { Buffer } from "node:buffer";
 import { expect, it as test } from "vitest";
+import spacedMod from "../../../../tests/fixtures/spaced-mod-id-v1.json";
 import { buildModArchive, buildResumableModArchive, compress, ModArchiveError, zipEntrySizes, type ModArchiveProblem, type ModFolderFile } from "./server-mod-archive";
 import type { PreparedModArchiveWriter } from "./server-mod-upload-cache";
 
@@ -59,14 +60,35 @@ test("requires exactly one picked module folder with SubModule.xml at its top le
     await rejects(folder({ "ButterLib/SubModule.xml": "x" }, { "ButterLib/SubModule.xml": MIB + 1 }), "submodule-invalid");
 });
 
+test("keeps the module id's interior space in both the upload manifest and the ZIP directory", async () => {
+    const { id, name, version, descriptor } = spacedMod;
+    const archive = await buildModArchive(folder({ "original-folder/SubModule.xml": descriptor }));
+    expect(archive.manifest).toEqual({ id, name, version });
+    expect(Object.keys(unzipSync(archive.bytes))).toEqual([`${id}/SubModule.xml`]);
+});
+
+test("accepts a descriptor shaped like a real one, with a comment, a two-line root tag and single-quoted attributes", async () => {
+    const { id, name, version } = spacedMod;
+    const realShape = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- comment -->\n<Module xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'\n\txsi:noNamespaceSchemaLocation="https://example.invalid/SubModule.xsd" >\n\t<Id value='${id}' />\n\t<Name value ="${name}"/>\n\t<Version value="${version}"/>\n\t<ModuleType value ="Community"/>\n</Module>`;
+    expect((await buildModArchive(folder({ "original-folder/SubModule.xml": realShape }))).manifest).toEqual({ id, name, version });
+});
+
 test("reads Id, Name and Version with the runner's rules", async () => {
+    const descriptorRest = '<Name value="Bad Id"/><Version value="v1.2.0"/><ModuleType value="Community"/></Module>';
+    // A quote inside a comment or processing instruction must not hide the tab in Id from the start-tag scan.
+    const quoteInComment = `<!-- <a b="x --><Module><Id value="Bad\tId"/>${descriptorRest}<!-- " -->`;
+    const quoteInInstruction = `<?pi <a b="?><Module><Id value="Bad\tId"/>${descriptorRest}<?pi " ?>`;
     const cases: [string, ModArchiveProblem][] = [
         [submodule({ id: null }), "invalid-id"],
         [submodule({ id: "Bad/Id" }), "invalid-id"],
+        ...["..", "Bad\\Id", " leading", "trailing ", "two  spaces", "Bad\tId", "Bad\rId", "Bad\nId", "Bad*Id"]
+            .map((id): [string, ModArchiveProblem] => [submodule({ id }), "invalid-id"]),
+        [quoteInComment, "invalid-id"], [quoteInInstruction, "invalid-id"], [`<Module><Id value='Bad\tId'/>${descriptorRest}`, "invalid-id"],
         [submodule({ id: "CoopNightly" }), "reserved-id"],
         [submodule({ id: "DedicatedServer.Windows" }), "reserved-id"],
         [submodule({ name: null }), "invalid-name"],
         [submodule({ name: " padded" }), "invalid-name"],
+        [submodule({ name: "Butter\tLib" }), "invalid-name"],
         [submodule({ version: null }), "invalid-version"],
         [submodule({ version: "v 1" }), "invalid-version"],
         [submodule({ extra: '<ModuleType value="Official"/>' }), "submodule-invalid"],
