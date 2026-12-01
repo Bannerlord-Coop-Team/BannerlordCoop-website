@@ -1,4 +1,5 @@
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
+import type { ReleaseChannel } from "./server-release-contract.ts";
 export type ServerVisibility = "private" | "public";
 export type PublicServerSummary = {
     serverId: string;
@@ -7,6 +8,9 @@ export type PublicServerSummary = {
     observedGameState: string | null;
     connectionIp: string | null;
     gamePorts: number[];
+    playerCount?: number | null;
+    releaseChannel?: ReleaseChannel;
+    passwordProtected?: boolean;
 };
 export type PublicServerPage = { items: PublicServerSummary[]; nextCursor: string | null };
 export type VisibilityMutation = {
@@ -43,8 +47,13 @@ export function parsePublicServerPage(value: unknown): PublicServerPage {
         throw new Error("Invalid public server page");
     }
     const ids = new Set<string>();
+    const legacyKeys = ["serverId", "displayName", "friendlyRegion", "observedGameState", "connectionIp", "gamePorts"];
+    const keys = [...legacyKeys, "playerCount", "releaseChannel", "passwordProtected"];
     const items = value.items.map(item => {
-        if (!isRecord(item) || !hasExactKeys(item, ["serverId", "displayName", "friendlyRegion", "observedGameState", "connectionIp", "gamePorts"])
+        if (!isRecord(item) || (!hasExactKeys(item, legacyKeys) && (!hasExactKeys(item, keys)
+                || (item.releaseChannel !== "stable" && item.releaseChannel !== "nightly")
+                || typeof item.passwordProtected !== "boolean"
+                || (item.playerCount !== null && (typeof item.playerCount !== "number" || !Number.isSafeInteger(item.playerCount) || item.playerCount < 0))))
             || typeof item.serverId !== "string" || !SERVER_ID.test(item.serverId)
             || !isDisplayName(item.displayName) || (item.friendlyRegion !== null && !text(item.friendlyRegion, 128))
             || (item.observedGameState !== null && !text(item.observedGameState, 64))

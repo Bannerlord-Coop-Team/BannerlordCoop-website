@@ -7,6 +7,7 @@ import { ServerDirectoryTable } from "./ServerDirectoryTable";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import servers from "@/app/lib/localization/dictionaries/en/servers.json";
 import serverCommon from "@/app/lib/localization/dictionaries/en/server-common.json";
+import { parsePublicDirectoryQuery } from "./public-directory-query";
 
 const entry = { id: "unchanged-id", name: "Online {region} Campaign", status: "Online" as const, connectionType: "Direct" as const, joinUrl: "bannerlordcoop://join/unchanged-id", connectionAddress: "192.0.2.1:7210", players: 1234, manageUrl: "/servers/unchanged-id" };
 const dictionary = { ...servers, "search.label": "Find campaigns", "search.placeholder": "Campaign query", "search.clear": "Reset query", "search.shown": { one: "Visible: {countLabel}", other: "Visible: {countLabel}" }, "search.empty": "No matching campaigns", "table.direct": "Direkt", "table.status.Online": "Running label", "table.name": "Campaign label", "table.manage": "Manage label" };
@@ -20,6 +21,80 @@ it("formats table numbers and translates enum labels without touching user names
     expect(html).toContain("1.234");
     expect(html).toContain('href="/servers/unchanged-id"');
     expect(html).toContain("192.0.2.1:7210");
+});
+
+it("renders zero, active and unknown counts next to the public release badges", () => {
+    const html = renderToStaticMarkup(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
+        <AllServersDirectory servers={[
+            { ...entry, id: "empty", players: 0, releaseChannel: "stable", passwordProtected: false },
+            { ...entry, id: "active", players: 7, releaseChannel: "nightly", passwordProtected: true },
+            { ...entry, id: "stale", players: null, releaseChannel: "nightly" },
+            { ...entry, id: "legacy", players: null },
+        ]} />
+    </LocalizationProvider>);
+    const document = new DOMParser().parseFromString(html, "text/html");
+    expect(Array.from(document.querySelectorAll("tbody tr"), row => [
+        row.children[1].textContent,
+        Array.from(row.children[2].querySelectorAll("span"), badge => badge.textContent),
+    ])).toEqual([
+        ["0", ["Direct", "Stable", "No password"]],
+        ["7", ["Direct", "Nightly", "Password required"]],
+        ["—", ["Direct", "Nightly"]],
+        ["—", ["Direct"]],
+    ]);
+});
+
+it("sorts and combines directory filters while retaining unrelated URL state", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const rows = [
+        { ...entry, id: "atlas", name: "Atlas", players: null, releaseChannel: "nightly", passwordProtected: false },
+        { ...entry, id: "cedar", name: "Cedar", players: 15, releaseChannel: "nightly", passwordProtected: true },
+        { ...entry, id: "haven", name: "Haven", players: 3, releaseChannel: "stable", passwordProtected: false },
+        { ...entry, id: "dawn", name: "Dawn", players: 0, releaseChannel: "stable", passwordProtected: false },
+        { ...entry, id: "grove", name: "Grove", players: 3, releaseChannel: "nightly", passwordProtected: false },
+    ] as const;
+    const names = () => Array.from(container.querySelectorAll("tbody td:first-child p:first-child"), name => name.textContent);
+    async function select(index: number, value: string) {
+        const control = container.querySelectorAll("select")[index];
+        await act(async () => { control.value = value; control.dispatchEvent(new Event("change", { bubbles: true })); });
+    }
+    window.history.replaceState(null, "", "/servers?source=keep#directory");
+    try {
+        await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
+            <AllServersDirectory servers={rows} initialQuery={parsePublicDirectoryQuery({ sort: "default" })} />
+        </LocalizationProvider>));
+        expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Cedar"]);
+        await select(0, "name");
+        expect(names()).toEqual(["Atlas", "Cedar", "Dawn", "Grove", "Haven"]);
+        await select(0, "players");
+        expect(names()).toEqual(["Cedar", "Grove", "Haven", "Dawn", "Atlas"]);
+        await select(0, "release");
+        expect(names()).toEqual(["Dawn", "Haven", "Atlas", "Cedar", "Grove"]);
+        await select(0, "password");
+        expect(names()).toEqual(["Atlas", "Dawn", "Grove", "Haven", "Cedar"]);
+
+        await select(1, "nightly");
+        const [open, active] = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+        await act(async () => open.click());
+        expect(names()).toEqual(["Atlas", "Grove"]);
+        await act(async () => active.click());
+        expect(names()).toEqual(["Grove"]);
+        expect(new URL(window.location.href).searchParams.toString()).toBe("source=keep&sort=password&release=nightly&open=1&active=1");
+        expect(window.location.hash).toBe("#directory");
+
+        await act(async () => {
+            window.history.replaceState(null, "", "/servers?q=daw&release=stable");
+            window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+        expect(names()).toEqual(["Dawn"]);
+    } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        window.history.replaceState(null, "", "/");
+    }
 });
 
 it("searches translated connection presentation and keeps localized empty, count and clear states accessible", async () => {

@@ -111,13 +111,22 @@ it("public directory failure does not hide private inventory or fall back to pla
     expect(html).toContain("Assigned campaign");
     expect(html).toContain("Trusted onboarding snapshot");
 });
-it("public directory and its totals omit offline servers", async () => {
+it("public directory maps runtime metadata and its totals omit offline servers", async () => {
     const publicServer = (serverId: string, observedGameState: string | null) => ({ serverId, displayName: `Campaign ${serverId}`, friendlyRegion: "Europe", observedGameState, connectionIp: "203.0.113.4", gamePorts: [4200] });
-    mocks.publicList.mockResolvedValue([publicServer("running", "running"), publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null)]);
+    mocks.publicList.mockResolvedValue([
+        { ...publicServer("running", "running"), playerCount: 0, releaseChannel: "stable", passwordProtected: false },
+        { ...publicServer("active", "running"), playerCount: 7, releaseChannel: "nightly", passwordProtected: true },
+        { ...publicServer("stale", "running"), playerCount: null, releaseChannel: "nightly", passwordProtected: true },
+        publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null),
+    ]);
     const html = await renderPage();
-    const listed = mocks.directory.mock.calls[0][0].servers as { id: string; status: string }[];
-    expect(listed.map(server => [server.id, server.status])).toEqual([["running", "Online"], ["unknown", "Unknown"]]);
-    expect(html).toContain("2 servers in the directory");
+    expect(mocks.directory.mock.calls[0][0].servers).toMatchObject([
+        { id: "running", status: "Online", players: 0, releaseChannel: "stable", passwordProtected: false },
+        { id: "active", status: "Online", players: 7, releaseChannel: "nightly", passwordProtected: true },
+        { id: "stale", status: "Online", players: null, releaseChannel: "nightly", passwordProtected: true },
+        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: undefined },
+    ]);
+    expect(html).toContain("4 servers in the directory");
 });
 it("summary failure remains unavailable rather than false eligibility or false full regions", async () => {
     mocks.onboarding.mockRejectedValue(new Error("edge not deployed"));

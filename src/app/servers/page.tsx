@@ -9,6 +9,7 @@ import { composeOnboarding, identityStep, type AccountStatus } from "@/app/lib/h
 import { Navbar } from "@/app/components/layout/Navbar";
 import { NavbarFallback } from "@/app/components/layout/NavbarFallback";
 import { AllServersDirectory } from "@/app/components/servers/AllServersDirectory";
+import { parsePublicDirectoryQuery } from "@/app/components/servers/public-directory-query";
 import {
     ServerDirectoryTable,
     type ManagedServerDirectoryEntry,
@@ -39,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Starts independent requests without holding the directory shell behind account status. */
-export default async function ServersPage() {
+export default async function ServersPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
     const publicInventory = loadPublicInventory();
     const viewer = loadViewer();
     const hostingStatus = viewer.then(({ user, accessToken, accountRead }) => loadHostingStatus(user, accessToken, accountRead));
@@ -50,6 +51,7 @@ export default async function ServersPage() {
     ]);
 
     const managedInventory = viewer.then(({ user, accessToken, inventory }) => loadManagedInventory(user, accessToken, inventory, t));
+    const publicDirectoryQuery = parsePublicDirectoryQuery(await searchParams ?? {});
     return (
         <LocalizationProvider locale={locale} messages={messages}>
             <Suspense fallback={<NavbarFallback />}>
@@ -150,7 +152,7 @@ export default async function ServersPage() {
                             </p>
                         {publicServersError ? (
                             <p role="alert" className="border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">{t(publicServersError)}</p>
-                        ) : <AllServersDirectory servers={allServers} />}
+                        ) : <AllServersDirectory servers={allServers} initialQuery={publicDirectoryQuery} />}
                         </>)}
                     </Suspense>
                 </section>
@@ -258,7 +260,9 @@ async function loadPublicInventory() {
             connectionType: "Direct",
             joinUrl: "",
             connectionAddress: connectionAddress(server.connectionIp, server.gamePorts),
-            players: null,
+            players: server.playerCount ?? null,
+            releaseChannel: server.releaseChannel,
+            passwordProtected: server.passwordProtected,
         }));
     } catch {
         publicServersError = "page.error.publicUnavailable";

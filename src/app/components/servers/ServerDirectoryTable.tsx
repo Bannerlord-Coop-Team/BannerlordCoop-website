@@ -5,9 +5,10 @@ import type {
     DirectoryServer,
     HostedServerStatus,
 } from "@/app/lib/hosting/servers";
-import { ChevronRight, Server } from "lucide-react";
+import { ChevronRight, LockKeyhole, Server } from "lucide-react";
 import { CopyJoinButton } from "./CopyJoinButton";
 import Link from "next/link";
+import type { ReleaseChannel } from "../../../../supabase/functions/_shared/server-release-contract";
 
 export type ManagedServerDirectoryEntry = Omit<
     DirectoryServer,
@@ -15,12 +16,15 @@ export type ManagedServerDirectoryEntry = Omit<
 > & {
     players: number | null;
     status: HostedServerStatus | "Unknown" | "Asleep" | "Starting";
+    releaseChannel?: ReleaseChannel;
+    passwordProtected?: boolean;
     manageUrl?: string;
 };
 
 type ServerDirectoryTableProps = {
     servers: readonly ManagedServerDirectoryEntry[];
     showManage?: boolean;
+    compact?: boolean;
     emptyMessage: string;
 };
 
@@ -29,11 +33,13 @@ const connectionTypeStyles = {
     Steam: "border-indigo-400/20 bg-indigo-400/[0.07] text-indigo-300",
     GOG: "border-violet-400/20 bg-violet-400/[0.07] text-violet-300",
 } as const;
+const badgeClass = "inline-flex border px-1.5 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-[0.14em] sm:px-2.5";
 
 /** Renders localized inventory labels while preserving names, state codes and management routes. */
 export function ServerDirectoryTable({
     servers,
     showManage = false,
+    compact = false,
     emptyMessage,
 }: ServerDirectoryTableProps) {
     const { t, number } = useTranslations("servers");
@@ -47,7 +53,7 @@ export function ServerDirectoryTable({
 
     return (
         <div className="overflow-x-auto border border-white/10 bg-surface">
-            <table className="w-full min-w-240 border-collapse text-left">
+            <table className={`w-full border-collapse text-left ${compact ? "max-sm:[&_th]:px-1.5 max-sm:[&_td]:px-1.5 sm:min-w-240" : "min-w-240"}`}>
                 <thead className="border-b border-white/10 bg-white/[0.025]">
                     <tr>
                         <th scope="col" className="px-5 py-3.5 font-label text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-foreground-dim sm:px-6">
@@ -75,11 +81,11 @@ export function ServerDirectoryTable({
                             <tr key={server.id} className="group border-b border-white/10 last:border-b-0 hover:bg-white/[0.025]">
                                 <td className="px-5 py-4 sm:px-6 sm:py-5">
                                     <div className="flex items-center gap-3">
-                                        <span className="flex size-9 shrink-0 items-center justify-center border border-white/10 bg-background text-gold-muted">
+                                        <span className="hidden size-9 shrink-0 items-center justify-center border border-white/10 bg-background text-gold-muted sm:flex">
                                             <Server aria-hidden="true" className="size-4" />
                                         </span>
                                         <div className="min-w-0">
-                                            <p className="truncate font-label text-sm font-semibold uppercase tracking-[0.07em] text-foreground transition-colors group-hover:text-gold">
+                                            <p className="font-label text-sm font-semibold uppercase tracking-[0.07em] text-foreground transition-colors group-hover:text-gold max-sm:wrap-anywhere sm:truncate">
                                                 {server.name}
                                             </p>
                                             <p className="mt-1 flex items-center gap-1.5 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted">
@@ -93,10 +99,19 @@ export function ServerDirectoryTable({
                                 <td className="whitespace-nowrap px-5 py-4 font-label text-sm font-semibold tabular-nums text-foreground sm:px-6 sm:py-5">
                                     {server.players === null ? t("table.unknownPlayers") : number(server.players)}
                                 </td>
-                                <td className="whitespace-nowrap px-5 py-4 sm:px-6 sm:py-5">
-                                    <span className={`inline-flex border px-2.5 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-[0.14em] ${connectionTypeStyles[server.connectionType]}`}>
-                                        {server.connectionType === "Direct" ? t("table.direct") : server.connectionType}
-                                    </span>
+                                <td className="px-5 py-4 sm:px-6 sm:py-5">
+                                    <div className="flex flex-wrap items-start gap-1.5 max-sm:flex-col">
+                                        <span className={`${badgeClass} ${connectionTypeStyles[server.connectionType]}`}>
+                                            {server.connectionType === "Direct" ? t("table.direct") : server.connectionType}
+                                        </span>
+                                        {server.releaseChannel && <span className={`${badgeClass} border-gold/25 bg-gold/[0.07] text-gold`}>
+                                            {t(`table.release.${server.releaseChannel}`)}
+                                        </span>}
+                                        {server.passwordProtected !== undefined && <span className={`${badgeClass} items-center gap-1 border-white/15 text-foreground-muted max-sm:wrap-anywhere`}>
+                                            {server.passwordProtected && <LockKeyhole aria-hidden="true" className="size-3 shrink-0" />}
+                                            {t(server.passwordProtected ? "table.passwordRequired" : "table.noPassword")}
+                                        </span>}
+                                    </div>
                                 </td>
                                 <td className="px-5 py-4 sm:px-6 sm:py-5">
                                     <div className="flex flex-wrap items-start justify-end gap-2">
