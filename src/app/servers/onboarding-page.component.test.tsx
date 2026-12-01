@@ -16,6 +16,7 @@ vi.mock("@/app/lib/hosting/my-servers-server", () => ({ listAllMyServers: mocks.
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: (props: unknown) => { mocks.navbar(props); return <nav>Navigation</nav>; } }));
 vi.mock("@/app/components/servers/ServerOnboarding", () => ({ ServerOnboarding: ({ userId, summary }: { userId: string; summary: unknown }) => <div data-user={userId}>{summary ? "Trusted onboarding snapshot" : "Unavailable snapshot"}</div>, GamePasswordNotice: () => <p>Discord password controls</p> }));
 vi.mock("@/app/components/servers/AllServersDirectory", () => ({ AllServersDirectory: (props: unknown) => { mocks.directory(props); return <div>Public directory</div>; } }));
+vi.mock("@/app/components/servers/PublicDirectoryRefresh", () => ({ PublicDirectoryRefresh: () => null }));
 import ServersPage, { generateMetadata } from "./page";
 import ServersLoading from "./loading";
 import { localeDefinitions } from "@/app/lib/localization/registry";
@@ -111,13 +112,39 @@ it("public directory failure does not hide private inventory or fall back to pla
     expect(html).toContain("Assigned campaign");
     expect(html).toContain("Trusted onboarding snapshot");
 });
-it("public directory and its totals omit offline servers", async () => {
+it("takes the directory render clock after public inventory finishes loading", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const inventory = Promise.withResolvers<unknown[]>();
+    mocks.publicList.mockReturnValue(inventory.promise);
+    try {
+        const page = await ServersPage();
+        expect(mocks.publicList).toHaveBeenCalledOnce();
+        clock.mockReturnValue(2_000);
+        inventory.resolve([]);
+        const stream = await renderToReadableStream(page);
+        await new Response(stream).text();
+        expect(mocks.directory).toHaveBeenCalledWith(expect.objectContaining({ renderedAt: 2_000 }));
+    } finally {
+        inventory.resolve([]);
+        clock.mockRestore();
+    }
+});
+it("public directory maps runtime metadata and its totals omit offline servers", async () => {
     const publicServer = (serverId: string, observedGameState: string | null) => ({ serverId, displayName: `Campaign ${serverId}`, friendlyRegion: "Europe", observedGameState, connectionIp: "203.0.113.4", gamePorts: [4200] });
-    mocks.publicList.mockResolvedValue([publicServer("running", "running"), publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null)]);
+    mocks.publicList.mockResolvedValue([
+        { ...publicServer("running", "running"), playerCount: 0, releaseChannel: "stable", passwordProtected: false },
+        { ...publicServer("active", "running"), playerCount: 7, releaseChannel: "nightly", passwordProtected: true },
+        { ...publicServer("stale", "running"), playerCount: null, releaseChannel: "nightly", passwordProtected: true },
+        publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null),
+    ]);
     const html = await renderPage();
-    const listed = mocks.directory.mock.calls[0][0].servers as { id: string; status: string }[];
-    expect(listed.map(server => [server.id, server.status])).toEqual([["running", "Online"], ["unknown", "Unknown"]]);
-    expect(html).toContain("2 servers in the directory");
+    expect(mocks.directory.mock.calls[0][0].servers).toMatchObject([
+        { id: "running", status: "Online", players: 0, releaseChannel: "stable", passwordProtected: false },
+        { id: "active", status: "Online", players: 7, releaseChannel: "nightly", passwordProtected: true },
+        { id: "stale", status: "Online", players: null, releaseChannel: "nightly", passwordProtected: true },
+        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: undefined },
+    ]);
+    expect(html).toContain("4 servers in the directory");
 });
 it("summary failure remains unavailable rather than false eligibility or false full regions", async () => {
     mocks.onboarding.mockRejectedValue(new Error("edge not deployed"));

@@ -5,8 +5,22 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listPublicServers } from "./public-servers";
+import capture from "../../../../tests/fixtures/public-directory-v1.json";
 
 const server = { serverId: "aaaaaaaa-1111-4111-8111-111111111111", displayName: "Public", friendlyRegion: null, observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200] };
+
+test("the website accepts the captured control-plane public directory responses", async () => {
+    for (const response of Object.values(capture.responses)) {
+        const items = await listPublicServers(async (url, init) => {
+            const requestId = new Headers(init?.headers).get("x-request-id");
+            assert.equal(new URL(String(url)).pathname, capture.request.path);
+            assert.equal(init?.method, capture.request.method);
+            assert.deepEqual(JSON.parse(String(init?.body)), { ...capture.request.body, requestId });
+            return Response.json({ ...response, requestId });
+        });
+        assert.deepEqual(items, response.result.items);
+    }
+});
 test("public loader uses anonymous no-store route, bounded pagination, and fails closed", async () => {
     const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const originalKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

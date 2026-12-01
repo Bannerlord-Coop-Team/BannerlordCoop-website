@@ -9,6 +9,8 @@ import { composeOnboarding, identityStep, type AccountStatus } from "@/app/lib/h
 import { Navbar } from "@/app/components/layout/Navbar";
 import { NavbarFallback } from "@/app/components/layout/NavbarFallback";
 import { AllServersDirectory } from "@/app/components/servers/AllServersDirectory";
+import { PublicDirectoryRefresh } from "@/app/components/servers/PublicDirectoryRefresh";
+import { parsePublicDirectoryQuery } from "@/app/components/servers/public-directory-query";
 import {
     ServerDirectoryTable,
     type ManagedServerDirectoryEntry,
@@ -39,7 +41,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Starts independent requests without holding the directory shell behind account status. */
-export default async function ServersPage() {
+export default async function ServersPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
     const publicInventory = loadPublicInventory();
     const viewer = loadViewer();
     const hostingStatus = viewer.then(({ user, accessToken, accountRead }) => loadHostingStatus(user, accessToken, accountRead));
@@ -50,6 +52,7 @@ export default async function ServersPage() {
     ]);
 
     const managedInventory = viewer.then(({ user, accessToken, inventory }) => loadManagedInventory(user, accessToken, inventory, t));
+    const publicDirectoryQuery = parsePublicDirectoryQuery(await searchParams ?? {});
     return (
         <LocalizationProvider locale={locale} messages={messages}>
             <Suspense fallback={<NavbarFallback />}>
@@ -133,6 +136,7 @@ export default async function ServersPage() {
                 </section>
 
                 <section className="mt-14" aria-labelledby="all-servers-heading">
+                    <PublicDirectoryRefresh />
                     <div className="mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                         <div>
                             <p className="font-label text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-gold">
@@ -144,13 +148,13 @@ export default async function ServersPage() {
                         </div>
                     </div>
                     <Suspense fallback={<DirectoryLoading label={t("page.public")} />}>
-                        {publicInventory.then(({ allServers, publicServersError }) => <>
+                        {readPublicDirectorySnapshot(publicInventory).then(({ allServers, publicServersError, renderedAt }) => <>
                             <p className="mb-4 text-sm text-foreground-muted">
                                 {publicServersError ? t("page.unavailable") : t("page.publicCount", { count: allServers.length, countLabel: number(allServers.length) })}
                             </p>
                         {publicServersError ? (
                             <p role="alert" className="border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">{t(publicServersError)}</p>
-                        ) : <AllServersDirectory servers={allServers} />}
+                        ) : <AllServersDirectory servers={allServers} renderedAt={renderedAt} initialQuery={publicDirectoryQuery} />}
                         </>)}
                     </Suspense>
                 </section>
@@ -158,6 +162,11 @@ export default async function ServersPage() {
             </main>
         </LocalizationProvider>
     );
+}
+
+/** Timestamps the directory snapshot once all upstream pages are available for rendering. */
+async function readPublicDirectorySnapshot(inventory: ReturnType<typeof loadPublicInventory>) {
+    return { ...await inventory, renderedAt: Date.now() };
 }
 
 /** Private requests share one verified user/session pair for this render. */
@@ -258,7 +267,10 @@ async function loadPublicInventory() {
             connectionType: "Direct",
             joinUrl: "",
             connectionAddress: connectionAddress(server.connectionIp, server.gamePorts),
-            players: null,
+            players: server.playerCount ?? null,
+            playerCountExpiresAt: server.playerCountExpiresAt,
+            releaseChannel: server.releaseChannel,
+            passwordProtected: server.passwordProtected,
         }));
     } catch {
         publicServersError = "page.error.publicUnavailable";

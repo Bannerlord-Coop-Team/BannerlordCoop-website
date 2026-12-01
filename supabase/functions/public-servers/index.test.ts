@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createPublicServersHandler } from "../_shared/public-servers.ts";
 import { parsePublicServerPage } from "../_shared/server-visibility-contract.ts";
+import capture from "../../../tests/fixtures/public-directory-v1.json";
 
 const requestId = "aaaaaaaa-1111-4111-8111-111111111111";
 const server = { serverId: requestId, displayName: "Public campaign", friendlyRegion: "Europe", observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200] };
@@ -14,6 +15,14 @@ function request(path = "", options: RequestInit = {}) {
 function ok(result: unknown) {
     return Response.json({ version: 1, requestId, ok: true, result });
 }
+
+test("the compatibility proxy forwards the captured count, channel and protection fields", async () => {
+    for (const upstream of Object.values(capture.responses)) {
+        const response = await handler(async () => ok(upstream.result))(request("?limit=100"));
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).result, upstream.result);
+    }
+});
 
 test("anonymous proxy only forwards public listing, no credentials, no cache", async () => {
     const run = handler(async (url, init) => {
@@ -45,10 +54,16 @@ test("rejects nonpublic operations, methods, invalid pagination and disallowed o
 });
 
 test("rejects unexpected fields instead of leaking infrastructure or private inventory", async () => {
-    for (const item of [{ ...server, ownerDiscordId: "secret-owner" }, { ...server, agentPort: 9876 }, { ...server, accessRole: "owner" }, { ...server, connectionIp: "internal-hostname" }, { ...server, gamePorts: [0] }]) {
+    const current = { ...server, playerCount: 0, playerCountExpiresAt: "2026-12-01T04:05:59.000Z", releaseChannel: "stable", passwordProtected: true };
+    for (const item of [{ ...current, ownerDiscordId: "secret-owner" }, { ...server, agentPort: 9876 }, { ...server, accessRole: "owner" },
+        { ...server, visibility: "private" }, { ...server, connectionIp: "internal-hostname" }, { ...server, gamePorts: [0] },
+        { ...server, playerCount: 0 }, { ...current, playerCount: -1 }, { ...current, playerCount: 1.5 },
+        { ...current, playerCount: Number.MAX_SAFE_INTEGER + 1 }, { ...current, releaseChannel: "preview" },
+        { ...current, playerCountExpiresAt: null }, { ...current, playerCountExpiresAt: "invalid" }, { ...current, playerCount: null },
+        { ...current, passwordProtected: "secret-password" }, { ...current, password: "secret-password" }, { ...current, gamePasswordSecretRef: "private-ref" }]) {
         const response = await handler(async () => ok({ items: [item], nextCursor: null }))(request());
         assert.equal(response.status, 502);
-        assert.doesNotMatch(await response.text(), /secret-owner|9876|internal-hostname|203\.0\.113/);
+        assert.doesNotMatch(await response.text(), /secret-owner|secret-password|private-ref|9876|internal-hostname|203\.0\.113/);
     }
 });
 
