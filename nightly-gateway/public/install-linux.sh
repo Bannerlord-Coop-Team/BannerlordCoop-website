@@ -1341,6 +1341,7 @@ install_server() {
         || die "Could not extract the update."
 
     if [ "$same_base" = 1 ]; then
+        assert_no_linked_saves "$SERVER_DIR"
         overlay_owned "$WORK/update-stage" "$state_base"
         printf 'Dedicated server updated without downloading the unchanged engine and assets.\n'
         return 0

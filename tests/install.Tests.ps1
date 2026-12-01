@@ -1215,6 +1215,35 @@ try {
     Assert-LinkedSavesStop $rootLink $rootLink
     [IO.Directory]::Delete($rootLink)
 
+    # The selected server folder can become a junction while the pinned archive downloads.
+    $latePinnedServer = Join-Path $installRoot 'late-pinned-server'
+    $latePinnedTarget = Join-Path $installRoot 'late-pinned-target'
+    New-Item -ItemType Directory -Path $latePinnedServer, $latePinnedTarget | Out-Null
+    [IO.File]::WriteAllText("$latePinnedTarget\.bannerlordcoop-install.json", 'keep this marker')
+    $latePinnedBefore = Get-TreeSnapshot $latePinnedTarget
+    $fixtureGetArchive = (Get-Item Function:\Get-Archive).ScriptBlock
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        [IO.Directory]::Delete($latePinnedServer)
+        New-Item -ItemType Junction -Path $latePinnedServer -Target $latePinnedTarget | Out-Null
+        & $fixtureGetArchive @PSBoundParameters
+    }
+    $latePinnedMessage = $null
+    try {
+        Install-Server $strandedFull $latePinnedServer 'unused.exe'
+    } catch {
+        $latePinnedMessage = $_.Exception.Message
+    } finally {
+        Set-Item -LiteralPath Function:\Get-Archive -Value $fixtureGetArchive
+        if ((Test-ServerPathEntry $latePinnedServer) -and (Test-ServerLink (Get-Item -LiteralPath $latePinnedServer -Force))) {
+            [IO.Directory]::Delete($latePinnedServer)
+        }
+    }
+    if ($latePinnedMessage -notlike "*Linked: $latePinnedServer*" -or
+        (Get-TreeSnapshot $latePinnedTarget) -cne $latePinnedBefore) {
+        throw "A server root that became a junction during a pinned download did not stop the install before the target changed: $latePinnedMessage"
+    }
+
     # A save that appears in .previous during staging prevents clearing it.
     $realRobocopy = (Get-Item Function:\Invoke-Robocopy).ScriptBlock
     $stagingServer = New-ServerScenario 'staging-previous-save-server'

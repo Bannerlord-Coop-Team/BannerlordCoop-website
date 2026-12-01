@@ -2743,6 +2743,7 @@ function Install-ServerIncremental {
         Get-Archive ([string]$incremental.update.publicUrl) $updateArchive ([long]$incremental.update.bytes) ([string]$incremental.update.sha256) 'dedicated server update'
         Expand-SevenZipArchive $SevenZip $updateArchive $updateStage 'dedicated server update'
         if ($sameBase) {
+            Assert-NoLinkedServerSaves $ServerPath
             Update-ServerInPlace $Release $ServerPath $updateStage $installed
             return
         }
@@ -2778,6 +2779,7 @@ function Install-ServerFullArchive {
         $stage = Join-Path $work 'stage'
         Get-Archive ([string]$Release.publicUrl) $archive ([long]$Release.bytes) ([string]$Release.sha256) 'dedicated server'
         Expand-SevenZipArchive $SevenZip $archive $stage 'dedicated server'
+        Assert-NoLinkedServerSaves $ServerPath
         if ($null -eq (Get-ServerExecutableName $stage) -or
             -not (Test-Path -LiteralPath (Join-Path $stage 'engine') -PathType Container)) {
             throw 'The server archive does not contain a valid dedicated server.'
