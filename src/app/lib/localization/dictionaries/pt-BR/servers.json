@@ -45,6 +45,7 @@
   "search.openOnly": "Ocultar servidores com senha",
   "search.activeOnly": "Com jogadores",
   "table.passwordRequired": "Senha necessária",
+  "table.passwordUnknown": "Status da senha desconhecido",
   "table.noPassword": "Sem senha",
   "table.unknownPlayers": "—",
   "table.direct": "Direta",

@@ -44,6 +44,7 @@
   "search.openOnly": "비밀번호가 있는 서버 숨기기",
   "search.activeOnly": "플레이어 있음",
   "table.passwordRequired": "비밀번호 필요",
+  "table.passwordUnknown": "비밀번호 상태 알 수 없음",
   "table.noPassword": "비밀번호 없음",
   "table.unknownPlayers": "—",
   "table.direct": "직접 연결",

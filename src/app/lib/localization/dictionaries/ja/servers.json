@@ -44,6 +44,7 @@
   "search.openOnly": "パスワード保護ありを非表示",
   "search.activeOnly": "プレイヤーあり",
   "table.passwordRequired": "パスワードが必要",
+  "table.passwordUnknown": "パスワードの状態は不明",
   "table.noPassword": "パスワード不要",
   "table.unknownPlayers": "—",
   "table.direct": "直接接続",

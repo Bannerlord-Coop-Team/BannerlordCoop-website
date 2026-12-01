@@ -45,6 +45,7 @@
   "search.openOnly": "Parola korumalı sunucuları gizle",
   "search.activeOnly": "Oyuncu var",
   "table.passwordRequired": "Parola gerekli",
+  "table.passwordUnknown": "Parola durumu bilinmiyor",
   "table.noPassword": "Parola yok",
   "table.unknownPlayers": "—",
   "table.direct": "Doğrudan",

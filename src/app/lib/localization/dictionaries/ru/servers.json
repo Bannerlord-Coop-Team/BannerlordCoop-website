@@ -47,6 +47,7 @@
   "search.openOnly": "Скрыть серверы с паролем",
   "search.activeOnly": "Есть игроки",
   "table.passwordRequired": "Требуется пароль",
+  "table.passwordUnknown": "Статус пароля неизвестен",
   "table.noPassword": "Без пароля",
   "table.unknownPlayers": "—",
   "table.direct": "Прямое подключение",

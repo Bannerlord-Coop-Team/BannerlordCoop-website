@@ -270,7 +270,7 @@ async function loadPublicInventory() {
             players: server.playerCount ?? null,
             playerCountExpiresAt: server.playerCountExpiresAt,
             releaseChannel: server.releaseChannel,
-            passwordProtected: server.passwordProtected,
+            passwordProtected: server.passwordProtected ?? null,
         }));
     } catch {
         publicServersError = "page.error.publicUnavailable";

@@ -24,6 +24,30 @@ test("the compatibility proxy forwards the captured count, channel and protectio
     }
 });
 
+test("preserves the negotiated states while legacy clients and upstreams use the boolean contract", async () => {
+    const header = "x-public-password-state";
+    for (const upgraded of [false, true]) {
+        const run = handler(async (_url, init) => {
+            const requested = new Headers(init?.headers).get(header) === "1";
+            const expanded = upgraded && requested;
+            const items = [false, expanded ? null : true, true].map((passwordProtected, index) => ({ ...server,
+                serverId: `aaaaaaaa-1111-4111-8111-11111111111${index}`, playerCount: null, playerCountExpiresAt: null,
+                releaseChannel: "stable", passwordProtected }));
+            const response = ok({ items, nextCursor: null });
+            if (expanded) response.headers.set(header, "1");
+            return response;
+        });
+        for (const requested of [false, true]) {
+            const response = await run(request("", { headers: { "x-request-id": requestId, ...(requested ? { [header]: "1" } : {}) } }));
+            const expanded = upgraded && requested;
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get(header), expanded ? "1" : null);
+            const page = parsePublicServerPage((await response.json()).result, expanded);
+            assert.deepEqual(page.items.map(item => item.passwordProtected), [false, expanded ? null : true, true]);
+        }
+    }
+});
+
 test("anonymous proxy only forwards public listing, no credentials, no cache", async () => {
     const run = handler(async (url, init) => {
         assert.equal(String(url), "https://cp.test/v1/public/control-plane");
