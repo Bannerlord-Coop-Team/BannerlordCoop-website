@@ -101,6 +101,14 @@ else:
                 pass
             else:
                 sys.exit("The installer released its lock before the download.")
+    legacy = os.environ.get("COOP_EXPECT_HELD_LEGACY_LOCK")
+    if legacy and url.endswith("/server-update.7z"):
+        try:
+            os.mkdir(legacy)
+        except FileExistsError:
+            pass
+        else:
+            sys.exit("An older installer could lock this folder during the download.")
     starts_on = os.environ.get("COOP_SERVER_STARTS_ON")
     if starts_on and url.endswith(starts_on):
         # The server starts while the installer downloads.
@@ -123,7 +131,7 @@ COPY = r'''#!/usr/bin/env python3
 import os, pathlib, signal, subprocess, sys
 source = sys.argv[-2]
 if source.endswith("/server-data/.") and os.environ.get("COOP_STAGING_ADDS"):
-    # Something appears in .previous while the installer stages the server data.
+    # Something appears while the installer stages the server data.
     added = pathlib.Path(os.environ["COOP_STAGING_ADDS"])
     added.parent.mkdir(parents=True, exist_ok=True)
     if os.environ.get("COOP_STAGING_LINK_TO"):
@@ -147,7 +155,7 @@ if "/update-stage/" in source and source.endswith(os.environ.get("COOP_FAIL_COPY
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("partial-copy")
     sys.exit(1)
-if "/rollback/" in source and source.endswith(os.environ.get("COOP_FAIL_RESTORE", "NO_MATCH")):
+if "/.bannerlordcoop-rollback-" in source and source.endswith(os.environ.get("COOP_FAIL_RESTORE", "NO_MATCH")):
     sys.exit(1)
 os.execv("/bin/cp", ["cp", *sys.argv[1:]])
 '''
@@ -166,7 +174,6 @@ source, target = sys.argv[-2], sys.argv[-1]
 if target == os.environ.get("COOP_RECREATE_AFTER_CLEAR"):
     # Another program puts back the previous install just before the live server is moved.
     pathlib.Path(target).mkdir()
-    (pathlib.Path(target) / "backup.txt").write_text("backup")
 if source.endswith(os.environ.get("COOP_FAIL_MV_CLEAN", "NO_MATCH")):
     # A rename that fails before it changes anything.
     sys.exit(1)
@@ -178,7 +185,6 @@ if source.endswith(os.environ.get("COOP_FAIL_MV", "NO_MATCH")):
 if source.endswith(os.environ.get("COOP_MV_RACE", "NO_MATCH")):
     # Something takes the target's place after the installer checked it was free.
     pathlib.Path(target).mkdir(parents=True, exist_ok=True)
-    (pathlib.Path(target) / "partial").write_text("other")
 os.execv("/bin/mv", ["mv", *sys.argv[1:]])
 '''
 
@@ -301,7 +307,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.config["manifest"]["server"] = server
         return server
 
-    def run_installer(self, choice=1, success=True):
+    def run_installer(self, choice=1, success=True, answers="y\n" * 5):
         # Use real tools directly except where a test injects a fault.
         fault_tools = (
             ("cp", COPY, ("COOP_STAGING_ADDS", "COOP_INTERRUPT_COPY", "COOP_CORRUPT_COPY", "COOP_FAIL_COPY", "COOP_FAIL_RESTORE")),
@@ -326,7 +332,7 @@ class LinuxInstallerTests(unittest.TestCase):
             )
             # Input is a terminal so real prompts/confirmations execute; output is
             # a pipe to disable progress animation and make failures readable.
-            os.write(primary, (str(choice) + "\n" + "y\n" * 5).encode())
+            os.write(primary, (str(choice) + "\n" + answers).encode())
             try:
                 output, _ = process.communicate(timeout=25)
             except subprocess.TimeoutExpired:
@@ -528,7 +534,7 @@ class LinuxInstallerTests(unittest.TestCase):
         return original
 
     def kept_rollback(self):
-        kept = list(self.server.parent.glob(".bannerlordcoop-installer-*/rollback"))
+        kept = list(self.server.parent.glob(".bannerlordcoop-rollback-*"))
         self.assertEqual(len(kept), 1, kept)
         return kept[0]
 
@@ -600,6 +606,7 @@ class LinuxInstallerTests(unittest.TestCase):
         kept = self.kept_rollback()
         self.assertIn(str(kept), output)
         self.assertEqual((kept / SERVER_DLL).read_text(), "server-dllfirst")
+        self.assertEqual(list(self.server.parent.glob(".bannerlordcoop-installer-*")), [])
 
     def test_renamed_server_fresh_install(self):
         for launchers in (("ServerTUI.exe",), RENAMED):
@@ -630,6 +637,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertIn(str(kept), output)
         self.assertEqual((kept / SERVER_DLL).read_text(), "server-dllfirst")
         self.assertEqual((kept / "resources/app/main.js").read_text(), "old-app")
+        self.assertEqual(list(self.server.parent.glob(".bannerlordcoop-installer-*")), [])
 
     def test_release_from_before_the_rename_replaces_the_newer_exes(self):
         self.configure_server(launchers=RENAMED)
@@ -760,10 +768,11 @@ class LinuxInstallerTests(unittest.TestCase):
         })
         (previous / "server-data/Game Saves/z-locked.sav").chmod(0)
         output = self.run_installer(choice=2, success=False)
-        self.assertIn("The moved saves are in", output)
         self.assertTrue(previous.is_dir())
         self.assertFalse((previous / "server-data").exists())
         recovered, = self.server.glob("server-data/recovered-*")
+        self.assertIn(f"The moved saves are in {recovered}.", output)
+        self.assertNotIn(f"Check {previous}/server-data", output)
         locked = recovered / "Game Saves/z-locked.sav"
         locked.chmod(0o644)
         self.assertEqual(locked.read_text(), "locked")
@@ -773,6 +782,42 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
         self.run_installer(choice=2)
         self.assertEqual(sorted(self.recovered_saves().values()), ["locked", "unique"])
+
+    def test_recovery_rejects_a_link_back_to_the_only_save_after_the_move(self):
+        installed = self.installed_with_a_save()
+        previous = self.previous_install_with_saves({"only.sav": "only"})
+        (previous / "server-data/Alias").mkdir()
+        (previous / "server-data/Alias/only.sav").write_text("only via alias")
+        (self.root / "sitecustomize.py").write_text("""
+import os
+
+rename = os.rename
+
+def link_after_move(source, destination, *args, **kwargs):
+    rename(source, destination, *args, **kwargs)
+    if str(source).endswith(".previous/server-data"):
+        os.symlink(os.path.join(destination, "Alias"), os.path.join(os.path.dirname(destination), "Alias"))
+
+os.rename = link_after_move
+""")
+        self.env["PYTHONPATH"] = str(self.root)
+        output = self.run_installer(choice=2, success=False)
+        recovered, = self.server.glob("server-data/recovered-*")
+        self.assertIn(f"The moved saves are in {recovered}.", output)
+        self.assertIn("A linked path appeared", output)
+        self.assertEqual((recovered / "Alias/only.sav").read_text(), "only via alias")
+        self.assertEqual((recovered / "Game Saves/only.sav").read_text(), "only")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_a_hard_link_is_not_a_separate_live_save(self):
+        self.installed_with_a_save()
+        previous = self.previous_install_with_saves({"only.sav": "only"})
+        os.link(previous / "server-data/Game Saves/only.sav", self.server / "server-data/Game Saves/only.sav")
+
+        self.run_installer(choice=2)
+
+        self.assertEqual(list(self.recovered_saves().values()), ["only"])
+        self.assertEqual((self.server / "server-data/Game Saves/only.sav").read_text(), "only")
 
     def test_cross_volume_save_move_stops_without_falling_back_to_copy(self):
         installed = self.installed_with_a_save()
@@ -789,7 +834,10 @@ os.rename = cross_volume
 """)
         self.env["PYTHONPATH"] = str(self.root)
         output = self.run_installer(choice=2, success=False)
+        self.assertIn(f"Could not move the saves from the previous install at {previous}/server-data", output)
+        self.assertIn("The previous install stays.", output)
         self.assertIn("Invalid cross-device link", output)
+        self.assertNotIn("Traceback", output)
         self.assertEqual((previous / "server-data/Game Saves/only.sav").read_text(), "only")
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
         self.assertEqual(list(self.server.glob("server-data/recovered-*")), [])
@@ -914,35 +962,54 @@ fi
         self.assert_linked_saves_stop(self.server)
 
     def test_data_recreated_during_staging_stops_before_clearing_the_previous_install(self):
-        for link in (False, True):
-            with self.subTest(link=link):
-                installed = self.installed_with_a_save()
-                previous = self.previous_install_with_saves({"only.sav": "only"})
-                late = previous / "server-data/Late"
-                self.env["COOP_STAGING_ADDS"] = str(late)
-                if link:
-                    self.env["COOP_STAGING_LINK_TO"] = str(self.root)
-                try:
-                    output = self.run_installer(choice=2, success=False)
-                    self.assertIn(f"{previous}/server-data appeared", output)
-                    self.assertEqual(list(self.recovered_saves().values()), ["only"])
-                    if link:
-                        self.assertEqual(os.readlink(late), str(self.root))
-                    else:
-                        self.assertEqual(late.read_text(), "added")
-                    self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
-                finally:
-                    self.env.pop("COOP_STAGING_ADDS")
-                    self.env.pop("COOP_STAGING_LINK_TO", None)
-                    shutil.rmtree(self.server)
-                    shutil.rmtree(previous)
+        installed = self.installed_with_a_save()
+        previous = self.previous_install_with_saves({"only.sav": "only"})
+        late = previous / "server-data/late.sav"
+        self.env["COOP_STAGING_ADDS"] = str(late)
+
+        output = self.run_installer(choice=2, success=False)
+
+        self.assertIn(f"{previous}/server-data appeared", output)
+        self.assertEqual(list(self.recovered_saves().values()), ["only"])
+        self.assertEqual(late.read_text(), "added")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_previous_install_changed_during_staging_is_left_in_place(self):
+        installed = self.installed_with_a_save()
+        previous = self.previous_install_with_saves({"only.sav": "only"})
+        late = previous / "late.sav"
+        self.env["COOP_STAGING_ADDS"] = str(late)
+
+        output = self.run_installer(choice=2, success=False)
+
+        self.assertIn(f"{previous} changed while the installer worked", output)
+        self.assertEqual(late.read_text(), "added")
+        self.assertEqual(list(self.recovered_saves().values()), ["only"])
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
+
+    def test_live_link_added_during_staging_stops_before_the_swap(self):
+        installed = self.installed_with_a_save()
+        previous = self.previous_install_with_saves({"only.sav": "only"})
+        (previous / "backup.txt").write_text("previous server")
+        late = self.server / "server-data/Late"
+        self.env["COOP_STAGING_ADDS"] = str(late)
+        self.env["COOP_STAGING_LINK_TO"] = str(self.root)
+
+        output = self.run_installer(choice=2, success=False)
+
+        self.assertIn("The updater won't change a server whose saves folder has linked folders", output)
+        self.assertIn(str(late), output)
+        self.assertEqual(os.readlink(late), str(self.root))
+        self.assertEqual(list(self.recovered_saves().values()), ["only"])
+        self.assertEqual((previous / "backup.txt").read_text(), "previous server")
+        self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
 
     def test_previous_install_recreated_after_clear_is_left_in_place(self):
         installed = self.installed_with_a_save()
         previous = self.previous_install_with_saves({"only.sav": "only"})
         self.env["COOP_RECREATE_AFTER_CLEAR"] = str(previous)
         self.assertIn("the previous install appeared", self.run_installer(choice=2, success=False))
-        self.assertEqual((previous / "backup.txt").read_text(), "backup")
+        self.assertEqual(list(previous.iterdir()), [])
         self.assertEqual(list(self.recovered_saves().values()), ["only"])
         self.assertEqual((self.server / ".bannerlordcoop-install.json").read_text(), installed)
 
@@ -1010,8 +1077,7 @@ fi
         self.new_base_release("second")
         return installed
 
-    def assert_failed_publish_preserves_both_folders(self, installed, output, left):
-        self.assertEqual((self.server / "partial").read_text(), left, output)
+    def assert_failed_publish_preserves_previous(self, installed, output):
         previous = self.server.with_suffix(".previous")
         self.assertIn("Your previous install is kept at " + str(previous), output)
         self.assertEqual((previous / ".bannerlordcoop-install.json").read_text(), installed)
@@ -1029,12 +1095,30 @@ fi
     def test_failed_publish_preserves_both_folders(self):
         installed = self.installed_with_a_save()
         self.env["COOP_FAIL_MV"] = "/complete-stage"
-        self.assert_failed_publish_preserves_both_folders(installed, self.run_installer(choice=2, success=False), "partial")
+        output = self.run_installer(choice=2, success=False)
+        self.assert_failed_publish_preserves_previous(installed, output)
+        self.assertEqual((self.server / "partial").read_text(), "partial")
 
     def test_folder_that_appears_mid_publish_preserves_both_folders(self):
         installed = self.installed_with_a_save()
         self.env["COOP_MV_RACE"] = "/complete-stage"
-        self.assert_failed_publish_preserves_both_folders(installed, self.run_installer(choice=2, success=False), "other")
+        output = self.run_installer(choice=2, success=False)
+        self.assert_failed_publish_preserves_previous(installed, output)
+        self.assertEqual(list(self.server.iterdir()), [])
+
+    def test_empty_folder_that_appears_mid_rollback_preserves_both_folders(self):
+        installed = self.installed_with_a_save()
+        self.env["COOP_FAIL_MV_CLEAN"] = "/complete-stage"
+        self.env["COOP_MV_RACE"] = ".previous"
+
+        output = self.run_installer(choice=2, success=False)
+
+        self.assertIn("the old install could not be moved back", output)
+        self.assertIn("It is kept at " + str(self.server.with_suffix(".previous")), output)
+        self.assertEqual(list(self.server.iterdir()), [])
+        previous = self.server.with_suffix(".previous")
+        self.assertEqual((previous / ".bannerlordcoop-install.json").read_text(), installed)
+        self.assertEqual((previous / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
 
     def test_server_work_folder_never_falls_back_to_tmp(self):
         self.configure_server(launchers=RENAMED)
@@ -1063,6 +1147,57 @@ fi
                 self.assertFalse(any("/artifacts/" in url for url in self.requests))
         self.env["COOP_EXPECT_HELD_LOCK"] = str(lock)
         self.run_installer(choice=2)
+
+    def test_server_path_with_trailing_dot_uses_the_same_lock(self):
+        self.installed_with_a_save()
+        lock = self.server.parent / f".{self.server.name}.installer-lock"
+        with lock.open("wb") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            output = self.run_installer(choice=2, success=False, answers=f"n\n{self.server}/.\ny\ny\n")
+        self.assertIn(f"Another installer is already changing {self.server}.", output)
+        self.assertFalse(any("/artifacts/" in url for url in self.requests))
+
+    def test_linked_server_path_with_trailing_dot_is_rejected(self):
+        self.installed_with_a_save()
+        previous = self.server.with_suffix(".previous")
+        self.server.rename(previous)
+        self.server.symlink_to(previous)
+
+        output = self.run_installer(choice=2, success=False, answers=f"n\n{self.server}/.\ny\ny\n")
+
+        self.assertIn("The updater won't change a server whose saves folder has linked folders", output)
+        self.assertIn(f"Linked: {self.server}", output)
+        self.assertTrue(self.server.is_symlink())
+        self.assertEqual((previous / "server-data/Game Saves/my-save.sav").read_text(), "my-save")
+
+    def test_lock_without_flock_excludes_old_mkdir_installers_in_both_orders(self):
+        self.configure_server(launchers=RENAMED)
+        # Resolve the tools the installer uses without adding flock to this PATH.
+        tools = self.root / "without-flock"
+        tools.mkdir()
+        for name in ("bash", "cat", "cp", "cut", "date", "df", "dirname", "find", "ls",
+                     "mkdir", "mktemp", "mv", "python3", "rm", "rmdir", "sed", "sha256sum",
+                     "stat", "tail", "tr", "basename", "awk", "du", "wc", "7zz", "7z", "bsdtar"):
+            tool = shutil.which(name)
+            if tool:
+                (tools / name).symlink_to(tool)
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, tools)))
+        self.assertIsNone(shutil.which("flock", path=self.env["PATH"]))
+        lock = self.server.parent / f".{self.server.name}.installer-lock"
+        legacy = Path(str(lock) + ".d")
+        legacy.mkdir(parents=True)
+
+        output = self.run_installer(choice=2, success=False)
+
+        self.assertIn(f"Another installer is already changing {self.server}.", output)
+        self.assertTrue(legacy.is_dir())
+        self.assertFalse(any("/artifacts/" in url for url in self.requests))
+        legacy.rmdir()
+
+        self.env["COOP_EXPECT_HELD_LOCK"] = str(lock)
+        self.env["COOP_EXPECT_HELD_LEGACY_LOCK"] = str(legacy)
+        self.run_installer(choice=2)
+        self.assertFalse(legacy.exists())
 
     def test_previous_install_that_cannot_be_cleared_stops_before_the_install_moves(self):
         self.configure_server(launchers=RENAMED)

@@ -327,9 +327,25 @@ select_client_path() {
 # Whether path $1 exists, a dangling symlink included.
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
-# Locks the open fd until the installer exits, so two installers never change the same folder.
+# Resolve aliases in the parent while leaving a linked server root visible to the save guard.
+normalize_server_path() {
+    python3 -c 'import os, sys
+path = sys.argv[1].rstrip("/")
+while path.endswith("/."):
+    path = path[:-2].rstrip("/")
+parent, name = os.path.split(path or "/")
+if name in ("", ".", ".."):
+    target = os.path.realpath(os.path.join(parent, name))
+else:
+    target = os.path.join(os.path.realpath(parent), name)
+if target == "/":
+    sys.exit("Choose a server folder below the file system root.")
+print(target)' "$1"
+}
+
+# Hold both locks so older installers using either flock or mkdir stay out.
 lock_target() {
-    local lock status
+    local lock status busy="Another installer is already changing $1. Let it finish, then run this one again."
     lock="$(dirname "$1")/.$(basename "$1").installer-lock"
     exec 9>>"$lock" || die "Could not create the installer lock $lock."
     python3 -c 'import fcntl, sys
@@ -340,9 +356,14 @@ except BlockingIOError:
     status=$?
     case "$status" in
         0) ;;
-        75) die "Another installer is already changing $1. Let it finish, then run this one again." ;;
-        *) die "Could not create the installer lock $lock (flock exit $status)." ;;
+        75) die "$busy" ;;
+        *) die "Could not create the installer lock $lock (lock exit $status)." ;;
     esac
+    if ! mkdir "$lock.d" 2>/dev/null; then
+        [ -d "$lock.d" ] || die "Could not create the installer lock $lock.d."
+        die "$busy" "If no installer is running, remove $lock.d and try again."
+    fi
+    LOCK_DIR="$lock.d"
 }
 
 # Writes to variable $1 the exe run by a NUL separated command line, past the Wine,
@@ -676,29 +697,33 @@ in_range "$UPD_BYTES" "$MAX_UPDATE" || die "The incremental Windows server updat
     || die "The incremental Windows server update metadata is invalid."
 
 [ "$WANT_CLIENT" = 1 ] && select_client_path
-[ "$WANT_SERVER" = 1 ] && select_server_path
+if [ "$WANT_SERVER" = 1 ]; then
+    select_server_path
+    SERVER_DIR=$(normalize_server_path "$SERVER_DIR") || die "Could not use the selected server folder."
+fi
 
 printf '\nReady to install:\n'
 [ "$WANT_CLIENT" = 1 ] && printf '  Client: %s/Coop\n' "$MODULES_DIR"
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-# delete: remove the work folder.
-# warn: keep the rollback copy and tell the player where it is.
-# quiet: keep the rollback copy after its location has already been reported.
 WORK=''
-WORK_ON_EXIT=delete
+LOCK_DIR=''
+ROLLBACK=''
+# Warn only while a partial update might still need its backup.
+ROLLBACK_ON_EXIT=delete
 # The old install while it is moved aside during a publish.
 MOVED_ASIDE=''
 on_exit() {
-    rm -rf "$AUTH_WORK"
-    case "$WORK_ON_EXIT" in
-        delete) [ -z "$WORK" ] || rm -rf "$WORK" ;;
+    rm -rf "$AUTH_WORK" "$WORK"
+    case "$ROLLBACK_ON_EXIT" in
+        delete) [ -z "$ROLLBACK" ] || rm -rf "$ROLLBACK" ;;
         warn)
-            printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
+            printf '\nThe server update stopped part way. Your previous server files are kept in %s. Copy them back into %s before you start the server.\n' "$ROLLBACK" "$SERVER_DIR" >&2
             ;;
-        quiet) ;;
+        reported) ;; # Keep the backup, whose location was already printed.
     esac
+    [ -z "$LOCK_DIR" ] || rmdir "$LOCK_DIR"
     if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
         printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
     fi
@@ -894,7 +919,7 @@ free_path() {
 }
 
 # Moves stage $1 into $2, restoring the install moved to $3 if the publish fails.
-move_stage_into_place() {
+publish_staged_directory() {
     local src=$1 dst=$2 old=$3
     if ! move_exact "$src" "$dst"; then
         MOVED_ASIDE=''
@@ -921,7 +946,7 @@ publish_dir() {
         MOVED_ASIDE=$old
         move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
     fi
-    move_stage_into_place "$src" "$dst" "$old"
+    publish_staged_directory "$src" "$dst" "$old"
     [ -z "$old" ] || rm -rf "$old"
 }
 
@@ -930,7 +955,76 @@ recover_server_data() {
     local previous=$1
     if ! python3 -c "$SAVE_WALK
 $(cat <<'PY'
-import filecmp
+from contextlib import ExitStack
+
+def open_save(active, relative, stack):
+    # Open each component without following links, including the server and its save root.
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    folder = os.open(os.path.dirname(active), flags | os.O_DIRECTORY)
+    stack.callback(os.close, folder)
+    parts = [os.path.basename(active), *relative.split(os.sep)]
+    for name in parts[:-1]:
+        info = entry_at(folder, name)
+        if info is None or not stat.S_ISDIR(info.st_mode):
+            return None, None
+        folder = os.open(name, flags | os.O_DIRECTORY, dir_fd=folder)
+        stack.callback(os.close, folder)
+    name = parts[-1]
+    info = entry_at(folder, name)
+    if info is None or not stat.S_ISREG(info.st_mode):
+        return None, None
+    fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=folder)
+    handle = stack.enter_context(os.fdopen(fd, 'rb'))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        raise OSError(f'A file changed type in the server saves at {relative}.')
+    return handle, folder
+
+def entry_at(folder, name):
+    try:
+        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(info.st_mode):
+        raise OSError(f'A linked path appeared in the server saves at {name}.')
+    return info
+
+def same_bytes(saved, live):
+    while True:
+        chunk = saved.read(65536)
+        if chunk != live.read(65536):
+            return False
+        if not chunk:
+            return True
+
+def prune_duplicate(path, recovered, active):
+    relative = os.path.relpath(path, recovered)
+    target = os.path.join(active, relative)
+    outside_recovered_tree = os.path.commonpath((recovered, target)) != recovered
+    with ExitStack() as stack:
+        saved, saved_folder = open_save(active, os.path.relpath(path, active), stack)
+        if saved is None:
+            raise OSError(f'The recovered save at {path} could not be found.')
+        if not outside_recovered_tree:
+            return False
+        live, _ = open_save(active, relative, stack)
+        if live is None:
+            return False
+        saved_info = os.fstat(saved.fileno())
+        live_info = os.fstat(live.fileno())
+        if os.path.samestat(saved_info, live_info) or saved_info.st_size != live_info.st_size:
+            return False
+        if not same_bytes(saved, live):
+            return False
+        # Check that the live name still points to the file we compared.
+        current, _ = open_save(active, relative, stack)
+        if current is None or not os.path.samestat(os.fstat(current.fileno()), live_info):
+            return False
+        name = os.path.basename(path)
+        current_saved = entry_at(saved_folder, name)
+        if current_saved is None or not os.path.samestat(current_saved, saved_info):
+            raise OSError(f'The recovered save at {path} changed during recovery.')
+        os.unlink(name, dir_fd=saved_folder)
+        return True
 
 source, active, timestamp = sys.argv[1:]
 info = entry(source)
@@ -938,26 +1032,31 @@ if info is None:
     sys.exit(0)
 if not stat.S_ISDIR(info.st_mode):
     sys.exit(f'{source} is not a folder.')
-os.makedirs(active, exist_ok=True)
+
 base = os.path.join(active, f'recovered-{timestamp}')
 recovered = base
-suffix = 0
-while True:
-    try:
-        os.mkdir(recovered)
-        break
-    except FileExistsError:
-        suffix += 1
-        recovered = f'{base}.{suffix}'
 try:
-    # Replace only the empty folder we reserved. rename has no cross-volume copy fallback.
-    os.rename(source, recovered)
-except OSError:
+    os.makedirs(active, exist_ok=True)
+    suffix = 0
+    while True:
+        try:
+            os.mkdir(recovered)
+            break
+        except FileExistsError:
+            suffix += 1
+            recovered = f'{base}.{suffix}'
     try:
-        os.rmdir(recovered)
-    except OSError as cleanup_error:
-        print(cleanup_error, file=sys.stderr)
-    raise
+        # Replace only the empty folder we reserved, without a cross volume copy.
+        os.rename(source, recovered)
+    except OSError:
+        try:
+            os.rmdir(recovered)
+        except OSError as cleanup_error:
+            print(cleanup_error, file=sys.stderr)
+        raise
+except OSError as error:
+    sys.exit(f'Could not move the saves from the previous install at {source} to {recovered}. '
+             f'The previous install stays. {error}')
 try:
     carried = 0
     for path, info in walk(recovered, topdown=False):
@@ -965,16 +1064,7 @@ try:
             os.rmdir(path)
         if not stat.S_ISREG(info.st_mode):
             continue
-        target = os.path.join(active, os.path.relpath(path, recovered))
-        target_info = entry(target)
-        if (os.path.commonpath((recovered, target)) != recovered
-                and target_info is not None and stat.S_ISREG(target_info.st_mode)
-                and filecmp.cmp(path, target, shallow=False)):
-            os.unlink(path)
-        else:
-            # Check readability even when there is no live file to compare against.
-            with open(path, 'rb'):
-                pass
+        if not prune_duplicate(path, recovered, active):
             carried += 1
     if not os.listdir(recovered):
         os.rmdir(recovered)
@@ -986,18 +1076,24 @@ except OSError as error:
 PY
 )" "$previous/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)"
     then
-        die "Could not keep the saves from the previous install at $previous, so it stays." \
-            "Check $previous/server-data and $SERVER_DIR/server-data before running the installer again."
+        die "Could not finish keeping the saves from the previous install."
     fi
+}
+
+# Record the previous directory after its save tree moves, before staging can change it.
+previous_install_stamp() {
+    exists "$1" || return 0
+    stat -c '%d:%i:%y' -- "$1"
 }
 
 # Replaces the server, carrying the live saves and shared entries into the stage.
 publish_server_stage() {
-    local stage=$1 previous="$SERVER_DIR.previous" old=''
+    local stage=$1 previous="$SERVER_DIR.previous" before after
     assert_no_stranded_install
     assert_no_linked_saves
     assert_server_stopped
     recover_server_data "$previous"
+    before=$(previous_install_stamp "$previous") || die "Could not check the previous install at $previous."
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
         cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
@@ -1008,11 +1104,23 @@ publish_server_stage() {
     assert_server_stopped
     # A save tree that reappeared during staging has not been recovered.
     python3 -c "$SAVE_WALK
-sys.exit(entry(sys.argv[1]) is not None)" "$previous/server-data" \
+sys.exit(1 if entry(sys.argv[1]) is not None else 0)" "$previous/server-data" \
         || die "$previous/server-data appeared or could not be checked while the installer worked. The previous install stays." \
             "Run the installer again."
+    assert_no_linked_saves
+    after=$(previous_install_stamp "$previous") || die "Could not check the previous install at $previous."
+    [ "$before" = "$after" ] || die "$previous changed while the installer worked. The previous install stays." \
+        "Run the installer again."
     clear_path "$previous" \
         || die "Could not clear the previous install at $previous. Close anything using it and run the installer again."
+    move_stage_into_place "$stage" "$previous"
+}
+
+move_stage_into_place() {
+    local stage=$1 previous=$2 old=''
+    if exists "$previous"; then
+        die "$previous appeared while the installer worked. The previous install stays."
+    fi
     if exists "$SERVER_DIR"; then
         MOVED_ASIDE=$previous
         if ! move_exact "$SERVER_DIR" "$previous"; then
@@ -1021,7 +1129,7 @@ sys.exit(entry(sys.argv[1]) is not None)" "$previous/server-data" \
         fi
         old=$previous
     fi
-    move_stage_into_place "$stage" "$SERVER_DIR" "$old"
+    publish_staged_directory "$stage" "$SERVER_DIR" "$old"
 }
 
 fingerprint_matches() {
@@ -1153,9 +1261,9 @@ restore_owned() {
             failed=1
             continue
         fi
-        exists "$WORK/rollback/$relative" || continue
+        exists "$ROLLBACK/$relative" || continue
         { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
-            cp -a "$WORK/rollback/$relative" "$SERVER_DIR/$relative"; } || failed=1
+            cp -a "$ROLLBACK/$relative" "$SERVER_DIR/$relative"; } || failed=1
     done
     return "$failed"
 }
@@ -1164,12 +1272,12 @@ restore_owned() {
 # work folder with the rollback copy stays and the message names it.
 fail_update() {
     if restore_owned "$@"; then
-        WORK_ON_EXIT=delete
+        ROLLBACK_ON_EXIT=delete
         die "The server update failed and was rolled back."
     fi
-    WORK_ON_EXIT=quiet
+    ROLLBACK_ON_EXIT=reported
     die "The server update failed and could not be fully rolled back." \
-        "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
+        "Your previous server files are kept in $ROLLBACK. Copy them back into $SERVER_DIR before you start the server."
 }
 
 # Replaces the paths update stage $1 owns in the server folder, backed up first
@@ -1178,16 +1286,17 @@ overlay_owned() {
     local stage=$1 installed_base=$2 relative
     server_update_owned_paths "$stage" "$SERVER_DIR"
     local owned=("${UPDATE_OWNED[@]}")
-    mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
+    ROLLBACK=$(mktemp -d "$(dirname "$SERVER_DIR")/.bannerlordcoop-rollback-XXXXXX") \
+        || die "Could not create a rollback folder beside $SERVER_DIR."
     for relative in "${owned[@]}"; do
         exists "$SERVER_DIR/$relative" || continue
-        mkdir -p "$WORK/rollback/$(dirname "$relative")"
-        cp -a "$SERVER_DIR/$relative" "$WORK/rollback/$relative" \
+        mkdir -p "$ROLLBACK/$(dirname "$relative")"
+        cp -a "$SERVER_DIR/$relative" "$ROLLBACK/$relative" \
             || die "Could not back up $relative before updating."
     done
     assert_server_stopped
     # From the first change until the commit or a whole rollback, the rollback copy stays.
-    WORK_ON_EXIT=warn
+    ROLLBACK_ON_EXIT=warn
     local applied=()
     for relative in "${owned[@]}"; do
         if [ "$relative" = "server-data/mod-config.json" ] && [ -f "$SERVER_DIR/$relative" ]; then
@@ -1210,7 +1319,7 @@ overlay_owned() {
     if ! assert_stage "$SERVER_DIR" || ! write_state "$SERVER_DIR" "$installed_base"; then
         fail_update "${applied[@]}"
     fi
-    WORK_ON_EXIT=delete
+    ROLLBACK_ON_EXIT=delete
     retire_renamed_exes "$SERVER_DIR" "$stage"
 }
 

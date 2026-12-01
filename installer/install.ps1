@@ -2119,20 +2119,22 @@ function Test-ServerLink {
     # itself and comes back empty when its ACL denies that. Other reparse points, such as OneDrive placeholders,
     # deduplicated files and app aliases, are plain files and folders here; one whose tag can't be read stops the caller.
     if (-not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
-    $tag = Get-ServerReparseTag $Item.FullName
+    try {
+        $tag = Get-ServerReparseTag $Item.FullName
+    } catch {
+        throw "Could not read the link information for $($Item.FullName). $($_.Exception.Message)"
+    }
     # IO_REPARSE_TAG_MOUNT_POINT (junctions) and IO_REPARSE_TAG_SYMLINK.
     return @(0xA0000003L, 0xA000000CL) -contains $tag
 }
 
-function Get-ServerReparseTag {
-    param([Parameter(Mandatory = $true)][string]$Path)
-
-    # The reparse tag FindFirstFile reports for $Path from its directory entry, or 0 for a plain entry.
-    if (-not ('BannerlordCoopReparseTag' -as [type])) {
+function Initialize-ServerFileApi {
+    if (-not ('BannerlordCoopServerFile' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class BannerlordCoopReparseTag {
+using Microsoft.Win32.SafeHandles;
+public static class BannerlordCoopServerFile {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct FindData {
         public uint Attributes;
@@ -2145,7 +2147,7 @@ public static class BannerlordCoopReparseTag {
     static extern IntPtr FindFirstFileW(string path, out FindData data);
     [DllImport("kernel32.dll")]
     static extern bool FindClose(IntPtr handle);
-    public static long Get(string path) {
+    public static long GetReparseTag(string path) {
         FindData data;
         IntPtr handle = FindFirstFileW(path, out data);
         if (handle == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception();
@@ -2154,15 +2156,37 @@ public static class BannerlordCoopReparseTag {
         // Reserved0 contains the reparse tag when the reparse point attribute is set.
         return (data.Attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ? 0 : (long)data.Reserved0;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileInformation {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation info);
+
+    public static bool SameFile(SafeFileHandle first, SafeFileHandle second) {
+        FileInformation a, b;
+        if (!GetFileInformationByHandle(first, out a) || !GetFileInformationByHandle(second, out b))
+            throw new System.ComponentModel.Win32Exception();
+        return a.Volume == b.Volume && a.IndexHigh == b.IndexHigh && a.IndexLow == b.IndexLow;
+    }
 }
 '@
     }
+}
+
+function Get-ServerReparseTag {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    Initialize-ServerFileApi
     $full = [IO.Path]::GetFullPath($Path)
-    # Add the long path prefix before the 260 character Win32 limit, leaving room for path normalization.
-    if ($full.Length -ge 250 -and -not $full.StartsWith('\\?\')) {
+    # MAX_PATH counts the terminating null, so lengths above 259 need the Win32 prefix.
+    if ($full.Length -gt 259 -and -not $full.StartsWith('\\?\')) {
         $full = if ($full.StartsWith('\\')) { '\\?\UNC\' + $full.Substring(2) } else { '\\?\' + $full }
     }
-    return [BannerlordCoopReparseTag]::Get($full)
+    return [BannerlordCoopServerFile]::GetReparseTag($full)
 }
 
 function Get-ServerDataTree {
@@ -2434,9 +2458,9 @@ function Restore-ServerUpdatePaths {
             $unrestored += "$relative ($removeError)"
             continue
         }
-        $hasBackup = Test-Path -LiteralPath $backupTarget -ErrorAction SilentlyContinue -ErrorVariable copyErrors
-        if ($copyErrors) {
-            $unrestored += "$relative ($($copyErrors[0].Exception.Message))"
+        $hasBackup = Test-Path -LiteralPath $backupTarget -ErrorAction SilentlyContinue -ErrorVariable backupPathErrors
+        if ($backupPathErrors) {
+            $unrestored += "$relative ($($backupPathErrors[0].Exception.Message))"
             continue
         }
         if (-not $hasBackup) { continue }
@@ -2519,6 +2543,44 @@ function Move-ServerDirectory {
     [IO.Directory]::Move($Source, $Destination)
 }
 
+# Inspects each component before descending so a junction cannot stand in for a separate copy.
+function Get-UnlinkedServerSave {
+    param([string]$ServerPath, [string]$Relative)
+
+    $path = $ServerPath
+    foreach ($part in @('') + $Relative.Split('\')) {
+        if ($part) { $path = Join-Path $path $part }
+        if (-not (Test-ServerPathEntry $path)) { return }
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if (Test-ServerLink $item) { throw "A linked path appeared in the server saves at $path." }
+    }
+    if (-not $item.PSIsContainer) { return $item }
+}
+
+# Holds the matching live copy open through removal so it cannot be changed or deleted.
+function Remove-DuplicateRecoveredSave {
+    param([string]$SavedPath, [string]$LivePath)
+
+    Initialize-ServerFileApi
+    $live = [IO.File]::OpenRead($LivePath)
+    try {
+        $saved = [IO.File]::OpenRead($SavedPath)
+        try {
+            if ([BannerlordCoopServerFile]::SameFile($saved.SafeFileHandle, $live.SafeFileHandle)) { return $false }
+            if ($saved.Length -ne $live.Length) { return $false }
+            $savedHash = (Get-FileHash -InputStream $saved -Algorithm SHA256 -ErrorAction Stop).Hash
+            $liveHash = (Get-FileHash -InputStream $live -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($savedHash -cne $liveHash) { return $false }
+        } finally {
+            $saved.Dispose()
+        }
+        Remove-Item -LiteralPath $SavedPath -Force -ErrorAction Stop
+        return $true
+    } finally {
+        $live.Dispose()
+    }
+}
+
 function Move-PreviousServerData {
     param(
         [Parameter(Mandatory = $true)][string]$Previous,
@@ -2543,20 +2605,19 @@ function Move-PreviousServerData {
         $carried = 0
         $recoveredPrefix = $recovered + '\'
         $tree = Get-ServerDataTree $recovered
+        $recoveryRelative = Join-Path 'server-data' ([IO.Path]::GetFileName($recovered))
         foreach ($file in $tree.Files) {
-            $target = Join-Path $active $file.Relative
-            $isLiveFile = -not $target.StartsWith($recoveredPrefix, [StringComparison]::OrdinalIgnoreCase) -and
-                (Test-Path -LiteralPath $target -PathType Leaf)
-            if ($isLiveFile) {
-                $recoveredHash = (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256 -ErrorAction Stop).Hash
-                $liveHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256 -ErrorAction Stop).Hash
-                if ($recoveredHash -ceq $liveHash) {
-                    Remove-Item -LiteralPath $file.Path -Force
-                    continue
-                }
+            $saved = Get-UnlinkedServerSave $ServerPath (Join-Path $recoveryRelative $file.Relative)
+            if ($null -eq $saved) { throw "The recovered save at $($file.Path) could not be found." }
+            $relative = Join-Path 'server-data' $file.Relative
+            $target = Join-Path $ServerPath $relative
+            $outsideRecoveredTree = -not $target.StartsWith($recoveredPrefix, [StringComparison]::OrdinalIgnoreCase)
+            $live = if ($outsideRecoveredTree) { Get-UnlinkedServerSave $ServerPath $relative }
+            if ($null -ne $live) {
+                if (Remove-DuplicateRecoveredSave $saved.FullName $live.FullName) { continue }
             } else {
                 # A file that cannot be opened must stop the publish even if there is no live match.
-                [IO.File]::OpenRead($file.Path).Dispose()
+                [IO.File]::OpenRead($saved.FullName).Dispose()
             }
             $carried++
         }
@@ -2585,10 +2646,14 @@ function Move-ServerStageIntoPlace {
     try {
         if (Test-ServerPathEntry $Previous) { throw "$Previous appeared while the installer worked. The previous install stays." }
         if (Test-ServerPathEntry $ServerPath) {
-            # If interrupted inside the rename, finally checks where the folder ended up.
-            $movedAside = $null
-            Move-ServerDirectory $ServerPath $Previous
+            # Include an interruption during the rename in the finally check.
             $movedAside = $true
+            try {
+                Move-ServerDirectory $ServerPath $Previous
+            } catch {
+                $movedAside = $false
+                throw
+            }
         }
         if (Test-ServerPathEntry $ServerPath) { throw "$ServerPath appeared while the installer was replacing it." }
         Move-ServerDirectory $Stage $ServerPath
@@ -2601,17 +2666,26 @@ function Move-ServerStageIntoPlace {
         if (Test-ServerPathEntry $ServerPath) {
             throw "The server install failed and the previous install could not be moved back because $ServerPath is in the way. It is kept at $Previous. Check $ServerPath, then move the one you want to $ServerPath. The install failed because $failure"
         }
-        Move-Item -LiteralPath $Previous -Destination $ServerPath -ErrorAction SilentlyContinue
-        if (-not (Test-ServerPathEntry $ServerPath) -or (Test-ServerPathEntry $Previous)) {
-            throw "The server install failed and the previous install could not be moved back. It is kept at $Previous. Move it back to $ServerPath before you start the server. The install failed because $failure"
+        try {
+            Move-ServerDirectory $Previous $ServerPath
+        } catch {
+            throw "The server install failed and the previous install could not be moved back. It is kept at $Previous. Check $ServerPath before moving it back. The restore failed because $($_.Exception.Message) The install failed because $failure"
         }
         throw
     } finally {
-        if ($null -eq $movedAside) { $movedAside = -not (Test-Path -LiteralPath $ServerPath -ErrorAction SilentlyContinue) }
         if ($movedAside -and (Test-Path -LiteralPath $Previous -ErrorAction SilentlyContinue)) {
             Write-Host "The install stopped part way. Your previous install is kept at $Previous. Move it back to $ServerPath before you start the server." -ForegroundColor Yellow
         }
     }
+}
+
+# Record the previous directory after recovery, so a replacement during staging is left alone.
+function Get-PreviousServerStamp {
+    param([string]$Path)
+
+    if (-not (Test-ServerPathEntry $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    return "$($item.CreationTimeUtc.Ticks):$($item.LastWriteTimeUtc.Ticks)"
 }
 
 function Publish-ServerStage {
@@ -2626,6 +2700,7 @@ function Publish-ServerStage {
     Assert-NoLinkedServerSaves $ServerPath
     Assert-ServerStopped $ServerPath
     Move-PreviousServerData $previous $ServerPath
+    $previousStamp = Get-PreviousServerStamp $previous
     if (Test-Path -LiteralPath (Join-Path $ServerPath 'server-data') -PathType Container) {
         Invoke-Robocopy -Arguments @((Join-Path $ServerPath 'server-data'), (Join-Path $Stage 'server-data'), '/E', '/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
     }
@@ -2635,6 +2710,10 @@ function Publish-ServerStage {
     # A save tree that reappeared during staging has not been recovered.
     if (Test-ServerPathEntry (Join-Path $previous 'server-data')) {
         throw "$previous\server-data appeared while the installer worked. The previous install stays. Run the installer again."
+    }
+    Assert-NoLinkedServerSaves $ServerPath
+    if ((Get-PreviousServerStamp $previous) -cne $previousStamp) {
+        throw "$previous changed while the installer worked. The previous install stays. Run the installer again."
     }
     $removeError = Remove-ServerItem $previous
     if ($removeError) {
@@ -2762,6 +2841,7 @@ function Install-Server {
         if ($null -ne $Release.incremental) {
             Install-ServerIncremental $Release $ServerPath $SevenZip
         } else {
+            # Get-PinManifest requires a full archive for a pinned create-build.
             Install-ServerFullArchive $Release $ServerPath $SevenZip
         }
     } finally {

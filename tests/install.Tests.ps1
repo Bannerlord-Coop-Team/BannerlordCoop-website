@@ -951,6 +951,43 @@ try {
         throw "Saves could not be read after the move and were not kept: $keepMessage"
     }
 
+    # A live junction appears as soon as the saves move.
+    $aliasServer = New-ServerScenario 'recovery-junction-server'
+    $aliasState = Get-ScenarioMarker $aliasServer
+    New-PreviousInstall $aliasServer @{ 'only.sav' = 'only' }
+    New-Item -ItemType Directory -Path "$aliasServer.previous\server-data\Alias" -Force | Out-Null
+    [IO.File]::WriteAllText("$aliasServer.previous\server-data\Alias\sole.sav", 'only via junction')
+    $aliasPath = "$aliasServer\server-data\Alias"
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        & $realMove $Source $Destination
+        if ($Source -eq "$aliasServer.previous\server-data") {
+            New-Item -ItemType Junction -Path $aliasPath -Target "$Destination\Alias" | Out-Null
+        }
+    }
+    $aliasMessage = $null
+    try { Install-Server $newBaseRelease $aliasServer 'unused.exe' } catch { $aliasMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+        if (Test-ServerPathEntry $aliasPath) { [IO.Directory]::Delete($aliasPath) }
+    }
+    $aliasRecovered = @(Get-ChildItem -LiteralPath "$aliasServer\server-data" -Directory -Filter 'recovered-*')
+    if ($aliasRecovered.Count -ne 1 -or
+        $aliasMessage -notlike "*The moved saves are in $($aliasRecovered[0].FullName). A linked path appeared*$aliasPath.*" -or
+        [IO.File]::ReadAllText("$($aliasRecovered[0].FullName)\Alias\sole.sav") -cne 'only via junction' -or
+        (@(Get-RecoveredSaves $aliasServer) -join ',') -cne 'only' -or (Get-ScenarioMarker $aliasServer) -cne $aliasState) {
+        throw "Recovery followed a junction to the only copy of a save. $aliasMessage"
+    }
+
+    $hardLinkServer = New-ServerScenario 'recovery-hard-link-server'
+    New-PreviousInstall $hardLinkServer @{ 'only.sav' = 'only' }
+    $liveHardLink = "$hardLinkServer\server-data\Game Saves\only.sav"
+    New-Item -ItemType HardLink -Path $liveHardLink -Target "$hardLinkServer.previous\server-data\Game Saves\only.sav" | Out-Null
+    Install-Server $newBaseRelease $hardLinkServer 'unused.exe'
+    if ((@(Get-RecoveredSaves $hardLinkServer) -join ',') -cne 'only' -or
+        [IO.File]::ReadAllText($liveHardLink) -cne 'only') {
+        throw 'Recovery pruned a save whose live path was a hard link to the same file.'
+    }
+
     $crossVolume = New-ServerScenario 'cross-volume-server'
     $crossVolumeState = Get-ScenarioMarker $crossVolume
     New-PreviousInstall $crossVolume @{ 'only.sav' = 'only' }
@@ -1158,44 +1195,77 @@ try {
     Assert-LinkedSavesStop $rootLink $rootLink
     [IO.Directory]::Delete($rootLink)
 
-    # A link or a save that appears in .previous while the server data is staged stops the install right before
-    # .previous is cleared.
-    $realRobocopy = ${function:Invoke-Robocopy}
-    foreach ($addsLink in @($true, $false)) {
-        $stagingServer = New-LinkedServer "staging-server-$addsLink"
-        New-Item -ItemType Directory -Path "$stagingServer.previous\server-data\Game Saves" -Force | Out-Null
-        [IO.File]::WriteAllText("$stagingServer.previous\server-data\Game Saves\only.sav", 'only')
-        $stagingState = Get-Content -LiteralPath (Join-Path $stagingServer '.bannerlordcoop-install.json') -Raw
-        $script:StagingAdded = $false
-        function Invoke-Robocopy {
-            param($Arguments)
-            # After the real copy, as robocopy would follow a junction into the test folder.
-            & $realRobocopy -Arguments $Arguments
-            if (-not $script:StagingAdded) {
-                $script:StagingAdded = $true
-                New-Item -ItemType Directory -Path "$stagingServer.previous\server-data" -Force | Out-Null
-                if ($addsLink) {
-                    New-Item -ItemType Junction -Path "$stagingServer.previous\server-data\Late" -Target $installRoot | Out-Null
-                } else {
-                    [IO.File]::WriteAllText("$stagingServer.previous\server-data\late.sav", 'late')
-                }
-            }
+    # A save that appears in .previous during staging prevents clearing it.
+    $realRobocopy = (Get-Item Function:\Invoke-Robocopy).ScriptBlock
+    $stagingServer = New-ServerScenario 'staging-previous-save-server'
+    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
+    $stagingState = Get-ScenarioMarker $stagingServer
+    $lateSave = "$stagingServer.previous\server-data\late.sav"
+    function Invoke-Robocopy {
+        param($Arguments)
+        & $realRobocopy -Arguments $Arguments
+        if ($Arguments[0] -eq "$stagingServer\server-data") {
+            [void][IO.Directory]::CreateDirectory("$stagingServer.previous\server-data")
+            [IO.File]::WriteAllText($lateSave, 'late')
         }
-        $stagingMessage = $null
-        try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message }
+    }
+    $stagingMessage = $null
+    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
         Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
-        if ($stagingMessage -notlike "$stagingServer.previous\server-data appeared while the installer worked.*" -or
+    }
+    if ($stagingMessage -notlike "$stagingServer.previous\server-data appeared while the installer worked.*" -or
+        (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
+        (Get-ScenarioMarker $stagingServer) -cne $stagingState -or [IO.File]::ReadAllText($lateSave) -cne 'late') {
+        throw "A save added to the previous install during staging did not stop it from being cleared. $stagingMessage"
+    }
+
+    $stagingServer = New-ServerScenario 'staging-changed-previous-server'
+    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
+    $stagingState = Get-ScenarioMarker $stagingServer
+    $lateSave = "$stagingServer.previous\late.sav"
+    function Invoke-Robocopy {
+        param($Arguments)
+        & $realRobocopy -Arguments $Arguments
+        if ($Arguments[0] -eq "$stagingServer\server-data") {
+            [IO.File]::WriteAllText($lateSave, 'late')
+        }
+    }
+    $stagingMessage = $null
+    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    }
+    if ($stagingMessage -notlike "$stagingServer.previous changed while the installer worked.*" -or
+        (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
+        (Get-ScenarioMarker $stagingServer) -cne $stagingState -or [IO.File]::ReadAllText($lateSave) -cne 'late') {
+        throw "A changed previous install was cleared during staging. $stagingMessage"
+    }
+
+    $stagingServer = New-ServerScenario 'staging-live-junction-server'
+    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
+    [IO.File]::WriteAllText("$stagingServer.previous\backup.txt", 'previous server')
+    $stagingState = Get-ScenarioMarker $stagingServer
+    $lateLink = "$stagingServer\server-data\Late"
+    function Invoke-Robocopy {
+        param($Arguments)
+        & $realRobocopy -Arguments $Arguments
+        if ($Arguments[0] -eq "$stagingServer\server-data") {
+            New-Item -ItemType Junction -Path $lateLink -Target $outsideProfiles | Out-Null
+        }
+    }
+    $stagingMessage = $null
+    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    }
+    try {
+        if ($stagingMessage -notlike "The updater won't change a server whose saves folder has linked folders or files*Linked: $lateLink" -or
+            (Get-ScenarioMarker $stagingServer) -cne $stagingState -or
             (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
-            (Get-ScenarioMarker $stagingServer) -cne $stagingState) {
-            throw "Something added to the previous install during staging did not stop it from being cleared: $stagingMessage"
+            [IO.File]::ReadAllText("$stagingServer.previous\backup.txt") -cne 'previous server' -or
+            -not (Test-ServerPathEntry $lateLink)) {
+            throw "A junction added to the live saves during staging did not stop the swap. $stagingMessage"
         }
-        if ($addsLink -and -not (Test-ServerPathEntry "$stagingServer.previous\server-data\Late")) {
-            throw 'The late link was removed.'
-        }
-        if (-not $addsLink -and [IO.File]::ReadAllText("$stagingServer.previous\server-data\late.sav") -cne 'late') {
-            throw 'The late save was removed.'
-        }
-        if ($addsLink) { [IO.Directory]::Delete("$stagingServer.previous\server-data\Late") }
+    } finally {
+        if (Test-ServerPathEntry $lateLink) { [IO.Directory]::Delete($lateLink) }
     }
 
     # An attribute that changes without the file changing, such as when OneDrive brings an online only file down, is
@@ -1370,6 +1440,42 @@ try {
         (Get-Content -LiteralPath (Join-Path $swapServer '.bannerlordcoop-install.json') -Raw) -cne $swapState -or
         (Test-Path -LiteralPath "$swapServer.previous")) {
         throw "A stage move that failed did not put the old install back: $swapMessage"
+    }
+
+    # An empty server path created after the restore check must stay empty.
+    $rollbackRace = New-ServerScenario 'rollback-destination-race'
+    $rollbackRaceState = Get-ScenarioMarker $rollbackRace
+    $rollbackSave = 'server-data\Game Saves\only.sav'
+    [IO.File]::WriteAllText("$rollbackRace\$rollbackSave", 'only')
+    $realEntry = (Get-Item Function:\Test-ServerPathEntry).ScriptBlock
+    $script:RestorePending = $false
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        if ($Source -like '*\complete-stage') {
+            $script:RestorePending = $true
+            throw 'Simulated move failure.'
+        }
+        & $realMove $Source $Destination
+    }
+    function Test-ServerPathEntry {
+        param([string]$Path)
+        $found = & $realEntry $Path
+        if ($script:RestorePending -and $Path -eq $rollbackRace -and -not $found) {
+            [void][IO.Directory]::CreateDirectory($Path)
+            $script:RestorePending = $false
+        }
+        return $found
+    }
+    $rollbackMessage = $null
+    try { Install-Server $swapRelease $rollbackRace 'unused.exe' } catch { $rollbackMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+        Set-Item -LiteralPath Function:\Test-ServerPathEntry -Value $realEntry
+    }
+    if ($script:RestorePending -or $rollbackMessage -notlike "*It is kept at $rollbackRace.previous.*Simulated move failure.*" -or
+        @(Get-ChildItem -LiteralPath $rollbackRace -Force).Count -ne 0 -or
+        (Get-ScenarioMarker "$rollbackRace.previous") -cne $rollbackRaceState -or
+        [IO.File]::ReadAllText("$rollbackRace.previous\$rollbackSave") -cne 'only') {
+        throw "Rollback moved the previous install into a folder it did not create. $rollbackMessage"
     }
 
     # Something that takes the server folder's place mid swap stops the install instead of taking the stage inside it.
