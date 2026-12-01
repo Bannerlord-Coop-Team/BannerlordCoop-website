@@ -1,6 +1,6 @@
 import { hasExactKeys, isRecord } from "../../../../supabase/functions/_shared/dto-validation";
 import { controlPlaneEndpoint } from "../control-plane/origin";
-import { parsePublicServerPage, readPublicResponse, type PublicServerSummary } from "../../../../supabase/functions/_shared/server-visibility-contract";
+import { parsePublicServerPage, PUBLIC_PASSWORD_STATE_HEADER, readPublicResponse, type PublicServerSummary } from "../../../../supabase/functions/_shared/server-visibility-contract";
 
 /** Anonymous only: never forward a session or fall back to administrative inventory. */
 export async function listPublicServers(fetcher: typeof fetch = fetch): Promise<PublicServerSummary[]> {
@@ -14,7 +14,7 @@ export async function listPublicServers(fetcher: typeof fetch = fetch): Promise<
         const requestId = crypto.randomUUID();
         const response = await fetcher(endpoint, {
             method: "POST", credentials: "omit",
-            headers: { "content-type": "application/json", "x-request-id": requestId, accept: "application/json" },
+            headers: { "content-type": "application/json", "x-request-id": requestId, accept: "application/json", [PUBLIC_PASSWORD_STATE_HEADER]: "1" },
             body: JSON.stringify({ version: 1, requestId, operation: "public-servers", input: { cursor, limit: 100 } }),
             // workerd supports manual redirects; the non-OK check below rejects every 3xx.
             cache: "no-store", redirect: "manual", signal,
@@ -23,11 +23,12 @@ export async function listPublicServers(fetcher: typeof fetch = fetch): Promise<
         const envelope = await readPublicResponse(response);
         if (!isRecord(envelope) || !hasExactKeys(envelope, ["version", "requestId", "ok", "result"])
             || envelope.version !== 1 || envelope.ok !== true || envelope.requestId !== requestId) throw new Error("Invalid public directory envelope");
-        const result = parsePublicServerPage(envelope.result);
+        const passwordStates = response.headers.get(PUBLIC_PASSWORD_STATE_HEADER) === "1";
+        const result = parsePublicServerPage(envelope.result, passwordStates);
         for (const item of result.items) {
             if (ids.has(item.serverId)) throw new Error("Duplicate public server");
             ids.add(item.serverId);
-            items.push(item);
+            items.push(!passwordStates && item.passwordProtected === true ? { ...item, passwordProtected: null } : item);
         }
         if (result.nextCursor === null) return items;
         if (cursors.has(result.nextCursor)) throw new Error("Repeated public directory cursor");

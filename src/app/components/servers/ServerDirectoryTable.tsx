@@ -18,7 +18,7 @@ export type ManagedServerDirectoryEntry = Omit<
     playerCountExpiresAt?: string | null;
     status: HostedServerStatus | "Unknown" | "Asleep" | "Starting";
     releaseChannel?: ReleaseChannel;
-    passwordProtected?: boolean;
+    passwordProtected?: boolean | null;
     manageUrl?: string;
 };
 
@@ -112,7 +112,7 @@ export function ServerDirectoryTable({
                                         </span>}
                                         {server.passwordProtected !== undefined && <span className={`${badgeClass} items-center gap-1 border-white/15 text-foreground-muted max-sm:wrap-anywhere`}>
                                             {server.passwordProtected && <LockKeyhole aria-hidden="true" className="size-3 shrink-0" />}
-                                            {t(server.passwordProtected ? "table.passwordRequired" : "table.noPassword")}
+                                            {t(server.passwordProtected === null ? "table.passwordUnknown" : server.passwordProtected ? "table.passwordRequired" : "table.noPassword")}
                                         </span>}
                                     </div>
                                 </td>

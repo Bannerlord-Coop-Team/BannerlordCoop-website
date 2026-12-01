@@ -97,6 +97,8 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
     const rows = [
         { ...entry, id: "atlas", name: "Atlas", players: null, releaseChannel: "nightly", passwordProtected: false },
         { ...entry, id: "cedar", name: "Cedar", players: 15, releaseChannel: "nightly", passwordProtected: true },
+        { ...entry, id: "birch", name: "Birch", players: 12, releaseChannel: "nightly", passwordProtected: null },
+        { ...entry, id: "ash", name: "Ash", players: 1, releaseChannel: "stable", passwordProtected: null },
         { ...entry, id: "haven", name: "Haven", players: 3, releaseChannel: "stable", passwordProtected: false },
         { ...entry, id: "dawn", name: "Dawn", players: 0, releaseChannel: "stable", passwordProtected: false },
         { ...entry, id: "grove", name: "Grove", players: 3, releaseChannel: "nightly", passwordProtected: false },
@@ -111,22 +113,25 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
         await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
             <AllServersDirectory servers={rows} renderedAt={0} initialQuery={parsePublicDirectoryQuery({ sort: "default" })} />
         </LocalizationProvider>));
-        expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Cedar"]);
+        expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Birch", "Ash", "Cedar"]);
+        expect(container.textContent).toContain("No password");
+        expect(container.textContent).toContain("Password unknown");
+        expect(container.textContent).toContain("Password required");
         await select(0, "name");
-        expect(names()).toEqual(["Atlas", "Cedar", "Dawn", "Grove", "Haven"]);
+        expect(names()).toEqual(["Ash", "Atlas", "Birch", "Cedar", "Dawn", "Grove", "Haven"]);
         await select(0, "players");
-        expect(names()).toEqual(["Cedar", "Grove", "Haven", "Dawn", "Atlas"]);
+        expect(names()).toEqual(["Cedar", "Birch", "Grove", "Haven", "Ash", "Dawn", "Atlas"]);
         await select(0, "release");
-        expect(names()).toEqual(["Dawn", "Haven", "Atlas", "Cedar", "Grove"]);
+        expect(names()).toEqual(["Ash", "Dawn", "Haven", "Atlas", "Birch", "Cedar", "Grove"]);
         await select(0, "password");
-        expect(names()).toEqual(["Atlas", "Dawn", "Grove", "Haven", "Cedar"]);
+        expect(names()).toEqual(["Atlas", "Dawn", "Grove", "Haven", "Ash", "Birch", "Cedar"]);
 
         await select(1, "nightly");
         const [open, active] = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
         await act(async () => open.click());
-        expect(names()).toEqual(["Atlas", "Grove"]);
+        expect(names()).toEqual(["Atlas", "Grove", "Birch"]);
         await act(async () => active.click());
-        expect(names()).toEqual(["Grove"]);
+        expect(names()).toEqual(["Grove", "Birch"]);
         expect(new URL(window.location.href).searchParams.toString()).toBe("source=keep&sort=password&release=nightly&open=1&active=1");
         expect(window.location.hash).toBe("#directory");
 

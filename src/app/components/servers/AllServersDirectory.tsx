@@ -52,7 +52,8 @@ export function AllServersDirectory({
         const names = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
         type Entry = ManagedServerDirectoryEntry;
         const players = (a: Entry, b: Entry) => (b.players ?? -1) - (a.players ?? -1);
-        const password = (a: Entry, b: Entry) => Number(a.passwordProtected !== false) - Number(b.passwordProtected !== false);
+        const passwordRank = ({ passwordProtected }: Entry) => passwordProtected === false ? 0 : passwordProtected === true ? 2 : 1;
+        const password = (a: Entry, b: Entry) => passwordRank(a) - passwordRank(b);
         const releaseRank = { stable: 0, nightly: 1 } as const;
         const release = (a: Entry, b: Entry) =>
             (a.releaseChannel ? releaseRank[a.releaseChannel] : 2) - (b.releaseChannel ? releaseRank[b.releaseChannel] : 2);
@@ -67,7 +68,7 @@ export function AllServersDirectory({
         return servers.map(server => server.playerCountExpiresAt
             && Date.parse(server.playerCountExpiresAt) <= asOf ? { ...server, players: null } : server
         ).filter(server =>
-            (!query.open || server.passwordProtected === false) &&
+            (!query.open || server.passwordProtected !== true) &&
             (!query.active || (server.players ?? 0) > 0) &&
             (query.release === "all" || server.releaseChannel === query.release) &&
             (!search || server.name.toLocaleLowerCase(locale).includes(search) ||

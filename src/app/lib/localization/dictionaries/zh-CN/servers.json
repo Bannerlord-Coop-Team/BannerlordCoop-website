@@ -44,6 +44,7 @@
   "search.openOnly": "隐藏有密码的服务器",
   "search.activeOnly": "有玩家",
   "table.passwordRequired": "需要密码",
+  "table.passwordUnknown": "密码状态未知",
   "table.noPassword": "无需密码",
   "table.unknownPlayers": "—",
   "table.direct": "直连",

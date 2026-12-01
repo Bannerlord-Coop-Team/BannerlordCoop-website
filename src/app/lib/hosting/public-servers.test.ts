@@ -18,9 +18,23 @@ test("the website accepts the captured control-plane public directory responses"
             assert.deepEqual(JSON.parse(String(init?.body)), { ...capture.request.body, requestId });
             return Response.json({ ...response, requestId });
         });
-        assert.deepEqual(items, response.result.items);
+        assert.deepEqual(items, response.result.items.map(item => item.passwordProtected === true ? { ...item, passwordProtected: null } : item));
     }
 });
+test("accepts the negotiated three states and rejects null without negotiation", async () => {
+    const items = [false, null, true].map((passwordProtected, index) => ({ ...server,
+        serverId: `aaaaaaaa-1111-4111-8111-11111111111${index}`, playerCount: null, playerCountExpiresAt: null,
+        releaseChannel: "stable", passwordProtected }));
+    const fetchPage = (version: boolean): typeof fetch => async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("x-public-password-state"), "1");
+        return Response.json({ version: 1, requestId: headers.get("x-request-id"), ok: true, result: { items, nextCursor: null } },
+            { headers: version ? { "x-public-password-state": "1" } : {} });
+    };
+    assert.deepEqual(await listPublicServers(fetchPage(true)), items);
+    await assert.rejects(listPublicServers(fetchPage(false)), /Invalid public server summary/);
+});
+
 test("public loader uses anonymous no-store route, bounded pagination, and fails closed", async () => {
     const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const originalKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

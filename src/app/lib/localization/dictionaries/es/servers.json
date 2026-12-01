@@ -45,6 +45,7 @@
   "search.openOnly": "Ocultar servidores con contraseña",
   "search.activeOnly": "Con jugadores",
   "table.passwordRequired": "Requiere contraseña",
+  "table.passwordUnknown": "Estado de contraseña desconocido",
   "table.noPassword": "Sin contraseña",
   "table.unknownPlayers": "—",
   "table.direct": "Directa",
