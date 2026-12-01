@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { FAQ_SECTION, parsePathname, routePath, resolveRoute, safeGuidePath, wizardFlowFor, wizardNeighbors, WIZARD_STEPS } from "./guide-model";
+import { FAQ_SECTION, parsePathname, pathForLegacyHash, routeHash, routePath, resolveRoute, safeGuidePath, wizardFlowFor, wizardNeighbors, WIZARD_STEPS } from "./guide-model";
 
 it("maps each view onto its own path", () => {
     expect(routePath({ view: "start" })).toBe("/linux");
@@ -54,4 +54,39 @@ it.each([
     ["/linux/step/terminal?flow=script", "/linux/step/terminal?flow=script"],
 ])("safeGuidePath(%s)", (value, expected) => {
     expect(safeGuidePath(value)).toBe(expected);
+});
+
+it.each([
+    ["#start", "/linux"],
+    ["#distro", "/linux/distro"],
+    ["#done", "/linux/done"],
+    ["#wizard/overview", "/linux/step/overview"],
+    ["#wizard/terminal", "/linux/step/terminal"],
+    ["#manual", "/linux/checklist"],
+    ["#manual/faq", "/linux/faq"],
+    ["#faq", "/linux/faq"],
+    ["#sec/terminal", "/linux/script"],
+    ["#ai", "/linux/faq#faq-ai-assistant"],
+    ["#sec-troubleshooting", null],
+    ["#linux-guide", null],
+    ["#code-oneshot-ubuntu", null],
+    ["", null],
+    ["#", null],
+])("pathForLegacyHash(%s)", (hash, expected) => {
+    expect(pathForLegacyHash(hash)).toBe(expected);
+});
+
+it("maps each legacy hash back to the same path", () => {
+    const routes = [
+        { view: "start" as const },
+        { view: "distro" as const },
+        { view: "done" as const },
+        { view: "wizard" as const, step: "overview" as const },
+        { view: "manual" as const },
+        { view: "manual" as const, section: FAQ_SECTION },
+        { view: "manual" as const, section: "terminal" },
+    ];
+    for (const route of routes) {
+        expect(pathForLegacyHash(routeHash(route))).toBe(routePath(route));
+    }
 });

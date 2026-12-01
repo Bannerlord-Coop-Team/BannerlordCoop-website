@@ -11,13 +11,20 @@ import { linuxMetadata } from "./linux-metadata";
 import { renderStaticLinux } from "./static-guide";
 
 function titleKeyFor(route: GuideRoute): string {
-    if (route.view === "start") return "metadata.title";
-    if (route.view === "distro") return "nav.dTitle";
-    if (route.view === "done") return "ui.doneTitle";
-    if (route.view === "wizard") return sectionsById.get(route.step)?.titleKey ?? "metadata.title";
-    if (route.section === "faq") return "section.faq.title";
-    if (route.section === "terminal") return "ui.oneScript";
-    return "ui.fullChecklist";
+    switch (route.view) {
+        case "start":
+            return "metadata.title";
+        case "distro":
+            return "nav.dTitle";
+        case "done":
+            return "ui.doneTitle";
+        case "wizard":
+            return sectionsById.get(route.step)?.titleKey ?? "metadata.title";
+        case "manual":
+            if (route.section === "faq") return "section.faq.title";
+            if (route.section === "terminal") return "ui.oneScript";
+            return "ui.fullChecklist";
+    }
 }
 
 /** Metadata for one Linux guide route, using the site locale cookie. */
@@ -55,7 +62,7 @@ export async function GuidePage({ route, resume, flow }: { route: GuideRoute; re
     return (
         <LocalizationProvider locale={locale} messages={messages}>
             <Navbar />
-            {route.view === "start" ? <HashRedirect /> : null}
+            <HashRedirect />
             {body}
             <Footer />
         </LocalizationProvider>

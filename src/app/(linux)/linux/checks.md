@@ -1,6 +1,6 @@
 # Linux guide checks
 
-These run against the static guide. A violation fails the check.
+These run against the Linux guide. A violation fails the check.
 
 1. Glossary popover. At 390, 768, 1024 and 1440, on every route and locale that has a term, the open popover stays fully inside the viewport and within 16px of its trigger, including after the page is scrolled. Every glossary and language-label popover sizes to its text with no scrollbar: `scrollHeight` is at most `clientHeight`.
 2. Text spacing. Visible prose has no letter or digit glued to the next inline element's text (`UDP4200`). A space that belongs to a text piece is still present. No line starts with a punctuation fragment split off a glossary term (`/Wine`). No space sits between inline code and the following punctuation or slash (`$HOME /`).

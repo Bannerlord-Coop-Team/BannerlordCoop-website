@@ -1,3 +1,30 @@
+/* Linux often has no Arial or Times New Roman, so the generated fallbacks never
+   apply and a late swap shifts the checklist. Use metric-compatible locals. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Liberation Sans"), local("Nimbus Sans"), local("DejaVu Sans"), local("Arial"), local("Helvetica");
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0.0%;
+  size-adjust: 107.12%;
+}
+@font-face {
+  font-family: "Cormorant Garamond Fallback";
+  src: local("Liberation Serif"), local("Nimbus Roman"), local("DejaVu Serif"), local("Times New Roman"), local("Times");
+  ascent-override: 95.27%;
+  descent-override: 29.59%;
+  line-gap-override: 0.0%;
+  size-adjust: 96.98%;
+}
+@font-face {
+  font-family: "Barlow Condensed Fallback";
+  src: local("Liberation Sans"), local("Nimbus Sans Narrow"), local("Nimbus Sans"), local("DejaVu Sans"), local("Arial"), local("Helvetica");
+  ascent-override: 130.73%;
+  descent-override: 26.15%;
+  line-gap-override: 0.0%;
+  size-adjust: 76.49%;
+}
+
 /* Backdrop, counters, disclosure markers, wrapping code, and the phone subnav
    labels. Layout, color, and type use Tailwind utilities. */
 .linux-guide {
@@ -17,22 +44,35 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: #070806 center / cover no-repeat;
+  background: #070806 url("/images/linux/backdrop.webp") center / cover no-repeat;
 }
 
-/* Black until the reveal script has decoded the picture. It is dropped while the cover still hides the
-   page, so the artwork and the cards appear with the page in one fade and never pop in afterward. */
+/* Black until the page is ready. The cover sits above the header and cards so the artwork and the
+   page fade in together and nothing pops in afterward. The skip link stays above it. */
 .linux-backdrop-veil {
   position: fixed;
   inset: 0;
-  z-index: 1;
+  z-index: 70;
   pointer-events: none;
   background: #070806;
   opacity: 1;
+  transition: opacity 200ms ease-out;
 }
 
 .linux-backdrop-veil.is-shown {
   opacity: 0;
+}
+
+/* A veil that mounts after the page was already revealed should not fade from black. */
+html.linux-revealed .linux-backdrop-veil:not(.is-shown) {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linux-backdrop-veil {
+    transition: none;
+  }
 }
 
 @media (scripting: none) {
@@ -135,6 +175,14 @@ body:has(.linux-backdrop-layer) > :not(.linux-backdrop-layer):not(.linux-backdro
    on phones. Cards start on the same base colour and gain the gradient as the backdrop fades in. */
 html.linux-glass-wait .linux-glass {
   background: rgba(13, 14, 11, 0.94);
+}
+
+/* Hide the page while fonts settle so a late swap cannot shift the checklist. The veil stays visible. */
+html.linux-glass-wait body > :not(.linux-backdrop-veil) {
+  visibility: hidden;
+}
+html.linux-glass-wait .linux-backdrop-veil {
+  visibility: visible;
 }
 
 /* A card with an open tooltip or popover rises above later cards and the step bar. Popovers also

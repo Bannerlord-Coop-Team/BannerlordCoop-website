@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { JsonLd, SITE_URL, organizationNode } from "@/app/lib/structured-data";
 import { getTranslations } from "@/app/lib/localization/server";
 import { resolveLocale } from "@/app/lib/localization/registry";
 import distroData from "./content/distros.json";
-import { checklistSections, guideHref, ONESHOT_SECTION, routeLabels, routePath, sectionsById, showsDistroChip, wizardFlowFor, wizardNeighbors, wizardSteps, type Distro, type GuideRoute, type WizardFlow, type WizardStep } from "./guide-model";
+import { checklistSections, ONESHOT_SECTION, routeLabels, routePath, sectionsById, showsDistroChip, wizardFlowFor, wizardNeighbors, wizardSteps, type Distro, type GuideRoute, type WizardFlow, type WizardStep } from "./guide-model";
 import { choiceCard, goldButton, pageFrame, primaryButton, titleClass } from "./guide-styles";
 import { Icon } from "./icons";
 import "./linux-guide.css";
@@ -39,7 +40,7 @@ export async function renderStaticLinux(options: {
     const labels = routeLabels(route, t, flow);
     const activeSteps = route.view === "wizard" ? wizardSteps(flow) : [];
     const canDistro = showsDistroChip(route, selectedId ?? "pending");
-    const herePath = guideHref(path);
+    const herePath = path;
     const englishNotes = locale === "en";
     const compactLayout = locale === "en";
     const view = route.view === "manual" && route.section === "faq" ? "faq"
@@ -49,6 +50,7 @@ export async function renderStaticLinux(options: {
     return (
         <>
             <a className="linux-skip no-underline" href="#linux-guide">Skip to content</a>
+
             <div className="linux-backdrop-layer" aria-hidden="true"></div>
             <div className="linux-backdrop-veil" aria-hidden="true"></div>
             <JsonLd
@@ -74,19 +76,19 @@ export async function renderStaticLinux(options: {
                     <nav className={`linux-subnav sticky top-0 z-30 border-b border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-[8px]${canDistro ? " can-distro has-distro" : ""}`} aria-label={t("ui.guide")}>
                         <div className={`${pageFrame} grid min-h-12 items-center gap-2 ${canDistro ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1"}`}>
                             <div className="subnav-crumb flex min-w-0 items-center gap-2 overflow-hidden">
-                                <a href={guideHref("/linux")} rel="prefetch" className="inline-flex min-h-12 shrink-0 items-center gap-1 border-0 bg-transparent px-1 font-label text-base text-foreground no-underline hover:text-gold">
+                                <Link href="/linux" className="inline-flex min-h-12 shrink-0 items-center gap-1 border-0 bg-transparent px-1 font-label text-base text-foreground no-underline hover:text-gold">
                                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                                     <span>{t("ui.menu")}</span>
-                                </a>
+                                </Link>
                                 <span className="subnav-sep" aria-hidden="true" />
                             </div>
                             {canDistro ? (
                                 <div className="flex min-w-0 max-w-full items-center justify-self-end" role="group" aria-label={t("nav.dYour").replace(/[:：]\s*$/, "")}>
                                     {distros.map((distro) => (
-                                        <a key={distro.id} rel="prefetch" className="distro-chip subnav-distro inline-flex min-h-12 items-center gap-2 border-l border-white/15 px-2 no-underline" data-for={distro.id} style={{ ["--d" as string]: distro.color, ["--ig" as string]: distro.glyph }} href={`${guideHref("/linux/distro")}?resume=${encodeURIComponent(herePath)}`} aria-label={`${t(distro.nameKey)} — change distro`}>
+                                        <Link key={distro.id} className="distro-chip subnav-distro inline-flex min-h-12 items-center gap-2 border-l border-white/15 px-2 no-underline" data-for={distro.id} style={{ ["--d" as string]: distro.color, ["--ig" as string]: distro.glyph }} href={`/linux/distro?resume=${encodeURIComponent(herePath)}`} aria-label={`${t(distro.nameKey)} — change distro`}>
                                             <span className={`subnav-mark inline-grid h-6 w-6 place-items-center ${distro.art ? "is-art overflow-hidden" : ""}`} style={distro.art ? undefined : { backgroundColor: `rgb(${distro.color})` }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: scopeSvg(distro.svg, "subnav") }} />
                                             <strong className="subnav-distro-name max-w-44 truncate font-label text-base font-semibold" style={{ color: readableNameTint(distro.color) }}>{t(distro.nameKey)}</strong>
-                                        </a>
+                                        </Link>
                                     ))}
                                 </div>
                             ) : null}
@@ -132,23 +134,23 @@ function StaticStart({ t }: { t: (key: string) => string }) {
                 <h1 id="start-title" tabIndex={-1} className={titleClass}>{t("ui.startTitle")}</h1>
                 <p className="mt-4 max-w-xl text-foreground">{t("ui.startSub")}</p>
                 <div className="guide-choices guide-choices-4 mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <a rel="prefetch" className={`${choiceCard} choice-recommended border-gold/60 no-underline`} href={`${guideHref("/linux/step/terminal")}?flow=script`}>
+                    <Link className={`${choiceCard} choice-recommended border-gold/60 no-underline`} href={`/linux/step/terminal?flow=script`}>
                         <span className="font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold">{t("ui.recommended")}</span>
                         <strong className="mt-1 block font-display text-2xl font-semibold">{t("ui.oneScript")}</strong>
                         <span className="mt-2 text-foreground">{t("ui.recommendedSub")}</span>
-                    </a>
-                    <a rel="prefetch" className={`${choiceCard} no-underline`} href={guideHref("/linux/step/overview")}>
+                    </Link>
+                    <Link className={`${choiceCard} no-underline`} href="/linux/step/overview">
                         <strong className="block font-display text-2xl font-semibold">{t("ui.stepByStep")}</strong>
                         <span className="mt-2 text-foreground">{t("ui.walk")}</span>
-                    </a>
-                    <a rel="prefetch" className={`${choiceCard} no-underline`} href={guideHref("/linux/checklist")}>
+                    </Link>
+                    <Link className={`${choiceCard} no-underline`} href="/linux/checklist">
                         <strong className="block font-display text-2xl font-semibold">{t("ui.fullChecklist")}</strong>
                         <span className="mt-2 text-foreground">{t("ui.checklistSub")}</span>
-                    </a>
-                    <a rel="prefetch" className={`${choiceCard} no-underline`} href={guideHref("/linux/faq")}>
+                    </Link>
+                    <Link className={`${choiceCard} no-underline`} href="/linux/faq">
                         <strong className="block font-display text-2xl font-semibold">{t("ui.faq")}</strong>
                         <span className="mt-2 text-foreground">{t("ui.faqSub")}</span>
-                    </a>
+                    </Link>
                 </div>
             </div>
         </section>
@@ -208,7 +210,7 @@ function StaticChecklist({ t, distro, englishNotes, compactLayout }: { t: (key: 
 }
 
 function stepHref(step: WizardStep, flow: WizardFlow) {
-    const href = guideHref(`/linux/step/${step}`);
+    const href = `/linux/step/${step}`;
     return flow === "script" ? `${href}?flow=script` : href;
 }
 
@@ -233,21 +235,21 @@ function StaticStepBar({ t, step, nextLabel, flow, label }: { t: (key: string) =
         <nav className="linux-wizard-bar z-20 flex flex-nowrap items-stretch justify-center px-3 py-3" aria-label={label}>
             <div className="linux-wizard-bar-inner">
             {neighbors.previous && (
-                <a rel="prefetch" className={`${goldButton} wizard-btn wizard-btn-prev no-underline`} href={neighbors.previous.view === "wizard" ? stepHref(neighbors.previous.step, flow) : guideHref(routePath(neighbors.previous))} aria-label={t("ui.previous")} title={t("ui.previous")}>
+                <Link className={`${goldButton} wizard-btn wizard-btn-prev no-underline`} href={neighbors.previous.view === "wizard" ? stepHref(neighbors.previous.step, flow) : routePath(neighbors.previous)} aria-label={t("ui.previous")} title={t("ui.previous")}>
                     <Icon name="chevron" className="wizard-btn-icon wizard-btn-icon-prev" />
                     <span className="wizard-btn-label">{t("ui.previous")}</span>
-                </a>
+                </Link>
             )}
-            <a rel="prefetch" className={`${goldButton} wizard-btn wizard-btn-help no-underline`} href={`${guideHref("/linux/checklist")}#sec-troubleshooting`} aria-label={t("ui.help")} title={t("ui.help")}>
+            <Link className={`${goldButton} wizard-btn wizard-btn-help no-underline`} href={`/linux/checklist#sec-troubleshooting`} aria-label={t("ui.help")} title={t("ui.help")}>
                 <Icon name="help" className="wizard-btn-icon" />
                 <span className="wizard-btn-label">{t("ui.help")}</span>
-            </a>
-            <a rel="prefetch" className={`${primaryButton} wizard-btn wizard-btn-next no-underline`} href={neighbors.next.view === "wizard" ? stepHref(neighbors.next.step, flow) : guideHref(routePath(neighbors.next))} aria-label={nextLabel} title={nextLabel}>
+            </Link>
+            <Link className={`${primaryButton} wizard-btn wizard-btn-next no-underline`} href={neighbors.next.view === "wizard" ? stepHref(neighbors.next.step, flow) : routePath(neighbors.next)} aria-label={nextLabel} title={nextLabel}>
                 <span className="wizard-btn-next-text">
                     <span className="wizard-next-full">{nextLabel}</span>
                     <span className="wizard-next-short">{nextDestination}</span>
                 </span>
-            </a>
+            </Link>
             </div>
         </nav>
     );
@@ -261,8 +263,8 @@ function StaticDone({ t }: { t: (key: string) => string }) {
                 <p className="mt-4 max-w-xl text-foreground">{t("ui.doneBody")}</p>
                 <p className="mt-4 max-w-xl text-foreground">{t("ui.doneRecap")}</p>
                 <div className="mt-6 flex flex-wrap gap-3">
-                    <a rel="prefetch" className={`${goldButton} no-underline`} href={`${guideHref("/linux/checklist")}#sec-troubleshooting`}>{t("section.troubleshooting.title")}</a>
-                    <a rel="prefetch" className={`${primaryButton} no-underline`} href={guideHref("/linux/faq")}>{t("section.faq.title")}</a>
+                    <Link className={`${goldButton} no-underline`} href={`/linux/checklist#sec-troubleshooting`}>{t("section.troubleshooting.title")}</Link>
+                    <Link className={`${primaryButton} no-underline`} href="/linux/faq">{t("section.faq.title")}</Link>
                 </div>
             </div>
         </section>

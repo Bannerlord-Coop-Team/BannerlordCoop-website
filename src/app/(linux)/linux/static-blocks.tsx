@@ -369,23 +369,23 @@ function CodeFigure({ block, source, t, defer = false }: { block: Extract<Block,
         </a>
     ) : null;
     const caption = <StaticInline nodes={title} t={t} />;
-    const tokens = highlight(source, t(langKey));
-    const headChars = headCharCount(source, HEAD_LINES);
-    const { head, tail } = splitTokens(tokens, headChars);
+    const publishedLines = (scriptText(scriptId) || source).split("\n").length;
+    const lineCount = (source || scriptText(scriptId)).split("\n").length;
+    const deferred = defer || (!oneshot && lineCount >= DEFER_LINES);
+    const startCollapsed = oneshot || publishedLines > COLLAPSE_LINES;
+    const paintNow = Boolean(source) && !startCollapsed && !deferred;
+    const tokens = paintNow ? highlight(source, t(langKey)) : [];
+    const headChars = paintNow ? headCharCount(source, HEAD_LINES) : 0;
+    const { head, tail } = paintNow ? splitTokens(tokens, headChars) : { head: [] as Token[], tail: [] as Token[] };
     const tailLines = tail.length ? source.slice(headChars).split("\n").length : 0;
     const listing = (
-        <pre id={id} tabIndex={0} data-raw={source} data-src={src} className={cx("linux-code m-0 overflow-x-hidden bg-surface p-4 font-mono text-[0.92rem] leading-normal text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold")}>
+        <pre id={id} tabIndex={0} data-raw={source || undefined} data-src={src} className={cx("linux-code m-0 overflow-x-hidden bg-surface p-4 font-mono text-[0.92rem] leading-normal text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold")}>
             <code>
                 {head.map((token, index) => <span key={`h${index}`} className={`tok-${token.kind}`}>{token.text}</span>)}
                 {tail.length > 0 ? <span className="linux-code-tail" style={{ containIntrinsicBlockSize: `auto ${Math.max(24, Math.round(tailLines * 2.8 + 4))}rem` }}>{tail.map((token, index) => <span key={`t${index}`} className={`tok-${token.kind}`}>{token.text}</span>)}</span> : null}
             </code>
         </pre>
     );
-    // A long listing is laid out in a second step, behind the black cover. One huge first layout would be a long task.
-    const publishedLines = (scriptText(scriptId) || source).split("\n").length;
-    const lineCount = source.split("\n").length;
-    const deferred = !oneshot && lineCount >= DEFER_LINES;
-    const startCollapsed = oneshot || publishedLines > COLLAPSE_LINES;
     return (
         <figure className={cx(glassCard, "my-4 overflow-visible", oneshot && "border-gold/45")} data-collapsed={startCollapsed ? "" : undefined}>
             <figcaption className="code-bar flex flex-nowrap items-center gap-x-1 border-b border-white/10 bg-white/5 pl-3">

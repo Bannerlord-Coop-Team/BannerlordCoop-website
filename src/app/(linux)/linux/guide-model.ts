@@ -144,11 +144,6 @@ export function parsePathname(pathname: string): GuideRoute {
     return { view: "start" };
 }
 
-/** Canonical in-guide href. Language is the site locale cookie, not a path prefix. */
-export function guideHref(path: string): string {
-    return path;
-}
-
 /** A return path is accepted only when it stays on the Linux guide. */
 export function safeGuidePath(value: string | null | undefined): string | null {
     if (!value) return null;
@@ -197,6 +192,16 @@ export function parseRoute(hash: string, ids: ReadonlySet<string> = sectionIds):
     }
     if (ids.has(view)) return { view: "manual", section: view };
     return { view: "start" };
+}
+
+/** Path for a first-generation hash route, or null when the hash is an in-page anchor. */
+export function pathForLegacyHash(hash: string): string | null {
+    const raw = hash.replace(/^#/, "");
+    if (!raw) return null;
+    const route = parseRoute(hash);
+    if (route.view === "start" && raw !== "start") return null;
+    const path = routePath(route);
+    return route.view === "manual" && route.openAi ? `${path}#${AI_FAQ_ID}` : path;
 }
 
 type Translate = (key: string, params?: TranslationParams) => string;
