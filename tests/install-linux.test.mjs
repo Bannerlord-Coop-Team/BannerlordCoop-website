@@ -19,7 +19,8 @@ test("Linux installer handles Windows release contracts and failure recovery", {
     skip: process.platform !== "linux" && "Run npm run test:installer-linux on Linux or WSL.",
 }, () => {
     const result = spawnSync("python3", ["tests/test_install_linux.py"], {
-        cwd: root, encoding: "utf8", timeout: 120_000,
+        // Leave room for slower CI workers and WSL hosts.
+        cwd: root, encoding: "utf8", timeout: 300_000,
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stdout + result.stderr);

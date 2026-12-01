@@ -19,6 +19,17 @@ TOKEN=''
 MODULES_DIR=''
 SERVER_DIR=''
 
+# Current and legacy server executable names, in launcher preference order.
+SERVER_TUI=ServerTUI.exe
+SERVER_GUI=ServerGUI.exe
+LEGACY_LAUNCHER=BannerlordCoopServer.exe
+LEGACY_MANAGER=BannerlordCoopServerManager.exe
+SERVER_LAUNCHERS=("$SERVER_TUI" "$LEGACY_LAUNCHER")
+declare -A SERVER_REPLACEMENTS=(["$LEGACY_LAUNCHER"]="$SERVER_TUI" ["$LEGACY_MANAGER"]="$SERVER_GUI")
+SERVER_PROCESSES=("${SERVER_LAUNCHERS[@]}" "$SERVER_GUI" "$LEGACY_MANAGER")
+LAUNCHER_MISSING="is missing $SERVER_TUI or $LEGACY_LAUNCHER"
+SHARED_FOLDERS=(ClientModules)
+
 pause_at_end() {
     [ "${BANNERLORDCOOP_INSTALLER_LAUNCHER:-}" = 1 ] && return 0
     [ -t 0 ] || return 0
@@ -313,100 +324,28 @@ select_client_path() {
     done
 }
 
-# Server TUI's file names, newest first. It shipped as BannerlordCoopServer.exe
-# before its rename, so older releases and installs carry that name.
-SERVER_LAUNCHERS=(ServerTUI.exe BannerlordCoopServer.exe)
-LAUNCHER_MISSING='it has neither ServerTUI.exe nor BannerlordCoopServer.exe'
-
-# Prints the Server TUI exe in $1.
-server_executable_name() {
-    local dir=$1 name
-    for name in "${SERVER_LAUNCHERS[@]}"; do
-        if [ -f "$dir/$name" ]; then
-            printf '%s\n' "$name"
-            return 0
-        fi
-    done
-    return 1
-}
-
-# Every exe of the server and its manager, old names too. An update replaces
-# the manager's files, so an open manager counts as a running server.
-SERVER_PROCESSES=("${SERVER_LAUNCHERS[@]}" ServerGUI.exe BannerlordCoopServerManager.exe)
-
 # Whether path $1 exists, a dangling symlink included.
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
-# Removes path $1 and fails when anything of it is left.
-clear_path() {
-    rm -rf "$1"
-    ! exists "$1"
-}
-
-# Renames $1 to exactly $2, never into a folder already at $2.
-move_exact() {
-    exists "$2" && return 1
-    mv -T "$1" "$2"
-}
-
-# Holds a lock beside folder $1 until the installer exits, so two installers
-# never change the same folder: flock when there is one, else an atomic mkdir.
+# Locks the open fd until the installer exits, so two installers never change the same folder.
 lock_target() {
-    local lock status busy="Another installer is already changing $1. Let it finish, then run this one again."
+    local lock status
     lock="$(dirname "$1")/.$(basename "$1").installer-lock"
-    if command -v flock >/dev/null 2>&1; then
-        exec 9>>"$lock" || die "Could not create the installer lock $lock."
-        # util-linux flock exits 75 only for a held lock; BusyBox flock has no -E and exits 1 for one.
-        case "$(flock --help 2>&1)" in
-            *--conflict-exit-code*)
-                flock -n -E 75 9
-                status=$?
-                [ "$status" = 75 ] && die "$busy" ;;
-            *)
-                flock -n 9
-                status=$?
-                [ "$status" = 1 ] && die "$busy" ;;
-        esac
-        [ "$status" = 0 ] || die "Could not create the installer lock $lock (flock exit $status)."
-        return 0
-    fi
-    if ! mkdir "$lock.d" 2>/dev/null; then
-        [ -d "$lock.d" ] || die "Could not create the installer lock $lock.d."
-        die "$busy" "If no installer is running, remove $lock.d and try again."
-    fi
-    LOCK_DIR="$lock.d"
-}
-LOCK_DIR=''
-
-# Top level folders where players can keep their own entries beside the shipped
-# ones, so an update replaces only the shipped entries inside them.
-SHARED_FOLDERS=(ClientModules)
-
-# Removes the pre-rename exes from server folder $1 once stage $2 supplied the
-# new ones, in Server TUI's LegacyExes order: the old manager goes only once the
-# new manager is whole, and the old launcher only once no old manager is left.
-retire_renamed_exes() {
-    local root=$1 stage=$2
-    [ -f "$stage/ServerTUI.exe" ] || return 0
-    [ -f "$root/ServerTUI.exe" ] || return 0
-    if [ -f "$root/BannerlordCoopServerManager.exe" ]; then
-        [ -f "$stage/ServerGUI.exe" ] || return 0
-        [ -f "$root/ServerGUI.exe" ] || return 0
-        local installed staged
-        installed=$(sha256sum < "$root/ServerGUI.exe") || return 0
-        staged=$(sha256sum < "$stage/ServerGUI.exe") || return 0
-        [ "$installed" = "$staged" ] || return 0
-        if ! rm -f "$root/BannerlordCoopServerManager.exe"; then
-            printf 'Could not remove the old BannerlordCoopServerManager.exe; Server TUI removes it when it starts.\n'
-            return 0
-        fi
-    fi
-    if [ -f "$root/BannerlordCoopServer.exe" ] && ! rm -f "$root/BannerlordCoopServer.exe"; then
-        printf 'Could not remove the old BannerlordCoopServer.exe; Server TUI removes it when it starts.\n'
-    fi
+    exec 9>>"$lock" || die "Could not create the installer lock $lock."
+    python3 -c 'import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(75)'
+    status=$?
+    case "$status" in
+        0) ;;
+        75) die "Another installer is already changing $1. Let it finish, then run this one again." ;;
+        *) die "Could not create the installer lock $lock (flock exit $status)." ;;
+    esac
 }
 
-# Prints the exe a NUL separated command line on stdin runs, past the Wine,
+# Writes to variable $1 the exe run by a NUL separated command line, past the Wine,
 # Proton and Python programs that start it, their options and verbs.
 command_program() {
     local arg name context=''
@@ -429,7 +368,7 @@ command_program() {
             proton:run|proton:waitforexitandrun|proton:runinprefix) continue ;;
             host:start|host:start.exe) context=start; continue ;;
         esac
-        printf '%s' "$name"
+        printf -v "$1" '%s' "$name"
         return 0
     done
     return 1
@@ -449,7 +388,7 @@ server_process_running() {
             # /proc command lines are regular files; anything else, such as a FIFO, could block.
             [ -f "$cmdline" ] || continue
             [ -r "$cmdline" ] || continue
-            program=$(command_program < "$cmdline" 2>/dev/null) || continue
+            command_program program < "$cmdline" 2>/dev/null || continue
             for wanted in "${SERVER_PROCESSES[@]}"; do
                 [ "$program" = "${wanted,,}" ] && return 0
             done
@@ -464,265 +403,63 @@ assert_server_stopped() {
     fi
 }
 
-# Puts each server path in $@ back from the rollback copy, removing whatever
-# the update left there first. Fails when any could not be restored.
-restore_owned() {
-    local relative failed=0
-    for relative in "$@"; do
-        if ! clear_path "$SERVER_DIR/$relative"; then
-            failed=1
-            continue
-        fi
-        exists "$WORK/rollback/$relative" || continue
-        { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
-            cp -a "$WORK/rollback/$relative" "$SERVER_DIR/$relative"; } || failed=1
-    done
-    return "$failed"
-}
-
-# Rolls back the paths in $@ and stops. When any could not be restored, the
-# work folder with the rollback copy stays and the message names it.
-fail_update() {
-    if restore_owned "$@"; then
-        WORK_ON_EXIT=delete
-        die "The server update failed and was rolled back."
-    fi
-    WORK_ON_EXIT=quiet
-    die "The server update failed and could not be fully rolled back." \
-        "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
-}
-
-assert_stage() {
-    local root=$1 required
-    server_executable_name "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
-    for required in \
-        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
-        "engine/Modules/Native/SubModule.xml" \
-        "engine/Modules/Coop/SubModule.xml" \
-        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
-        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
-        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
-    do
-        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
-    done
-}
-
-# Whether folder $1 holds a whole server: a non-empty launcher and every file
-# assert_stage checks. Windows full archive installs have no marker, so it is not needed.
-server_install_complete() {
-    local launcher
-    launcher=$(server_executable_name "$1") || return 1
-    [ -s "$1/$launcher" ] || return 1
-    assert_stage "$1" 2>/dev/null
-}
-
-# Stops when a copy of an earlier server is left from an install that did not
-# finish while the server folder holds no whole server, since the copy may hold
-# the only saves. Neither folder is touched.
-assert_no_stranded_install() {
-    local copy
-    server_install_complete "$SERVER_DIR" && return 0
-    for copy in "$SERVER_DIR.previous" "$SERVER_DIR".replacing.*; do
-        exists "$copy" || continue
-        if ! exists "$SERVER_DIR"; then
-            die "The server folder $SERVER_DIR is missing, but an earlier install left your previous server at $copy." \
-                "Move it back to $SERVER_DIR, then run the installer again."
-        fi
-        die "The server folder $SERVER_DIR holds no complete server, and an earlier install left your previous server at $copy." \
-            "Neither is changed. Keep the saves you need from both server-data folders, remove the folder you don't need, then run the installer again."
-    done
-}
-
-# Copies into stage $1 the entries players added to each SHARED_FOLDERS folder
-# of the current install that the stage does not ship.
-carry_shared_entries() {
-    local stage=$1 shared child name
-    for shared in "${SHARED_FOLDERS[@]}"; do
-        [ -d "$SERVER_DIR/$shared" ] || continue
-        for child in "$SERVER_DIR/$shared"/* "$SERVER_DIR/$shared"/.[!.]*; do
-            exists "$child" || continue
-            name=${child##*/}
-            exists "$stage/$shared/$name" && continue
-            { mkdir -p "$stage/$shared" && cp -a "$child" "$stage/$shared/$name"; } \
-                || die "Could not keep $shared/$name from your current install."
-        done
-    done
-}
-
-# Prints $1, or $1.<n> for the first n that no file, folder or link has yet.
-free_path() {
-    local path=$1 n=0
-    while exists "$path"; do
-        n=$((n + 1))
-        path="$1.$n"
-    done
-    printf '%s' "$path"
-}
-
-# Stops before anything changes when the server folder, its server-data, the recovery copy or
-# the copy's server-data is or holds a symlink at any depth. Any link stops the install, so no
-# save sits behind a link the updater doesn't follow.
-assert_no_linked_saves() {
-    local links
-    links=$(python3 - "$SERVER_DIR" "$SERVER_DIR/server-data" "$SERVER_DIR.previous" <<'PY'
+# Shared by the save checks and recovery. Listing or inspecting an unreadable entry must fail.
+SAVE_WALK=$(cat <<'PY'
 import os, stat, sys
-server, data, copy = sys.argv[1:4]
-def unreadable(error):
-    # A folder that can't be listed must stop the install, not be skipped.
-    raise error
+
 def entry(path):
-    # The entry itself, never what a link points at, or None when there is nothing there.
     try:
         return os.lstat(path)
     except (FileNotFoundError, NotADirectoryError):
         return None
-links = []
-def report(root):
-    found = entry(root)
-    if found is None:
-        return
-    if stat.S_ISLNK(found.st_mode):
-        links.append(root)
-        return
-    if not stat.S_ISDIR(found.st_mode):
-        return
-    for folder, dirs, files in os.walk(root, onerror=unreadable):
+
+def unreadable(error):
+    raise error
+
+def walk(root, *, topdown=True):
+    for folder, dirs, files in os.walk(root, topdown=topdown, onerror=unreadable):
         for name in sorted(dirs + files):
-            # lstat raises where islink would quietly say no, such as in a folder that can't be searched.
-            if stat.S_ISLNK(os.lstat(os.path.join(folder, name)).st_mode):
-                links.append(os.path.join(folder, name))
-def is_link(path):
-    found = entry(path)
-    return found is not None and stat.S_ISLNK(found.st_mode)
-# A server folder that is a link could lead to its own .previous, and the publish would clear its rollback.
-if is_link(server):
-    links.append(server)
-else:
-    report(data)
-if is_link(copy):
-    links.append(copy)
-else:
-    report(os.path.join(copy, "server-data"))
+            path = os.path.join(folder, name)
+            yield path, os.lstat(path)
+PY
+)
+
+# Stops when the server folder, the previous install or either save tree has a link.
+assert_no_linked_saves() {
+    local links
+    links=$(python3 -c "$SAVE_WALK
+$(cat <<'PY'
+def is_link(info):
+    return info is not None and stat.S_ISLNK(info.st_mode)
+
+links = []
+for root in sys.argv[1:]:
+    if is_link(entry(root)):
+        links.append(root)
+        continue
+    data = os.path.join(root, "server-data")
+    info = entry(data)
+    if is_link(info):
+        links.append(data)
+    elif info is not None and stat.S_ISDIR(info.st_mode):
+        links.extend(path for path, info in walk(data) if is_link(info))
 print(", ".join(links))
 PY
-) || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders. The install stopped before replacing the server or clearing a rollback copy."
+)" "$SERVER_DIR" "$SERVER_DIR.previous") || die "Could not check $SERVER_DIR and $SERVER_DIR.previous for linked folders. The install stopped before replacing the server or clearing the previous install."
     [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
         "Linked: $links"
 }
 
-# Prints every entry of the recovery copy and its server-data with its type, size and change
-# time, links never followed, so a change made while the installer works can be seen. Callers
-# check its status, as it runs in a subshell where die can't stop the installer.
-recovery_copy_state() {
-    python3 - "$SERVER_DIR.previous" <<'PY'
-import os, stat, sys
-copy = sys.argv[1]
-def unreadable(error):
-    raise error
-def show(path):
-    info = os.lstat(path)
-    print("%r %o %d %d" % (os.path.relpath(path, copy), info.st_mode, info.st_size, info.st_mtime_ns))
-    return info
-try:
-    show(copy)
-except FileNotFoundError:
-    sys.exit(0)
-data = os.path.join(copy, "server-data")
-try:
-    found = show(data)
-except (FileNotFoundError, NotADirectoryError):
-    sys.exit(0)
-if stat.S_ISDIR(found.st_mode):
-    for folder, dirs, files in os.walk(data, onerror=unreadable):
-        for name in sorted(dirs + files):
-            show(os.path.join(folder, name))
-PY
-}
-
-# Copies every regular file in recovery copy $1's server-data that the server folder lacks or
-# holds with other bytes into <server>/server-data/recovered-<time>/, so clearing the copy never
-# loses a save. assert_no_linked_saves ran first, so neither tree has links. Any failure keeps it.
-recover_server_data() {
-    local copy=$1 recovered
-    recovered=$(free_path "$SERVER_DIR/server-data/recovered-$(date +%Y%m%d-%H%M%S)")
-    python3 - "$copy/server-data" "$SERVER_DIR/server-data" "$recovered" <<'PY' && return 0
-import filecmp, os, shutil, stat, sys
-source, active, recovered = sys.argv[1:4]
-def unreadable(error):
-    # A folder that can't be listed must stop the install, not be skipped.
-    raise error
-try:
-    found = os.lstat(source)
-except FileNotFoundError:
-    sys.exit(0)
-if not stat.S_ISDIR(found.st_mode):
-    sys.exit("%s is not a folder" % source)
-listed = []
-for folder, dirs, files in os.walk(source, onerror=unreadable):
-    for name in sorted(dirs + files):
-        path = os.path.join(folder, name)
-        mode = os.lstat(path).st_mode
-        # The link check ran first; a link now means the folder changed since.
-        if stat.S_ISLNK(mode):
-            sys.exit("%s is a link" % path)
-        # Only regular files hold stored bytes; a FIFO, socket or device does not.
-        if stat.S_ISREG(mode):
-            listed.append(path)
-def already_kept(path, target):
-    # The server folder holds the same bytes at the same place.
-    try:
-        return stat.S_ISREG(os.lstat(target).st_mode) and filecmp.cmp(path, target, shallow=False)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-carried = 0
-for path in listed:
-    relative = os.path.relpath(path, source)
-    if already_kept(path, os.path.join(active, relative)):
-        continue
-    destination = os.path.join(recovered, relative)
-    os.makedirs(os.path.dirname(destination), exist_ok=True)
-    shutil.copy2(path, destination)
-    carried += 1
-if carried:
-    print("Kept %d file(s) from %s that are missing or different in the server folder, in %s. "
-          "Your current saves are not changed." % (carried, source, recovered))
-PY
-    local partial=''
-    exists "$recovered" && partial=" $recovered may already hold some of the files."
-    die "Could not keep the saves in $copy, so it stays.$partial" \
-        "Copy what you need from $copy/server-data, remove $copy, then run the installer again."
-}
-
-# Replaces the server folder with complete stage $1, keeping the player's saves,
-# config and shared folder entries and the old folder as .previous.
-publish_server_stage() {
-    local stage=$1
-    # Only a publish clears a recovery copy, so the check sits right before it; an overlay can repair a server.
-    assert_no_stranded_install
-    assert_no_linked_saves
-    local copy_before copy_now
-    copy_before=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous. The install stopped before replacing the server or clearing a rollback copy."
-    # The publish replaces .previous, so its saves the server lacks move into the server first, and so into the stage.
-    # The check above already stopped if the server folder is missing beside a .previous.
-    if exists "$SERVER_DIR.previous"; then
-        recover_server_data "$SERVER_DIR.previous"
-    fi
-    if [ -d "$SERVER_DIR/server-data" ]; then
-        mkdir -p "$stage/server-data"
-        cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
-            || die "Could not preserve server-data (your saves and config)."
-    fi
-    carry_shared_entries "$stage"
-    write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
-    assert_server_stopped
-    # Immediately before .previous is cleared: a link, or any change since its saves were kept, stops the install.
-    assert_no_linked_saves
-    copy_now=$(recovery_copy_state) || die "Could not read $SERVER_DIR.previous. The install stopped before replacing the server or clearing a rollback copy."
-    [ "$copy_now" = "$copy_before" ] || die "$SERVER_DIR.previous changed while the installer worked. The install stopped before replacing the server or clearing a rollback copy." \
-        "Run the installer again."
-    clear_path "$SERVER_DIR.previous" \
-        || die "Could not clear the old rollback copy at $SERVER_DIR.previous. Close anything using it and run the installer again."
-    publish_dir "$stage" "$SERVER_DIR" keep
+# Prints the Server TUI exe in $1.
+server_executable_name() {
+    local dir=$1 name
+    for name in "${SERVER_LAUNCHERS[@]}"; do
+        if [ -f "$dir/$name" ]; then
+            printf '%s\n' "$name"
+            return 0
+        fi
+    done
+    return 1
 }
 
 select_server_path() {
@@ -946,23 +683,25 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-# The work folder at exit: delete it; warn, keeping it while an update changes the
-# server so a stop part way keeps the rollback copy; quiet, kept and already named.
+# delete: remove the work folder.
+# warn: keep the rollback copy and tell the player where it is.
+# quiet: keep the rollback copy after its location has already been reported.
 WORK=''
 WORK_ON_EXIT=delete
-# The old install while publish_dir has it moved aside.
+# The old install while it is moved aside during a publish.
 MOVED_ASIDE=''
 on_exit() {
     rm -rf "$AUTH_WORK"
-    if [ "$WORK_ON_EXIT" = warn ]; then
-        printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
-    elif [ "$WORK_ON_EXIT" = delete ] && [ -n "$WORK" ]; then
-        rm -rf "$WORK"
-    fi
+    case "$WORK_ON_EXIT" in
+        delete) [ -z "$WORK" ] || rm -rf "$WORK" ;;
+        warn)
+            printf '\nThe server update stopped part way. Your previous server files are kept in %s/rollback. Copy them back into %s before you start the server.\n' "$WORK" "$SERVER_DIR" >&2
+            ;;
+        quiet) ;;
+    esac
     if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
         printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
     fi
-    [ -z "$LOCK_DIR" ] || rmdir "$LOCK_DIR" 2>/dev/null
 }
 trap on_exit EXIT
 
@@ -1077,22 +816,86 @@ print(data["updateSha256"])
 PY
 }
 
-publish_dir() {
-    local src=$1 dst=$2 keep=${3:-}
-    mkdir -p "$(dirname "$dst")" || die "Could not create $(dirname "$dst")."
-    local old=""
-    if [ -d "$dst" ]; then
-        # A name no copy has, so no earlier copy is ever removed here.
-        old=$(free_path "$dst.replacing.$$")
-        # The caller cleared .previous right after checking it; one that is back now was never checked, so it stays.
-        if [ "$keep" = keep ] && exists "$dst.previous"; then
-            die "$dst.previous appeared while the installer worked, so it stays and the server was not replaced." \
-                "Run the installer again."
+# Removes path $1 and fails when anything of it is left.
+clear_path() {
+    rm -rf "$1"
+    ! exists "$1"
+}
+
+# Renames $1 to exactly $2, never into a folder already at $2.
+move_exact() {
+    exists "$2" && return 1
+    mv -T -n "$1" "$2" && ! exists "$1"
+}
+
+assert_stage() {
+    local root=$1 required
+    server_executable_name "$root" >/dev/null || { printf 'The server release %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
+    for required in \
+        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
+        "engine/Modules/Native/SubModule.xml" \
+        "engine/Modules/Coop/SubModule.xml" \
+        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
+        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
+        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
+    do
+        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
+    done
+}
+
+# Whether folder $1 holds a whole server: a non-empty launcher and every file
+# assert_stage checks. Windows full archive installs have no marker, so it is not needed.
+server_install_complete() {
+    local launcher
+    launcher=$(server_executable_name "$1") || return 1
+    [ -s "$1/$launcher" ] || return 1
+    assert_stage "$1" 2>/dev/null
+}
+
+# Stop when an unfinished publish may have left the only saves in the previous install.
+assert_no_stranded_install() {
+    local previous
+    server_install_complete "$SERVER_DIR" && return 0
+    for previous in "$SERVER_DIR.previous" "$SERVER_DIR".replacing.*; do
+        exists "$previous" || continue
+        if ! exists "$SERVER_DIR"; then
+            die "The server folder $SERVER_DIR is missing, but an earlier install left your previous server at $previous." \
+                "Move it back to $SERVER_DIR, then run the installer again."
         fi
-        # Set first, so a stop during the move still names it; a move that fails leaves nothing there to name.
-        MOVED_ASIDE=$old
-        move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
-    fi
+        die "The server folder $SERVER_DIR holds no complete server, and an earlier install left your previous server at $previous." \
+            "Neither is changed. Keep the saves you need from both server-data folders, remove the folder you don't need, then run the installer again."
+    done
+}
+
+# Copies into stage $1 the entries players added to each SHARED_FOLDERS folder
+# of the current install that the stage does not ship.
+carry_shared_entries() {
+    local stage=$1 shared child name
+    for shared in "${SHARED_FOLDERS[@]}"; do
+        [ -d "$SERVER_DIR/$shared" ] || continue
+        for child in "$SERVER_DIR/$shared"/* "$SERVER_DIR/$shared"/.[!.]*; do
+            exists "$child" || continue
+            name=${child##*/}
+            exists "$stage/$shared/$name" && continue
+            { mkdir -p "$stage/$shared" && cp -a "$child" "$stage/$shared/$name"; } \
+                || die "Could not keep $shared/$name from your current install."
+        done
+    done
+}
+
+# Prints $1, or $1.<n> for the first n that no file, folder or link has yet.
+free_path() {
+    local path=$1 n=0
+    while exists "$path"; do
+        n=$((n + 1))
+        path="$1.$n"
+    done
+    printf '%s' "$path"
+}
+
+# Moves stage $1 into $2, restoring the install moved to $3 if the publish fails.
+move_stage_into_place() {
+    local src=$1 dst=$2 old=$3
     if ! move_exact "$src" "$dst"; then
         MOVED_ASIDE=''
         # Whatever is at $dst now is never removed: it may not be the installer's.
@@ -1107,14 +910,118 @@ publish_dir() {
         fi
         die "Could not publish to $dst."
     fi
-    if [ -n "$old" ]; then
-        if [ "$keep" = keep ]; then
-            move_exact "$old" "$dst.previous" || printf 'The previous installation is kept at %s\n' "$old"
-        else
-            rm -rf "$old"
-        fi
-        MOVED_ASIDE=''
+    MOVED_ASIDE=''
+}
+
+publish_dir() {
+    local src=$1 dst=$2 old=''
+    mkdir -p "$(dirname "$dst")" || die "Could not create $(dirname "$dst")."
+    if [ -d "$dst" ]; then
+        old=$(free_path "$dst.replacing.$$")
+        MOVED_ASIDE=$old
+        move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
     fi
+    move_stage_into_place "$src" "$dst" "$old"
+    [ -z "$old" ] || rm -rf "$old"
+}
+
+# Renames the previous install's save tree into the live tree before pruning exact duplicates.
+recover_server_data() {
+    local previous=$1
+    if ! python3 -c "$SAVE_WALK
+$(cat <<'PY'
+import filecmp
+
+source, active, timestamp = sys.argv[1:]
+info = entry(source)
+if info is None:
+    sys.exit(0)
+if not stat.S_ISDIR(info.st_mode):
+    sys.exit(f'{source} is not a folder.')
+os.makedirs(active, exist_ok=True)
+base = os.path.join(active, f'recovered-{timestamp}')
+recovered = base
+suffix = 0
+while True:
+    try:
+        os.mkdir(recovered)
+        break
+    except FileExistsError:
+        suffix += 1
+        recovered = f'{base}.{suffix}'
+try:
+    # Replace only the empty folder we reserved. rename has no cross-volume copy fallback.
+    os.rename(source, recovered)
+except OSError:
+    try:
+        os.rmdir(recovered)
+    except OSError as cleanup_error:
+        print(cleanup_error, file=sys.stderr)
+    raise
+try:
+    carried = 0
+    for path, info in walk(recovered, topdown=False):
+        if stat.S_ISDIR(info.st_mode) and not os.listdir(path):
+            os.rmdir(path)
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        target = os.path.join(active, os.path.relpath(path, recovered))
+        target_info = entry(target)
+        if (os.path.commonpath((recovered, target)) != recovered
+                and target_info is not None and stat.S_ISREG(target_info.st_mode)
+                and filecmp.cmp(path, target, shallow=False)):
+            os.unlink(path)
+        else:
+            # Check readability even when there is no live file to compare against.
+            with open(path, 'rb'):
+                pass
+            carried += 1
+    if not os.listdir(recovered):
+        os.rmdir(recovered)
+    if carried:
+        print(f'Kept {carried} file(s) from {source} that are missing or different in the server folder, in {recovered}. '
+              'Your current saves are not changed.')
+except OSError as error:
+    sys.exit(f'The moved saves are in {recovered}. {error}')
+PY
+)" "$previous/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)"
+    then
+        die "Could not keep the saves from the previous install at $previous, so it stays." \
+            "Check $previous/server-data and $SERVER_DIR/server-data before running the installer again."
+    fi
+}
+
+# Replaces the server, carrying the live saves and shared entries into the stage.
+publish_server_stage() {
+    local stage=$1 previous="$SERVER_DIR.previous" old=''
+    assert_no_stranded_install
+    assert_no_linked_saves
+    assert_server_stopped
+    recover_server_data "$previous"
+    if [ -d "$SERVER_DIR/server-data" ]; then
+        mkdir -p "$stage/server-data"
+        cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
+            || die "Could not preserve server-data (your saves and config)."
+    fi
+    carry_shared_entries "$stage"
+    write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
+    assert_server_stopped
+    # A save tree that reappeared during staging has not been recovered.
+    python3 -c "$SAVE_WALK
+sys.exit(entry(sys.argv[1]) is not None)" "$previous/server-data" \
+        || die "$previous/server-data appeared or could not be checked while the installer worked. The previous install stays." \
+            "Run the installer again."
+    clear_path "$previous" \
+        || die "Could not clear the previous install at $previous. Close anything using it and run the installer again."
+    if exists "$SERVER_DIR"; then
+        MOVED_ASIDE=$previous
+        if ! move_exact "$SERVER_DIR" "$previous"; then
+            MOVED_ASIDE=''
+            die "Could not move the server to $previous. Check whether the previous install appeared while the installer worked."
+        fi
+        old=$previous
+    fi
+    move_stage_into_place "$stage" "$SERVER_DIR" "$old"
 }
 
 fingerprint_matches() {
@@ -1140,11 +1047,19 @@ install_client() {
     printf 'Client installed: %s/Coop\n' "$MODULES_DIR"
 }
 
-# Sets UPDATE_OWNED to the server paths update stage $1 replaces, as
+is_shared_folder() {
+    local shared
+    for shared in "${SHARED_FOLDERS[@]}"; do
+        [ "$1" = "$shared" ] && return 0
+    done
+    return 1
+}
+
+# Sets UPDATE_OWNED to the server paths update stage $1 replaces in server folder $2, as
 # Get-ServerUpdateOwnedPaths does on Windows.
 server_update_owned_paths() {
-    local stage=$1 launcher
-    launcher=$(server_executable_name "$stage") || die "The server update is incomplete: $LAUNCHER_MISSING."
+    local stage=$1 server=$2 launcher
+    launcher=$(server_executable_name "$stage") || die "The server update $LAUNCHER_MISSING."
     local required=(
         "$launcher"
         "engine/Modules/Coop"
@@ -1179,39 +1094,89 @@ server_update_owned_paths() {
     done
     # The rest of the update's top level is release owned too, Server GUI and
     # its runtime among it, so the manager updates together with the launcher.
-    local entry shared child
+    local entry child
     for entry in "$stage"/* "$stage"/.[!.]*; do
         exists "$entry" || continue
         relative=${entry##*/}
         case "$relative" in
             engine|server-data|.bannerlordcoop*|"$launcher"|release-info.txt) continue ;;
         esac
-        for shared in "${SHARED_FOLDERS[@]}"; do
-            if [ "$relative" = "$shared" ] && [ -d "$entry" ]; then
-                for child in "$entry"/* "$entry"/.[!.]*; do
-                    exists "$child" && UPDATE_OWNED+=("$relative/${child##*/}")
-                done
-                continue 2
-            fi
-        done
+        if is_shared_folder "$relative" && [ -d "$entry" ]; then
+            for child in "$entry"/* "$entry"/.[!.]*; do
+                exists "$child" && UPDATE_OWNED+=("$relative/${child##*/}")
+            done
+            continue
+        fi
         UPDATE_OWNED+=("$relative")
     done
     # A release from before the rename leaves the newer build's exes stale, and
-    # ServerTUI.exe would win over the launcher it ships, so they go with it.
-    if [ "$launcher" != ServerTUI.exe ]; then
-        for relative in ServerTUI.exe ServerGUI.exe; do
+    # the current launcher would win over the one it ships, so both exes go.
+    if [ "$launcher" = "$LEGACY_LAUNCHER" ]; then
+        for relative in "${SERVER_REPLACEMENTS[$LEGACY_LAUNCHER]}" "${SERVER_REPLACEMENTS[$LEGACY_MANAGER]}"; do
             exists "$stage/$relative" && continue
-            exists "$SERVER_DIR/$relative" && UPDATE_OWNED+=("$relative")
+            exists "$server/$relative" && UPDATE_OWNED+=("$relative")
         done
     fi
 }
 UPDATE_OWNED=()
 
+# Matches BannerlordCoop.DedicatedServer/source/DedicatedServer.Windows.Launcher/LegacyExes.cs.
+# Keep the old launcher until a whole Server GUI replaces the old manager.
+retire_renamed_exes() {
+    local root=$1 stage=$2
+    local launcher=${SERVER_REPLACEMENTS[$LEGACY_LAUNCHER]} manager=${SERVER_REPLACEMENTS[$LEGACY_MANAGER]}
+    [ -f "$stage/$launcher" ] || return 0
+    [ -f "$root/$launcher" ] || return 0
+    if [ -f "$root/$LEGACY_MANAGER" ]; then
+        [ -f "$stage/$manager" ] || return 0
+        [ -f "$root/$manager" ] || return 0
+        local installed staged
+        installed=$(sha256sum < "$root/$manager") || return 0
+        staged=$(sha256sum < "$stage/$manager") || return 0
+        [ "$installed" = "$staged" ] || return 0
+        if ! rm -f "$root/$LEGACY_MANAGER"; then
+            printf 'Could not remove the old %s; Server TUI removes it when it starts.\n' "$LEGACY_MANAGER"
+            return 0
+        fi
+    fi
+    if [ -f "$root/$LEGACY_LAUNCHER" ] && ! rm -f "$root/$LEGACY_LAUNCHER"; then
+        printf 'Could not remove the old %s; Server TUI removes it when it starts.\n' "$LEGACY_LAUNCHER"
+    fi
+}
+
+# Puts each server path in $@ back from the rollback copy, removing whatever
+# the update left there first. Fails when any could not be restored.
+restore_owned() {
+    local relative failed=0
+    for relative in "$@"; do
+        if ! clear_path "$SERVER_DIR/$relative"; then
+            failed=1
+            continue
+        fi
+        exists "$WORK/rollback/$relative" || continue
+        { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
+            cp -a "$WORK/rollback/$relative" "$SERVER_DIR/$relative"; } || failed=1
+    done
+    return "$failed"
+}
+
+# Rolls back the paths in $@ and stops. When any could not be restored, the
+# work folder with the rollback copy stays and the message names it.
+fail_update() {
+    if restore_owned "$@"; then
+        WORK_ON_EXIT=delete
+        die "The server update failed and was rolled back."
+    fi
+    WORK_ON_EXIT=quiet
+    die "The server update failed and could not be fully rolled back." \
+        "Your previous server files are kept in $WORK/rollback. Copy them back into $SERVER_DIR before you start the server."
+}
+
 # Replaces the paths update stage $1 owns in the server folder, backed up first
 # and rolled back on any failure, then writes the marker for base $2.
 overlay_owned() {
     local stage=$1 installed_base=$2 relative
-    server_update_owned_paths "$stage"
+    server_update_owned_paths "$stage" "$SERVER_DIR"
     local owned=("${UPDATE_OWNED[@]}")
     mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
     for relative in "${owned[@]}"; do
@@ -1286,7 +1251,7 @@ install_server() {
     assert_stage "$WORK/complete-stage" || die "The downloaded server release is incomplete."
     publish_server_stage "$WORK/complete-stage"
     printf 'Dedicated server installed with an incremental-update base.\n'
-    [ -d "$SERVER_DIR.previous" ] && printf 'The previous installation is retained for rollback at %s.previous\n' "$SERVER_DIR"
+    [ -d "$SERVER_DIR.previous" ] && printf 'The previous install is kept at %s.previous\n' "$SERVER_DIR"
 }
 
 [ "$WANT_CLIENT" = 1 ] && install_client
