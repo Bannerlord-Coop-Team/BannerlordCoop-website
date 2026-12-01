@@ -1,7 +1,8 @@
 import { sections, type Block, type Inline, type Section } from "./guide-model";
+import { withGuideLiterals, type GuideTranslate } from "./guide-literals";
 import { scriptText } from "./script-text";
 
-type Translate = (key: string) => string;
+type Translate = GuideTranslate;
 
 /** Flattens inline nodes, including glossary labels, into markdown text. */
 function inline(nodes: Inline[], t: Translate): string {
@@ -101,7 +102,8 @@ function sectionBlocks(section: Section, alone: boolean, t: Translate): string[]
 
 /** Builds the downloadable English reference from the same sections and scripts as the page. */
 export function renderLinuxGuideMarkdown(t: Translate): string {
-    const lines = [`# ${t("metadata.title")}`, "", t("metadata.description"), ""];
-    for (const section of sections) lines.push(...sectionBlocks(section, true, t));
+    const text = withGuideLiterals(t);
+    const lines = [`# ${text("metadata.title")}`, "", text("metadata.description"), ""];
+    for (const section of sections) lines.push(...sectionBlocks(section, true, text));
     return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
 }

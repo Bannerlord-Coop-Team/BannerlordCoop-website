@@ -11,6 +11,7 @@ import { faqSection, StaticGuideSection, StaticSection } from "./static-blocks";
 import { scopeSvg } from "./views/svg";
 import { LangIconSprite } from "./lang-icons";
 import { readableNameTint } from "./distro-tint";
+import { withGuideLiterals } from "./guide-literals";
 import { GuideInteractions } from "./guide-interactions";
 import { DISTRO_FAMILIES } from "./distro-choice";
 
@@ -30,7 +31,7 @@ export async function renderStaticLinux(options: {
     const { title, description } = options;
     const locale = resolveLocale(options.locale);
     const linux = await getTranslations("linux", locale);
-    const t = (key: string, params: Record<string, string | number> = {}) => linux.t(key, { date: "{date}", time: "{time}", ...params });
+    const t = withGuideLiterals(linux.t);
     const selectedId = options.distroId;
     const selected = distros.find((distro) => distro.id === selectedId) ?? null;
     const route = options.route;
