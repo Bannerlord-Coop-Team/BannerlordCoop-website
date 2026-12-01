@@ -89,11 +89,19 @@ html.linux-revealed .linux-backdrop-veil:not(.is-shown) {
 html:has(.linux-guide) {
   color-scheme: dark;
   scroll-padding-top: 4.5rem;
+  --linux-navbar-h: 4rem;
+}
+
+/* Next.js can wrap the page in a streaming div (#S:0). Unwrap it on guide
+   pages so the site header, guide, and step bar are body's flex children
+   and sticky positioning keeps working. */
+html:has(.linux-guide) body > div[id^="S:"] {
+  display: contents;
 }
 
 html:has(.linux-subnav) {
   --linux-subnav-h: 3.5rem;
-  scroll-padding-top: calc(4rem + var(--linux-subnav-h));
+  scroll-padding-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h));
 }
 
 html:has(.linux-wizard-bar) {
@@ -116,7 +124,7 @@ html:has(.linux-wizard-bar) {
 }
 
 html:has(.linux-subnav) .linux-skip:focus {
-  top: calc(4rem + var(--linux-subnav-h, 3.5rem));
+  top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
 }
 
 @media (pointer: coarse) {
@@ -151,10 +159,10 @@ html:has(.linux-subnav) .linux-skip:focus {
 }
 
 .linux-guide [id^="sec-"] {
-  scroll-margin-top: calc(4rem + var(--linux-subnav-h, 3.5rem));
+  scroll-margin-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
 }
 
-body:has(.linux-backdrop-layer) > header {
+body:has(.linux-backdrop-layer) header {
   position: sticky;
   top: 0;
   z-index: 50;
@@ -244,7 +252,7 @@ html.linux-glass-wait .linux-backdrop-veil {
 
 .linux-subnav {
   position: fixed;
-  top: 4rem;
+  top: var(--linux-navbar-h, 4rem);
   right: 0;
   left: 0;
   z-index: 40;
@@ -257,7 +265,7 @@ html.linux-glass-wait .linux-backdrop-veil {
 .linux-guide::before {
   content: "";
   position: fixed;
-  top: 4rem;
+  top: var(--linux-navbar-h, 4rem);
   right: 0;
   bottom: 0;
   left: 0;
@@ -282,7 +290,7 @@ html.linux-glass-wait .linux-backdrop-veil {
 
 .linux-guide:has(.linux-subnav) {
   padding-top: var(--linux-subnav-h, 3.5rem);
-  scroll-padding-top: calc(4rem + var(--linux-subnav-h, 3.5rem));
+  scroll-padding-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
 }
 
 .linux-guide pre {
@@ -301,7 +309,7 @@ html.linux-glass-wait .linux-backdrop-veil {
 }
 
 .linux-guide:has(.linux-subnav) :where(a, button, input, summary, pre, [tabindex]) {
-  scroll-margin-top: calc(4rem + var(--linux-subnav-h, 3.5rem));
+  scroll-margin-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
 }
 
 .linux-guide :where(p, li, dd, dt, td, th, figcaption, summary, h1, h2, h3, a) {
