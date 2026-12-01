@@ -1,7 +1,7 @@
 // Keep shared fields and limits in sync with MainMenuNoticeManifestParser (BannerlordCoop PR #5022).
 // CI also enforces website authoring rules for link hosts and artwork.
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,17 +13,19 @@ const IHDR_WIDTH_OFFSET = 16;
 const IHDR_HEIGHT_OFFSET = 20;
 const IHDR_BIT_DEPTH_OFFSET = 24;
 const IHDR_COLOR_TYPE_OFFSET = 25;
+const PNG_BIT_DEPTH = 8;
 const PNG_COLOR_RGB = 2;
 const PNG_COLOR_RGBA = 6;
 const MAX_NOTICES = 10;
 const MAX_CAPTION_LENGTH = 80;
 const MAX_LINK_LENGTH = 2048;
-const MIN_ORDER = -(2 ** 31);
-const MAX_ORDER = 2 ** 31 - 1;
+const MIN_INT32 = -(2 ** 31);
+const MAX_INT32 = 2 ** 31 - 1;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const IMAGE_WIDTH = 960;
 const IMAGE_HEIGHT = 540;
 const ID_PATTERN = /^[a-z0-9-]{1,64}$/u;
+const IMAGE_URL_PATTERN = /^\/notices\/[a-z0-9-]+\.png$/u;
 const ALLOWED_LINK_HOSTS = new Set([
     "bannerlordcoop.com",
     "www.bannerlordcoop.com",
@@ -32,15 +34,35 @@ const ALLOWED_LINK_HOSTS = new Set([
     "competition.taleworlds.com",
 ]);
 
+/** Identifies parsed JSON objects so the test can read their fields. */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Checks the signed 32-bit range used for notice order in the mod parser. */
+function isInt32(value: unknown): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= MIN_INT32 && value <= MAX_INT32;
+}
+
+/** Applies the website's rule for HTTPS links on allowed hosts without credentials. */
 function isAllowedLink(value: string): boolean {
     if (!URL.canParse(value)) return false;
 
     const { protocol, hostname, username, password } = new URL(value);
     return protocol === "https:" && ALLOWED_LINK_HOSTS.has(hostname) && username === "" && password === "";
+}
+
+/** Checks the PNG header and file size against the website's artwork rules. */
+function assertNoticeImage(image: string, bytes: Buffer): void {
+    assert.ok(bytes.length <= MAX_IMAGE_BYTES, `${image} exceeds the ${MAX_IMAGE_BYTES}-byte limit`);
+    assert.deepEqual(bytes.subarray(0, PNG_SIGNATURE.length), PNG_SIGNATURE, `${image} has an invalid PNG signature`);
+    assert.ok(bytes.length > IHDR_COLOR_TYPE_OFFSET, `${image} has a truncated PNG header`);
+    assert.equal(bytes.toString("latin1", IHDR_TYPE_OFFSET, IHDR_WIDTH_OFFSET), "IHDR", `${image} must start with an IHDR chunk`);
+    assert.equal(bytes.readUInt32BE(IHDR_WIDTH_OFFSET), IMAGE_WIDTH, `${image} width`);
+    assert.equal(bytes.readUInt32BE(IHDR_HEIGHT_OFFSET), IMAGE_HEIGHT, `${image} height`);
+    assert.equal(bytes[IHDR_BIT_DEPTH_OFFSET], PNG_BIT_DEPTH, `${image} bit depth`);
+    const colorType = bytes[IHDR_COLOR_TYPE_OFFSET];
+    assert.ok(colorType === PNG_COLOR_RGB || colorType === PNG_COLOR_RGBA, `${image} must be truecolor RGB or RGBA`);
 }
 
 test("manifest entries meet the main menu notice requirements", () => {
@@ -59,10 +81,7 @@ test("manifest entries meet the main menu notice requirements", () => {
         assert.match(id, ID_PATTERN, `invalid notice id: ${JSON.stringify(id)}`);
         assert.ok(!ids.has(id), `duplicate notice id: ${id}`);
         ids.add(id);
-        assert.ok(
-            typeof order === "number" && Number.isInteger(order) && order >= MIN_ORDER && order <= MAX_ORDER,
-            `${id} order must be a 32-bit integer`,
-        );
+        assert.ok(isInt32(order), `${id} order must be a 32-bit integer`);
 
         assert.ok(typeof caption === "string", `${id} caption must be a string`);
         const trimmedCaption = caption.trim();
@@ -77,19 +96,8 @@ test("manifest entries meet the main menu notice requirements", () => {
         assert.ok(isAllowedLink(linkUrl), `${id} linkUrl must use HTTPS and an allowed host without credentials: ${linkUrl}`);
 
         assert.ok(typeof imageUrl === "string", `${id} imageUrl must be a string`);
-        assert.match(imageUrl, /^\/notices\/[a-z0-9-]+\.png$/u, `${id} imageUrl must point to a PNG under /notices/`);
-        const path = join(PUBLIC_DIR, imageUrl);
-        const image = `${id} image (${imageUrl})`;
-        assert.ok(statSync(path).size <= MAX_IMAGE_BYTES, `${image} is over 1 MiB`);
-        const bytes = readFileSync(path);
-        assert.deepEqual(bytes.subarray(0, PNG_SIGNATURE.length), PNG_SIGNATURE, `${image} has an invalid PNG signature`);
-        assert.ok(bytes.length > IHDR_COLOR_TYPE_OFFSET, `${image} has a truncated PNG header`);
-        assert.equal(bytes.toString("latin1", IHDR_TYPE_OFFSET, IHDR_WIDTH_OFFSET), "IHDR", `${image} must start with an IHDR chunk`);
-        assert.equal(bytes.readUInt32BE(IHDR_WIDTH_OFFSET), IMAGE_WIDTH, `${image} width`);
-        assert.equal(bytes.readUInt32BE(IHDR_HEIGHT_OFFSET), IMAGE_HEIGHT, `${image} height`);
-        assert.equal(bytes[IHDR_BIT_DEPTH_OFFSET], 8, `${image} bit depth`);
-        const colorType = bytes[IHDR_COLOR_TYPE_OFFSET];
-        assert.ok(colorType === PNG_COLOR_RGB || colorType === PNG_COLOR_RGBA, `${image} must be truecolor RGB or RGBA`);
+        assert.match(imageUrl, IMAGE_URL_PATTERN, `${id} imageUrl must point to a PNG under /notices/`);
+        assertNoticeImage(`${id} image (${imageUrl})`, readFileSync(join(PUBLIC_DIR, imageUrl)));
     }
 });
 

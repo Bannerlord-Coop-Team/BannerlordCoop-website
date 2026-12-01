@@ -22,7 +22,11 @@ The co-op mod shows a small notices panel on the game's main menu. It cycles thr
 }
 ```
 
-`MainMenuNoticeManifestParser` skips invalid entries and returns up to 10 valid notices for the panel. An empty list is valid and hides the panel. The mod can use its last good copy if the downloaded manifest is invalid. Keep the fields and shared limits here and in the website test in sync with the parser in [BannerlordCoop #5022](https://github.com/Bannerlord-Coop-Team/BannerlordCoop/pull/5022).
+- The parser skips invalid entries and returns up to 10 valid notices.
+- An empty list is valid and hides the panel.
+- If the downloaded manifest is invalid, the mod can use its last good copy.
+
+Keep the fields and shared limits here and in the website test in sync with `MainMenuNoticeManifestParser`. [BannerlordCoop #5022](https://github.com/Bannerlord-Coop-Team/BannerlordCoop/pull/5022)
 
 - `version` is `1`, and there are at most 10 notices.
 - `id` matches `^[a-z0-9-]{1,64}$` and is unique.
