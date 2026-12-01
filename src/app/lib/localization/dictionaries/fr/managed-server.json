@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "L’exportation de la sauvegarde est encore en préparation.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "L’exportation est indisponible. Vérifiez son état, puis réessayez.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "Le transfert n’a pas été envoyé. Vérifiez vos fichiers et le nom de la campagne, actualisez la page, puis réessayez.",
+  "action.file.rateLimited": "Un autre transfert de fichiers est en cours. Réessayez dans quelques secondes.",
+  "action.file.busy": "Le service de transfert de fichiers est occupé. Réessayez dans quelques secondes.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "Le résultat du transfert n’a pas pu être confirmé. Vérifiez son état ou réessayez la même demande.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Veuillez vous reconnecter avant d’enregistrer les paramètres du serveur.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Paramètres du serveur enregistrés. Actualisation des paramètres actuels.",

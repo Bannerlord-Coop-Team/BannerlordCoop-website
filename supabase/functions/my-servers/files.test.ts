@@ -105,6 +105,29 @@ test("configuration transfer preserves verified bearer, exact input and durable 
     assert.equal(response.headers.get("cache-control"), "private, no-store");
 });
 
+test("relays file admission refusals and exposes the upstream retry delay", async () => {
+    for (const [status, code] of [[429, "rate_limited"], [503, "busy"]] as const) {
+        for (const retryAfter of ["2", null]) {
+            const run = handler(async (_url, init) => Response.json({
+                version: 1, requestId: new Headers(init?.headers).get("x-request-id"), ok: false,
+                error: { code, retryable: true, message: "Try again shortly." },
+            }, { status, headers: retryAfter ? { "Retry-After": retryAfter } : undefined }));
+            const headers = { authorization: `Bearer ${token}`, origin: "https://website.test" };
+            const submit = request(input);
+            submit.headers.set("origin", headers.origin);
+            const requests = [submit, ...["download-save-export", "download-server-log"].map((resource) =>
+                new Request(`https://edge.test/my-servers?resource=${resource}&serverId=${requestId}${resource === "download-save-export" ? `&transferRequestId=${requestId}` : ""}`, { headers }))];
+            for (const req of requests) {
+                const response = await run(req);
+                assert.equal(response.status, status);
+                assert.equal(response.headers.get("Retry-After"), retryAfter);
+                assert.match(response.headers.get("access-control-expose-headers") ?? "", /\bretry-after\b/u);
+                assert.deepEqual((await response.json()).error, { code, retryable: true, message: "Try again shortly." });
+            }
+        }
+    }
+});
+
 test("rejects forged privileges, secret config fields, unsafe file pairs and absent auth/correlation before forwarding", async () => {
     let calls = 0;
     const run = handler(async () => { calls++; throw Error("Unexpected fetch"); });

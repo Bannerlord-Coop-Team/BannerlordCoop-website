@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "Kayıt dosyası dışa aktarımı hâlâ hazırlanıyor.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "Dışa aktarım kullanılamıyor. Durumunu kontrol edin ve yeniden deneyin.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "Aktarım gönderilmedi. Dosyalarınızı ve sefer adını kontrol edin, sayfayı yenileyin ve yeniden deneyin.",
+  "action.file.rateLimited": "Başka bir dosya aktarımı devam ediyor. Birkaç saniye sonra tekrar deneyin.",
+  "action.file.busy": "Dosya aktarım hizmeti şu anda meşgul. Birkaç saniye sonra tekrar deneyin.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "Aktarım sonucu doğrulanamadı. Durumunu kontrol edin veya aynı isteği yeniden deneyin.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Sunucu ayarlarını kaydetmeden önce lütfen yeniden oturum açın.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Sunucu ayarları kaydedildi. Geçerli ayarlar yenileniyor.",

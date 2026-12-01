@@ -23,6 +23,12 @@ async function currentToken(expectedUserId: string) {
 async function failure(error: unknown, notSubmitted = false) {
     const { t } = await getTranslations("managed-server");
     const code = error instanceof MyServersApiError ? error.code : "unconfirmed";
+    // Older generic throttles have no Retry-After and keep their existing recovery.
+    if (error instanceof MyServersApiError && error.parsedEnvelope && error.retryable
+        && error.operationId === undefined && error.retryAfter && (code === "rate_limited" || code === "busy")) {
+        return { ok: false as const, busy: true as const, notSubmitted, rejected: true, stale: false,
+            message: t(code === "rate_limited" ? "action.file.rateLimited" : "action.file.busy") };
+    }
     const messages: Record<string, string> = {
         server_updating: t("action.serverUpdating"),
         stale_interaction: t("action.file.theServerChangedRefreshBeforeStartingANewTransfer"),

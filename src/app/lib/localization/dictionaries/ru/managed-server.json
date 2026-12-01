@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "Экспорт сохранения ещё готовится.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "Экспорт недоступен. Проверьте его состояние и повторите попытку.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "Запрос на передачу не отправлен. Проверьте файлы и название кампании, обновите страницу и повторите попытку.",
+  "action.file.rateLimited": "Уже выполняется другая передача файлов. Повторите попытку через несколько секунд.",
+  "action.file.busy": "Служба передачи файлов перегружена. Повторите попытку через несколько секунд.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "Не удалось подтвердить результат передачи. Проверьте её состояние или повторите тот же запрос.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Войдите снова, прежде чем сохранять настройки сервера.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Настройки сервера сохранены. Обновляем текущие настройки.",

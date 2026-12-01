@@ -297,6 +297,14 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                         if (!response.ok && response.stale) response = { ...response, message: t("transfers.theServerIsStillChangingWaitAMomentAndTryExportSaveAgain") };
                     }
                 }
+                if (!response.ok && response.busy) {
+                    // This refusal settles only the latest attempt. Keep any earlier uncertain request.
+                    if (!previous) remember(null);
+                    setDeadline(null);
+                    if (dialogKind) setDialogError(response.message);
+                    else say(response.message, scope);
+                    return;
+                }
                 setDialogKind(null);
                 if (response.ok) {
                     accept(response.result);
@@ -339,6 +347,7 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                 if (!response.ok) { say(response.message, "save"); return; }
                 if (response.download.kind === "link") setDownloadLink(response.download);
                 else saveDownload(Uint8Array.from(atob(response.download.base64), (char) => char.charCodeAt(0)), saveExportFileName(serverName, response.download.fileName));
+                say(t("transfers.yourSaveExportIsReadyToDownload"), "save");
             } finally { setDownloading(false); }
         });
     }

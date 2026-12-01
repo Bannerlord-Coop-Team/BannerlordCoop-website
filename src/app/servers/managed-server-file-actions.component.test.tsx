@@ -1,12 +1,12 @@
 import { createTranslator } from "@/app/lib/localization/translator";
 import { TestLocalization, serverTestMessages } from "@/app/components/servers/ManagedServerLocalization.test-utils";
 import { beforeEach, expect, it, vi } from "vitest";
-import { submitManagedServerFile, exportManagedServerConfig, checkManagedServerFile, readManagedServerFileStatus } from "./managed-server-file-actions";
-import { MyServersApiError } from "@/app/lib/hosting/my-servers";
+import { submitManagedServerFile, exportManagedServerConfig, checkManagedServerFile, readManagedServerFileStatus, downloadManagedServerSave } from "./managed-server-file-actions";
+import { MyServersApiError, readMyServersResponse } from "@/app/lib/hosting/my-servers";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION as config, wireModConfiguration } from "../../../supabase/functions/_shared/managed-server-configuration";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), submit: vi.fn(), files: vi.fn(), status: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), submit: vi.fn(), files: vi.fn(), status: vi.fn(), download: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.auth }));
-vi.mock("@/app/lib/hosting/server-files", () => ({ submitMyServerFile: mocks.submit, getMyServerFiles: mocks.files, getMyServerFileResult: mocks.status, downloadMyServerSave: vi.fn() }));
+vi.mock("@/app/lib/hosting/server-files", () => ({ submitMyServerFile: mocks.submit, getMyServerFiles: mocks.files, getMyServerFileResult: mocks.status, downloadMyServerSave: mocks.download }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 const id = "11111111-1111-4111-8111-111111111111";
 const updatedAt = "2026-09-13T00:00:00.000Z";
@@ -42,6 +42,28 @@ it("forwards exact original identity/generation and validates configuration agai
     expect(await submitManagedServerFile(form, "owner")).toMatchObject({ ok: false, notSubmitted: true });
     expect(mocks.submit).not.toHaveBeenCalled();
 });
+it.each([
+    [429, "rate_limited", "Another file transfer is still running. Try again in a few seconds."],
+    [503, "busy", "File transfers are busy. Try again in a few seconds."],
+])("recognizes the %s file refusal while keeping older error envelopes recoverable", async (status, code, message) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ action: "export-save", requestId: id, serverId: id, expectedUpdatedAt: updatedAt, saveId: id })) form.set(key, value);
+    const envelope = { version: 1, requestId: id, ok: false, error: { code, message: "Upstream text", retryable: true } };
+    const refusal = () => readMyServersResponse(Response.json(envelope, { status, headers: { "Retry-After": "2" } }), id);
+    mocks.submit.mockImplementationOnce(refusal);
+    mocks.download.mockImplementationOnce(refusal);
+    const busy = { ok: false, busy: true, notSubmitted: false, rejected: true, stale: false, message };
+    expect(await submitManagedServerFile(form, "owner")).toEqual(busy);
+    expect(await downloadManagedServerSave(id, id, "owner")).toEqual(busy);
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+
+    mocks.submit.mockImplementationOnce(() => readMyServersResponse(Response.json(envelope, { status }), id));
+    expect(await submitManagedServerFile(form, "owner")).toEqual({
+        ok: false, notSubmitted: false, rejected: false, stale: false,
+        message: "The transfer outcome could not be confirmed. Check its status or retry the same request.",
+    });
+});
+
 it("keeps the import request recoverable when the runner is updating", async () => {
     const form = new FormData();
     for (const [key, value] of Object.entries({ action: "import-config", requestId: id, serverId: id, expectedUpdatedAt: updatedAt })) form.set(key, value);

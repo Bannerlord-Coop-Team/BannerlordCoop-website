@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "仍在准备存档导出。",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "导出不可用。请检查其状态后重试。",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "传输未发送。请检查文件和战役名称，刷新页面后重试。",
+  "action.file.rateLimited": "另一项文件传输仍在进行。请几秒后重试。",
+  "action.file.busy": "文件传输服务繁忙。请几秒后重试。",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "无法确认传输结果。请检查其状态，或重试同一请求。",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "请重新登录后再保存服务器设置。",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "服务器设置已保存。正在刷新当前设置。",

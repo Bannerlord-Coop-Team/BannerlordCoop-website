@@ -262,6 +262,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             });
         }
 
+        let retryAfter: string | null = null;
         let responseBody: string;
         let regionRequested: RegionRequestedEvent | null = null;
         let created: RegionFullEvent | null = null;
@@ -334,6 +335,11 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                         regionRequested = { requestId, region: result.request.region, createdAt: result.request.createdAt, requester: requesterFromToken(token) };
                     }
                 }
+            } else if ((upstreamRequest.operation === "file-transfer" || upstreamRequest.operation === "download-save-export"
+                || upstreamRequest.operation === "my-server-latest-log")
+                && ((upstream.status === 429 && envelope.error.code === "rate_limited")
+                    || (upstream.status === 503 && envelope.error.code === "busy"))) {
+                retryAfter = upstream.headers.get("retry-after");
             }
         } catch {
             return errorResponse(
@@ -366,6 +372,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                 "cache-control": "private, no-store",
                 "content-type": "application/json",
                 "x-request-id": requestId,
+                ...(retryAfter ? { "retry-after": retryAfter } : {}),
             },
         });
     };
@@ -726,7 +733,7 @@ function corsHeaders(origin: string) {
         "access-control-allow-headers": "authorization, apikey, content-type, x-chunk-sha256, x-client-info, x-request-id",
         "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
         "access-control-allow-origin": origin,
-        "access-control-expose-headers": "x-request-id, content-disposition, content-length",
+        "access-control-expose-headers": "x-request-id, content-disposition, content-length, retry-after",
         "access-control-max-age": "600",
         vary: "Origin",
     };

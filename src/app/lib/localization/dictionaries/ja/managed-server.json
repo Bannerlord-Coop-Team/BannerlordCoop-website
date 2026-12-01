@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "セーブデータのエクスポートをまだ準備中です。",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "エクスポートを利用できません。状態を確認して、もう一度お試しください。",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "転送は送信されませんでした。ファイルとキャンペーン名を確認し、ページを再読み込みしてから、もう一度お試しください。",
+  "action.file.rateLimited": "別のファイル転送が進行中です。数秒後にもう一度お試しください。",
+  "action.file.busy": "ファイル転送が混み合っています。数秒後にもう一度お試しください。",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "転送結果を確認できませんでした。状態を確認するか、同じリクエストを再試行してください。",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "サーバー設定を保存するには、再度ログインしてください。",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "サーバー設定を保存しました。現在の設定を再読み込みしています。",
