@@ -327,26 +327,31 @@ select_client_path() {
 # Whether path $1 exists, a dangling symlink included.
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 
-# Resolve the existing parent before checking the target, and leave a linked root visible.
+# Resolve existing parents and leave the server entry itself visible to the link check.
 normalize_server_path() {
     python3 -c 'import os, stat, sys
-original = sys.argv[1].rstrip("/")
-path = original or "/"
+path = os.path.expanduser(sys.argv[1]).rstrip("/") or "/"
 while path.endswith("/."):
     path = path[:-2].rstrip("/") or "/"
 parent, name = os.path.split(path)
+tail = [name]
 try:
-    if not stat.S_ISDIR(os.stat(parent or ".").st_mode):
+    while True:
+        try:
+            info = os.stat(parent or ".")
+            break
+        except FileNotFoundError:
+            if os.path.lexists(parent):
+                raise
+            parent, part = os.path.split(parent)
+            tail.append(part)
+    if not stat.S_ISDIR(info.st_mode):
         sys.exit(f"{parent} is not a folder.")
-    if path != original and original:
-        os.stat(original)
-    target = os.path.join(os.path.realpath(parent or "."), name)
+    if len(tail) > 1 and ".." in tail:
+        sys.exit("Could not resolve the server folder. Choose a path without .. after a missing folder.")
+    target = os.path.join(os.path.realpath(parent or "."), *reversed(tail))
     if name in ("", ".", ".."):
         target = os.path.realpath(target)
-    try:
-        os.lstat(target)
-    except FileNotFoundError:
-        pass
 except OSError as error:
     sys.exit(f"Could not resolve the server folder. {error}")
 if target == "/":
@@ -498,6 +503,14 @@ server_executable_name() {
     return 1
 }
 
+assert_previous_install_owned() {
+    local previous="$SERVER_DIR.previous"
+    exists "$previous" || return 0
+    [ -f "$previous/.bannerlordcoop-install.json" ] && return 0
+    server_executable_name "$previous" >/dev/null && return 0
+    die "The installer could not recognize $previous as a previous server install. Move that folder somewhere safe, then run the installer again."
+}
+
 server_path_available() {
     local path=$1 items
     if exists "$path" && [ ! -d "$path" ] && [ ! -L "$path" ]; then
@@ -511,17 +524,9 @@ server_path_available() {
 }
 
 select_server_path() {
-    local downloads recommended answer path
-    downloads="$HOME/Downloads"
+    local recommended answer path
     printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
-    if exists "$downloads"; then
-        recommended=$(normalize_server_path "$downloads/BannerlordCoop Dedicated Server") || recommended=''
-    elif downloads=$(normalize_server_path "$downloads"); then
-        # The recommended Downloads folder can be created on a fresh account.
-        recommended="$downloads/BannerlordCoop Dedicated Server"
-    else
-        recommended=''
-    fi
+    recommended=$(normalize_server_path "$HOME/Downloads/BannerlordCoop Dedicated Server") || recommended=''
     if [ -n "$recommended" ]; then
         if server_path_available "$recommended"; then
             if ask "Install it in the recommended folder?
@@ -736,7 +741,7 @@ ask "Continue with the installation?" || die "Installation cancelled."
 
 WORK=''
 ROLLBACK=''
-# Warn only while a partial update might still need its backup.
+# Warn only while a partial update might still need its rollback folder.
 ROLLBACK_ON_EXIT=delete
 # The old install while it is moved aside during a publish.
 MOVED_ASIDE=''
@@ -745,9 +750,9 @@ on_exit() {
     case "$ROLLBACK_ON_EXIT" in
         delete) [ -z "$ROLLBACK" ] || rm -rf "$ROLLBACK" ;;
         warn)
-            printf '\nThe server update stopped part way. Your previous server files are kept in %s. Copy them back into %s before you start the server.\n' "$ROLLBACK" "$SERVER_DIR" >&2
+            printf '\nThe server update stopped part way. Your previous server files are kept in the rollback folder %s. Copy them back into %s before you start the server.\n' "$ROLLBACK" "$SERVER_DIR" >&2
             ;;
-        reported) ;; # Keep the backup, whose location was already printed.
+        reported) ;; # Keep the rollback folder already reported.
     esac
     if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
         printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
@@ -761,6 +766,7 @@ if [ "$WANT_SERVER" = 1 ]; then
     assert_server_stopped
     # Before any download, so a server with linked save folders is left exactly as it is.
     assert_no_linked_saves
+    assert_previous_install_owned
 fi
 
 WORK_BASE=''
@@ -980,76 +986,16 @@ recover_server_data() {
     local previous=$1
     if ! python3 -c "$SAVE_WALK
 $(cat <<'PY'
-from contextlib import ExitStack
-
-def open_save(active, relative, stack):
-    # Open each component without following links, including the server and its save root.
-    flags = os.O_RDONLY | os.O_NOFOLLOW
-    folder = os.open(os.path.dirname(active), flags | os.O_DIRECTORY)
-    stack.callback(os.close, folder)
-    parts = [os.path.basename(active), *relative.split(os.sep)]
-    for name in parts[:-1]:
-        info = entry_at(folder, name)
-        if info is None or not stat.S_ISDIR(info.st_mode):
-            return None, None
-        folder = os.open(name, flags | os.O_DIRECTORY, dir_fd=folder)
-        stack.callback(os.close, folder)
-    name = parts[-1]
-    info = entry_at(folder, name)
-    if info is None or not stat.S_ISREG(info.st_mode):
-        return None, None
-    fd = os.open(name, flags | os.O_NONBLOCK, dir_fd=folder)
-    handle = stack.enter_context(os.fdopen(fd, 'rb'))
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        raise OSError(f'A file changed type in the server saves at {relative}.')
-    return handle, folder
-
-def entry_at(folder, name):
-    try:
-        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    if stat.S_ISLNK(info.st_mode):
-        raise OSError(f'A linked path appeared in the server saves at {name}.')
-    return info
-
-def same_bytes(saved, live):
-    while True:
-        chunk = saved.read(65536)
-        if chunk != live.read(65536):
-            return False
-        if not chunk:
-            return True
+from filecmp import cmp
 
 def prune_duplicate(path, recovered, active):
-    relative = os.path.relpath(path, recovered)
-    target = os.path.join(active, relative)
-    outside_recovered_tree = os.path.commonpath((recovered, target)) != recovered
-    with ExitStack() as stack:
-        saved, saved_folder = open_save(active, os.path.relpath(path, active), stack)
-        if saved is None:
-            raise OSError(f'The recovered save at {path} could not be found.')
-        if not outside_recovered_tree:
-            return False
-        live, live_folder = open_save(active, relative, stack)
-        if live is None:
-            return False
-        saved_info = os.fstat(saved.fileno())
-        live_info = os.fstat(live.fileno())
-        if os.path.samestat(saved_info, live_info) or saved_info.st_size != live_info.st_size:
-            return False
-        if not same_bytes(saved, live):
-            return False
-        # Check that the live name still points to the file we compared.
-        current = entry_at(live_folder, os.path.basename(relative))
-        if current is None or not os.path.samestat(current, live_info):
-            return False
-        name = os.path.basename(path)
-        current_saved = entry_at(saved_folder, name)
-        if current_saved is None or not os.path.samestat(current_saved, saved_info):
-            raise OSError(f'The recovered save at {path} changed during recovery.')
-        os.unlink(name, dir_fd=saved_folder)
-        return True
+    target = os.path.join(active, os.path.relpath(path, recovered))
+    if os.path.commonpath((recovered, target)) == recovered:
+        return False
+    if not os.path.isfile(target) or not cmp(path, target, shallow=False):
+        return False
+    os.unlink(path)
+    return True
 
 source, active, timestamp = sys.argv[1:]
 with save_check():
@@ -1112,6 +1058,7 @@ publish_server_stage() {
     assert_server_stopped
     # Players can add linked saves during the download, so check again before moving them.
     assert_no_linked_saves
+    assert_previous_install_owned
     recover_server_data "$previous"
     if [ -d "$SERVER_DIR/server-data" ]; then
         mkdir -p "$stage/server-data"
@@ -1135,10 +1082,8 @@ with save_check():
 
 move_stage_into_place() {
     local server=$1 stage=$2 previous=$3 old=''
-    if exists "$previous"; then
-        die "$previous appeared while the installer worked. The previous install stays."
-    fi
-    if exists "$server"; then
+    # An empty destination has no server install to keep.
+    if exists "$server" && ! rmdir -- "$server" 2>/dev/null; then
         MOVED_ASIDE=$previous
         if ! move_exact "$server" "$previous"; then
             MOVED_ASIDE=''
@@ -1275,7 +1220,7 @@ retire_renamed_exes() {
     fi
 }
 
-# Puts each server path in $@ back from the rollback copy, removing whatever
+# Puts each server path in $@ back from the rollback folder, removing whatever
 # the update left there first. Fails when any could not be restored.
 restore_owned() {
     local relative failed=0
@@ -1300,7 +1245,20 @@ fail_update() {
     fi
     ROLLBACK_ON_EXIT=reported
     die "The server update failed and could not be fully rolled back." \
-        "Your previous server files are kept in $ROLLBACK. Copy them back into $SERVER_DIR before you start the server."
+        "Your previous server files are kept in the rollback folder $ROLLBACK. Copy them back into $SERVER_DIR before you start the server."
+}
+
+# Check from the server root down before backing up or changing any owned path.
+assert_unlinked_update_parents() {
+    local relative parent
+    for relative in "$@"; do
+        parent=$SERVER_DIR
+        while [[ $relative = */* ]]; do
+            parent="$parent/${relative%%/*}"
+            [ ! -L "$parent" ] || die "Could not update the server because $parent is a linked folder. Replace the link with the real folder, or update by hand."
+            relative=${relative#*/}
+        done
+    done
 }
 
 # Replaces the paths update stage $1 owns in the server folder, backed up first
@@ -1309,6 +1267,7 @@ overlay_owned() {
     local stage=$1 installed_base=$2 relative
     server_update_owned_paths "$stage" "$SERVER_DIR"
     local owned=("${UPDATE_OWNED[@]}")
+    assert_unlinked_update_parents "${owned[@]}"
     ROLLBACK=$(mktemp -d "$(dirname "$SERVER_DIR")/.bannerlordcoop-rollback-XXXXXX") \
         || die "Could not create a rollback folder beside $SERVER_DIR."
     for relative in "${owned[@]}"; do
@@ -1318,7 +1277,7 @@ overlay_owned() {
             || die "Could not back up $relative before updating."
     done
     assert_server_stopped
-    # From the first change until the commit or a whole rollback, the rollback copy stays.
+    # From the first change until the commit or a whole rollback, the rollback folder stays.
     ROLLBACK_ON_EXIT=warn
     local applied=()
     for relative in "${owned[@]}"; do
