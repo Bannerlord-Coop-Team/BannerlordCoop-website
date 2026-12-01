@@ -13,7 +13,7 @@ const exec = promisify(execFile);
 const canonical = (source) => source.replace(/\r\n/gu, "\n").trimEnd() + "\n";
 
 // Include transitive shared modules, not just each function's entrypoint.
-export async function sources(root, name) {
+export async function sources(root, name, { downloaded = false } = {}) {
   if (!Object.hasOwn(FUNCTIONS, name)) throw new Error("Unsupported hosting function");
   const directory = await realpath(path.join(root, "supabase/functions"));
   for (const config of ["deno.json", "deno.jsonc", name + "/deno.json", name + "/deno.jsonc"]) {
@@ -24,12 +24,18 @@ export async function sources(root, name) {
     throw new Error("Function runtime configuration requires a deployment recipe update");
   }
   const files = new Map();
-  async function visit(relative) {
+  async function visit(relative, typeOnly = false) {
     if (files.has(relative)) return;
     if (!/^[a-z0-9_/-]+\.ts$/u.test(relative) || relative.split("/").includes("..") || files.size >= 100) {
       throw new Error("Unsupported function dependency");
     }
-    const absolute = await realpath(path.join(directory, relative));
+    let absolute;
+    try { absolute = await realpath(path.join(directory, relative)); }
+    catch (error) {
+      // Supabase can omit type-only files from a download. Missing bytes still fail the source digest comparison.
+      if (downloaded && typeOnly && error.code === "ENOENT") return;
+      throw error;
+    }
     if (!absolute.startsWith(directory + path.sep)) throw new Error("Function dependency leaves its source directory");
     const source = await readFile(absolute, "utf8");
     if (Buffer.byteLength(source) > 1_048_576) throw new Error("Function source is too large");
@@ -39,19 +45,20 @@ export async function sources(root, name) {
     function inspect(node) {
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
         if (!ts.isStringLiteral(node.moduleSpecifier)) throw new Error("Unsupported function import");
-        dependencies.push(node.moduleSpecifier.text);
+        const isTypeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
+        dependencies.push([node.moduleSpecifier.text, isTypeOnly]);
       }
       if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
         || ts.isIdentifier(node.expression) && node.expression.text === "require")) {
         if (node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0])) throw new Error("Unsupported dynamic function import");
-        dependencies.push(node.arguments[0].text);
+        dependencies.push([node.arguments[0].text, false]);
       }
       ts.forEachChild(node, inspect);
     }
     inspect(ast);
-    for (const dependency of dependencies) {
+    for (const [dependency, isTypeOnly] of dependencies) {
       if (!dependency.startsWith(".")) throw new Error("External function imports require a deployment recipe update");
-      await visit(path.posix.normalize(path.posix.join(path.posix.dirname(relative), dependency)));
+      await visit(path.posix.normalize(path.posix.join(path.posix.dirname(relative), dependency)), isTypeOnly);
     }
   }
   await visit(name + "/index.ts");
@@ -114,7 +121,7 @@ async function uploadedSources(name) {
     await mkdir(path.join(temporary, "supabase"));
     await writeFile(path.join(temporary, "supabase/config.toml"), 'project_id = "hosting-source-verification"\n');
     await cli(["download", name], temporary);
-    return await sources(temporary, name);
+    return await sources(temporary, name, { downloaded: true });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

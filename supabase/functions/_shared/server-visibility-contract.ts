@@ -1,5 +1,5 @@
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
-import type { ReleaseChannel } from "./server-release-contract.ts";
+export type ReleaseChannel = "stable" | "nightly";
 export type ServerVisibility = "private" | "public";
 export type PublicServerSummary = {
     serverId: string;
