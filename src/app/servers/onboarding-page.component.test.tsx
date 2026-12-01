@@ -112,6 +112,23 @@ it("public directory failure does not hide private inventory or fall back to pla
     expect(html).toContain("Assigned campaign");
     expect(html).toContain("Trusted onboarding snapshot");
 });
+it("takes the directory render clock after public inventory finishes loading", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const inventory = Promise.withResolvers<unknown[]>();
+    mocks.publicList.mockReturnValue(inventory.promise);
+    try {
+        const page = await ServersPage();
+        expect(mocks.publicList).toHaveBeenCalledOnce();
+        clock.mockReturnValue(2_000);
+        inventory.resolve([]);
+        const stream = await renderToReadableStream(page);
+        await new Response(stream).text();
+        expect(mocks.directory).toHaveBeenCalledWith(expect.objectContaining({ renderedAt: 2_000 }));
+    } finally {
+        inventory.resolve([]);
+        clock.mockRestore();
+    }
+});
 it("public directory maps runtime metadata and its totals omit offline servers", async () => {
     const publicServer = (serverId: string, observedGameState: string | null) => ({ serverId, displayName: `Campaign ${serverId}`, friendlyRegion: "Europe", observedGameState, connectionIp: "203.0.113.4", gamePorts: [4200] });
     mocks.publicList.mockResolvedValue([

@@ -25,7 +25,7 @@ it("formats table numbers and translates enum labels without touching user names
 
 it("renders zero, active and unknown counts next to the public release badges", () => {
     const html = renderToStaticMarkup(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
-        <AllServersDirectory servers={[
+        <AllServersDirectory renderedAt={0} servers={[
             { ...entry, id: "empty", players: 0, releaseChannel: "stable", passwordProtected: false },
             { ...entry, id: "active", players: 7, releaseChannel: "nightly", passwordProtected: true },
             { ...entry, id: "stale", players: null, releaseChannel: "nightly" },
@@ -54,7 +54,7 @@ it("expires a displayed count at its deadline and removes it from Has players", 
     const root = createRoot(container);
     const deadline = new Date(start.valueOf() + 1000).toISOString();
     const render = (active: boolean) => <LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
-        <AllServersDirectory key={String(active)} servers={[{ ...entry, players: 7, playerCountExpiresAt: deadline }]}
+        <AllServersDirectory key={String(active)} renderedAt={start.valueOf()} servers={[{ ...entry, players: 7, playerCountExpiresAt: deadline }]}
             initialQuery={parsePublicDirectoryQuery({ active: active ? "1" : "" })} />
     </LocalizationProvider>;
     try {
@@ -73,6 +73,20 @@ it("expires a displayed count at its deadline and removes it from Has players", 
         container.remove();
         vi.useRealTimers();
     }
+});
+
+it("expires counts in the initial HTML, including when Has players is selected", () => {
+    const expiry = Date.parse("2026-12-01T04:00:00.000Z");
+    const entries = [{ ...entry, players: 7, playerCountExpiresAt: new Date(expiry).toISOString() }];
+    function render(active: boolean) {
+        const html = renderToStaticMarkup(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
+            <AllServersDirectory servers={entries} renderedAt={expiry}
+                initialQuery={parsePublicDirectoryQuery({ active: active ? "1" : "" })} />
+        </LocalizationProvider>);
+        return new DOMParser().parseFromString(html, "text/html");
+    }
+    expect(render(false).querySelector("tbody tr td:nth-child(2) span:last-child")?.textContent).toBe("—");
+    expect(render(true).querySelector("tbody tr")).toBeNull();
 });
 
 it("sorts and combines directory filters while retaining unrelated URL state", async () => {
@@ -95,7 +109,7 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
     window.history.replaceState(null, "", "/servers?source=keep#directory");
     try {
         await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
-            <AllServersDirectory servers={rows} initialQuery={parsePublicDirectoryQuery({ sort: "default" })} />
+            <AllServersDirectory servers={rows} renderedAt={0} initialQuery={parsePublicDirectoryQuery({ sort: "default" })} />
         </LocalizationProvider>));
         expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Cedar"]);
         await select(0, "name");
@@ -141,7 +155,7 @@ it("searches translated connection presentation and keeps localized empty, count
         });
     }
     try {
-        await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><AllServersDirectory servers={[entry]} /></LocalizationProvider>));
+        await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><AllServersDirectory servers={[entry]} renderedAt={0} /></LocalizationProvider>));
         expect(container.querySelector("label")?.textContent).toBe("Find campaigns");
         expect(container.querySelector("input")?.placeholder).toBe("Campaign query");
         await search("Direkt");

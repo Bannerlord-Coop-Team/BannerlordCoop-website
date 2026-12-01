@@ -154,7 +154,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
                             </p>
                         {publicServersError ? (
                             <p role="alert" className="border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">{t(publicServersError)}</p>
-                        ) : <AllServersDirectory servers={allServers} initialQuery={publicDirectoryQuery} />}
+                        ) : <AllServersDirectory servers={allServers} renderedAt={Date.now()} initialQuery={publicDirectoryQuery} />}
                         </>)}
                     </Suspense>
                 </section>

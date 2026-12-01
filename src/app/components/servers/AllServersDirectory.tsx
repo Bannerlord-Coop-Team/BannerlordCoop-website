@@ -13,14 +13,17 @@ const sortLabels = { default: "search.sortDefault", name: "table.name", players:
 /** Filters public inventory while localizing only its presentation. */
 export function AllServersDirectory({
     servers,
+    renderedAt,
     initialQuery = parsePublicDirectoryQuery({}),
 }: {
     servers: readonly ManagedServerDirectoryEntry[];
+    renderedAt: number;
     initialQuery?: PublicDirectoryQuery;
 }) {
     const { t, number, locale } = useTranslations("servers");
     const [query, setQuery] = useState(initialQuery);
     const [checkedAt, setCheckedAt] = useState<number | null>(null);
+    const asOf = Math.max(renderedAt, checkedAt ?? renderedAt);
     useEffect(() => {
         const onPopState = () => setQuery(parsePublicDirectoryQuery(Object.fromEntries(new URLSearchParams(window.location.search))));
         window.addEventListener("popstate", onPopState);
@@ -61,8 +64,8 @@ export function AllServersDirectory({
             password,
         }[query.sort];
 
-        return servers.map(server => checkedAt !== null && server.playerCountExpiresAt
-            && Date.parse(server.playerCountExpiresAt) <= checkedAt ? { ...server, players: null } : server
+        return servers.map(server => server.playerCountExpiresAt
+            && Date.parse(server.playerCountExpiresAt) <= asOf ? { ...server, players: null } : server
         ).filter(server =>
             (!query.open || server.passwordProtected === false) &&
             (!query.active || (server.players ?? 0) > 0) &&
@@ -71,7 +74,7 @@ export function AllServersDirectory({
                 server.connectionType.toLocaleLowerCase(locale).includes(search) ||
                 (server.connectionType === "Direct" && t("table.direct").toLocaleLowerCase(locale).includes(search))),
         ).sort((a, b) => compare(a, b) || names.compare(a.name, b.name));
-    }, [query, servers, t, locale, checkedAt]);
+    }, [query, servers, t, locale, asOf]);
 
     function update(patch: Partial<PublicDirectoryQuery>) {
         const next = { ...query, ...patch };
