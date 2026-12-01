@@ -34,7 +34,7 @@ it("renders zero, active and unknown counts next to the public release badges", 
     </LocalizationProvider>);
     const document = new DOMParser().parseFromString(html, "text/html");
     expect(Array.from(document.querySelectorAll("tbody tr"), row => [
-        row.children[1].textContent,
+        row.children[1].lastElementChild?.textContent,
         Array.from(row.children[2].querySelectorAll("span"), badge => badge.textContent),
     ])).toEqual([
         ["0", ["Direct", "Stable", "No password"]],
