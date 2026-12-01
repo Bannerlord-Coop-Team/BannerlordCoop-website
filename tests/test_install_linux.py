@@ -441,6 +441,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.run_installer(choice=3)
         self.assertEqual((self.modules / COOP_DLL).read_text(), "new-client")
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllfirst")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
         self.assertIn(GATEWAY + "/v1/manifests/release", self.requests)
         self.assertIn(server["incremental"]["base"]["publicUrl"], self.requests)
         self.assertIn(server["incremental"]["update"]["publicUrl"], self.requests)
@@ -460,7 +461,7 @@ class LinuxInstallerTests(unittest.TestCase):
         (self.server / "server-data/mod-config.json").write_text("my-config")
         save = self.server / "server-data/Game Saves/my-save.sav"
         save.write_text("my-save")
-        release = self.configure_server(revision="second")
+        release = self.configure_server(revision="second", launchers=("ServerTUI.exe",))
         release["incremental"]["baseFingerprint"] = "c" * 64
         release["incremental"]["compatibleBaseFingerprints"] = [installed["baseFingerprint"]]
         self.run_installer(choice=2)
@@ -468,6 +469,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual(updated["baseSha256"], installed["baseSha256"])
         self.assertEqual(updated["baseFingerprint"], "c" * 64)
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
         self.assertEqual((self.server / "server-data/mod-config.json").read_text(), "my-config")
         self.assertEqual(save.read_text(), "my-save")
         self.assertFalse(any("/windows/base/" in url for url in self.requests))
@@ -587,11 +589,18 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual((kept / SERVER_DLL).read_text(), "server-dllfirst")
 
     def test_renamed_server_fresh_install(self):
-        self.configure_server(launchers=RENAMED)
-        self.run_installer(choice=2)
-        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverfirst")
-        self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerfirst")
-        self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
+        for launchers in (("ServerTUI.exe",), RENAMED):
+            with self.subTest(launchers=launchers):
+                self.configure_server(launchers=launchers)
+                self.run_installer(choice=2)
+                self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverfirst")
+                self.assertFalse((self.server / "BannerlordCoopServer.exe").exists())
+                if "ServerGUI.exe" in launchers:
+                    self.assertEqual((self.server / "ServerGUI.exe").read_text(), "managerfirst")
+                else:
+                    self.assertFalse((self.server / "ServerGUI.exe").exists())
+            if self.server.exists():
+                shutil.rmtree(self.server)
 
     def test_server_update_without_server_tui_is_rejected(self):
         original = self.prepare_update()

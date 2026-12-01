@@ -319,10 +319,13 @@ SERVER_LAUNCHERS=(ServerTUI.exe BannerlordCoopServer.exe)
 LAUNCHER_MISSING='it has neither ServerTUI.exe nor BannerlordCoopServer.exe'
 
 # Prints the Server TUI exe in $1.
-server_launcher() {
-    local name
+server_executable_name() {
+    local dir=$1 name
     for name in "${SERVER_LAUNCHERS[@]}"; do
-        [ -f "$1/$name" ] && { printf '%s' "$name"; return 0; }
+        if [ -f "$dir/$name" ]; then
+            printf '%s\n' "$name"
+            return 0
+        fi
     done
     return 1
 }
@@ -491,7 +494,7 @@ fail_update() {
 
 assert_stage() {
     local root=$1 required
-    server_launcher "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
+    server_executable_name "$root" >/dev/null || { printf 'The server release is incomplete: %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
     for required in \
         "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
         "engine/Modules/Native/SubModule.xml" \
@@ -508,7 +511,7 @@ assert_stage() {
 # assert_stage checks. Windows full archive installs have no marker, so it is not needed.
 server_install_complete() {
     local launcher
-    launcher=$(server_launcher "$1") || return 1
+    launcher=$(server_executable_name "$1") || return 1
     [ -s "$1/$launcher" ] || return 1
     assert_stage "$1" 2>/dev/null
 }
@@ -727,13 +730,13 @@ select_server_path() {
     recommended="$HOME/Downloads/BannerlordCoop Dedicated Server"
     printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
     items=$(command ls -A "$recommended" 2>/dev/null || true)
-    if { [ -z "$items" ] || server_launcher "$recommended" >/dev/null; } \
-        && ask "Install it in the recommended folder?
+    if [ -z "$items" ] || server_executable_name "$recommended" >/dev/null; then
+        if ask "Install it in the recommended folder?
   $recommended"; then
-        SERVER_DIR=$recommended
-        return 0
-    fi
-    if [ -n "$items" ] && ! server_launcher "$recommended" >/dev/null; then
+            SERVER_DIR=$recommended
+            return 0
+        fi
+    else
         printf 'The recommended folder already contains unrelated files, so it will not be used.\n'
     fi
     while :; do
@@ -748,7 +751,7 @@ select_server_path() {
             continue
         fi
         items=$(command ls -A "$path" 2>/dev/null || true)
-        if [ -n "$items" ] && ! server_launcher "$path" >/dev/null; then
+        if [ -n "$items" ] && ! server_executable_name "$path" >/dev/null; then
             printf 'That folder is not empty and is not an existing BannerlordCoop server installation.\n'
             printf 'Choose an empty folder so unrelated files cannot be overwritten.\n'
             continue
@@ -1141,7 +1144,7 @@ install_client() {
 # Get-ServerUpdateOwnedPaths does on Windows.
 server_update_owned_paths() {
     local stage=$1 launcher
-    launcher=$(server_launcher "$stage") || die "The server update is incomplete: $LAUNCHER_MISSING."
+    launcher=$(server_executable_name "$stage") || die "The server update is incomplete: $LAUNCHER_MISSING."
     local required=(
         "$launcher"
         "engine/Modules/Coop"

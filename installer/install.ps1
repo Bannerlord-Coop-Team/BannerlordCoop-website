@@ -1323,14 +1323,13 @@ function Select-ClientModulesPath {
     }
 }
 
-function Get-ServerLauncherName {
+function Get-ServerExecutableName {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     # Server TUI shipped as BannerlordCoopServer.exe before its rename, so older releases and installs carry that name.
     foreach ($name in @('ServerTUI.exe', 'BannerlordCoopServer.exe')) {
         if (Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf) { return $name }
     }
-    return $null
 }
 
 function Remove-RenamedServerExes {
@@ -1394,7 +1393,7 @@ function Get-StaleRenamedServerExes {
 
     # A release from before the rename leaves the newer build's exes stale, and ServerTUI.exe would win over the
     # launcher it ships.
-    if ((Get-ServerLauncherName $Stage) -cne 'BannerlordCoopServer.exe') { return @() }
+    if ((Get-ServerExecutableName $Stage) -cne 'BannerlordCoopServer.exe') { return @() }
     return @('ServerTUI.exe', 'ServerGUI.exe' | Where-Object {
         -not (Test-Path -LiteralPath (Join-Path $Stage $_)) -and (Test-Path -LiteralPath (Join-Path $ServerPath $_))
     })
@@ -1405,7 +1404,7 @@ function Test-ServerInstallComplete {
 
     # A whole server: a non-empty launcher and every file Assert-ServerStage checks. Full archive installs have no
     # install marker, so it is not needed.
-    $launcher = Get-ServerLauncherName $Path
+    $launcher = Get-ServerExecutableName $Path
     if ($null -eq $launcher -or (Get-Item -LiteralPath (Join-Path $Path $launcher)).Length -eq 0) { return $false }
     try { Assert-ServerStage $Path } catch { return $false }
     return $true
@@ -1469,7 +1468,7 @@ function Select-ServerPath {
     Write-Host ''
     Write-Host 'The dedicated server does not belong inside the Bannerlord game installation.' -ForegroundColor Cyan
     $recommendedItems = @(Get-ChildItem -LiteralPath $recommended -Force -ErrorAction SilentlyContinue)
-    $recommendedIsServer = $null -ne (Get-ServerLauncherName $recommended)
+    $recommendedIsServer = Get-ServerExecutableName $recommended
     if (($recommendedItems.Count -eq 0 -or $recommendedIsServer) -and
         (Read-YesNo "Install it in the recommended folder?`n  $recommended" $true)) {
         return (Get-NormalizedPath $recommended)
@@ -1489,7 +1488,7 @@ function Select-ServerPath {
             continue
         }
         $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)
-        $existingServer = $null -ne (Get-ServerLauncherName $path)
+        $existingServer = Get-ServerExecutableName $path
         if ($items.Count -gt 0 -and -not $existingServer) {
             Write-Host 'That folder is not empty and is not an existing BannerlordCoop server installation.' -ForegroundColor Yellow
             Write-Host 'Choose an empty folder so unrelated files cannot be overwritten.' -ForegroundColor Yellow
@@ -2193,7 +2192,7 @@ function Write-ServerInstallState {
 function Assert-ServerStage {
     param([Parameter(Mandatory = $true)][string]$Stage)
 
-    if ($null -eq (Get-ServerLauncherName $Stage)) {
+    if ($null -eq (Get-ServerExecutableName $Stage)) {
         throw 'The server release is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
     }
     foreach ($required in @(
@@ -2228,7 +2227,7 @@ function Get-ServerUpdateOwnedPaths {
         [Parameter(Mandatory = $true)][string]$UpdateStage
     )
 
-    $launcher = Get-ServerLauncherName $UpdateStage
+    $launcher = Get-ServerExecutableName $UpdateStage
     if ($null -eq $launcher) {
         throw 'The server update is incomplete: it has neither ServerTUI.exe nor BannerlordCoopServer.exe.'
     }
@@ -2706,7 +2705,7 @@ function Install-ServerFullArchive {
         $stage = Join-Path $work 'stage'
         Get-Archive ([string]$Release.publicUrl) $archive ([long]$Release.bytes) ([string]$Release.sha256) 'dedicated server'
         Expand-SevenZipArchive $SevenZip $archive $stage 'dedicated server'
-        if ($null -eq (Get-ServerLauncherName $stage) -or
+        if ($null -eq (Get-ServerExecutableName $stage) -or
             -not (Test-Path -LiteralPath (Join-Path $stage 'engine') -PathType Container)) {
             throw 'The server archive does not contain a valid dedicated server.'
         }

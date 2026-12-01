@@ -1,7 +1,7 @@
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
-import { REQUEST_ID } from "./server-visibility-contract.ts";
+import { REQUEST_ID, type ReleaseChannel } from "./server-visibility-contract.ts";
 
-export type ReleaseChannel = "stable" | "nightly";
+export type { ReleaseChannel } from "./server-visibility-contract.ts";
 export type ReleaseMutation = { action: "set-release-channel"; serverId: string; releaseChannel: ReleaseChannel; expectedUpdatedAt: string };
 export type ReleaseStatus = { serverId: string; releaseChannel: ReleaseChannel; job: null | {
     jobId: string; state: "queued" | "running" | "retry-wait" | "succeeded" | "failed" | "cancelled"; progress: string;

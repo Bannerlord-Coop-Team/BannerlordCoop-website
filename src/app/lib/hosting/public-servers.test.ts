@@ -5,8 +5,36 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listPublicServers } from "./public-servers";
+import capture from "../../../../tests/fixtures/public-directory-v1.json";
 
 const server = { serverId: "aaaaaaaa-1111-4111-8111-111111111111", displayName: "Public", friendlyRegion: null, observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200] };
+
+test("the website accepts the captured control-plane public directory responses", async () => {
+    for (const response of Object.values(capture.responses)) {
+        const items = await listPublicServers(async (url, init) => {
+            const requestId = new Headers(init?.headers).get("x-request-id");
+            assert.equal(new URL(String(url)).pathname, capture.request.path);
+            assert.equal(init?.method, capture.request.method);
+            assert.deepEqual(JSON.parse(String(init?.body)), { ...capture.request.body, requestId });
+            return Response.json({ ...response, requestId });
+        });
+        assert.deepEqual(items, response.result.items.map(item => item.passwordProtected === true ? { ...item, passwordProtected: null } : item));
+    }
+});
+test("accepts the negotiated three states and rejects null without negotiation", async () => {
+    const items = [false, null, true].map((passwordProtected, index) => ({ ...server,
+        serverId: `aaaaaaaa-1111-4111-8111-11111111111${index}`, playerCount: null, playerCountExpiresAt: null,
+        releaseChannel: "stable", passwordProtected }));
+    const fetchPage = (version: boolean): typeof fetch => async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("x-public-password-state"), "1");
+        return Response.json({ version: 1, requestId: headers.get("x-request-id"), ok: true, result: { items, nextCursor: null } },
+            { headers: version ? { "x-public-password-state": "1" } : {} });
+    };
+    assert.deepEqual(await listPublicServers(fetchPage(true)), items);
+    await assert.rejects(listPublicServers(fetchPage(false)), /Invalid public server summary/);
+});
+
 test("public loader uses anonymous no-store route, bounded pagination, and fails closed", async () => {
     const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const originalKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;

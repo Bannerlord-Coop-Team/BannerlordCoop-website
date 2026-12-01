@@ -395,6 +395,15 @@ try {
         throw 'An access-denied client replacement did not name the locked file.'
     }
 
+    foreach ($serverExecutable in @('BannerlordCoopServer.exe', 'ServerTUI.exe')) {
+        $script:FixtureLaunchers = @($serverExecutable)
+        $freshServer = Join-Path $installRoot "fresh-$serverExecutable"
+        Install-Server $validManifest.server $freshServer 'unused.exe'
+        if (-not (Test-Path -LiteralPath (Join-Path $freshServer $serverExecutable) -PathType Leaf)) {
+            throw "The fresh dedicated server install did not publish $serverExecutable."
+        }
+    }
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
     $server = Join-Path $installRoot 'server'
     New-Item -ItemType Directory -Path (Join-Path $server 'server-data\Game Saves') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $server 'server-data\server-config.json') -Value 'my configuration'
@@ -439,7 +448,12 @@ try {
     $nextRelease.incremental.update.sha256 = '9' * 64
     $nextRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('9' * 64) + '/server-update.7z'
     $script:DownloadedLabels = @()
+    $script:FixtureLaunchers = @('ServerTUI.exe')
     Install-Server $nextRelease $server 'unused.exe'
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    if (-not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe') -PathType Leaf)) {
+        throw 'The incremental update did not publish ServerTUI.exe.'
+    }
     if ($script:DownloadedLabels.Count -ne 1 -or $script:DownloadedLabels[0] -ne 'dedicated server update') {
         throw 'A routine incremental update did not download exactly one small update artifact.'
     }
@@ -579,7 +593,7 @@ try {
         (Test-Path -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe'))) {
         throw 'The exes the release renamed were left beside ServerTUI.exe and ServerGUI.exe.'
     }
-    if ((Get-ServerLauncherName $server) -cne 'ServerTUI.exe') {
+    if ((Get-ServerExecutableName $server) -cne 'ServerTUI.exe') {
         throw 'A server folder with only ServerTUI.exe was not recognized as a server install.'
     }
     if ((Test-Path -LiteralPath (Join-Path $server 'resources\old.txt')) -or (Get-InstallerWorkspaces).Count -ne 0) {
@@ -709,7 +723,7 @@ try {
     }
     Install-Server $olderRelease $server 'unused.exe'
     if ((Get-ServerInstallState $server).updateSha256 -ne ('3' * 64) -or
-        (Get-ServerLauncherName $server) -cne 'BannerlordCoopServer.exe' -or
+        (Get-ServerExecutableName $server) -cne 'BannerlordCoopServer.exe' -or
         (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -cne 'BannerlordCoopServer.exe third' -or
         (Test-Path -LiteralPath (Join-Path $server 'ServerGUI.exe'))) {
         throw 'A release from before the rename kept the newer ServerTUI.exe or ServerGUI.exe, or lost its own launcher.'
@@ -1195,7 +1209,7 @@ try {
     }
     $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
     Install-Server $fullRelease $fullServer 'unused.exe'
-    if ((Get-ServerLauncherName $fullServer) -cne 'BannerlordCoopServer.exe' -or
+    if ((Get-ServerExecutableName $fullServer) -cne 'BannerlordCoopServer.exe' -or
         (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe'))) {
         throw 'A full archive from before the rename left the newer ServerTUI.exe or ServerGUI.exe in charge.'
     }
