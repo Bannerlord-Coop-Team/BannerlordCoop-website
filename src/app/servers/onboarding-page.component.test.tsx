@@ -142,7 +142,7 @@ it("public directory maps runtime metadata and its totals omit offline servers",
         { id: "running", status: "Online", players: 0, releaseChannel: "stable", passwordProtected: false },
         { id: "active", status: "Online", players: 7, releaseChannel: "nightly", passwordProtected: true },
         { id: "stale", status: "Online", players: null, releaseChannel: "nightly", passwordProtected: true },
-        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: undefined },
+        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: null },
     ]);
     expect(html).toContain("4 servers in the directory");
 });

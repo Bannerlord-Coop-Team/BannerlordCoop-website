@@ -28,8 +28,8 @@ it("renders zero, active and unknown counts next to the public release badges", 
         <AllServersDirectory renderedAt={0} servers={[
             { ...entry, id: "empty", players: 0, releaseChannel: "stable", passwordProtected: false },
             { ...entry, id: "active", players: 7, releaseChannel: "nightly", passwordProtected: true },
-            { ...entry, id: "stale", players: null, releaseChannel: "nightly" },
-            { ...entry, id: "legacy", players: null },
+            { ...entry, id: "stale", players: null, releaseChannel: "nightly", passwordProtected: null },
+            { ...entry, id: "legacy", players: null, passwordProtected: null },
         ]} />
     </LocalizationProvider>);
     const document = new DOMParser().parseFromString(html, "text/html");
@@ -38,9 +38,9 @@ it("renders zero, active and unknown counts next to the public release badges", 
         Array.from(row.children[2].querySelectorAll("span"), badge => badge.textContent),
     ])).toEqual([
         ["0", ["Direct", "Stable", "No password"]],
+        ["—", ["Direct", "Nightly", "Password unknown"]],
+        ["—", ["Direct", "Password unknown"]],
         ["7", ["Direct", "Nightly", "Password required"]],
-        ["—", ["Direct", "Nightly"]],
-        ["—", ["Direct"]],
     ]);
 });
 
