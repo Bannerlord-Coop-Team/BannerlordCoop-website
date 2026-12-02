@@ -3,6 +3,7 @@
 import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
 import { getTranslations } from "@/app/lib/localization/server";
 import { MyServersApiError, requestServerOnboarding } from "@/app/lib/hosting/my-servers";
+import { getServerOnboarding } from "@/app/lib/hosting/my-servers-server";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { parseOnboardingIntent, type OnboardingResult } from "../../../supabase/functions/_shared/server-onboarding-contract";
 import { revalidatePath } from "next/cache";
@@ -21,19 +22,18 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
     let accessToken: string | null;
     try {
         const supabase = await getSupabaseServerClient();
-        const [{ data: userData }, { data: sessionData }] = await Promise.all([
-            supabase.auth.getUser(), supabase.auth.getSession(),
-        ]);
+        const { data: { session } } = await supabase.auth.getSession();
+        accessToken = session?.access_token ?? null;
+        if (!accessToken) return uncertain(t("action.signIn"));
+        const { data: { user } } = await supabase.auth.getUser(accessToken);
         // Only narrows dispatch. The current verified JWT and backend account binding
         // remain the sole source of authority, not this page-supplied account ID.
-        if (!userData.user || typeof expectedPageUserId !== "string" || expectedPageUserId !== userData.user.id) {
+        if (!user || typeof expectedPageUserId !== "string" || expectedPageUserId !== user.id) {
             return uncertain(t("action.accountMismatch"));
         }
-        accessToken = sessionData.session?.access_token ?? null;
     } catch {
         return uncertain(t("action.sessionUnavailable"));
     }
-    if (!accessToken) return uncertain(t("action.signIn"));
     try {
         const result = await requestServerOnboarding(accessToken, intent);
         revalidatePath("/servers");
@@ -59,6 +59,21 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
             return { ok: false, retrySameRequest: false, message: t("action.regionNotOffered") };
         }
         return uncertain(await ownerMaintenanceMessage(error) ?? t("action.unconfirmed"));
+    }
+}
+
+/** Takes the receipt's availability snapshot through an independently authenticated, uncached read. */
+export async function readRegionRequestAvailability(expectedPageUserId: unknown) {
+    if (typeof expectedPageUserId !== "string") return null;
+    try {
+        const supabase = await getSupabaseServerClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return null;
+        const { data: { user }, error } = await supabase.auth.getUser(session.access_token);
+        if (error || user?.id !== expectedPageUserId) return null;
+        return await getServerOnboarding(session.access_token);
+    } catch {
+        return null;
     }
 }
 /** Retains ambiguous requests for safe exact replay. */

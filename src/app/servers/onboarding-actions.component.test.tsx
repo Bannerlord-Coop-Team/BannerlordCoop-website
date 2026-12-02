@@ -1,11 +1,12 @@
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { onboardingCreated, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
-const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), revalidate: vi.fn() }));
+import { onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
+const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), availability: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ auth: { getUser: mocks.getUser, getSession: mocks.getSession } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/app/lib/hosting/my-servers", async (original) => ({ ...await original<object>(), requestServerOnboarding: mocks.request }));
-import { submitServerOnboarding } from "./onboarding-actions";
+vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getServerOnboarding: mocks.availability }));
+import { readRegionRequestAvailability, submitServerOnboarding } from "./onboarding-actions";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
 const intent = { action: "create-server", displayName: "My Campaign", region: "us-west", requestId: ONBOARDING_TEST_ID };
 beforeEach(() => {
@@ -25,6 +26,22 @@ describe("onboarding server action authentication and replay policy", () => {
         expect(await submitServerOnboarding({ ...intent, displayName: "  My  Campaign  " }, "account-a")).toEqual({ ok: true, result: onboardingCreated() });
         expect(mocks.request).toHaveBeenCalledWith("current-verified-token", intent);
         expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
+    });
+    it.each([true, false])("preserves ControlPlane email proof (%s) regardless of the website Auth view", async (emailStored) => {
+        const request = { action: "request-region", requestId: ONBOARDING_TEST_ID, region: "france" };
+        const result = { ...onboardingRequested(), ...(emailStored ? { requesterEmailStored: true } : {}) };
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "account-a", email: "owner@example.test",
+            email_confirmed_at: "2026-12-01T08:00:00Z" } } });
+        mocks.request.mockResolvedValue(result);
+        expect(await submitServerOnboarding(request, "account-a")).toEqual({ ok: true, result });
+        expect(mocks.getUser).toHaveBeenCalledWith("current-verified-token");
+    });
+    it("reads receipt availability only for the verified page account", async () => {
+        expect(await readRegionRequestAvailability("account-b")).toBeNull();
+        expect(mocks.availability).not.toHaveBeenCalled();
+        mocks.availability.mockResolvedValueOnce(null);
+        expect(await readRegionRequestAvailability("account-a")).toBeNull();
+        expect(mocks.availability).toHaveBeenCalledExactlyOnceWith("current-verified-token");
     });
     it.each(["missing-user", "missing-session", "auth-throw"])("retains intent on %s", async (condition) => {
         if (condition === "missing-user") mocks.getUser.mockResolvedValue({ data: { user: null } });
