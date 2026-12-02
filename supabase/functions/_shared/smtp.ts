@@ -223,7 +223,7 @@ function authMechanisms(ehlo: Reply): Set<string> {
 }
 
 function describe(reply: Reply): string {
-    return `${reply.code} ${reply.lines[0] ?? ""}`.trim().slice(0, 200);
+    return String(reply.code);
 }
 
 function isDisplayName(value: string): boolean {

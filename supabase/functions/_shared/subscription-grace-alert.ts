@@ -1,5 +1,4 @@
 import { DISCORD_SUPPORT_URL } from "./discord-support.ts";
-import { createHash, timingSafeEqual } from "node:crypto";
 import { boundedJson } from "./membership.ts";
 import { isEmailAddress, type SmtpMessage } from "./smtp.ts";
 
@@ -102,23 +101,30 @@ export function createSubscriptionGraceAlertHandler(options: Sender & {
     siteUrl: string;
     store: SubscriptionGraceStore;
     send: (message: SmtpMessage) => Promise<void>;
+    runRegionNotifications?: () => Promise<void>;
 }): (request: Request) => Promise<Response> {
     const secretLength = options.syncSecret.length;
     if (secretLength < MINIMUM_SECRET_LENGTH || secretLength > MAXIMUM_SECRET_LENGTH) throw new Error("invalid_subscription_grace_sync_secret");
     return async (request) => {
         if (request.method !== "POST") return Response.json({ code: "method_not_allowed" }, { status: 405 });
-        if (!secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
+        if (!await secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
+        const regionNotifications = options.runRegionNotifications?.().then(() => true, () => {
+            console.error("scheduled_region_mail_failed");
+            return false;
+        });
         let pending: SubscriptionGraceAlert[];
         try {
             pending = await options.store.pending();
         } catch (error) {
             console.error(`Subscription grace alerts could not be read: ${describe(error)}`);
+            await regionNotifications;
             return Response.json({ code: "unreadable" }, { status: 503 });
         }
         const summary = await notifyAll(pending, options);
-        return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 ? 503 : 200 });
+        const regionSucceeded = await regionNotifications;
+        return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 || regionSucceeded === false ? 503 : 200 });
     };
 }
 
@@ -171,7 +177,7 @@ async function release(alert: SubscriptionGraceAlert, claimedAt: string, store: 
 
 // Names an error for logs without echoing recipient addresses or response bodies.
 function describe(error: unknown): string {
-    return error instanceof Error ? error.message : "unknown error";
+    return error instanceof Error ? error.name : "unknown error";
 }
 
 // Accepts only exact millisecond UTC ISO timestamps that parse.
@@ -180,7 +186,11 @@ function isTimestamp(value: unknown): value is string {
 }
 
 // Compares secrets in constant time regardless of their lengths.
-function secretEqual(left: string, right: string): boolean {
-    const digest = (value: string) => createHash("sha256").update(value).digest();
-    return timingSafeEqual(digest(left), digest(right));
+async function secretEqual(left: string, right: string): Promise<boolean> {
+    const encoder = new TextEncoder();
+    const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+    const [a, b] = await Promise.all([digest(left), digest(right)]);
+    let difference = 0;
+    for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
+    return difference === 0;
 }

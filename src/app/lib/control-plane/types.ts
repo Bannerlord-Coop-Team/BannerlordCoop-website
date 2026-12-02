@@ -390,6 +390,7 @@ export type HostingAdminRegionRequest = {
     canNotify: boolean;
     allocatedRegions: string[];
     notifiedAt: string | null;
+    deliveryUnknownId?: string | null;
 };
 
 /** The outcome of emailing a region requester; `sent` is false when an earlier notification already went out. */

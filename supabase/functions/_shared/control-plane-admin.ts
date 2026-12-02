@@ -149,7 +149,7 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
             return notifyRegionRequest(envelope, callUpstream, cors);
         }
 
-        if (["claim-region-request-notification", "release-region-request-notification", "send-region-request-notification"].includes(envelope.operation)) {
+        if (["claim-region-request-notification", "release-region-request-notification", "claim-region-request-delivery", "settle-region-request-delivery"].includes(envelope.operation)) {
             return envelopeError(400, requestId, "invalid_request", "The request is invalid.", false, cors);
         }
 
@@ -211,40 +211,6 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
         cors: Record<string, string>,
     ): Promise<Response> {
         const { requestId } = envelope;
-        const input = envelope.input;
-        if (!isRecord(input) || Object.keys(input).some(key => key !== "requestId" && key !== "expectedNotifiedAt")
-            || typeof input.requestId !== "string" || !REQUEST_ID.test(input.requestId)
-            || (input.expectedNotifiedAt != null && (typeof input.expectedNotifiedAt !== "string"
-                || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(input.expectedNotifiedAt)
-                || !Number.isFinite(Date.parse(input.expectedNotifiedAt))))) {
-            return envelopeError(400, requestId, "invalid_request", "The notification request is invalid.", false, cors);
-        }
-        const id = input.requestId.toLowerCase();
-        if ("expectedNotifiedAt" in input || options.notifyRegionRequest !== undefined) {
-            const expectedNotifiedAt = input.expectedNotifiedAt ?? null;
-            const reply = await callUpstream(JSON.stringify({ version: 1, requestId, operation: "send-region-request-notification",
-                input: { requestId: id, expectedNotifiedAt } }));
-            if (reply.kind !== "ok") {
-                return envelopeError(502, requestId, "control_plane_unavailable", "The notification outcome could not be confirmed. Refresh the request list.", true, cors);
-            }
-            const failure = isRecord(reply.body) && reply.body.ok === false ? reply.body.error : null;
-            const missing = isRecord(failure) && ["invalid_request", "notifications_unavailable"].includes(String(failure.code));
-            if (expectedNotifiedAt !== null || !missing) {
-                if (reply.status < 300) {
-                    const body = reply.body;
-                    if (!isRecord(body) || body.ok !== true || body.requestId !== requestId || !isRecord(body.result)
-                        || body.result.requestId !== id || typeof body.result.notifiedAt !== "string" || typeof body.result.sent !== "boolean") {
-                        return envelopeError(502, requestId, "invalid_response", "The notification outcome could not be confirmed. Refresh the request list.", true, cors);
-                    }
-                    return Response.json({ version: 1, requestId, ok: true, result: {
-                        requestId: id, notifiedAt: body.result.notifiedAt, sent: body.result.sent,
-                    } }, { headers: { ...cors, "cache-control": "no-store" } });
-                }
-                const message = isRecord(failure) && typeof failure.message === "string" ? failure.message : "The requester could not be notified.";
-                const code = isRecord(failure) && typeof failure.code === "string" ? failure.code : "notification_failed";
-                return envelopeError(reply.status, requestId, code, message, isRecord(failure) && failure.retryable === true, cors);
-            }
-        }
         if (options.notifyRegionRequest === undefined) {
             return envelopeError(503, requestId, "notifications_unavailable", "Email notifications are not configured.", false, cors);
         }
@@ -255,7 +221,7 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
         };
         let outcome: Awaited<ReturnType<RegionRequestNotifier>>;
         try {
-            outcome = await options.notifyRegionRequest({ requestId: id }, call);
+            outcome = await options.notifyRegionRequest(envelope.input, call);
         } catch {
             return envelopeError(502, requestId, "control_plane_unavailable", "The control plane could not be reached.", true, cors);
         }
@@ -278,13 +244,17 @@ function projectRegionRequestPage(body: unknown, requestId: string) {
     const requests = [];
     for (const item of items) {
         if (!isRecord(item)) return null;
-        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, requesterEmail } = item;
+        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, requesterEmail, deliveryUnknownId, notificationEligible } = item;
         if (typeof requestId !== "string" || typeof discordUserId !== "string" || typeof region !== "string"
             || typeof createdAt !== "string" || !Array.isArray(allocatedRegions)
             || !allocatedRegions.every(value => typeof value === "string")
             || (notifiedAt !== null && typeof notifiedAt !== "string")
-            || (requesterEmail !== null && typeof requesterEmail !== "string")) return null;
-        requests.push({ requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, canNotify: requesterEmail !== null });
+            || (requesterEmail !== null && typeof requesterEmail !== "string")
+            || (deliveryUnknownId != null && (typeof deliveryUnknownId !== "string" || !REQUEST_ID.test(deliveryUnknownId)))
+            || (notificationEligible !== undefined && typeof notificationEligible !== "boolean")) return null;
+        requests.push({ requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt,
+            canNotify: notificationEligible ?? requesterEmail !== null,
+            ...(deliveryUnknownId === undefined ? {} : { deliveryUnknownId }) });
     }
     return { version: 1, requestId, ok: true, result: { items: requests, nextCursor } };
 }

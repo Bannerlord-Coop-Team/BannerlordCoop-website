@@ -20,10 +20,6 @@ enabled = false
 [functions.control-plane-admin]
 verify_jwt = true
 
-# Uses its own scoped ControlPlane delivery credential.
-[functions.control-plane-region-mail]
-verify_jwt = false
-
 [functions.my-servers]
 verify_jwt = true
 

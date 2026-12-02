@@ -1,39 +1,52 @@
 {
   "fixtureVersion": 1,
   "synthetic": true,
-  "admin": {
-    "request": {
+  "manual": {
+    "claim": {
       "version": 1,
       "requestId": "33333333-3333-4333-8333-333333333333",
-      "operation": "send-region-request-notification",
+      "operation": "claim-region-request-delivery",
       "input": {
         "requestId": "11111111-1111-4111-8111-111111111111",
-        "expectedNotifiedAt": "2026-10-09T12:00:00.000Z"
+        "expectedNotifiedAt": null,
+        "expectedUnknownId": "22222222-2222-4222-8222-222222222222"
       }
     },
-    "response": {
-      "version": 1,
-      "requestId": "33333333-3333-4333-8333-333333333333",
-      "ok": true,
-      "result": {
-        "requestId": "11111111-1111-4111-8111-111111111111",
-        "notifiedAt": "2026-10-10T12:00:00.000Z",
-        "sent": true
-      }
-    }
-  },
-  "mail": {
-    "request": {
-      "version": 1,
+    "claimResult": {
       "requestId": "11111111-1111-4111-8111-111111111111",
       "deliveryId": "22222222-2222-4222-8222-222222222222",
       "region": "france",
       "requesterEmail": "owner@example.test"
     },
-    "response": {
+    "settle": {
       "version": 1,
-      "deliveryId": "22222222-2222-4222-8222-222222222222",
-      "outcome": "sent"
+      "requestId": "33333333-3333-4333-8333-333333333333",
+      "operation": "settle-region-request-delivery",
+      "input": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "deliveryId": "22222222-2222-4222-8222-222222222222",
+        "outcome": "sent"
+      }
+    },
+    "settleResult": {
+      "notifiedAt": "2026-10-10T12:00:00.000Z"
     }
+  },
+  "automatic": {
+    "claimRpc": "claim_region_capacity_notification",
+    "claimInput": {},
+    "claimResult": {
+      "requestId": "11111111-1111-4111-8111-111111111111",
+      "deliveryId": "22222222-2222-4222-8222-222222222222",
+      "region": "france",
+      "requesterEmail": "owner@example.test"
+    },
+    "settleRpc": "settle_region_capacity_notification",
+    "settleInput": {
+      "p_request": "11111111-1111-4111-8111-111111111111",
+      "p_delivery": "22222222-2222-4222-8222-222222222222",
+      "p_outcome": "unknown"
+    },
+    "settleResult": true
   }
 }

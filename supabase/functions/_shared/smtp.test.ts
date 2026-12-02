@@ -166,7 +166,7 @@ test("surfaces rejected commands without sending the message body", async () => 
     ]);
     await assert.rejects(
         sendSmtpMail(fakeTransport({ tls }).transport, { hostname: "smtp.example.test", port: 465, tls: "implicit", ...credentials }, message),
-        (error: unknown) => error instanceof SmtpError && error.message === "SMTP RCPT rejected: 550 5.1.1 no such user",
+        (error: unknown) => error instanceof SmtpError && error.message === "SMTP RCPT rejected: 550",
     );
     assert.ok(!tls.received.includes("DATA"));
     assert.equal(tls.closed, true);

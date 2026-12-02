@@ -50,9 +50,10 @@ it("confirms a repeat capacity email, blocks duplicate clicks and updates the no
     const request: HostingAdminRegionRequest = {
         requestId: "11111111-1111-4111-8111-111111111111", discordUserId: "website-account",
         requesterLabel: "Requester", region: "france", createdAt: "2026-12-01T11:00:00.000Z",
-        allocatedRegions: [], notifiedAt: "2026-12-01T12:00:00.000Z", canNotify: true,
+        allocatedRegions: [], notifiedAt: null, canNotify: true,
+        deliveryUnknownId: "22222222-2222-4222-8222-222222222222",
     };
-    mocks.regionRequests.mockResolvedValue({ items: [request, { ...request, requestId: "other", notifiedAt: null }], nextCursor: null });
+    mocks.regionRequests.mockResolvedValue({ items: [request, { ...request, requestId: "other", deliveryUnknownId: null }], nextCursor: null });
     let resolve!: (result: { requestId: string; notifiedAt: string; sent: boolean }) => void;
     const response = new Promise(accept => { resolve = accept; });
     const defaultRequest = mocks.request.getMockImplementation()!;
@@ -62,16 +63,20 @@ it("confirms a repeat capacity email, blocks duplicate clicks and updates the no
     await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={inventory()} />));
     const button = [...container.querySelectorAll("button")].find(button => button.textContent === "Re-notify")!;
     expect(container.textContent).toContain("Notify");
+    expect(container.textContent).toContain("Delivery unknown");
     await act(async () => button.click());
     expect(sends()).toHaveLength(0);
     await act(async () => { button.click(); button.click(); });
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(button.disabled).toBe(true);
     expect(sends()).toHaveLength(1);
-    expect(sends()[0][0]).toMatchObject({ accessToken: "test-token", input: { requestId: request.requestId, expectedNotifiedAt: request.notifiedAt } });
+    expect(sends()[0][0]).toMatchObject({ accessToken: "test-token", input: {
+        requestId: request.requestId, expectedNotifiedAt: request.notifiedAt, expectedUnknownId: request.deliveryUnknownId,
+    } });
     const stamp = "2026-12-02T12:00:00.000Z";
     await act(async () => resolve({ requestId: request.requestId, notifiedAt: stamp, sent: true }));
     expect(container.querySelector(`time[datetime="${stamp}"]`)).not.toBeNull();
+    expect(container.textContent).not.toContain("Delivery unknown");
     expect(button.disabled).toBe(false);
 });
 
@@ -281,7 +286,7 @@ it("notifies a requester once and keeps the request pending with a notified badg
     await act(async () => notify!.click());
     expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({
         operation: "notify-region-request",
-        input: { requestId: "11111111-1111-4111-8111-111111111111", expectedNotifiedAt: null },
+        input: { requestId: "11111111-1111-4111-8111-111111111111", expectedNotifiedAt: null, expectedUnknownId: null },
     }));
     expect(container.textContent).toContain("Notified");
     expect(container.textContent).toContain("United Kingdom");
