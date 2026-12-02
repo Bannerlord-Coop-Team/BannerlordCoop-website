@@ -10,7 +10,7 @@ import { DownloadSection } from "@/app/components/home/modulesection/DownloadSec
 import { Footer } from "@/app/components/layout/Footer";
 import { Navbar } from "@/app/components/layout/Navbar";
 import { getNetworkStats } from "@/app/lib/network-stats";
-import { JsonLd, SITE_URL, organizationNode } from "@/app/lib/structured-data";
+import { JsonLd, SITE_IMAGE, SITE_URL, organizationNode } from "@/app/lib/structured-data";
 import type {Metadata} from "next";
 import { Suspense } from "react";
 
@@ -72,6 +72,15 @@ export default async function Home() {
                         name: "Bannerlord Co-op",
                         url: SITE_URL,
                         publisher: { "@id": organizationNode["@id"] },
+                    },
+                    // Names the banner as the preferred search thumbnail; Google otherwise picks carousel video thumbnails.
+                    {
+                        "@type": "WebPage",
+                        "@id": `${SITE_URL}/#webpage`,
+                        url: SITE_URL,
+                        isPartOf: { "@id": `${SITE_URL}/#website` },
+                        about: { "@id": organizationNode["@id"] },
+                        primaryImageOfPage: { "@type": "ImageObject", ...SITE_IMAGE },
                     },
                 ],
             }} />

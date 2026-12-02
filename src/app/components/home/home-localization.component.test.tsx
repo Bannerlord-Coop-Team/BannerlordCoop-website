@@ -68,9 +68,9 @@ describe("home localization", () => {
         expect(root.querySelector(`section[aria-labelledby='hero-heading'] a[href='${PATREON_HOSTING_CHECKOUT_URL}']`)).toBeNull();
         expect(root.querySelector("section[aria-labelledby='hero-heading'] a[href='/servers']")).toBeNull();
         expect(root.querySelector("section[aria-labelledby='hero-heading'] a[href='https://discord.gg/bannerlordcoop']")?.getAttribute("aria-label")).toBe(home["hero.discord"]);
-        // The page publishes Organization and WebSite structured data for search engines.
+        // The page publishes Organization, WebSite and WebPage structured data for search engines.
         const structured = JSON.parse(root.querySelector("script[type='application/ld+json']")?.textContent ?? "{}");
-        expect(structured["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite"]);
+        expect(structured["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite", "WebPage"]);
         expect(await generateMetadata()).toMatchObject({ title: { absolute: home["metadata.title"] }, description: home["metadata.description"], alternates: { canonical: "/" }, openGraph: { locale: "en_US", title: "Bannerlord Co-op", description: home["metadata.description"] }, twitter: { description: home["metadata.description"] } });
     });
 
