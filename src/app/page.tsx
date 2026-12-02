@@ -31,14 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
             title: "Bannerlord Co-op",
             description:
                 t("metadata.description"),
-            images: [
-                {
-                    url: "/images/banner.png",
-                    width: 1200,
-                    height: 630,
-                    alt: "Bannerlord Co-op",
-                },
-            ],
+            images: [{ ...SITE_IMAGE, alt: "Bannerlord Co-op" }],
         },
 
         twitter: {
@@ -46,10 +39,19 @@ export async function generateMetadata(): Promise<Metadata> {
             title: "Bannerlord Co-op",
             description:
                 t("metadata.description"),
-            images: ["/images/banner.png"],
+            images: [SITE_IMAGE.url],
         },
     };
 }
+
+// Homepage WebSite node; the WebPage node links to it by `@id`.
+const websiteNode = {
+    "@type": "WebSite",
+    "@id": `${SITE_URL}/#website`,
+    name: "Bannerlord Co-op",
+    url: SITE_URL,
+    publisher: { "@id": organizationNode["@id"] },
+} as const;
 
 async function NetworkStatistics() {
     const stats = await getNetworkStats();
@@ -60,30 +62,25 @@ async function NetworkStatistics() {
 export default async function Home() {
     const locale = await getLocale();
     const messages = await getMessages(["home"], locale);
+    const structuredData = {
+        "@graph": [
+            organizationNode,
+            websiteNode,
+            // Names the banner as the preferred search thumbnail; Google otherwise picks carousel video thumbnails.
+            {
+                "@type": "WebPage",
+                "@id": `${SITE_URL}/#webpage`,
+                url: SITE_URL,
+                isPartOf: { "@id": websiteNode["@id"] },
+                about: { "@id": organizationNode["@id"] },
+                primaryImageOfPage: { "@type": "ImageObject", ...SITE_IMAGE },
+            },
+        ],
+    };
 
     return (
         <LocalizationProvider locale={locale} messages={messages}>
-            <JsonLd data={{
-                "@graph": [
-                    organizationNode,
-                    {
-                        "@type": "WebSite",
-                        "@id": `${SITE_URL}/#website`,
-                        name: "Bannerlord Co-op",
-                        url: SITE_URL,
-                        publisher: { "@id": organizationNode["@id"] },
-                    },
-                    // Names the banner as the preferred search thumbnail; Google otherwise picks carousel video thumbnails.
-                    {
-                        "@type": "WebPage",
-                        "@id": `${SITE_URL}/#webpage`,
-                        url: SITE_URL,
-                        isPartOf: { "@id": `${SITE_URL}/#website` },
-                        about: { "@id": organizationNode["@id"] },
-                        primaryImageOfPage: { "@type": "ImageObject", ...SITE_IMAGE },
-                    },
-                ],
-            }} />
+            <JsonLd data={structuredData} />
             <Navbar />
             <main>
                 <Hero />

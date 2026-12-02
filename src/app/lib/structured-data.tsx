@@ -1,6 +1,6 @@
 export const SITE_URL = "https://bannerlordcoop.com";
 
-/** Social card and preferred search thumbnail; matches the `openGraph.images` entry in metadata. */
+/** Banner used for social cards, the Organization logo and the preferred search thumbnail. */
 export const SITE_IMAGE = { url: `${SITE_URL}/images/banner.png`, width: 1200, height: 630 } as const;
 
 /** Profiles that identify the project to search engines, in `Organization.sameAs`. */

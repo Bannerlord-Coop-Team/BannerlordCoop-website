@@ -6,7 +6,7 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import { getLocale, getMessages, getOpenGraphLocale, getTranslations } from "@/app/lib/localization/server";
 import type { Translator } from "@/app/lib/localization/types";
 import { NIGHTLY_INSTALLER_GUIDE_URL } from "@/app/lib/nightly/links";
-import { JsonLd, SITE_URL, organizationNode } from "@/app/lib/structured-data";
+import { JsonLd, SITE_IMAGE, SITE_URL, organizationNode } from "@/app/lib/structured-data";
 import { ArrowRight, Check } from "lucide-react";
 import type { Metadata } from "next";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS } from "../../../supabase/functions/_shared/hosting-regions";
@@ -38,9 +38,9 @@ export async function generateMetadata(): Promise<Metadata> {
             siteName: "Bannerlord Co-op",
             title,
             description,
-            images: [{ url: "/images/banner.png", width: 1200, height: 630, alt: "Bannerlord Co-op" }],
+            images: [{ ...SITE_IMAGE, alt: "Bannerlord Co-op" }],
         },
-        twitter: { card: "summary_large_image", title, description, images: ["/images/banner.png"] },
+        twitter: { card: "summary_large_image", title, description, images: [SITE_IMAGE.url] },
     };
 }
 
@@ -86,7 +86,7 @@ export default async function HostingPage() {
                 name: t("hero.heading"),
                 description: t("metadata.description", { price }),
                 url: `${SITE_URL}${PAGE_PATH}`,
-                image: `${SITE_URL}/images/banner.png`,
+                image: SITE_IMAGE.url,
                 brand: { "@id": organizationNode["@id"] },
                 offers: {
                     "@type": "Offer",

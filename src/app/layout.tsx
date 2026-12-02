@@ -3,6 +3,7 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import { getLocale, getMessages, getOpenGraphLocale, getTranslations } from "@/app/lib/localization/server";
 import { getEnabledLocales } from "@/app/lib/localization/registry";
 import { ImpersonationBanner } from "@/app/components/admin/ImpersonationBanner";
+import { SITE_IMAGE } from "@/app/lib/structured-data";
 import { Barlow_Condensed, Cormorant_Garamond, Inter } from "next/font/google";
 import "./globals.css";
 
@@ -46,21 +47,14 @@ export async function generateMetadata(): Promise<Metadata> {
     siteName: "Bannerlord Co-op",
     title: "Bannerlord Co-op",
     description: t("metadata.description"),
-    images: [
-      {
-        url: "/images/banner.png",
-        width: 1200,
-        height: 630,
-        alt: "Bannerlord Co-op",
-      },
-    ],
+    images: [{ ...SITE_IMAGE, alt: "Bannerlord Co-op" }],
   },
 
   twitter: {
     card: "summary_large_image",
     title: "Bannerlord Co-op",
     description: t("metadata.description"),
-    images: ["/images/banner.png"],
+    images: [SITE_IMAGE.url],
   }
   };
 }
