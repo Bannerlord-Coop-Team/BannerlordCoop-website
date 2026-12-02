@@ -57,7 +57,11 @@ export async function sources(root, name, { downloaded = false } = {}) {
     }
     inspect(ast);
     for (const [dependency, isTypeOnly] of dependencies) {
-      if (!dependency.startsWith(".")) throw new Error("External function imports require a deployment recipe update");
+      if (!dependency.startsWith(".")) {
+        // A legacy download still hashes the importing file without resolving external imports.
+        if (downloaded) continue;
+        throw new Error("External function imports require a deployment recipe update");
+      }
       await visit(path.posix.normalize(path.posix.join(path.posix.dirname(relative), dependency)), isTypeOnly);
     }
   }
