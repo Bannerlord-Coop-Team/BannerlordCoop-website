@@ -198,17 +198,56 @@ describe("ServerOnboarding real component and server-action recovery", () => {
     });
     it("requests a full region without a name and shows the saved request on reload", async () => {
         mocks.request.mockResolvedValueOnce(onboardingRequested()); await setup(); await choose("france");
-        expect(container.textContent).toContain("France is full. Request it to let us know you want a server there");
+        expect(container.textContent).toContain("France is full. Request this region to get an email when capacity opens.");
         await click("Request region");
         expect(mocks.request.mock.calls[0][1]).toEqual({ action: "request-region", region: "france", requestId: expect.any(String) });
         expect(stored()).toBeNull(); expect(container.textContent).toContain("Region request confirmed");
+        expect(container.textContent).toContain("Your request for France is saved. We’ll email you when capacity opens there.");
+        expect(button("Choose US-East").disabled).toBe(false);
         await click("Done"); const summary = onboardingSummary(); onboardingRegion(summary, "france").request = onboardingRequested().request;
         await render(summary); await click("Set up server "); await choose("france");
-        expect(container.textContent).toContain("Full · Requested"); expect(container.textContent).toContain("Your request for France is saved.");
+        expect(container.textContent).toContain("Full · Requested");
+        expect(container.textContent).toContain("Your request for France is saved. We’ll email you when capacity opens there.");
         expect(button("Region requested").disabled).toBe(true);
         await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+        await click("Choose US-East");
         expect(mocks.request).toHaveBeenCalledTimes(1);
-        await choose("us-east"); expect(button("Create server").disabled).toBe(false);
+        const alternative = container.querySelector<HTMLInputElement>('input[value="us-east"]');
+        expect(alternative?.checked).toBe(true);
+        expect(document.activeElement).toBe(alternative);
+        expect(button("Create server").disabled).toBe(false);
+    });
+    it("continues from the request receipt with the closest available region selected", async () => {
+        const summary = onboardingSummary();
+        onboardingRegion(summary, "germany").available = true;
+        onboardingRegion(summary, "united-kingdom").available = true;
+        mocks.request.mockResolvedValueOnce(onboardingRequested());
+        await render(summary); await click("Set up server "); await choose("france");
+        await name("My Campaign"); await click("Request region");
+        expect(container.textContent).toContain("Set up a server now in the closest region with capacity.");
+
+        await click("Choose United Kingdom");
+        expect(button("Create server").disabled).toBe(true);
+        expect(container.querySelector<HTMLInputElement>('input[value="united-kingdom"]')?.checked).toBe(true);
+        expect(mocks.request).toHaveBeenCalledTimes(1);
+
+        await render({ ...summary, regions: summary.regions.map((region) => region.region === "france" ? { ...region, request: onboardingRequested().request } : region) });
+        mocks.request.mockResolvedValueOnce({ ...onboardingCreated(), region: "united-kingdom" });
+        await click("Create server");
+        expect(mocks.request.mock.calls[1][1]).toMatchObject({ action: "create-server", region: "united-kingdom", displayName: "My Campaign" });
+    });
+    it("offers email for a full region even when there is no alternative the website can offer", async () => {
+        const summary = onboardingSummary();
+        for (const region of summary.regions) region.available = false;
+        summary.regions.push({ region: "spain", available: true, request: null });
+        mocks.request.mockResolvedValueOnce(onboardingRequested());
+        await render(summary); await click("Set up server "); await choose("france");
+        expect(container.textContent).toContain("Request this region to get an email when capacity opens.");
+        expect(container.textContent).toContain("No other regions are available for setup right now.");
+        await click("Request region");
+        expect(container.textContent).toContain("We’ll email you when capacity opens there.");
+        expect(container.textContent).toContain("No other regions are available for setup right now.");
+        expect([...container.querySelectorAll("button")].some((control) => control.textContent?.startsWith("Choose "))).toBe(false);
     });
     it("requires explicit confirmation before replacing another pending region request", async () => {
         const summary = onboardingSummary();

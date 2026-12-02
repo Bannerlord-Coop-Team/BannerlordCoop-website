@@ -122,8 +122,11 @@ try {
     await screenshot("mock-desktop-assigned.png"); await click("Done");
     await until(`document.body.textContent.includes('My Campaign') && document.body.textContent.includes('Offline')`);
     await click("Reset mock"); await click("Set up server"); await click("Europe");
-    await until(`document.body.textContent.includes('France is full. Request it')`); await click("Request region");
-    await until(`document.body.textContent.includes('Region request confirmed')`); await screenshot("mock-desktop-requested.png"); await click("Done");
+    await until(`document.body.textContent.includes('France is full. Request this region to get an email when capacity opens.')`); await click("Request region");
+    await until(`document.body.textContent.includes('We’ll email you when capacity opens there.')`);
+    await screenshot("mock-desktop-requested.png"); await click("Choose US-East");
+    await until(`document.querySelector('input[value="us-east"]')?.checked`);
+    await click("Close");
     await cdp("Page.reload"); await until(`document.body.textContent.includes('You have a server available')`);
     await click("Set up server"); await click("Europe"); await until(`document.body.textContent.includes('Full · Requested')`);
     assert.equal(await evaluate(`document.querySelector('button[type="submit"]').disabled`), true); await click("Close");
