@@ -16,13 +16,51 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => ["P
 Object.assign(env, { NEXT_TELEMETRY_DISABLED: "1", HOME: join(owned, "home"), USERPROFILE: join(owned, "home") });
 await new Promise((yes, no) => { const probe = createServer(); probe.once("error", no); probe.listen(port, "127.0.0.1", () => probe.close(yes)); });
 await mkdir(source, { recursive: true }); await mkdir(env.HOME, { recursive: true });
-for (const path of ["src/app/components/servers/ServerOnboarding.tsx", "src/app/components/servers/ServerDirectoryTable.tsx", "src/app/components/servers/CopyJoinButton.tsx", "src/app/components/servers/MembershipNextStep.tsx", "src/app/servers/onboarding-intent.ts", "supabase/functions/_shared/server-onboarding-contract.ts", "tests/onboarding-fixtures.ts", "src/app/globals.css", "postcss.config.mjs", "tsconfig.json"]) {
+for (const path of [
+    "src/app/account/AccountStatusSync.tsx",
+    "src/app/components/servers/ServerOnboarding.tsx",
+    "src/app/components/servers/ServerDirectoryTable.tsx",
+    "src/app/components/servers/CopyJoinButton.tsx",
+    "src/app/components/servers/MembershipNextStep.tsx",
+    "src/app/components/ui/DiscordSupportLink.tsx",
+    "src/app/lib/hosting/region-labels.ts",
+    "src/app/lib/localization/client.tsx",
+    "src/app/lib/localization/translator.tsx",
+    "src/app/lib/localization/types.ts",
+    "src/app/lib/localization/dictionary-reuse.ts",
+    "src/app/lib/localization/dictionaries/en/servers.json",
+    "src/app/lib/localization/dictionaries/en/server-common.json",
+    "src/app/lib/nightly/links.ts",
+    "src/app/lib/tab-navigation.ts",
+    "src/app/lib/use-modal-dialog.ts",
+    "src/app/servers/onboarding-intent.ts",
+    "supabase/functions/_shared/discord-support.ts",
+    "supabase/functions/_shared/dto-validation.ts",
+    "supabase/functions/_shared/hosting-regions.ts",
+    "supabase/functions/_shared/server-onboarding-contract.ts",
+    "tests/onboarding-fixtures.ts",
+    "src/app/globals.css",
+    "postcss.config.mjs",
+    "tsconfig.json",
+]) {
     await mkdir(dirname(join(source, path)), { recursive: true }); await copyFile(path, join(source, path));
 }
 await writeFile(join(source, "package.json"), JSON.stringify({ private: true, dependencies: { next: "16.3.3", react: "19.2.8", "react-dom": "19.2.8" } }));
-await writeFile(join(source, "next.config.mjs"), `export default { devIndicators: false, transpilePackages: [${JSON.stringify(basename(owned))}], outputFileTracingRoot: ${JSON.stringify(source)}, webpack(config) { config.resolve.alias['@'] = ${JSON.stringify(join(source, "src"))}; return config; } };`);
+await writeFile(join(source, "next.config.mjs"), `export default { devIndicators: false, transpilePackages: [${JSON.stringify(basename(owned))}], outputFileTracingRoot: ${JSON.stringify(source)}, webpack(config) { config.resolve.alias['@'] = ${JSON.stringify(join(source, "src"))}; config.resolve.alias['next/navigation$'] = ${JSON.stringify(join(source, "mock-navigation.ts"))}; return config; } };`);
+await writeFile(join(source, "mock-navigation.ts"), `// MOCK-ONLY: hold a refresh until the browser test releases it.
+const router = { refresh() { if (sessionStorage.getItem('fixture-hold-refresh') !== 'yes') window.dispatchEvent(new Event('fixture-update')); } };
+export function useRouter() { return router; }
+`);
 await writeFile(join(source, "src/app/page.tsx"), (await readFile("tests/onboarding-browser-fixture.tsx", "utf8")).replace('"./onboarding-fixtures"', '"../../tests/onboarding-fixtures"'));
-await writeFile(join(source, "src/app/layout.tsx"), `import './globals.css'; export default function Layout({children}) { return <html lang="en"><body>{children}</body></html>; }`);
+await writeFile(join(source, "src/app/layout.tsx"), `
+import './globals.css';
+import { LocalizationProvider } from './lib/localization/client';
+import servers from './lib/localization/dictionaries/en/servers.json';
+import common from './lib/localization/dictionaries/en/server-common.json';
+export default function Layout({ children }) {
+    return <html lang="en"><body><LocalizationProvider locale="en" messages={{ servers, "server-common": common }}>{children}</LocalizationProvider></body></html>;
+}
+`);
 await mkdir(join(source, "src/app/account"), { recursive: true });
 await writeFile(join(source, "src/app/account/actions.ts"), `// MOCK-ONLY: never invoke a real account action.
 export async function linkPatreonAccount() { throw new Error('Account linking is outside this fixture'); }
@@ -38,8 +76,8 @@ export async function submitServerOnboarding(input, expectedUser) {
  if (mode === 'lost') return {ok:false,retrySameRequest:true,message:'Mock response lost after possible commit. Retry pending request.'};
  if (mode === 'race') return {ok:false,retrySameRequest:false,message:'No change was made by this request. Mock capacity changed; refresh before choosing again.'};
  if(input.action === 'create-server') sessionStorage.setItem('fixture-created','yes'); else sessionStorage.setItem('fixture-requested','yes');
- window.dispatchEvent(new Event('fixture-update'));
- return {ok:true,result: input.action === 'create-server' ? {...onboardingCreated(),displayName:input.displayName,region:input.region} : {...onboardingRequested(),request:{...onboardingRequested().request,region:input.region}}};
+ if (input.action === 'create-server') return { ok:true, result:{...onboardingCreated(),displayName:input.displayName,region:input.region} };
+ return { ok:true, hasVerifiedRequesterEmail:true, result:{...onboardingRequested(),request:{...onboardingRequested().request,region:input.region,requestId:input.requestId}} };
 }`);
 const server = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: source, env: { ...env, NODE_OPTIONS: `--require="${join(root, "tests/onboarding-offline-build.cjs").replaceAll("\\", "/")}"` }, stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = ""; server.stdout.on("data", (v) => { serverLog += v; }); server.stderr.on("data", (v) => { serverLog += v; });
@@ -75,6 +113,11 @@ try {
     const click = async (text) => { await until(`Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()===${JSON.stringify(text)}&&!b.disabled)`); await evaluate(`(()=>{const b=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(text)}); b.focus(); b.click();})()`); await wait(100); };
     const setName = async () => { await evaluate(`(()=>{const i=document.querySelector('#onboarding-server-name');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'My Campaign');i.dispatchEvent(new Event('input',{bubbles:true}));})()`); await wait(80); };
     const setFixture = async (key, value) => evaluate(`sessionStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)})`);
+    async function key(key, windowsVirtualKeyCode, code = key) {
+        const event = { key, code, windowsVirtualKeyCode };
+        await cdp("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
+        await cdp("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+    }
     const screenshot = async (file) => {
         await evaluate(`(()=>{const tag=document.createElement('div');tag.id='mock-screenshot-label';tag.textContent='MOCK ONLY · synthetic auth/API · no real server';tag.style.cssText='position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#48200e;color:#fff;text-align:center;font:12px/20px sans-serif;pointer-events:none';(document.querySelector('dialog')||document.body).append(tag);})()`);
         const shot = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -82,7 +125,7 @@ try {
         await evaluate(`document.getElementById('mock-screenshot-label').remove()`);
     };
     await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-    const navigation = await cdp("Page.navigate", { url: base }); assert.equal(navigation.errorText, undefined, "Loopback fixture navigation"); await until(`document.body.textContent.includes('You have a server available')`);
+    const navigation = await cdp("Page.navigate", { url: base }); assert.equal(navigation.errorText, undefined, "Loopback fixture navigation"); await until(`document.body?.innerText.includes('You have a server available')`);
     await screenshot("mock-desktop-banner.png"); await click("Set up server");
     await until(`document.querySelector('dialog')?.open && document.activeElement.id==='onboarding-server-name'`);
     await screenshot("mock-desktop-dialog.png");
@@ -94,7 +137,7 @@ try {
     for (const mode of ["pending", "lost"]) for (const dismiss of ["Escape", "Close"]) {
         await click("Reset mock"); await setFixture("fixture-response", mode);
         await click("Set up server"); await setName(); await click("Create server");
-        await until(mode === "pending" ? `document.body.textContent.includes('Close (request continues)')` : `document.body.textContent.includes('Mock response lost')`);
+        await until(mode === "pending" ? `document.body?.innerText.includes('Close (request continues)')` : `document.body?.innerText.includes('Mock response lost')`);
         const retained = await evaluate(`sessionStorage.getItem('server-onboarding-intent:v1:account-a')`);
         assert.ok(retained);
         assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Set up server').disabled`), true);
@@ -113,41 +156,54 @@ try {
             assert.equal(await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Confirming request…').disabled`), true);
             await evaluate(`window.dispatchEvent(new Event('fixture-resolve-pending'))`);
         } else { await setFixture("fixture-response", "success"); await click("Retry pending request"); }
-        await until(`document.body.textContent.includes('Server assigned')`);
+        await until(`document.body?.innerText.includes('Server assigned') && sessionStorage.getItem('server-onboarding-intent:v1:account-a') === null`);
         assert.equal(await evaluate(`sessionStorage.getItem('server-onboarding-intent:v1:account-a')`), null);
         assert.deepEqual(await evaluate(`JSON.parse(sessionStorage.getItem('fixture-calls'))`), Array.from({ length: mode === "pending" ? 1 : 2 }, () => JSON.parse(retained)));
         console.log(`PASS native focus: ${mode} ${dismiss}; exact intent retained; ${mode === "pending" ? "original request continued" : "exact retry"}`);
     }
-    await click("Reset mock"); await click("Set up server"); await setName(); await click("Create server"); await until(`document.body.textContent.includes('Server assigned')`);
+    await click("Reset mock"); await click("Set up server"); await setName(); await click("Create server"); await until(`document.body?.innerText.includes('Server assigned')`);
     await screenshot("mock-desktop-assigned.png"); await click("Done");
-    await until(`document.body.textContent.includes('My Campaign') && document.body.textContent.includes('Offline')`);
-    await click("Reset mock"); await click("Set up server"); await click("Europe");
-    await until(`document.body.textContent.includes('France is full. Request this region to get an email when capacity opens.')`); await click("Request region");
-    await until(`document.body.textContent.includes('We’ll email you when capacity opens there.')`);
-    await screenshot("mock-desktop-requested.png"); await click("Choose US-East");
-    await until(`document.querySelector('input[value="us-east"]')?.checked`);
+    await until(`Array.from(document.querySelectorAll('table tbody tr')).some(row => row.textContent.includes('My Campaign') && row.textContent.includes('Offline'))`);
+    await click("Reset mock"); await setFixture("fixture-hold-refresh", "yes"); await click("Set up server");
+    await evaluate(`document.querySelector('[role="tab"][aria-selected="true"]').focus()`);
+    await key("ArrowRight", 39);
+    await until(`document.activeElement.getAttribute('role') === 'tab' && document.activeElement.textContent === 'Europe'`);
+    await until(`document.body?.innerText.includes('France is full. You can request it without using your server allowance.')`);
+    await click("Request region");
+    await until(`document.querySelector('dialog [role="status"]')?.textContent.includes('Your request for France is saved. We’ll email you when capacity opens there.')`);
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('dialog button')).some(button => button.textContent === 'Choose US-East')`), false,
+        await evaluate(`JSON.stringify({ hold: sessionStorage.getItem('fixture-hold-refresh'), dialog: document.querySelector('dialog').textContent })`));
+    await evaluate(`window.dispatchEvent(new Event('fixture-update'))`);
+    await until(`Array.from(document.querySelectorAll('dialog button')).some(button => button.textContent === 'Choose US-East' && !button.disabled)`);
+    await screenshot("mock-desktop-requested.png");
+    await until(`document.activeElement.querySelector('h3')?.textContent === 'Region request confirmed'`);
+    await key("Tab", 9);
+    assert.equal(await evaluate(`document.activeElement.textContent.trim()`), "Choose US-East");
+    await key(" ", 32, "Space");
+    await until(`document.activeElement.matches('input[value="us-east"]:checked') && !document.querySelector('dialog button[type="submit"]').disabled`);
     await click("Close");
-    await cdp("Page.reload"); await until(`document.body.textContent.includes('You have a server available')`);
-    await click("Set up server"); await click("Europe"); await until(`document.body.textContent.includes('Full · Requested')`);
+    await cdp("Page.reload"); await until(`document.body?.innerText.includes('You have a server available')`);
+    await click("Set up server"); await click("Europe"); await until(`document.body?.innerText.includes('Full · Requested')`);
     assert.equal(await evaluate(`document.querySelector('button[type="submit"]').disabled`), true); await click("Close");
     await click("Reset mock"); await setFixture("fixture-response", "race"); await click("Set up server"); await setName(); await click("Create server");
-    await until(`document.body.textContent.includes('No change was made')`); await screenshot("mock-desktop-capacity-race.png"); await click("Close");
+    await until(`document.body?.innerText.includes('No change was made')`); await screenshot("mock-desktop-capacity-race.png"); await click("Close");
     await click("Reset mock"); await setFixture("fixture-response", "lost"); await click("Set up server"); await setName(); await click("Create server");
-    await until(`document.body.textContent.includes('Mock response lost')`); await click("Close");
+    await until(`document.body?.innerText.includes('Mock response lost')`); await click("Close");
     const original = await evaluate(`sessionStorage.getItem('server-onboarding-intent:v1:account-a')`);
-    await cdp("Page.reload"); await until(`document.body.textContent.includes('Retry pending request')`); await click("consumed"); await click("Retry pending request");
+    await cdp("Page.reload"); await until(`document.body?.innerText.includes('Retry pending request')`); await click("consumed"); await click("Retry pending request");
     assert.equal(await evaluate(`sessionStorage.getItem('server-onboarding-intent:v1:account-a')`), original);
-    await setFixture("fixture-auth-user", "account-b"); await click("Retry pending request"); await until(`document.body.textContent.includes('Mock authenticated account changed')`);
+    await setFixture("fixture-auth-user", "account-b"); await click("Retry pending request"); await until(`document.body?.innerText.includes('Mock authenticated account changed')`);
     await screenshot("mock-desktop-recovery.png");
-    await click("Switch page account"); await until(`!document.body.textContent.includes('Retry pending request')`); await click("Switch page account"); await until(`document.body.textContent.includes('Retry pending request')`);
-    await setFixture("fixture-auth-user", "account-a"); await setFixture("fixture-response", "success"); await click("Retry pending request"); await until(`document.body.textContent.includes('Server assigned')`);
+    await click("Switch page account"); await until(`!document.body?.innerText.includes('Retry pending request')`); await click("Switch page account"); await until(`document.body?.innerText.includes('Retry pending request')`);
+    await setFixture("fixture-auth-user", "account-a"); await setFixture("fixture-response", "success"); await click("Retry pending request"); await until(`document.body?.innerText.includes('Server assigned')`);
     const calls = await evaluate(`JSON.parse(sessionStorage.getItem('fixture-calls'))`); for (const call of calls) assert.deepEqual(call, JSON.parse(original));
     await click("Reset mock");
     await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await screenshot("mock-mobile-banner.png"); await click("Set up server");
     assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth`), true);
     await screenshot("mock-mobile-dialog.png");
-    await click("Europe"); await click("Request region"); await until(`document.body.textContent.includes('Region request confirmed')`);
+    await click("Europe"); await click("Request region");
+    await until(`document.querySelector('dialog [role="status"] h3')?.textContent === 'Region request confirmed'`);
     await screenshot("mock-mobile-requested.png"); await click("Done");
     assert.deepEqual(errors, []); assert.deepEqual(blocked, []);
     await writeFile(join(owned, "page-traffic.json"), JSON.stringify({ pageTraffic, blocked, errors }, null, 2));

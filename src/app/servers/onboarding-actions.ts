@@ -5,10 +5,11 @@ import { getTranslations } from "@/app/lib/localization/server";
 import { MyServersApiError, requestServerOnboarding } from "@/app/lib/hosting/my-servers";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { parseOnboardingIntent, type OnboardingResult } from "../../../supabase/functions/_shared/server-onboarding-contract";
+import { isEmailAddress } from "../../../supabase/functions/_shared/smtp";
 import { revalidatePath } from "next/cache";
 
 export type OnboardingActionResult =
-    | { ok: true; result: OnboardingResult }
+    | { ok: true; result: OnboardingResult; hasVerifiedRequesterEmail?: true }
     | { ok: false; message: string; retrySameRequest: boolean };
 
 /** Authenticates and submits the retained exact request, localizing only outcome guidance. */
@@ -19,24 +20,29 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
         return uncertain(t("action.invalid"));
     }
     let accessToken: string | null;
+    let verifiedEmail = false;
     try {
         const supabase = await getSupabaseServerClient();
-        const [{ data: userData }, { data: sessionData }] = await Promise.all([
-            supabase.auth.getUser(), supabase.auth.getSession(),
-        ]);
+        const { data: { session } } = await supabase.auth.getSession();
+        accessToken = session?.access_token ?? null;
+        if (!accessToken) return uncertain(t("action.signIn"));
+        const { data: { user } } = await supabase.auth.getUser(accessToken);
         // Only narrows dispatch. The current verified JWT and backend account binding
         // remain the sole source of authority, not this page-supplied account ID.
-        if (!userData.user || typeof expectedPageUserId !== "string" || expectedPageUserId !== userData.user.id) {
+        if (!user || typeof expectedPageUserId !== "string" || expectedPageUserId !== user.id) {
             return uncertain(t("action.accountMismatch"));
         }
-        accessToken = sessionData.session?.access_token ?? null;
+        verifiedEmail = isEmailAddress(user.email) && Number.isFinite(Date.parse(user.email_confirmed_at ?? ""));
     } catch {
         return uncertain(t("action.sessionUnavailable"));
     }
-    if (!accessToken) return uncertain(t("action.signIn"));
     try {
         const result = await requestServerOnboarding(accessToken, intent);
         revalidatePath("/servers");
+        if (verifiedEmail && intent.action === "request-region" && result.action === "request-region"
+            && result.request.requestId === intent.requestId) {
+            return { ok: true, result, hasVerifiedRequesterEmail: true };
+        }
         return { ok: true, result };
     } catch (error) {
         const code = error instanceof MyServersApiError ? error.code : "operation_failed";

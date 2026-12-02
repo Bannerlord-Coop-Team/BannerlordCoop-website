@@ -1,6 +1,6 @@
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { onboardingCreated, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
+import { onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
 const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ auth: { getUser: mocks.getUser, getSession: mocks.getSession } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
@@ -25,6 +25,18 @@ describe("onboarding server action authentication and replay policy", () => {
         expect(await submitServerOnboarding({ ...intent, displayName: "  My  Campaign  " }, "account-a")).toEqual({ ok: true, result: onboardingCreated() });
         expect(mocks.request).toHaveBeenCalledWith("current-verified-token", intent);
         expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
+    });
+    it.each(["confirmed", "unconfirmed", "deduplicated"])("only offers email guidance with a confirmed account email and matching receipt (%s)", async (mode) => {
+        const request = { action: "request-region", requestId: ONBOARDING_TEST_ID, region: "france" };
+        const result = onboardingRequested();
+        if (mode === "deduplicated") result.request.requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "account-a", email: "owner@example.test",
+            ...(mode === "unconfirmed" ? {} : { email_confirmed_at: "2026-12-01T08:00:00Z" }) } } });
+        mocks.request.mockResolvedValue(result);
+        expect(await submitServerOnboarding(request, "account-a")).toEqual({
+            ok: true, result, ...(mode === "confirmed" ? { hasVerifiedRequesterEmail: true } : {}),
+        });
+        expect(mocks.getUser).toHaveBeenCalledWith("current-verified-token");
     });
     it.each(["missing-user", "missing-session", "auth-throw"])("retains intent on %s", async (condition) => {
         if (condition === "missing-user") mocks.getUser.mockResolvedValue({ data: { user: null } });
