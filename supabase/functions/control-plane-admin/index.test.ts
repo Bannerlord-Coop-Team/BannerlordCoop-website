@@ -486,7 +486,9 @@ test("resolves labels only for website accounts on the authorized region request
         assert.equal(init?.body, regionRequestsRequest);
         return Response.json({ version: 1, requestId: REQUEST_ID, ok: true, result: {
             items: [
-                request,
+                { ...request, requesterEmail: null, notificationEligible: true },
+                // Old ControlPlane can return an address without proof it was verified at intake.
+                { ...request, requestId: "55555555-5555-4555-8555-555555555555" },
                 { ...request, requestId: "22222222-2222-4222-8222-222222222222", requesterEmail: null },
                 { ...request, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId, requesterEmail: null },
                 { ...request, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, requesterEmail: null },
@@ -507,6 +509,7 @@ test("resolves labels only for website accounts on the authorized region request
     assert.deepEqual(JSON.parse(payload), { version: 1, requestId: REQUEST_ID, ok: true, result: {
         items: [
             { ...projected, requesterLabel: email, canNotify: true },
+            { ...projected, requestId: "55555555-5555-4555-8555-555555555555", requesterLabel: email, canNotify: false },
             { ...projected, requestId: "22222222-2222-4222-8222-222222222222", requesterLabel: email, canNotify: false },
             { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId, requesterLabel: null, canNotify: false },
             { ...projected, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, requesterLabel: legacyId, canNotify: false },
@@ -547,15 +550,44 @@ test("rechecks authorization before relaying a timestamp-fenced manual resend", 
         }
         assert.deepEqual(request.input, manual.settle.input);
         return Response.json({ ok: true, result: manual.settleResult });
-    }, true, createRegionRequestNotifier({ from: "admin@example.test", siteUrl: "https://bannerlordcoop.com", send: async () => { sends++; } }));
+    }, true, createRegionRequestNotifier({
+        from: "admin@example.test", siteUrl: "https://bannerlordcoop.com", send: async () => { sends++; },
+        supabaseUrl: "https://project.supabase.co", serviceKey: SERVICE_ROLE_KEY,
+        fetch: async (url, init) => {
+            assert.equal(String(url), `https://project.supabase.co/rest/v1/rpc/${manual.messageRpc}`);
+            assert.deepEqual(JSON.parse(String(init?.body)), manual.messageInput);
+            assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${SERVICE_ROLE_KEY}`);
+            assert.deepEqual(upstream, [manual.claim.operation]);
+            return Response.json(manual.messageResult);
+        },
+    }));
     const request = () => adminRequest(JSON.stringify({ ...manual.claim, operation: "notify-region-request" }));
     assert.equal((await handler(request())).status, 403);
     assert.deepEqual(upstream, []);
     admin = true;
     const response = await handler(request());
     assert.equal(response.status, 200);
+    assert.doesNotMatch(await response.text(), /owner@example\.test/u);
     assert.deepEqual(upstream, [manual.claim.operation, manual.settle.operation]);
     assert.equal(sends, 1);
+});
+
+test("a relay ahead of ControlPlane keeps the old notification operation untouched", async () => {
+    const { manual } = regionMailFixture;
+    const calls: string[] = [];
+    const handler = createHandler(async (url, init) => {
+        if (String(url).endsWith("/auth/v1/user")) return Response.json(ADMIN);
+        calls.push(JSON.parse(String(init?.body)).operation);
+        return Response.json({ ok: false, error: { code: "invalid_request" } }, { status: 400 });
+    }, true, createRegionRequestNotifier({
+        from: "admin@example.test", siteUrl: "https://bannerlordcoop.com", supabaseUrl: "https://project.supabase.co",
+        serviceKey: SERVICE_ROLE_KEY, send: async () => assert.fail("old ControlPlane cannot send"),
+        fetch: async () => assert.fail("old ControlPlane cannot claim a private message"),
+    }));
+    const response = await handler(adminRequest(JSON.stringify({ ...manual.claim, operation: "notify-region-request", input: { requestId: REQUEST_ID } })));
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, "notifications_unavailable");
+    assert.deepEqual(calls, [manual.claim.operation]);
 });
 
 test("reports unavailable notifications when SMTP is not configured", async () => {

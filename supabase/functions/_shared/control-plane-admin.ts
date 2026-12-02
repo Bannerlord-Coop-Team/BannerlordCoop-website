@@ -244,17 +244,18 @@ function projectRegionRequestPage(body: unknown, requestId: string) {
     const requests = [];
     for (const item of items) {
         if (!isRecord(item)) return null;
-        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, requesterEmail, deliveryUnknownId, notificationEligible } = item;
+        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, deliveryUnknownId, deliveryRejectedId, notificationEligible } = item;
         if (typeof requestId !== "string" || typeof discordUserId !== "string" || typeof region !== "string"
             || typeof createdAt !== "string" || !Array.isArray(allocatedRegions)
             || !allocatedRegions.every(value => typeof value === "string")
             || (notifiedAt !== null && typeof notifiedAt !== "string")
-            || (requesterEmail !== null && typeof requesterEmail !== "string")
             || (deliveryUnknownId != null && (typeof deliveryUnknownId !== "string" || !REQUEST_ID.test(deliveryUnknownId)))
+            || (deliveryRejectedId != null && (typeof deliveryRejectedId !== "string" || !REQUEST_ID.test(deliveryRejectedId)))
             || (notificationEligible !== undefined && typeof notificationEligible !== "boolean")) return null;
         requests.push({ requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt,
-            canNotify: notificationEligible ?? requesterEmail !== null,
-            ...(deliveryUnknownId === undefined ? {} : { deliveryUnknownId }) });
+            canNotify: notificationEligible === true,
+            ...(deliveryUnknownId === undefined ? {} : { deliveryUnknownId }),
+            ...(deliveryRejectedId === undefined ? {} : { deliveryRejectedId }) });
     }
     return { version: 1, requestId, ok: true, result: { items: requests, nextCursor } };
 }

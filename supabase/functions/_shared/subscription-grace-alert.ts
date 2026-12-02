@@ -101,7 +101,7 @@ export function createSubscriptionGraceAlertHandler(options: Sender & {
     siteUrl: string;
     store: SubscriptionGraceStore;
     send: (message: SmtpMessage) => Promise<void>;
-    runRegionNotifications?: () => Promise<void>;
+    regionNotifications?: { run: () => Promise<void>; waitUntil: (task: Promise<void>) => void };
 }): (request: Request) => Promise<Response> {
     const secretLength = options.syncSecret.length;
     if (secretLength < MINIMUM_SECRET_LENGTH || secretLength > MAXIMUM_SECRET_LENGTH) throw new Error("invalid_subscription_grace_sync_secret");
@@ -110,21 +110,27 @@ export function createSubscriptionGraceAlertHandler(options: Sender & {
         if (!await secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
-        const regionNotifications = options.runRegionNotifications?.().then(() => true, () => {
-            console.error("scheduled_region_mail_failed");
-            return false;
-        });
-        let pending: SubscriptionGraceAlert[];
         try {
-            pending = await options.store.pending();
-        } catch (error) {
-            console.error(`Subscription grace alerts could not be read: ${describe(error)}`);
-            await regionNotifications;
-            return Response.json({ code: "unreadable" }, { status: 503 });
+            let pending: SubscriptionGraceAlert[];
+            try {
+                pending = await options.store.pending();
+            } catch (error) {
+                console.error(`Subscription grace alerts could not be read: ${describe(error)}`);
+                return Response.json({ code: "unreadable" }, { status: 503 });
+            }
+            const summary = await notifyAll(pending, options);
+            return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 ? 503 : 200 });
+        } finally {
+            // The existing trigger only kicks the due queue. It never reads request input.
+            const mail = options.regionNotifications;
+            if (mail) {
+                try {
+                    mail.waitUntil(Promise.resolve().then(mail.run).catch(() => { console.error("scheduled_region_mail_failed"); }));
+                } catch {
+                    console.error("scheduled_region_mail_registration_failed");
+                }
+            }
         }
-        const summary = await notifyAll(pending, options);
-        const regionSucceeded = await regionNotifications;
-        return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 || regionSucceeded === false ? 503 : 200 });
     };
 }
 

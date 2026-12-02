@@ -7,6 +7,7 @@ declare const Deno: {
     env: { get(name: string): string | undefined };
     serve(handler: (request: Request) => Response | Promise<Response>): void;
 };
+declare const EdgeRuntime: { waitUntil(task: Promise<void>): void };
 
 const PUBLIC_SITE_URL = "https://bannerlordcoop.com";
 
@@ -26,7 +27,10 @@ Deno.serve(createSubscriptionGraceAlertHandler({
     ...sender,
     syncSecret: required("PATREON_SYNC_SECRET"),
     store: createSubscriptionGraceStore(fetch, supabaseUrl, serviceKey),
-    runRegionNotifications: createScheduledRegionMail({ ...sender, supabaseUrl, serviceKey, fetch }),
+    regionNotifications: {
+        run: createScheduledRegionMail({ ...sender, supabaseUrl, serviceKey, fetch }),
+        waitUntil: task => EdgeRuntime.waitUntil(task),
+    },
 }));
 
 // Reads a required function secret or fails at boot.

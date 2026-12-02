@@ -7,11 +7,21 @@ import { SmtpDeliveryUnknownError, SmtpError, type SmtpMessage } from "./smtp.ts
 
 const { manual, automatic } = fixture;
 const sender = { from: "admin@example.test", siteUrl: "https://bannerlordcoop.com" };
+const mailDatabase = {
+    supabaseUrl: "https://edge.example.test", serviceKey: "synthetic-existing-service-role",
+    fetch: (async (url, init) => {
+        assert.equal(String(url), `https://edge.example.test/rest/v1/rpc/${manual.messageRpc}`);
+        assert.equal(init?.method, "POST");
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer synthetic-existing-service-role");
+        assert.deepEqual(JSON.parse(String(init?.body)), manual.messageInput);
+        return Response.json(manual.messageResult);
+    }) as typeof fetch,
+};
 
 test("manual Re-notify claims the exact unknown delivery and settles only after SMTP accepts it", async () => {
     const sends: SmtpMessage[] = [];
     const calls: string[] = [];
-    const notify = createRegionRequestNotifier({ ...sender, send: async message => { sends.push(message); } });
+    const notify = createRegionRequestNotifier({ ...sender, ...mailDatabase, send: async message => { sends.push(message); } });
     const call: ControlPlaneCall = async (operation, input) => {
         calls.push(operation);
         if (operation === manual.claim.operation) {
@@ -33,12 +43,25 @@ test("manual Re-notify claims the exact unknown delivery and settles only after 
 
 test("neither stale authority nor a lost claim sends email", async () => {
     let sends = 0;
-    const notify = createRegionRequestNotifier({ ...sender, send: async () => { sends++; } });
-    for (const status of [403, 409, 200]) {
+    const notify = createRegionRequestNotifier({ ...sender, ...mailDatabase,
+        fetch: async () => assert.fail("No private mail read without an opaque claim"), send: async () => { sends++; } });
+    for (const status of [403, 409, 200, 400]) {
         const outcome = await notify(manual.claim.input, async () => ({ status, body: { recipient: "untrusted@example.test" } }));
         assert.equal(outcome.ok, false);
     }
     assert.equal(sends, 0);
+});
+
+test("does not send when the current verified address is missing after a manual claim", async () => {
+    const notify = createRegionRequestNotifier({ ...sender, ...mailDatabase, fetch: async () => Response.json(null),
+        send: async () => assert.fail("A missing verified address cannot send") });
+    const result = await notify(manual.claim.input, async (operation, input) => {
+        if (operation === manual.claim.operation) return { status: 200, body: { ok: true, result: manual.claimResult } };
+        assert.equal(operation, manual.settle.operation);
+        assert.deepEqual(input, { ...manual.settle.input, outcome: "rejected" });
+        return { status: 200, body: { ok: true, result: { notifiedAt: null } } };
+    });
+    assert.equal(result.ok, false);
 });
 
 test("the scheduled path settles uncertain acceptance without logging SMTP text or releasing the claim", async () => {
@@ -68,13 +91,13 @@ test("the scheduled path settles uncertain acceptance without logging SMTP text 
     assert.deepEqual(logs, ["region_mail_acceptance_unknown"]);
 });
 
-test("classifies a definitive SMTP rejection for retry and records no successful timestamp", async () => {
+test("classifies a definitive SMTP rejection and records no successful timestamp", async () => {
     const logs: string[] = [];
-    const notify = createRegionRequestNotifier({ ...sender, log: value => logs.push(value),
+    const notify = createRegionRequestNotifier({ ...sender, ...mailDatabase, log: value => logs.push(value),
         send: async () => { throw new SmtpError("550 raw recipient@example.test"); } });
     const result = await notify(manual.claim.input, async (operation, input) => {
         if (operation === manual.claim.operation) return { status: 200, body: { ok: true, result: manual.claimResult } };
-        assert.equal(input.outcome, "retry");
+        assert.equal(input.outcome, "rejected");
         return { status: 200, body: { ok: true, result: { notifiedAt: null } } };
     });
     assert.equal(result.ok, false);

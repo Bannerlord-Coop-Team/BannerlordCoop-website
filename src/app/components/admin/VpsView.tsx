@@ -126,10 +126,11 @@ function RegionRequestsPane() {
     }
 
     // Emails the requester that their region has capacity, then marks the row notified.
-    async function notify({ requestId, notifiedAt, region, deliveryUnknownId = null }: HostingAdminRegionRequest) {
+    async function notify({ requestId, notifiedAt, region, deliveryUnknownId = null, deliveryRejectedId = null }: HostingAdminRegionRequest) {
         if (inFlight.current) return;
         if (deliveryUnknownId !== null && !window.confirm(`The previous email may have been delivered. Send the ${hostingRegionLabel(region)} capacity email again?`)) return;
-        if (deliveryUnknownId === null && notifiedAt !== null && !window.confirm(`Send the ${hostingRegionLabel(region)} capacity email to this requester again?`)) return;
+        if (deliveryUnknownId === null && (notifiedAt !== null || deliveryRejectedId !== null)
+            && !window.confirm(`Send the ${hostingRegionLabel(region)} capacity email to this requester again?`)) return;
         inFlight.current = true;
         setPendingRequest(requestId);
         setError("");
@@ -140,11 +141,12 @@ function RegionRequestsPane() {
                 accessToken: session.access_token,
                 requestId: crypto.randomUUID(),
                 operation: "notify-region-request",
-                input: { requestId, expectedNotifiedAt: notifiedAt, expectedUnknownId: deliveryUnknownId },
+                input: { requestId, expectedNotifiedAt: notifiedAt, expectedReviewId: deliveryUnknownId ?? deliveryRejectedId },
             });
             setRequests(current => current === null ? current : {
                 ...current,
-                items: current.items.map(item => item.requestId === requestId ? { ...item, notifiedAt: result.notifiedAt, deliveryUnknownId: null } : item),
+                items: current.items.map(item => item.requestId === requestId
+                    ? { ...item, notifiedAt: result.notifiedAt, deliveryUnknownId: null, deliveryRejectedId: null } : item),
             });
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "The requester could not be notified.");
@@ -180,11 +182,12 @@ function RegionRequestsPane() {
                                         {request.requesterLabel ?? request.discordUserId}
                                         {request.notifiedAt !== null && <span className="mt-1 block w-fit border border-gold/40 bg-gold/10 px-2 py-0.5 font-label text-[0.58rem] font-semibold uppercase tracking-[0.1em] text-gold">Notified <LocalDateTime value={request.notifiedAt} /></span>}
                                         {request.deliveryUnknownId && <span className="mt-1 block text-amber-200">Delivery unknown</span>}
+                                        {request.deliveryRejectedId && <span className="mt-1 block text-amber-200">Delivery failed</span>}
                                     </td>
                                     <td className="p-4 text-xs text-foreground-muted">{formatAllocatedRegions(request.allocatedRegions)}</td>
                                     <td className="p-4 text-xs text-foreground-muted"><LocalDateTime value={request.createdAt} /></td>
                                     <td className="p-4"><div className="flex justify-end gap-2">
-                                        {request.canNotify && <button type="button" disabled={pendingRequest !== null} onClick={() => void notify(request)} title="Sends the user a notification email from admin@bannerlordcoop.com." className="min-h-9 border border-gold/40 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-gold hover:border-gold hover:bg-gold/10 disabled:cursor-wait disabled:opacity-50">{request.notifiedAt === null && !request.deliveryUnknownId ? "Notify" : "Re-notify"}</button>}
+                                        {request.canNotify && <button type="button" disabled={pendingRequest !== null} onClick={() => void notify(request)} title="Sends the user a notification email from admin@bannerlordcoop.com." className="min-h-9 border border-gold/40 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-gold hover:border-gold hover:bg-gold/10 disabled:cursor-wait disabled:opacity-50">{request.notifiedAt === null && !request.deliveryUnknownId && !request.deliveryRejectedId ? "Notify" : "Re-notify"}</button>}
                                         <button type="button" disabled={pendingRequest !== null} onClick={() => void resolve(request.requestId, "dismissed")} className="min-h-9 border border-white/20 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:border-white/40 hover:text-foreground disabled:cursor-wait disabled:opacity-50">Dismiss</button>
                                     </div></td>
                                 </tr>
