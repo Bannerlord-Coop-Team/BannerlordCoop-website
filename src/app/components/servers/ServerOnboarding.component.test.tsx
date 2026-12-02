@@ -252,6 +252,23 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.textContent).not.toContain("Choose US-East");
         expect(mocks.availability).toHaveBeenCalledExactlyOnceWith("synthetic-token");
     });
+    it("keeps refresh available when the post-save read is paused and restores setup on a later directory refresh", async () => {
+        acceptRegionRequest();
+        mocks.availability.mockResolvedValueOnce({ ...onboardingSummary(), unavailableReason: "provisioning_paused" });
+        await setup(); await choose("france");
+        await click("Request region");
+        expect(button("Refresh availability").disabled).toBe(false);
+        expect(container.textContent).not.toContain("Choose US-East");
+        await click("Done");
+        expect(button("Refresh availability").disabled).toBe(false);
+
+        const recovered = onboardingSummary();
+        onboardingRegion(recovered, "france").request = onboardingRequested().request;
+        await render(recovered);
+        expect(container.textContent).not.toContain("Choose US-East");
+        await click("Set up server ");
+        expect(button("Create server").disabled).toBe(false);
+    });
     it("continues from the request receipt with the closest available region selected", async () => {
         const summary = onboardingSummary();
         onboardingRegion(summary, "germany").available = true;
@@ -398,7 +415,16 @@ describe("ServerOnboarding real component and server-action recovery", () => {
     });
     it("fails closed on inaccessible or corrupt storage before any mutation", async () => {
         sessionStorage.setItem(onboardingIntentKey("account-a"), "broken"); await render(); expect(button("Set up server ").disabled).toBe(true); expect(container.textContent).toContain("Setup is blocked");
-        await render(onboardingSummary(), "account-b"); vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+        await render(onboardingSummary(), "account-b");
+        const storage = window.sessionStorage;
+        vi.spyOn(window, "sessionStorage", "get").mockReturnValue({
+            length: storage.length,
+            getItem: storage.getItem.bind(storage),
+            key: storage.key.bind(storage),
+            removeItem: storage.removeItem.bind(storage),
+            clear: storage.clear.bind(storage),
+            setItem() { throw new Error("denied"); },
+        });
         await click("Set up server "); await name("My Campaign"); await click("Create server"); expect(mocks.request).not.toHaveBeenCalled(); expect(container.textContent).toContain("Setup is blocked");
     });
     describe.each([false, true])("session completion authority (StrictMode=%s)", (strict) => {

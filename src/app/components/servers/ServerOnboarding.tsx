@@ -54,7 +54,9 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     const [result, setResult] = useState<OnboardingResult | null>(null);
     const [receiptEmail, setReceiptEmail] = useState(false);
     const [staleSnapshot, setStaleSnapshot] = useState<OnboardingSummary | null>(null);
-    // Until the next mutation, setup uses only a read started after the region save was confirmed.
+    const directorySnapshot = useRef(summary);
+    useEffect(() => { directorySnapshot.current = summary; }, [summary]);
+    // The receipt uses only a read started after the region save was confirmed.
     const [postRequestAvailability, setPostRequestAvailability] = useState<{ summary: OnboardingSummary | null; pending: boolean } | null>(null);
     const availabilityGeneration = useRef(0);
     // Set when the retained intent's last dispatch ended without a definite outcome.
@@ -77,10 +79,14 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         };
     }, [key]);
 
-    const currentSummary = postRequestAvailability === null ? summary : postRequestAvailability.summary;
-    const setupSummary = !websiteSummary || websiteSummary.status === "eligible" ? currentSummary : null;
-    const canOffer = setupSummary !== null && (postRequestAvailability !== null || setupSummary !== staleSnapshot)
-        && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
+    const websiteEligible = !websiteSummary || websiteSummary.status === "eligible";
+    const postSaveSummary = postRequestAvailability?.summary;
+    const receiptSummary = websiteEligible && postSaveSummary?.eligibility.eligible && postSaveSummary.unavailableReason === null
+        ? postSaveSummary : null;
+    const directorySummary = websiteEligible && summary !== staleSnapshot && !postRequestAvailability?.pending ? summary : null;
+    const setupSummary = receiptSummary ?? directorySummary;
+    const canOffer = setupSummary !== null && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
+    const offerReceiptRefresh = postRequestAvailability !== null && receiptSummary === null;
     const busy = !ready || storageError || pending;
     function openSetup(region = offeredRegions(setupSummary, catalog)[0] ?? null) {
         setSelected(region);
@@ -89,7 +95,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         setOpen(true);
     }
     function openAlternative(region: string) {
-        if (canOffer && !busy && intentRef.current === null && setupSummary.regions.some(entry => entry.region === region && entry.available)) {
+        if (!busy && intentRef.current === null && receiptSummary?.regions.some(entry => entry.region === region && entry.available)) {
             openSetup(region);
         }
     }
@@ -139,7 +145,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 catch { setStorageError(true); }
                 intentRef.current = null;
                 setIntent(null);
-                setStaleSnapshot(summary);
+                setStaleSnapshot(directorySnapshot.current);
                 availabilityGeneration.current++;
                 if (response.ok && response.result.action === "request-region") void refreshAfterRegionRequest();
                 else setPostRequestAvailability(null);
@@ -231,14 +237,14 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         {!open && recovery}
         {!open && result && <div className="mt-5 border border-gold/30 bg-surface p-5">
             <OnboardingReceipt result={result} receiptEmail={receiptEmail} />
-            {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={canOffer ? setupSummary : null} catalog={catalog}
+            {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={receiptSummary} catalog={catalog}
                 onChoose={openAlternative} disabled={busy || intent !== null || postRequestAvailability?.pending === true}
-                onRefresh={postRequestAvailability?.summary === null ? refreshAvailability : undefined} />}
+                onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
         </div>}
         {open && <SetupDialog summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
             selected={selected} onSelect={setSelected} onContinue={() => setResult(null)} onSubmit={createCandidate} onRequest={requestCandidate}
             onDismiss={() => setOpen(false)} onRefresh={refreshAvailability} receiptAvailabilityPending={postRequestAvailability?.pending === true}
-            offerReceiptRefresh={postRequestAvailability?.summary === null} fallbackFocus={() => fallbackRef.current?.focus()} />}
+            offerReceiptRefresh={offerReceiptRefresh} fallbackFocus={() => fallbackRef.current?.focus()} />}
     </div>;
 }
 
