@@ -8,6 +8,45 @@ export function tokensToText(tokens: Token[]): string {
     return tokens.map((token) => token.text).join("");
 }
 
+/** Short class names used in the highlighted HTML. Plain text is left unwrapped. */
+const TOKEN_CLASS: Record<string, string | undefined> = {
+    comment: "c",
+    keyword: "k",
+    string: "s",
+    number: "n",
+    flag: "f",
+    key: "y",
+    var: "v",
+    punct: "p",
+    text: undefined,
+};
+
+/** Escapes a token so it can sit in HTML without changing the characters copy will read back. */
+function escapeHtml(text: string): string {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Turns tokens into compact HTML. Adjacent same-kind runs are already merged by highlight(). */
+export function tokensToHtml(tokens: Token[]): string {
+    let html = "";
+    for (const token of tokens) {
+        const escaped = escapeHtml(token.text);
+        const cls = TOKEN_CLASS[token.kind];
+        html += cls ? `<span class="${cls}">${escaped}</span>` : escaped;
+    }
+    return html;
+}
+
+/** Strips highlight markup so tests can check the HTML against the original source. */
+export function htmlToText(html: string): string {
+    return html
+        .replace(/<span class="[a-z]+">/g, "")
+        .replace(/<\/span>/g, "")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+}
+
 /** Paints a script with static spans. The language id is a token, never a translated label. */
 export function highlight(source: string, language: string): Token[] {
     switch (language) {

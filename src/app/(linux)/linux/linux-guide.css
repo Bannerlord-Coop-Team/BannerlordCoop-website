@@ -173,8 +173,10 @@ html.linux-glass-wait .linux-glass {
   background: rgba(13, 14, 11, 0.94);
 }
 
-/* Hide the page while fonts settle so a late swap cannot shift the checklist. The veil stays visible. */
-html.linux-glass-wait body > :not(.linux-backdrop-veil) {
+/* Hide the page while fonts settle so a late swap cannot shift the checklist. The veil stays
+   visible inside the Linux shell. The body element itself stays visible so timers and
+   animation frames used by the reveal script are not paused. */
+html.linux-glass-wait body > * {
   visibility: hidden;
 }
 html.linux-glass-wait .linux-backdrop-veil {
@@ -1002,14 +1004,14 @@ html.linux-glass-wait .linux-backdrop-veil {
   white-space: nowrap;
 }
 
-.linux-code .tok-comment { color: #8d887c; }
-.linux-code .tok-keyword { color: #e07a72; }
-.linux-code .tok-string { color: #e6c98a; }
-.linux-code .tok-number { color: #e7a08a; }
-.linux-code .tok-flag,
-.linux-code .tok-key { color: #d6be78; }
-.linux-code .tok-var { color: #d7c4a3; }
-.linux-code .tok-punct { color: #9a9488; }
+.linux-code .c { color: #8d887c; }
+.linux-code .k { color: #e07a72; }
+.linux-code .s { color: #e6c98a; }
+.linux-code .n { color: #e7a08a; }
+.linux-code .f,
+.linux-code .y { color: #d6be78; }
+.linux-code .v { color: #d7c4a3; }
+.linux-code .p { color: #9a9488; }
 
 /* Same width and gutters as .site-container, so the guide stays centred if utility CSS is absent. */
 .linux-guide .site-container {

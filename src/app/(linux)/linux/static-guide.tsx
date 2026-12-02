@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Footer } from "@/app/components/layout/Footer";
 import { JsonLd, SITE_URL, organizationNode } from "@/app/lib/structured-data";
 import type { Locale, Translator } from "@/app/lib/localization/types";
@@ -54,9 +55,6 @@ export function renderStaticLinux(options: {
     return (
         <>
             <a className="linux-skip no-underline" href="#linux-guide">Skip to content</a>
-
-            <div className="linux-backdrop-layer" aria-hidden="true"></div>
-            <div className="linux-backdrop-veil" aria-hidden="true"></div>
             <JsonLd
                 data={{
                     "@graph": [
@@ -108,7 +106,7 @@ export function renderStaticLinux(options: {
                 {view === "script" && sectionsById.get(ONESHOT_SECTION) && (
                     <section aria-labelledby="manual-title">
                         <div className={`${pageFrame} py-12 sm:py-16`}>
-                            <StaticGuideSection section={sectionsById.get(ONESHOT_SECTION)!} ctx={{ ...ctx, alone: true }} />
+                            <StaticGuideSection section={sectionsById.get(ONESHOT_SECTION)!} ctx={{ ...ctx, alone: true, deferCode: true }} />
                         </div>
                     </section>
                 )}
@@ -196,8 +194,21 @@ function StaticDistro({ t, selectedId, resume }: { t: (key: string) => string; s
     );
 }
 
+/** Later stages arrive after the first one so the opening lead can paint before the rest of the listings. */
+async function DeferredChecklistStages({ ctx, start }: { ctx: GuideCtx; start: number }) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return (
+        <>
+            {checklistSections.slice(start).map((section, index) => (
+                <StaticGuideSection key={section.id} section={section} ctx={ctx} stageIndex={start + index} />
+            ))}
+        </>
+    );
+}
+
 function StaticChecklist({ ctx }: { ctx: GuideCtx }) {
     const { t } = ctx;
+    const first = checklistSections[0];
     return (
         <section aria-labelledby="manual-title">
             <div className={`${pageFrame} py-12 sm:py-16`}>
@@ -206,7 +217,10 @@ function StaticChecklist({ ctx }: { ctx: GuideCtx }) {
                     <button type="button" className="linux-fold inline-flex min-h-12 items-center border-0 bg-transparent px-1 font-label text-sm font-semibold uppercase tracking-[0.12em] text-gold" data-expand={t("notes.expandAll")} data-collapse={t("notes.collapseAll")}>{t("notes.expandAll")}</button>
                 </div>
                 <div className="linux-stages mt-4">
-                    {checklistSections.map((section, index) => <StaticGuideSection key={section.id} section={section} ctx={ctx} stageIndex={index} />)}
+                    {first ? <StaticGuideSection section={first} ctx={ctx} stageIndex={0} /> : null}
+                    <Suspense fallback={null}>
+                        <DeferredChecklistStages ctx={ctx} start={1} />
+                    </Suspense>
                 </div>
             </div>
         </section>

@@ -2,7 +2,7 @@ import { Check, ChevronDown, Copy } from "lucide-react";
 import type { GuideCtx } from "./guide-ctx";
 import type { Block } from "./guide-content";
 import manifest from "./content/scripts-manifest.json";
-import { highlight, planListing } from "./highlight";
+import { highlight, planListing, tokensToHtml } from "./highlight";
 import { hasCleanReport } from "./published-report";
 import { scriptText } from "./script-text";
 import { cx, glassCard } from "./guide-styles";
@@ -46,12 +46,10 @@ export function CodeFigure({ block, source, ctx }: { block: Extract<Block, { typ
     ) : null;
     const caption = <StaticRich text={title} ctx={ctx} />;
     const plan = planListing(source, oneshot);
-    const tokens = highlight(source, lang.toLowerCase());
+    const html = tokensToHtml(highlight(source, lang.toLowerCase()));
     const listing = (
         <pre id={id} tabIndex={0} data-raw={source} className={cx("linux-code m-0 overflow-x-hidden bg-surface p-4 font-mono text-[0.92rem] leading-normal text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold")}>
-            <code>
-                {tokens.map((token, index) => <span key={index} className={`tok-${token.kind}`}>{token.text}</span>)}
-            </code>
+            <code dangerouslySetInnerHTML={{ __html: html }} />
         </pre>
     );
     return (

@@ -14,8 +14,14 @@
     }
 
     function afterPaint(fn) {
-        if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(fn); });
-        else fn();
+        var done = false;
+        var run = function () {
+            if (done) return;
+            done = true;
+            fn();
+        };
+        if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(run); });
+        setTimeout(run, 50);
     }
 
     function whenVeil(fn) {
@@ -41,14 +47,20 @@
             finished = true;
             fn();
         };
-        var start = function () {
-            if (!document.fonts) return go();
-            if (document.fonts.status === "loading") document.fonts.ready.then(go);
-            else go();
-        };
-        // New text in a streamed body may start font loads on the next task.
-        setTimeout(start, 0);
         setTimeout(go, cap || 1500);
+        var start = function () {
+            if (finished) return;
+            if (!document.fonts) return go();
+            if (document.fonts.status === "loading") {
+                document.fonts.ready.then(go);
+                return;
+            }
+            // Faces already on the document can reveal now; if none have been
+            // requested yet, check again on the next task.
+            if (document.fonts.size > 0) return go();
+            setTimeout(start, 50);
+        };
+        setTimeout(start, 0);
     }
 
     function arm() {
@@ -57,8 +69,7 @@
         });
     }
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arm);
-    else arm();
+    arm();
 
     window.whenGuideReady = function (callback) {
         if (window.__linuxRevealed) {

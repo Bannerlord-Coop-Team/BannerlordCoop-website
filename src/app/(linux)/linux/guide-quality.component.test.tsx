@@ -1,14 +1,21 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { highlight, tokensToText } from "./highlight";
+import { highlight, htmlToText, tokensToHtml, tokensToText } from "./highlight";
 import { scriptText } from "./script-text";
 import manifest from "./content/scripts-manifest.json";
 import { getTranslations } from "@/app/lib/localization/server";
 vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
 import { renderStaticLinux } from "./static-guide";
 import { sections } from "./guide-content";
+
+/** Flushes Suspense so later stages and listings are in the markup the way the server sends them. */
+async function renderLinuxMarkup(node: React.ReactElement): Promise<string> {
+    const stream = await renderToReadableStream(node);
+    await stream.allReady;
+    return await new Response(stream).text();
+}
 
 describe("code highlighting", () => {
     it("keeps every scriptText id byte-identical after a highlight round trip", () => {
@@ -21,6 +28,7 @@ describe("code highlighting", () => {
                 : "bash";
             const tokens = highlight(source, language);
             expect(tokensToText(tokens), entry.id).toBe(source);
+            expect(htmlToText(tokensToHtml(tokens)), entry.id).toBe(source);
             for (let index = 1; index < tokens.length; index += 1) {
                 expect(tokens[index].kind, entry.id).not.toBe(tokens[index - 1].kind);
             }
@@ -101,7 +109,7 @@ describe("oneshot helper text", () => {
 describe("code folding", () => {
     it("gives every figure a fold control whose aria-controls matches its pre and whose aria-expanded matches data-collapsed", async () => {
         const { t, rich } = await getTranslations("linux", "en");
-        const markup = renderToStaticMarkup(renderStaticLinux({
+        const markup = await renderLinuxMarkup(renderStaticLinux({
             route: { view: "manual" },
             locale: "en",
             t,

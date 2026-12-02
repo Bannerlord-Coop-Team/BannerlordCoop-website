@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { Suspense, useId } from "react";
 import { AI_FAQ_ID, FAQ_SECTION, sectionsById, type Block, type Distro, type GuideTab, type Section } from "./guide-model";
 import type { GuideCtx } from "./guide-ctx";
 import { StaticRich } from "./static-inline";
@@ -26,6 +26,21 @@ function hoistWarnings(blocks: Block[]): Block[] {
     const warnings = blocks.filter((block) => block.type === "callout" && block.kind === "warn");
     const rest = blocks.filter((block) => !(block.type === "callout" && block.kind === "warn"));
     return [...warnings, ...rest];
+}
+
+/** A listing that flushes after the surrounding prose, used on the one-shot page. */
+async function DeferredCode({ block, ctx }: { block: Extract<Block, { type: "code" }>; ctx: GuideCtx }) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return <StaticCode block={block} ctx={ctx} />;
+}
+
+function MaybeDeferredCode({ block, ctx }: { block: Extract<Block, { type: "code" }>; ctx: GuideCtx }) {
+    if (!ctx.deferCode) return <StaticCode block={block} ctx={ctx} />;
+    return (
+        <Suspense fallback={null}>
+            <DeferredCode block={block} ctx={ctx} />
+        </Suspense>
+    );
 }
 
 const stackLabel = "mt-6 mb-2 font-label text-sm font-semibold tracking-[0.08em] text-gold";
@@ -182,11 +197,11 @@ function StaticBlocks({ blocks, ctx, flat = false }: { blocks: Block[]; ctx: Gui
                                         <span><StaticRich text={block.title} ctx={ctx} /></span>
                                         <span className="font-normal text-foreground-muted">· {t("notes.optionalTime")}</span>
                                     </summary>
-                                    <div className="pb-3"><StaticCode block={block} ctx={ctx} /></div>
+                                    <div className="pb-3"><MaybeDeferredCode block={block} ctx={ctx} /></div>
                                 </details>
                             );
                         }
-                        return <StaticCode key={index} block={block} ctx={ctx} />;
+                        return <MaybeDeferredCode key={index} block={block} ctx={ctx} />;
                     default: {
                         const unreachable: never = block;
                         throw new Error(`Unknown block: ${(unreachable as { type?: string }).type ?? "missing"}`);
