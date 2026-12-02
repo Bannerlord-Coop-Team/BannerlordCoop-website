@@ -13,7 +13,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: vi.fn() }));
 // An injected catalog adds a region on the last continent so tabs wrap and skip every disabled continent between.
 const lastContinent = HOSTING_CONTINENTS[HOSTING_CONTINENTS.length - 1];
-const added: HostingRegionDefinition = { key: "test-region", label: "Test Region", continent: lastContinent, placement: { countryCodes: ["JP"] } };
+const added: HostingRegionDefinition = { key: "test-region", label: "Test Region", continent: lastContinent, coordinates: [35.68, 139.69], placement: { countryCodes: ["JP"] } };
 const catalog = [...HOSTING_REGIONS, added];
 const continentLabel = (id: string) => servers[`continent.${id}` as keyof typeof servers] as string;
 /** Offered regions on one continent, in catalog order. */

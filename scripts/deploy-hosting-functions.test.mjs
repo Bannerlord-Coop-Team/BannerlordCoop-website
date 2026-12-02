@@ -14,6 +14,7 @@ async function fixture(t, extra = {}) {
     "my-servers/index.ts": 'import "../_shared/owner.ts";',
     "control-plane-admin/index.ts": 'export { handler } from "../_shared/admin.ts";',
     "public-servers/index.ts": 'import "../_shared/public.ts";',
+    "subscription-grace-alert/index.ts": 'export { handler } from "../_shared/admin.ts";',
     "_shared/owner.ts": 'import type { Contract } from "./contract.ts";',
     "_shared/admin.ts": "export const handler = true;",
     "_shared/public.ts": 'import "./contract.ts";',
@@ -33,7 +34,7 @@ test("shared contracts change every importing source digest, including type-only
   const before = new Map(await Promise.all(Object.keys(FUNCTIONS).map(async (name) => [name, sourceDigest(await sources(root, name))])));
   await writeFile(path.join(root, "supabase/functions/_shared/contract.ts"), "export type Contract = number;");
   for (const name of Object.keys(FUNCTIONS)) {
-    assert.equal(before.get(name) === sourceDigest(await sources(root, name)), name === "control-plane-admin");
+    assert.equal(before.get(name) === sourceDigest(await sources(root, name)), ["control-plane-admin", "subscription-grace-alert"].includes(name));
   }
 });
 

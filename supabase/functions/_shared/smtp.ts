@@ -31,6 +31,7 @@ export type SmtpMessage = { from: string; fromName?: string; to: readonly string
 type Reply = { code: number; lines: string[] };
 
 export class SmtpError extends Error {}
+export class SmtpDeliveryUnknownError extends SmtpError {}
 
 export function isEmailAddress(value: unknown): value is string {
     return typeof value === "string" && value.length <= 254 && EMAIL_ADDRESS.test(value);
@@ -73,9 +74,17 @@ export async function sendSmtpMail(
         await session.command(`MAIL FROM:<${message.from}>`, "MAIL", [250]);
         for (const recipient of message.to) await session.command(`RCPT TO:<${recipient}>`, "RCPT", [250, 251]);
         await session.command("DATA", "DATA", [354]);
-        await session.send(dotStuff(data) + CRLF + "." + CRLF);
-        const accepted = await session.reply();
-        if (accepted.code !== 250) throw new SmtpError(`SMTP message rejected: ${describe(accepted)}`);
+        let accepted: Reply;
+        try {
+            await session.send(dotStuff(data) + CRLF + "." + CRLF);
+            accepted = await session.reply();
+        } catch {
+            throw new SmtpDeliveryUnknownError("SMTP acceptance could not be confirmed");
+        }
+        if (accepted.code >= 400 && accepted.code < 600) {
+            throw new SmtpError(`SMTP message rejected: ${describe(accepted)}`);
+        }
+        if (accepted.code !== 250) throw new SmtpDeliveryUnknownError("SMTP acceptance could not be confirmed");
         // The message is accepted; a failed QUIT must not turn delivery into an error.
         try { await session.command("QUIT", "QUIT", [221]); } catch { /* delivered */ }
     } finally {
@@ -217,7 +226,7 @@ function authMechanisms(ehlo: Reply): Set<string> {
 }
 
 function describe(reply: Reply): string {
-    return `${reply.code} ${reply.lines[0] ?? ""}`.trim().slice(0, 200);
+    return String(reply.code);
 }
 
 function isDisplayName(value: string): boolean {

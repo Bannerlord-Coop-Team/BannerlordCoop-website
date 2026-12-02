@@ -149,7 +149,7 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
             return notifyRegionRequest(envelope, callUpstream, cors);
         }
 
-        if (envelope.operation === "claim-region-request-notification" || envelope.operation === "release-region-request-notification") {
+        if (["claim-region-request-notification", "release-region-request-notification", "claim-region-request-delivery", "settle-region-request-delivery"].includes(envelope.operation)) {
             return envelopeError(400, requestId, "invalid_request", "The request is invalid.", false, cors);
         }
 
@@ -244,13 +244,18 @@ function projectRegionRequestPage(body: unknown, requestId: string) {
     const requests = [];
     for (const item of items) {
         if (!isRecord(item)) return null;
-        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, requesterEmail } = item;
+        const { requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, deliveryUnknownId, deliveryRejectedId, notificationEligible } = item;
         if (typeof requestId !== "string" || typeof discordUserId !== "string" || typeof region !== "string"
             || typeof createdAt !== "string" || !Array.isArray(allocatedRegions)
             || !allocatedRegions.every(value => typeof value === "string")
             || (notifiedAt !== null && typeof notifiedAt !== "string")
-            || (requesterEmail !== null && typeof requesterEmail !== "string")) return null;
-        requests.push({ requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt, canNotify: requesterEmail !== null });
+            || (deliveryUnknownId != null && (typeof deliveryUnknownId !== "string" || !REQUEST_ID.test(deliveryUnknownId)))
+            || (deliveryRejectedId != null && (typeof deliveryRejectedId !== "string" || !REQUEST_ID.test(deliveryRejectedId)))
+            || (notificationEligible !== undefined && typeof notificationEligible !== "boolean")) return null;
+        requests.push({ requestId, discordUserId, region, createdAt, allocatedRegions, notifiedAt,
+            canNotify: notificationEligible === true,
+            ...(deliveryUnknownId === undefined ? {} : { deliveryUnknownId }),
+            ...(deliveryRejectedId === undefined ? {} : { deliveryRejectedId }) });
     }
     return { version: 1, requestId, ok: true, result: { items: requests, nextCursor } };
 }
