@@ -349,11 +349,8 @@ it("lets the owner retry a busy export directly without a pending receipt", asyn
     expect(container.textContent).not.toContain(busyMessage);
 });
 
-it("keeps the reviewed file selected so a busy import can be retried", async () => {
+async function reviewConfigImport() {
     vi.stubGlobal("crypto", { randomUUID, subtle: { digest: async () => new Uint8Array(32).buffer } });
-    mocks.submit.mockResolvedValueOnce(busyRefusal).mockResolvedValueOnce({
-        ok: true, result: { kind: "configuration", outcome: "updated", updatedAt: status.updatedAt },
-    });
     await render(); await click("Import config");
     const text = '{"autosaveMinutes":10}';
     const file = new File([text], "server-config.json");
@@ -364,7 +361,16 @@ it("keeps the reviewed file selected so a busy import can be retried", async () 
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     Object.defineProperty(input, "files", { value: [file] });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
-    await click("Review import"); await click("Import these settings");
+    await click("Review import");
+    return file;
+}
+
+it("keeps the reviewed file selected so a busy import can be retried", async () => {
+    mocks.submit.mockResolvedValueOnce(busyRefusal).mockResolvedValueOnce({
+        ok: true, result: { kind: "configuration", outcome: "updated", updatedAt: status.updatedAt },
+    });
+    const file = await reviewConfigImport();
+    await click("Import these settings");
 
     const dialog = container.querySelector("dialog")!;
     expect(dialog.open).toBe(true);
@@ -374,6 +380,24 @@ it("keeps the reviewed file selected so a busy import can be retried", async () 
     expect(dialog.open).toBe(false);
     expect(mocks.submit).toHaveBeenCalledTimes(2);
     for (const [form] of mocks.submit.mock.calls) expect(form.get("config")).toBe(file);
+});
+
+it("shows unconfirmed guidance and keeps the receipt if a configuration upload loses its response", async () => {
+    const transportError = "Failed to fetch";
+    mocks.submit.mockRejectedValueOnce(new TypeError(transportError));
+    mocks.check.mockResolvedValueOnce({ ok: true, result: null });
+    await reviewConfigImport();
+    await click("Import these settings");
+
+    const [form] = mocks.submit.mock.calls[0];
+    const receipt = JSON.parse(sessionStorage.getItem(key)!);
+    expect(receipt).toMatchObject({ action: "import-config", requestId: form.get("requestId") });
+    expect(container.querySelector("dialog")!.open).toBe(false);
+    expect(container.textContent).toContain("The transfer outcome could not be confirmed. Check its status or retry the same request.");
+    expect(container.textContent).not.toContain(transportError);
+    expect(button("Retry same request").disabled).toBe(false);
+    await click("Check status");
+    expect(mocks.check).toHaveBeenCalledExactlyOnceWith(status.serverId, receipt.requestId, "owner");
 });
 
 it("preserves an uncertain earlier request if its retry is refused as busy", async () => {

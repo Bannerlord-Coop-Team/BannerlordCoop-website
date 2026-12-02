@@ -260,6 +260,16 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
         return form;
     }
 
+    function dispatchTransfer(next: Intent) {
+        return submitManagedServerFile(transferForm(next), userId).catch(() => ({
+            ok: false as const,
+            notSubmitted: false,
+            rejected: false,
+            stale: false,
+            message: t("action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus"),
+        }));
+    }
+
     // Submits the retained transfer request without changing operation inputs.
     function submit(action: Intent["action"]) {
         if (submitting.current || status === null) return;
@@ -277,7 +287,7 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                     || action === "import-save" && next.displayName !== displayName.trim()) throw new Error(t("transfers.retryRequiresTheSameFilesAndCampaignNameAsThe"));
                 if (!remember(next)) return;
                 setResult(null); setDownloadLink(null); setFeedback(null);
-                let response = await submitManagedServerFile(transferForm(next), userId);
+                let response = await dispatchTransfer(next);
                 if (!stillCurrent(next.requestId)) return;
                 if (!response.ok && response.stale && action === "export-save" && previous === null) {
                     // Export never changes the server, so a stale page is refreshed and the export retried once.
@@ -292,12 +302,12 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                     } else if (fresh?.ok && activeSave) {
                         const retry: Intent = { ...next, requestId: crypto.randomUUID(), expectedUpdatedAt: fresh.status.updatedAt, saveId: activeSave.saveId };
                         if (!remember(retry)) return;
-                        response = await submitManagedServerFile(transferForm(retry), userId);
+                        response = await dispatchTransfer(retry);
                         if (!stillCurrent(retry.requestId)) return;
                         if (!response.ok && response.stale) response = { ...response, message: t("transfers.theServerIsStillChangingWaitAMomentAndTryExportSaveAgain") };
                     }
                 }
-                if (!response.ok && response.busy) {
+                if (!response.ok && "busy" in response && response.busy) {
                     // This refusal settles only the latest attempt. Keep any earlier uncertain request.
                     if (!previous) remember(null);
                     setDeadline(null);
