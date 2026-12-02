@@ -66,7 +66,13 @@ await writeFile(join(source, "src/app/account/actions.ts"), `// MOCK-ONLY: never
 export async function linkPatreonAccount() { throw new Error('Account linking is outside this fixture'); }
 `);
 await writeFile(join(source, "src/app/servers/onboarding-actions.ts"), `// MOCK-ONLY: disposable browser fixture, never deployed.
-import { onboardingCreated, onboardingRequested } from '../../../tests/onboarding-fixtures';
+import { onboardingCreated, onboardingRequested, onboardingRegion, onboardingSummary } from '../../../tests/onboarding-fixtures';
+export async function readRegionRequestAvailability() {
+ if (sessionStorage.getItem('fixture-hold-refresh') === 'yes') await new Promise(resolve => window.addEventListener('fixture-update', resolve, {once:true}));
+ const summary = onboardingSummary();
+ if (sessionStorage.getItem('fixture-requested') === 'yes') onboardingRegion(summary, 'france').request = onboardingRequested().request;
+ return summary;
+}
 export async function submitServerOnboarding(input, expectedUser) {
  const calls = JSON.parse(sessionStorage.getItem('fixture-calls') || '[]'); calls.push(input); sessionStorage.setItem('fixture-calls', JSON.stringify(calls));
  const mode = sessionStorage.getItem('fixture-response');
@@ -77,7 +83,7 @@ export async function submitServerOnboarding(input, expectedUser) {
  if (mode === 'race') return {ok:false,retrySameRequest:false,message:'No change was made by this request. Mock capacity changed; refresh before choosing again.'};
  if(input.action === 'create-server') sessionStorage.setItem('fixture-created','yes'); else sessionStorage.setItem('fixture-requested','yes');
  if (input.action === 'create-server') return { ok:true, result:{...onboardingCreated(),displayName:input.displayName,region:input.region} };
- return { ok:true, hasVerifiedRequesterEmail:true, result:{...onboardingRequested(),request:{...onboardingRequested().request,region:input.region,requestId:input.requestId}} };
+ return { ok:true, result:{...onboardingRequested(),requesterEmailStored:true,request:{...onboardingRequested().request,region:input.region,requestId:input.requestId}} };
 }`);
 const server = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: source, env: { ...env, NODE_OPTIONS: `--require="${join(root, "tests/onboarding-offline-build.cjs").replaceAll("\\", "/")}"` }, stdio: ["ignore", "pipe", "pipe"] });
 let serverLog = ""; server.stdout.on("data", (v) => { serverLog += v; }); server.stderr.on("data", (v) => { serverLog += v; });

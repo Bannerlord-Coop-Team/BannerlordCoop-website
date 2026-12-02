@@ -3,13 +3,13 @@
 import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
 import { getTranslations } from "@/app/lib/localization/server";
 import { MyServersApiError, requestServerOnboarding } from "@/app/lib/hosting/my-servers";
+import { getServerOnboarding } from "@/app/lib/hosting/my-servers-server";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { parseOnboardingIntent, type OnboardingResult } from "../../../supabase/functions/_shared/server-onboarding-contract";
-import { isEmailAddress } from "../../../supabase/functions/_shared/smtp";
 import { revalidatePath } from "next/cache";
 
 export type OnboardingActionResult =
-    | { ok: true; result: OnboardingResult; hasVerifiedRequesterEmail?: true }
+    | { ok: true; result: OnboardingResult }
     | { ok: false; message: string; retrySameRequest: boolean };
 
 /** Authenticates and submits the retained exact request, localizing only outcome guidance. */
@@ -20,7 +20,6 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
         return uncertain(t("action.invalid"));
     }
     let accessToken: string | null;
-    let verifiedEmail = false;
     try {
         const supabase = await getSupabaseServerClient();
         const { data: { session } } = await supabase.auth.getSession();
@@ -32,17 +31,12 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
         if (!user || typeof expectedPageUserId !== "string" || expectedPageUserId !== user.id) {
             return uncertain(t("action.accountMismatch"));
         }
-        verifiedEmail = isEmailAddress(user.email) && Number.isFinite(Date.parse(user.email_confirmed_at ?? ""));
     } catch {
         return uncertain(t("action.sessionUnavailable"));
     }
     try {
         const result = await requestServerOnboarding(accessToken, intent);
         revalidatePath("/servers");
-        if (verifiedEmail && intent.action === "request-region" && result.action === "request-region"
-            && result.request.requestId === intent.requestId) {
-            return { ok: true, result, hasVerifiedRequesterEmail: true };
-        }
         return { ok: true, result };
     } catch (error) {
         const code = error instanceof MyServersApiError ? error.code : "operation_failed";
@@ -65,6 +59,21 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
             return { ok: false, retrySameRequest: false, message: t("action.regionNotOffered") };
         }
         return uncertain(await ownerMaintenanceMessage(error) ?? t("action.unconfirmed"));
+    }
+}
+
+/** Takes the receipt's availability snapshot through an independently authenticated, uncached read. */
+export async function readRegionRequestAvailability(expectedPageUserId: unknown) {
+    if (typeof expectedPageUserId !== "string") return null;
+    try {
+        const supabase = await getSupabaseServerClient();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return null;
+        const { data: { user }, error } = await supabase.auth.getUser(session.access_token);
+        if (error || user?.id !== expectedPageUserId) return null;
+        return await getServerOnboarding(session.access_token);
+    } catch {
+        return null;
     }
 }
 /** Retains ambiguous requests for safe exact replay. */

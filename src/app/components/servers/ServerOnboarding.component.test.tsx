@@ -13,11 +13,12 @@ import { onboardingIntentKey, storeOnboardingIntent } from "@/app/servers/onboar
 import { onboardingRegion, onboardingSummary, onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../../tests/onboarding-fixtures";
 import type { OnboardingSummary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS } from "../../../../supabase/functions/_shared/hosting-regions";
-const mocks = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), availability: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.auth }));
 vi.mock("@/app/lib/hosting/my-servers", async (original) => ({ ...await original<object>(), requestServerOnboarding: mocks.request }));
+vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getServerOnboarding: mocks.availability }));
 let container: HTMLDivElement; let root: Root;
 let dictionary: Dictionary;
 beforeEach(() => {
@@ -28,6 +29,7 @@ beforeEach(() => {
     Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value() { this.open = false; } });
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "account-a" } } }), getSession: async () => ({ data: { session: { access_token: "synthetic-token" } } }) } });
     mocks.request.mockResolvedValue(onboardingCreated());
+    mocks.availability.mockResolvedValue(null);
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -57,13 +59,14 @@ async function choose(region: string) {
     await act(async () => container.querySelector<HTMLInputElement>(`input[value="${region}"]`)!.click());
 }
 async function setup() { await render(); await click("Set up server "); }
-function acceptRegionRequest(verifiedEmail = true) {
-    if (verifiedEmail) mocks.auth.mockResolvedValue({
+function acceptRegionRequest(emailStored = true) {
+    mocks.auth.mockResolvedValue({
         auth: { getUser: async () => ({ data: { user: { id: "account-a", email: "owner@example.test", email_confirmed_at: "2026-12-01T08:00:00Z" } } }),
             getSession: async () => ({ data: { session: { access_token: "synthetic-token" } } }) },
     });
     mocks.request.mockImplementationOnce(async (_token, intent) => ({
         ...onboardingRequested(), request: { ...onboardingRequested().request, requestId: intent.requestId },
+        ...(emailStored ? { requesterEmailStored: true } : {}),
     }));
 }
 function stored(user = "account-a") { const raw = sessionStorage.getItem(onboardingIntentKey(user)); return raw ? JSON.parse(raw) : null; }
@@ -215,7 +218,8 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.textContent).not.toContain("Choose US-East");
         expect(button("Refresh availability").disabled).toBe(false);
         await click("Done"); const summary = onboardingSummary(); onboardingRegion(summary, "france").request = onboardingRequested().request;
-        await render(summary); await click("Set up server "); await choose("france");
+        mocks.availability.mockResolvedValueOnce(summary);
+        await click("Refresh availability"); await click("Set up server "); await choose("france");
         expect(container.textContent).toContain("Full · Requested");
         expect(container.textContent).toContain("Your request for France is saved. Check back for availability, or create a General Help ticket in our Discord.");
         expect(container.querySelector('a[href="https://discord.gg/5vJzfz5Zzy"]')).not.toBeNull();
@@ -229,10 +233,31 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(document.activeElement).toBe(alternative);
         expect(button("Create server").disabled).toBe(false);
     });
+    it("keeps an availability snapshot delivered during a pending save out of the receipt", async () => {
+        let finish!: () => void;
+        const save = new Promise<void>(resolve => { finish = resolve; });
+        mocks.request.mockImplementationOnce(async (_token, intent) => {
+            await save;
+            return { ...onboardingRequested(), request: { ...onboardingRequested().request, requestId: intent.requestId } };
+        });
+        await setup(); await choose("france");
+        await click("Request region");
+        const duringSave = onboardingSummary();
+        await render(duringSave);
+        expect(mocks.availability).not.toHaveBeenCalled();
+        await act(async () => finish());
+        expect(container.textContent).toContain("Region request confirmed");
+        expect(container.textContent).not.toContain("Choose US-East");
+        await render(onboardingSummary());
+        expect(container.textContent).not.toContain("Choose US-East");
+        expect(mocks.availability).toHaveBeenCalledExactlyOnceWith("synthetic-token");
+    });
     it("continues from the request receipt with the closest available region selected", async () => {
         const summary = onboardingSummary();
         onboardingRegion(summary, "germany").available = true;
         onboardingRegion(summary, "united-kingdom").available = true;
+        let finishRead!: (value: OnboardingSummary) => void;
+        mocks.availability.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
         acceptRegionRequest();
         await render(summary); await click("Set up server "); await choose("france");
         await name("My Campaign"); await click("Request region");
@@ -240,10 +265,10 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.textContent).not.toContain("Choose United Kingdom");
         expect(mocks.request).toHaveBeenCalledTimes(1);
 
-        await render({ ...summary, regions: summary.regions.map(region => {
+        await act(async () => finishRead({ ...summary, regions: summary.regions.map(region => {
             if (region.region === "france") return { ...region, request: onboardingRequested().request };
             return region.region === "united-kingdom" ? { ...region, available: false } : region;
-        }) });
+        }) }));
         expect(container.textContent).toContain("Set up a server now in the closest region with capacity.");
         expect(container.textContent).not.toContain("Choose United Kingdom");
         await click("Choose Germany");
@@ -265,7 +290,8 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         await click("Request region");
         expect(container.textContent).not.toContain("We’ll email you");
         expect(container.textContent).toContain("General Help ticket in our Discord");
-        await render({ ...summary });
+        mocks.availability.mockResolvedValueOnce({ ...summary });
+        await click("Refresh availability");
         expect(container.textContent).toContain("No other regions are available for setup right now.");
         expect([...container.querySelectorAll("button")].some((control) => control.textContent?.startsWith("Choose "))).toBe(false);
     });

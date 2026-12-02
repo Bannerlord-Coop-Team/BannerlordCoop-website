@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "request": {
+    "version": 1,
+    "requestId": "abcdefab-1111-4111-8111-111111111111",
+    "operation": "request-region",
+    "input": {
+      "region": "france"
+    }
+  },
+  "response": {
+    "version": 1,
+    "requestId": "abcdefab-1111-4111-8111-111111111111",
+    "ok": true,
+    "result": {
+      "action": "request-region",
+      "request": {
+        "requestId": "abcdefab-1111-4111-8111-111111111111",
+        "region": "france",
+        "status": "outstanding",
+        "createdAt": "2026-09-07T14:00:00.000Z"
+      },
+      "requesterEmailStored": true
+    }
+  }
+}

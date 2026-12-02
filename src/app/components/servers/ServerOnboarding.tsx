@@ -8,7 +8,7 @@ import { ArrowRight, CircleHelp, LoaderCircle, Server, ShieldCheck, X } from "lu
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { submitServerOnboarding } from "@/app/servers/onboarding-actions";
+import { readRegionRequestAvailability, submitServerOnboarding } from "@/app/servers/onboarding-actions";
 import { clearOnboardingIntent, onboardingIntentKey, readOnboardingIntent, storeOnboardingIntent } from "@/app/servers/onboarding-intent";
 import { normalizeOnboardingName, type OnboardingReleaseChannel, type OnboardingIntent, type OnboardingResult, type OnboardingSummary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS, type HostingContinent, type HostingRegionDefinition } from "../../../../supabase/functions/_shared/hosting-regions";
@@ -54,6 +54,9 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     const [result, setResult] = useState<OnboardingResult | null>(null);
     const [receiptEmail, setReceiptEmail] = useState(false);
     const [staleSnapshot, setStaleSnapshot] = useState<OnboardingSummary | null>(null);
+    // Until the next mutation, setup uses only a read started after the region save was confirmed.
+    const [postRequestAvailability, setPostRequestAvailability] = useState<{ summary: OnboardingSummary | null; pending: boolean } | null>(null);
+    const availabilityGeneration = useRef(0);
     // Set when the retained intent's last dispatch ended without a definite outcome.
     const [dispatchUnconfirmed, setDispatchUnconfirmed] = useState(false);
     const fallbackRef = useRef<HTMLDivElement>(null);
@@ -74,10 +77,12 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         };
     }, [key]);
 
-    const setupSummary = !websiteSummary || websiteSummary.status === "eligible" ? summary : null;
-    const canOffer = setupSummary !== null && setupSummary !== staleSnapshot && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
+    const currentSummary = postRequestAvailability === null ? summary : postRequestAvailability.summary;
+    const setupSummary = !websiteSummary || websiteSummary.status === "eligible" ? currentSummary : null;
+    const canOffer = setupSummary !== null && (postRequestAvailability !== null || setupSummary !== staleSnapshot)
+        && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
     const busy = !ready || storageError || pending;
-    function openSetup(region = offeredRegions(summary, catalog)[0] ?? null) {
+    function openSetup(region = offeredRegions(setupSummary, catalog)[0] ?? null) {
         setSelected(region);
         setResult(null);
         setMessage("");
@@ -87,6 +92,23 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         if (canOffer && !busy && intentRef.current === null && setupSummary.regions.some(entry => entry.region === region && entry.available)) {
             openSetup(region);
         }
+    }
+
+    async function refreshAfterRegionRequest() {
+        const authority = completionAuthority.current;
+        const generation = ++availabilityGeneration.current;
+        setPostRequestAvailability({ summary: null, pending: true });
+        const fresh = await readRegionRequestAvailability(userId).catch(() => null);
+        if (completionAuthority.current === authority && availabilityGeneration.current === generation) {
+            setPostRequestAvailability({ summary: fresh, pending: false });
+        }
+    }
+
+    function refreshAvailability() {
+        if (postRequestAvailability !== null && !postRequestAvailability.pending) {
+            void refreshAfterRegionRequest();
+        }
+        router.refresh();
     }
 
     /** Submits or replays an exact persisted intent only for the active session. */
@@ -118,10 +140,14 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 intentRef.current = null;
                 setIntent(null);
                 setStaleSnapshot(summary);
+                availabilityGeneration.current++;
+                if (response.ok && response.result.action === "request-region") void refreshAfterRegionRequest();
+                else setPostRequestAvailability(null);
                 router.refresh();
             }
             if (response.ok) {
-                setReceiptEmail(newRegionRequest && response.hasVerifiedRequesterEmail === true);
+                setReceiptEmail(newRegionRequest && response.result.action === "request-region"
+                    && response.result.requesterEmailStored === true && response.result.request.requestId === candidate.requestId);
                 setResult(response.result);
             }
             else setMessage(response.message);
@@ -140,7 +166,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     /** Creates a request only for an available region and unused authorized allocation. */
     function createCandidate(displayName: string, region: string, releaseChannel: OnboardingReleaseChannel) {
         if (!canOffer || busy || intentRef.current !== null || inFlight.current) return;
-        const entry = summary?.regions.find((entry) => entry.region === region);
+        const entry = setupSummary.regions.find((entry) => entry.region === region);
         if (!entry?.available) return;
         try {
             const requestId = crypto.randomUUID();
@@ -150,7 +176,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     /** Records demand for a full region the account has not already requested. */
     function requestCandidate(region: string) {
         if (!canOffer || busy || intentRef.current !== null || inFlight.current) return;
-        const entry = summary?.regions.find((entry) => entry.region === region);
+        const entry = setupSummary.regions.find((entry) => entry.region === region);
         if (!entry || entry.available || entry.request !== null) return;
         try {
             void dispatch({ action: "request-region", region, requestId: crypto.randomUUID() }, true);
@@ -206,12 +232,13 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         {!open && result && <div className="mt-5 border border-gold/30 bg-surface p-5">
             <OnboardingReceipt result={result} receiptEmail={receiptEmail} />
             {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={canOffer ? setupSummary : null} catalog={catalog}
-                onChoose={openAlternative} disabled={busy || intent !== null}
-                onRefresh={setupSummary === staleSnapshot && setupSummary !== null ? () => router.refresh() : undefined} />}
+                onChoose={openAlternative} disabled={busy || intent !== null || postRequestAvailability?.pending === true}
+                onRefresh={postRequestAvailability?.summary === null ? refreshAvailability : undefined} />}
         </div>}
         {open && <SetupDialog summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
             selected={selected} onSelect={setSelected} onContinue={() => setResult(null)} onSubmit={createCandidate} onRequest={requestCandidate}
-            onDismiss={() => setOpen(false)} onRefresh={() => router.refresh()} fallbackFocus={() => fallbackRef.current?.focus()} />}
+            onDismiss={() => setOpen(false)} onRefresh={refreshAvailability} receiptAvailabilityPending={postRequestAvailability?.pending === true}
+            offerReceiptRefresh={postRequestAvailability?.summary === null} fallbackFocus={() => fallbackRef.current?.focus()} />}
     </div>;
 }
 
@@ -288,9 +315,10 @@ function activeContinent(continents: readonly ContinentTab[], selected: string |
 }
 
 /** Collects validated server details while preserving native dialog focus and submission rules. */
-function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, fallbackFocus }: {
+function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
     summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
     selected: string | null; onSelect: (region: string) => void; onContinue: () => void;
+    receiptAvailabilityPending: boolean; offerReceiptRefresh: boolean;
     onSubmit: (name: string, region: string, releaseChannel: OnboardingReleaseChannel) => void; onRequest: (region: string) => void; onDismiss: () => void; onRefresh: () => void; fallbackFocus: () => void;
 }) {
     const { t } = useTranslations("servers");
@@ -383,8 +411,8 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
             {result ? <div ref={resultRef} tabIndex={-1} className="mt-6 outline-none">
                 <OnboardingReceipt result={result} receiptEmail={receiptEmail} />
                 {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={canOffer ? summary : null} catalog={catalog}
-                    onChoose={chooseAlternative} disabled={disabled || refreshBusy}
-                    onRefresh={!canOffer && summary?.eligibility.eligible && summary.unavailableReason === null ? refreshAvailability : undefined} />}
+                    onChoose={chooseAlternative} disabled={disabled || refreshBusy || receiptAvailabilityPending}
+                    onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
                 <button type="button" onClick={onDismiss} className={`${secondaryButton} mt-5`}>{t("onboarding.done")}</button>
             </div> : <form noValidate onSubmit={submit} className="mt-6">
                 <fieldset disabled={disabled || !canOffer}>
