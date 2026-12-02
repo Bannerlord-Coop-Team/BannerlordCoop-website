@@ -274,13 +274,16 @@ export function CheatsDirectory({
         node.scrollIntoView({ block: "center", behavior: "smooth" });
     }, [filteredCommands, selectedCheat]);
 
+    useEffect(() => {
+        if (copied === null) return;
+        const timeout = window.setTimeout(() => setCopied((current) => (current === copied ? null : current)), 1200);
+        return () => window.clearTimeout(timeout);
+    }, [copied]);
+
     /** Copies executable syntax or share links unchanged and briefly confirms success. */
     async function copyText(value: string, key = value) {
         await navigator.clipboard.writeText(value);
         setCopied(key);
-        window.setTimeout(() => {
-            setCopied((current) => (current === key ? null : current));
-        }, 1200);
     }
 
     /** Copies the complete current-origin share URL. */
