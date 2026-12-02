@@ -267,8 +267,8 @@
       "bytes": 5509,
       "attestationUrl": null,
       "virusTotalUrl": "https://www.virustotal.com/gui/file/2fe77c140bc19079fd4fdb09fc8318a97ebbeb172f894cd6cbe8ddfb634cace5",
-      "detections": null,
-      "analysed": null
+      "detections": "0/73",
+      "analysed": "2026-12-02"
     },
     {
       "id": "code-ready-check-65772305",
