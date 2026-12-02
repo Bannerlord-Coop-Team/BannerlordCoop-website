@@ -53,6 +53,33 @@ test("a missing downloaded type-only file allows repair while the source digest 
   await assert.rejects(sources(root, "public-servers", { downloaded: true }), { code: "ENOENT" });
 });
 
+test("replaces the legacy grace function with an external import and verifies the uploaded source", async (t) => {
+  const root = await fixture(t);
+  const name = "subscription-grace-alert";
+  const approved = await sources(root, name);
+  const dependency = "_shared/admin.ts";
+  const sourcePath = path.join(root, "supabase/functions", dependency);
+  const legacySource = 'import { createHash } from "node:crypto";\nexport const handler = createHash;\n';
+  await writeFile(sourcePath, legacySource);
+  await assert.rejects(sources(root, name), /External function imports/u);
+
+  let version = 13;
+  const readVersions = [];
+  const read = async () => {
+    const files = await sources(root, name, { downloaded: true });
+    if (version === 13) assert.equal(files.get(dependency), legacySource);
+    readVersions.push(version);
+    return { files, metadata: { slug: name, version, status: "ACTIVE", verify_jwt: false } };
+  };
+  const outcome = await ensureDeployment({ name, expected: approved, mode: "deploy", read, deploy: async () => {
+    await writeFile(sourcePath, approved.get(dependency));
+    version++;
+  } });
+  assert.deepEqual(readVersions, [13, 14]);
+  assert.equal(outcome.outcome, "deployed");
+  assert.equal(outcome.version, 14);
+});
+
 test("rejects imports outside the bundle and unsupported dynamic or external imports", async (t) => {
   for (const source of ['import "../../outside.ts";', 'import("npm:unreviewed");', "import(name);", 'require(name);']) {
     const root = await fixture(t, { "my-servers/index.ts": source });
