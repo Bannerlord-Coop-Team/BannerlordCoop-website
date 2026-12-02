@@ -58,6 +58,7 @@
   "loading.label": "Server werden geladen",
   "loading.status": "Server werden geladen …",
   "action.invalid": "Die gespeicherte Anfrage ist ungültig. Sende keine neue Anfrage, bis das Ergebnis geklärt ist.",
+  "action.verifiedEmailRequired": "Bestätige die E-Mail-Adresse deines Kontos, bevor du eine Region anfragst.",
   "action.accountMismatch": "Melde dich mit dem Konto an, das diese Anfrage gesendet hat, und wiederhole dann die ausstehende Anfrage.",
   "action.sessionUnavailable": "Deine authentifizierte Sitzung ist nicht verfügbar. Melde dich erneut an und wiederhole dann die ausstehende Anfrage.",
   "action.signIn": "Melde dich erneut an und wiederhole dann die ausstehende Anfrage.",

@@ -16,6 +16,12 @@ beforeEach(() => {
     mocks.request.mockResolvedValue(onboardingCreated());
 });
 describe("onboarding server action authentication and replay policy", () => {
+    it("releases an address-less region request with email verification guidance", async () => {
+        mocks.request.mockRejectedValue(new MyServersApiError("verified_email_required", "Internal message", false));
+        expect(await submitServerOnboarding({ action: "request-region", region: "france", requestId: ONBOARDING_TEST_ID }, "account-a")).toEqual({
+            ok: false, retrySameRequest: false, message: "Verify the email address on your account before requesting a region.",
+        });
+    });
     it("compares expected page user to getUser before dispatch and never accepts a roles bypass", async () => {
         expect(await submitServerOnboarding(intent, "account-b")).toMatchObject({ ok: false, retrySameRequest: true });
         expect(mocks.request).not.toHaveBeenCalled();

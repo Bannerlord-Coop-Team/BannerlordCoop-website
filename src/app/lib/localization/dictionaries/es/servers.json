@@ -58,6 +58,7 @@
   "loading.label": "Cargando servidores",
   "loading.status": "Cargando servidores…",
   "action.invalid": "La solicitud conservada no es válida. No envíes otra en su lugar hasta que se confirme su resultado.",
+  "action.verifiedEmailRequired": "Verifica la dirección de correo electrónico de tu cuenta antes de solicitar una región.",
   "action.accountMismatch": "Inicia sesión con la cuenta que envió esta solicitud y luego vuelve a intentar la solicitud pendiente.",
   "action.sessionUnavailable": "Tu sesión autenticada no está disponible. Vuelve a iniciar sesión y luego vuelve a intentar la solicitud pendiente.",
   "action.signIn": "Vuelve a iniciar sesión y luego vuelve a intentar la solicitud pendiente.",

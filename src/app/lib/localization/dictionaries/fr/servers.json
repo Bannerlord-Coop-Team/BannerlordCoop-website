@@ -59,6 +59,7 @@
   "loading.label": "Chargement des serveurs",
   "loading.status": "Chargement des serveurs…",
   "action.invalid": "La demande conservée n’est pas valide. N’en soumettez pas une nouvelle tant que son résultat n’a pas été clarifié.",
+  "action.verifiedEmailRequired": "Vérifiez l’adresse e-mail de votre compte avant de demander une région.",
   "action.accountMismatch": "Connectez-vous avec le compte qui a soumis cette demande, puis relancez la demande en attente.",
   "action.sessionUnavailable": "Votre session authentifiée n’est pas disponible. Reconnectez-vous, puis relancez la demande en attente.",
   "action.signIn": "Reconnectez-vous, puis relancez la demande en attente.",

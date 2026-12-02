@@ -40,6 +40,9 @@ export async function submitServerOnboarding(input: unknown, expectedPageUserId:
         return { ok: true, result };
     } catch (error) {
         const code = error instanceof MyServersApiError ? error.code : "operation_failed";
+        if (code === "verified_email_required") {
+            return { ok: false, retrySameRequest: false, message: t("action.verifiedEmailRequired") };
+        }
         // These workflow errors occur only AFTER exact receipt lookup. Auth failures,
         // request_conflict and rate_limited do not establish a previous attempt's outcome.
         if (code === "validated_build_unavailable") {

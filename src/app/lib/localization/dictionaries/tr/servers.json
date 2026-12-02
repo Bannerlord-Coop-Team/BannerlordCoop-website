@@ -58,6 +58,7 @@
   "loading.label": "Sunucular yükleniyor",
   "loading.status": "Sunucular yükleniyor…",
   "action.invalid": "Saklanan istek geçersiz. Sonucu netleşene kadar yerine yeni bir istek göndermeyin.",
+  "action.verifiedEmailRequired": "Bölge talep etmeden önce hesabınızdaki e-posta adresini doğrulayın.",
   "action.accountMismatch": "Bu isteği gönderen hesapla oturum açın, ardından bekleyen isteği yeniden deneyin.",
   "action.sessionUnavailable": "Kimliği doğrulanmış oturumunuz kullanılamıyor. Yeniden oturum açın, ardından bekleyen isteği yeniden deneyin.",
   "action.signIn": "Yeniden oturum açın, ardından bekleyen isteği yeniden deneyin.",
