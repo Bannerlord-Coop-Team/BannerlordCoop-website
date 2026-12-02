@@ -81,7 +81,10 @@ export async function sendSmtpMail(
         } catch {
             throw new SmtpDeliveryUnknownError("SMTP acceptance could not be confirmed");
         }
-        if (accepted.code !== 250) throw new SmtpError(`SMTP message rejected: ${describe(accepted)}`);
+        if (accepted.code >= 400 && accepted.code < 600) {
+            throw new SmtpError(`SMTP message rejected: ${describe(accepted)}`);
+        }
+        if (accepted.code !== 250) throw new SmtpDeliveryUnknownError("SMTP acceptance could not be confirmed");
         // The message is accepted; a failed QUIT must not turn delivery into an error.
         try { await session.command("QUIT", "QUIT", [221]); } catch { /* delivered */ }
     } finally {
