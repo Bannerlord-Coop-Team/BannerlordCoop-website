@@ -1419,6 +1419,8 @@ html.linux-glass-wait .linux-backdrop-veil {
   overflow: visible;
   min-width: 0;
   max-width: 100%;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5.5rem;
 }
 .linux-guide .code-body,
 .linux-guide .code-body-clip {

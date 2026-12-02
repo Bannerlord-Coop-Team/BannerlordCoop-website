@@ -13,24 +13,24 @@ export type RichSlot =
     | { t: "strong" | "em"; key: string; slots?: Record<string, RichSlot> };
 
 /** One complete grammatical message, with named slots for terms, code, and links. */
-export type RichText = { key: string; slots?: Record<string, RichSlot> };
+export type RichText = { id?: string; key: string; slots?: Record<string, RichSlot> };
 
 export type Block =
-    | { type: "p"; c: RichText; role?: string }
-    | { type: "h3"; c: RichText }
-    | { type: "ul" | "ol"; className?: string; items: RichText[] }
+    | { type: "p"; id?: string; c: RichText; role?: string }
+    | { type: "h3"; id?: string; c: RichText }
+    | { type: "ul" | "ol"; id?: string; className?: string; items: RichText[] }
     | { type: "callout"; kind: "warn" | "info" | "ok"; titleKey: string; id?: string; blocks: Block[] }
-    | { type: "tabs"; name: string; labelKey: string; layout?: "stack"; tabs: GuideTab[] }
+    | { type: "tabs"; id?: string; name: string; labelKey: string; layout?: "stack"; tabs: GuideTab[] }
     | { type: "code"; id: string; title: RichText; langKey: string; lang?: string; oneshot?: boolean; bare?: boolean; optional?: boolean; distros?: string[]; download?: { href: string; filename: string; labelKey: string; titleKey: string } }
     | { type: "details"; id?: string; className?: string; summary: RichText; blocks: Block[] }
     | { type: "sectionRefs"; ids: string[]; summary: RichText; when?: "alone" }
     | { type: "table"; id?: string; headerKeys: string[]; rows: { id?: string; cells: RichText[] }[] }
-    | { type: "dl"; items: { dt: RichText; dd: RichText }[] }
-    | { type: "field"; label: RichText; placeholder?: string }
-    | { type: "columns"; columns: { blocks: Block[] }[] }
-    | { type: "flow"; lead?: RichText; before?: Block[]; steps: { action: RichText; blocks?: Block[]; note?: RichText }[]; check?: Block[]; recover?: boolean | "script"; extra?: Block[] };
+    | { type: "dl"; id?: string; items: { id?: string; dt: RichText; dd: RichText }[] }
+    | { type: "field"; id?: string; label: RichText; placeholder?: string }
+    | { type: "columns"; id?: string; columns: { id?: string; blocks: Block[] }[] }
+    | { type: "flow"; id?: string; lead?: RichText; before?: Block[]; steps: { id?: string; action: RichText; blocks?: Block[]; note?: RichText }[]; check?: Block[]; recover?: boolean | "script"; extra?: Block[] };
 
-export type GuideTab = { labelKey: string; script?: string; scripts?: string[]; families?: string[]; blocks: Block[] };
+export type GuideTab = { id?: string; labelKey: string; script?: string; scripts?: string[]; families?: string[]; blocks: Block[] };
 
 export type Section = { id: string; kickerKey: string; titleKey: string; subKey: string; blocks: Block[] };
 

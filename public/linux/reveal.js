@@ -1,6 +1,8 @@
 (function () {
     if (window.__linuxRevealArmed) return;
     window.__linuxRevealArmed = true;
+    var path = location.pathname;
+    if (path !== "/linux" && path.indexOf("/linux/") !== 0) return;
     document.documentElement.classList.add("linux-glass-wait");
 
     function reveal() {
@@ -14,14 +16,8 @@
     }
 
     function afterPaint(fn) {
-        var done = false;
-        var run = function () {
-            if (done) return;
-            done = true;
-            fn();
-        };
-        if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(run); });
-        setTimeout(run, 50);
+        if (window.requestAnimationFrame) requestAnimationFrame(function () { requestAnimationFrame(fn); });
+        else fn();
     }
 
     function whenVeil(fn) {
@@ -37,6 +33,8 @@
             if (document.querySelector(".linux-backdrop-veil")) go();
         });
         obs.observe(document.documentElement, { childList: true, subtree: true });
+        // The veil can arrive between the first lookup and observe.
+        if (document.querySelector(".linux-backdrop-veil")) go();
         setTimeout(go, 4000);
     }
 
@@ -47,20 +45,14 @@
             finished = true;
             fn();
         };
-        setTimeout(go, cap || 1500);
         var start = function () {
-            if (finished) return;
             if (!document.fonts) return go();
-            if (document.fonts.status === "loading") {
-                document.fonts.ready.then(go);
-                return;
-            }
-            // Faces already on the document can reveal now; if none have been
-            // requested yet, check again on the next task.
-            if (document.fonts.size > 0) return go();
-            setTimeout(start, 50);
+            if (document.fonts.status === "loading") document.fonts.ready.then(go);
+            else go();
         };
+        // New text in a streamed body may start font loads on the next task.
         setTimeout(start, 0);
+        setTimeout(go, cap || 1500);
     }
 
     function arm() {
@@ -69,6 +61,8 @@
         });
     }
 
+    // The veil lives in the layout, immediately after this script, so reveal
+    // can start before a long checklist or oneshot body has finished parsing.
     arm();
 
     window.whenGuideReady = function (callback) {
