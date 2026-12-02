@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "A exportação do jogo guardado ainda está a ser preparada.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "A exportação está indisponível. Verifique o respetivo estado e tente novamente.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "A transferência não foi enviada. Verifique os ficheiros e o nome da campanha, atualize a página e tente novamente.",
+  "action.file.rateLimited": "Está em curso outra transferência de ficheiros. Tenta novamente dentro de alguns segundos.",
+  "action.file.busy": "O serviço de transferência de ficheiros está ocupado. Tenta novamente dentro de alguns segundos.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "Não foi possível confirmar o resultado da transferência. Verifique o respetivo estado ou repita o mesmo pedido.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Inicie sessão novamente antes de guardar as definições do servidor.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Definições do servidor guardadas. A atualizar as definições atuais.",

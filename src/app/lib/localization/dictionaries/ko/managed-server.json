@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "저장 파일 내보내기를 아직 준비 중입니다.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "내보낸 파일을 사용할 수 없습니다. 상태를 확인하고 다시 시도하세요.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "전송 요청이 전송되지 않았습니다. 파일과 캠페인 이름을 확인하고 페이지를 새로고침한 후 다시 시도하세요.",
+  "action.file.rateLimited": "다른 파일 전송이 진행 중입니다. 몇 초 후에 다시 시도하세요.",
+  "action.file.busy": "파일 전송 서비스가 혼잡합니다. 몇 초 후에 다시 시도하세요.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "전송 결과를 확인하지 못했습니다. 상태를 확인하거나 동일한 요청을 다시 시도하세요.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "서버 설정을 저장하려면 다시 로그인하세요.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "서버 설정을 저장했습니다. 현재 설정을 새로고침합니다.",

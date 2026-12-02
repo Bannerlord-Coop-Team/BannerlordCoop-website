@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "Der Spielstand-Export wird noch vorbereitet.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "Der Export ist nicht verfügbar. Prüfe seinen Status und versuche es erneut.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "Die Übertragung wurde nicht gesendet. Prüfe deine Dateien und den Kampagnennamen, lade die Seite neu und versuche es erneut.",
+  "action.file.rateLimited": "Eine andere Dateiübertragung läuft noch. Versuche es in ein paar Sekunden erneut.",
+  "action.file.busy": "Die Dateiübertragung ist ausgelastet. Versuche es in ein paar Sekunden erneut.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "Das Ergebnis der Übertragung konnte nicht bestätigt werden. Prüfe den Status oder wiederhole dieselbe Anfrage.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Melde dich bitte erneut an, bevor du die Servereinstellungen speicherst.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Servereinstellungen gespeichert. Die aktuellen Einstellungen werden aktualisiert.",

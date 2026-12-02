@@ -99,6 +99,8 @@
   "action.file.theSaveExportIsStillBeingPrepared": "The save export is still being prepared.",
   "action.file.theExportIsUnavailableCheckItsStatusAndTryAgain": "The export is unavailable. Check its status and try again.",
   "action.file.theTransferWasNotSentCheckYourFilesAndCampaign": "The transfer was not sent. Check your files and campaign name, refresh the page, and try again.",
+  "action.file.rateLimited": "Another file transfer is still running. Try again in a few seconds.",
+  "action.file.busy": "File transfers are busy. Try again in a few seconds.",
   "action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus": "The transfer outcome could not be confirmed. Check its status or retry the same request.",
   "server-settings.pleaseSignInAgainBeforeSavingServerSettings": "Please sign in again before saving server settings.",
   "server-settings.serverSettingsSavedRefreshingTheCurrentSettings": "Server settings saved. Refreshing the current settings.",

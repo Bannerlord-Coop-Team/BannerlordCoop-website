@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
@@ -103,6 +105,51 @@ test("configuration transfer preserves verified bearer, exact input and durable 
     })(request(input));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
+});
+
+test("replays captured control-plane admission replies for file transfers and save downloads", async () => {
+    const fixturePath = new URL("../../../test/fixtures/owner-file-admission/", import.meta.url);
+    const capture = readFileSync(new URL("v1.json", fixturePath), "utf8").replaceAll("\r\n", "\n");
+    const { fixtureSha256 } = JSON.parse(readFileSync(new URL("provenance.json", fixturePath), "utf8"));
+    assert.equal(createHash("sha256").update(capture).digest("hex"), fixtureSha256);
+    const { schemaVersion, exchanges } = JSON.parse(capture);
+    assert.equal(schemaVersion, 1);
+    assert.equal(exchanges.length, 6);
+    for (const { path, request: upstream, status, retryAfter, response: envelope } of exchanges) {
+        const run = handler(async (url, init) => {
+            assert.equal(String(url), `https://cp.test${path}`);
+            assert.equal(init?.method, "POST");
+            assert.deepEqual(JSON.parse(String(init?.body)), upstream);
+            return Response.json(envelope, { status, headers: retryAfter ? { "Retry-After": retryAfter } : undefined });
+        });
+        const url = new URL(`https://edge.test/my-servers?resource=${upstream.operation}`);
+        const headers = { authorization: `Bearer ${token}`, origin: "https://website.test", "x-request-id": upstream.requestId };
+        if (upstream.operation === "download-save-export") {
+            for (const [key, value] of Object.entries(upstream.input)) url.searchParams.set(key, String(value));
+        }
+        const options = upstream.operation === "file-transfer"
+            ? { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(upstream.input) }
+            : { headers };
+        const response = await run(new Request(url, options));
+        assert.equal(response.status, status);
+        assert.equal(response.headers.get("Retry-After"), retryAfter);
+        assert.match(response.headers.get("access-control-expose-headers") ?? "", /\bretry-after\b/u);
+        assert.deepEqual(await response.json(), envelope);
+    }
+});
+
+test("log admission relays the retry delay when present and accepts older throttles without it", async () => {
+    for (const retryAfter of ["2", null]) {
+        const run = handler(async (_url, init) => Response.json({
+            version: 1, requestId: new Headers(init?.headers).get("x-request-id"), ok: false,
+            error: { code: "rate_limited", retryable: true, message: "Try again shortly." },
+        }, { status: 429, headers: retryAfter ? { "Retry-After": retryAfter } : undefined }));
+        const response = await run(new Request(`https://edge.test/my-servers?resource=download-server-log&serverId=${requestId}`,
+            { headers: { authorization: `Bearer ${token}` } }));
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get("Retry-After"), retryAfter);
+        assert.equal((await response.json()).error.code, "rate_limited");
+    }
 });
 
 test("rejects forged privileges, secret config fields, unsafe file pairs and absent auth/correlation before forwarding", async () => {
