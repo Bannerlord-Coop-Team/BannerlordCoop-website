@@ -13,7 +13,6 @@ import common from "./dictionaries/en/common.json";
 
 const request = vi.hoisted(() => ({ value: undefined as string | undefined, set: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "blcoop-locale" ? { value: request.value } : undefined, set: request.set }) }));
-vi.mock("next/font/google", () => ({ Inter: () => ({ variable: "inter" }), Barlow_Condensed: () => ({ variable: "barlow" }), Cormorant_Garamond: () => ({ variable: "cormorant" }) }));
 vi.mock("@/app/components/admin/ImpersonationBanner", () => ({ ImpersonationBanner: () => null }));
 import { getLocale, getMessages, getTranslations } from "./server";
 import { setLocale } from "./actions";

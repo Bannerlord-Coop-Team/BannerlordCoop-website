@@ -1,9 +1,20 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/cormorant-garamond/500.css";
+@import "@fontsource/cormorant-garamond/600.css";
+@import "@fontsource/cormorant-garamond/700.css";
+@import "@fontsource/barlow-condensed/500.css";
+@import "@fontsource/barlow-condensed/600.css";
+@import "@fontsource/barlow-condensed/700.css";
 
 /* Targets Chinese, Japanese and Korean pages, whose glyphs fill the em box and collide under tight leading. */
 @custom-variant cjk (&:is(:lang(ja), :lang(ko), :lang(zh)));
 
 :root {
+  --font-inter: "Inter Variable", Arial, Helvetica, sans-serif;
+  --font-cormorant: "Cormorant Garamond", Georgia, serif;
+  --font-barlow: "Barlow Condensed", Arial, sans-serif;
+
   --background: #070806;
   --surface: #0c0d0b;
   --surface-raised: #11120f;
