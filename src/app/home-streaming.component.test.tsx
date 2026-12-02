@@ -2,7 +2,7 @@
 import { PassThrough } from "node:stream";
 import { renderToPipeableStream } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import Home from "./page";
+import Home from "@/app/(home)/page";
 import { getNetworkStats, type NetworkStats } from "./lib/network-stats";
 import { LocalizationProvider } from "./lib/localization/client";
 import common from "./lib/localization/dictionaries/en/common.json";

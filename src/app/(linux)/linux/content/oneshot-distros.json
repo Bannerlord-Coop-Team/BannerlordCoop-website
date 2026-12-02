@@ -1,0 +1,112 @@
+{
+  "ubuntu": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Ubuntu",
+    "step1": "#   1. Install curl, 7-Zip, python3, iproute2 and Steam (apt; needs sudo).",
+    "step4": "#   4. Open UDP 4200 if ufw or firewalld is active.",
+    "checks": "ubuntu",
+    "tools": "ubuntu",
+    "seven": "ubuntu",
+    "firewall": "ubuntu",
+    "summary": "ubuntu"
+  },
+  "debian": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Debian",
+    "step1": "#   1. Install curl, 7-Zip, python3, iproute2 and Steam (apt; needs sudo).",
+    "step4": "#   4. Open UDP 4200 if ufw or firewalld is active.",
+    "checks": "debian",
+    "tools": "debian",
+    "seven": "ubuntu",
+    "firewall": "ubuntu",
+    "summary": "ubuntu"
+  },
+  "mint": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Linux Mint",
+    "step1": "#   1. Install curl, 7-Zip, python3, iproute2 and Steam (apt; needs sudo).",
+    "step4": "#   4. Open UDP 4200 if ufw or firewalld is active.",
+    "checks": "mint",
+    "tools": "ubuntu",
+    "seven": "ubuntu",
+    "firewall": "ubuntu",
+    "summary": "ubuntu"
+  },
+  "fedora": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Fedora",
+    "step1": "#   1. Install curl, 7-Zip, python3, iproute and Steam only if they are missing (dnf; needs sudo). Refuses immutable images.",
+    "step4": "#   4. Open UDP 4200 if firewalld is running.",
+    "checks": "fedora",
+    "tools": "fedora",
+    "seven": "fedora",
+    "firewall": "fedora",
+    "summary": "ubuntu"
+  },
+  "arch": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Arch Linux",
+    "step1": "#   1. Install curl, 7-Zip, python, iproute2 and Steam only if they are missing (pacman --needed; needs sudo). Refuses SteamOS.",
+    "step4": "#   4. Open UDP 4200 if ufw or firewalld is active.",
+    "checks": "arch",
+    "tools": "arch",
+    "seven": "fedora",
+    "firewall": "ubuntu",
+    "summary": "ubuntu"
+  },
+  "manjaro": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Manjaro",
+    "step1": "#   1. Install curl, 7-Zip, python, iproute2 and Steam only if they are missing (pacman --needed; needs sudo). Refuses SteamOS.",
+    "step4": "#   4. Open UDP 4200 if ufw or firewalld is active.",
+    "checks": "manjaro",
+    "tools": "arch",
+    "seven": "fedora",
+    "firewall": "ubuntu",
+    "summary": "ubuntu"
+  },
+  "suse": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for openSUSE",
+    "step1": "#   1. Install curl, 7-Zip, python3 and iproute2 only if they are missing (zypper; needs sudo).",
+    "step4": "#   4. Open UDP 4200 if firewalld is running.",
+    "checks": "suse",
+    "tools": "suse",
+    "seven": "fedora",
+    "firewall": "fedora",
+    "summary": "ubuntu"
+  },
+  "bazzite": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Bazzite and other immutable Fedora",
+    "step1": "#   1. Check Steam (preinstalled on Bazzite) and install 7-Zip for your user only (no root, no layering).",
+    "step4": "#   4. Open UDP 4200 if firewalld is running.",
+    "checks": "bazzite",
+    "tools": "bazzite",
+    "seven": "bazzite",
+    "firewall": "fedora",
+    "summary": "ubuntu"
+  },
+  "deck": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for Steam Deck / SteamOS (Desktop Mode)",
+    "step1": "#   1. Check Steam (preinstalled) and install 7-Zip for your user only. SteamOS stays untouched (read-only).",
+    "step4": "#   4. Skip the firewall (SteamOS has none by default).",
+    "checks": "deck",
+    "tools": "deck",
+    "seven": "bazzite",
+    "firewall": "deck",
+    "summary": "deck"
+  },
+  "nix": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for NixOS",
+    "step1": "#   1. Fetch curl, 7-Zip, python3 and iproute2 with nix-shell (nothing installed system-wide).",
+    "step4": "#   4. Print the declarative firewall + Steam options to add to configuration.nix.",
+    "checks": "nix",
+    "tools": "nix",
+    "seven": "nix",
+    "firewall": "nix",
+    "summary": "nix"
+  },
+  "other": {
+    "title": "# Bannerlord Co-op on Linux - one-script setup for any other Linux",
+    "step1": "#   1. Install nothing system-wide: it needs curl and python3 already, and fetches 7-Zip into ~/.local/bin.",
+    "step4": "#   4. Print how to open UDP 4200 (your firewall is not changed).",
+    "checks": "other",
+    "tools": "other",
+    "seven": "bazzite",
+    "firewall": "deck",
+    "summary": "ubuntu"
+  }
+}

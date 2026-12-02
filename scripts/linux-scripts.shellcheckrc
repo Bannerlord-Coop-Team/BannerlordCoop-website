@@ -1,0 +1,5 @@
+# Guide scripts are pasted into bash. Fragments may have no shebang.
+# /etc/os-release is a system file, and Proton is found with a versioned glob.
+shell=bash
+disable=SC1091
+disable=SC2012

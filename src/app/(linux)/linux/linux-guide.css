@@ -1,0 +1,1460 @@
+/* Linux often has no Arial or Times New Roman, so the generated fallbacks never
+   apply and a late swap shifts the checklist. Use metric-compatible locals. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Liberation Sans"), local("Nimbus Sans"), local("DejaVu Sans"), local("Arial"), local("Helvetica");
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0.0%;
+  size-adjust: 107.12%;
+}
+@font-face {
+  font-family: "Cormorant Garamond Fallback";
+  src: local("Liberation Serif"), local("Nimbus Roman"), local("DejaVu Serif"), local("Times New Roman"), local("Times");
+  ascent-override: 95.27%;
+  descent-override: 29.59%;
+  line-gap-override: 0.0%;
+  size-adjust: 96.98%;
+}
+@font-face {
+  font-family: "Barlow Condensed Fallback";
+  src: local("Liberation Sans"), local("Nimbus Sans Narrow"), local("Nimbus Sans"), local("DejaVu Sans"), local("Arial"), local("Helvetica");
+  ascent-override: 130.73%;
+  descent-override: 26.15%;
+  line-gap-override: 0.0%;
+  size-adjust: 76.49%;
+}
+
+/* Backdrop, counters, disclosure markers, wrapping code, and the phone subnav
+   labels. Layout, color, and type use Tailwind utilities. */
+.linux-guide {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  /* Fill the screen under the 4rem navbar so the footer starts at the bottom, not mid-page. */
+  min-height: calc(100svh - 4rem);
+  min-height: calc(100dvh - 4rem);
+  background: transparent;
+}
+
+/* The artwork is a background, so Chrome does not treat the full-viewport picture as the LCP element. */
+.linux-backdrop-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: #070806 url("/images/linux/backdrop.webp") center / cover no-repeat;
+}
+
+/* Black until the page is ready. The cover sits above the header and cards so the artwork and the
+   page fade in together and nothing pops in afterward. The skip link stays above it. */
+.linux-backdrop-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  background: #070806;
+  opacity: 1;
+  transition: opacity 200ms ease-out;
+}
+
+.linux-backdrop-veil.is-shown {
+  opacity: 0;
+}
+
+/* A veil that mounts after the page was already revealed should not fade from black. */
+html.linux-revealed .linux-backdrop-veil:not(.is-shown) {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linux-backdrop-veil {
+    transition: none;
+  }
+}
+
+@media (scripting: none) {
+  .linux-backdrop-layer {
+    background-image: url("/images/linux/backdrop.webp");
+  }
+  .linux-backdrop-veil {
+    opacity: 0;
+  }
+}
+
+
+/* The picture sits above the page background and under the header, guide, and footer. */
+html:has(.linux-guide) {
+  color-scheme: dark;
+  scroll-padding-top: 4.5rem;
+  --linux-navbar-h: 4rem;
+}
+
+html:has(.linux-subnav) {
+  --linux-subnav-h: 3.5rem;
+  scroll-padding-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h));
+}
+
+html:has(.linux-wizard-bar) {
+  scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+}
+
+.linux-skip {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  z-index: 80;
+  transform: translateY(-12rem);
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.linux-skip:focus {
+  transform: none;
+  top: 4.5rem;
+}
+
+html:has(.linux-subnav) .linux-skip:focus {
+  top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
+}
+
+@media (pointer: coarse) {
+  .linux-wizard-bar a,
+  .linux-guide :is(button, summary, .guide-choices a, .subnav-change, .linux-fold, .linux-skip):not(.linux-term-btn) {
+    min-height: 2.75rem;
+  }
+}
+
+/* 44px hit area on a coarse pointer. The slop is invisible, so the glyph stays put. */
+@media (pointer: coarse), (max-width: 480px) {
+  .linux-shell :is(header, footer) :is(a, button, summary),
+  .linux-guide :is(p, li, dd, figcaption) a,
+  .linux-guide .linux-term-btn {
+    position: relative;
+  }
+
+  .linux-shell :is(header, footer) :is(a, button, summary)::before,
+  .linux-guide :is(p, li, dd, figcaption) a::before,
+  .linux-guide .linux-term-btn::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    left: 50%;
+    top: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 100%;
+    min-height: 100%;
+    transform: translate(-50%, -50%);
+  }
+}
+
+.linux-guide [id^="sec-"] {
+  scroll-margin-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
+}
+
+.linux-shell-header {
+  z-index: 50;
+  background: var(--background, #0d0e0b);
+}
+
+
+.linux-glass {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.01) 60%),
+    rgba(13, 14, 11, 0.94);
+}
+
+/* The frost gradient is the first gradient a page draws, and drawing it in the first frame is slow
+   on phones. Cards start on the same base colour and gain the gradient as the backdrop fades in. */
+html.linux-glass-wait .linux-glass {
+  background: rgba(13, 14, 11, 0.94);
+}
+
+/* Hide the page while fonts settle so a late swap cannot shift the checklist. The veil stays
+   visible inside the Linux shell. The body element itself stays visible so timers and
+   animation frames used by the reveal script are not paused. */
+html.linux-glass-wait body > * {
+  visibility: hidden;
+}
+html.linux-glass-wait .linux-backdrop-veil {
+  visibility: visible;
+}
+
+/* A card with an open tooltip or popover rises above later cards and the step bar. Popovers also
+   open in the top layer, so this only matters if a browser draws them inline. */
+.linux-glass:has(:popover-open) {
+  position: relative;
+  z-index: 45;
+}
+
+.linux-guide .subnav-trail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linux-guide .subnav-step {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .linux-guide .subnav-trail,
+  .linux-guide .subnav-slash {
+    display: none;
+  }
+}
+
+.linux-subnav .subnav-sep {
+  align-self: center;
+  width: 1px;
+  height: 3rem;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+/* Each subnav segment centres its content between its divider and the outer edge. On phones the
+   segments run to the screen edge, so Menu and the distro sit in the middle of what you see. */
+.linux-guide .linux-subnav .subnav-crumb {
+  gap: 0;
+}
+
+.linux-guide .linux-subnav .subnav-crumb > a,
+.linux-guide .linux-subnav .subnav-distro {
+  justify-content: center;
+  padding-inline: 0.75rem;
+}
+
+@media (max-width: 767px) {
+  .linux-guide .linux-subnav > .site-container {
+    width: 100%;
+  }
+}
+
+/* The crumb clips long text, so its focus ring is drawn inside the link. */
+.linux-guide .linux-subnav .subnav-crumb > a:focus-visible,
+.linux-guide figure details > summary:focus-visible:not(.linux-term-btn) {
+  outline-offset: -2px;
+}
+
+.linux-subnav {
+  position: fixed;
+  top: var(--linux-navbar-h, 4rem);
+  right: 0;
+  left: 0;
+  z-index: 40;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025)),
+    rgba(11, 12, 9, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.linux-guide::before {
+  content: "";
+  position: fixed;
+  top: var(--linux-navbar-h, 4rem);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(143, 29, 35, 0.16), transparent 32%),
+    linear-gradient(to top, var(--background) 0%, rgba(7, 8, 6, 0.72) 28%, rgba(7, 8, 6, 0.55) 100%),
+    linear-gradient(to right, rgba(7, 8, 6, 0.88), rgba(7, 8, 6, 0.45) 55%, rgba(7, 8, 6, 0.2));
+}
+
+.linux-guide > :not(.sticky):not(.fixed) {
+  position: relative;
+  z-index: 1;
+}
+
+.linux-guide {
+  overflow-x: visible;
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 6rem;
+}
+
+.linux-guide:has(.linux-subnav) {
+  padding-top: var(--linux-subnav-h, 3.5rem);
+  scroll-padding-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
+}
+
+.linux-guide pre {
+  max-width: 100%;
+}
+
+/* Closed checklist stages stay out of the first layout. Code stays in normal flow so it does not jump. */
+.linux-guide details.linux-stage {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.5rem;
+}
+
+.linux-guide :where(a, button, input, summary, pre, [tabindex]) {
+  scroll-margin-top: 4.5rem;
+  scroll-margin-bottom: 6rem;
+}
+
+.linux-guide:has(.linux-subnav) :where(a, button, input, summary, pre, [tabindex]) {
+  scroll-margin-top: calc(var(--linux-navbar-h, 4rem) + var(--linux-subnav-h, 3.5rem));
+}
+
+.linux-guide :where(p, li, dd, dt, td, th, figcaption, summary, h1, h2, h3, a) {
+  overflow-wrap: anywhere;
+}
+
+/* Inline code is a quiet mark in the sentence. text-box trims the mono
+   em-box to cap/alphabetic so the highlight hugs the glyphs. Even-looking vertical padding and vertical-align: middle sit the chip
+   box on the surrounding text's x-height centre. A little extra
+   padding-bottom still clears brackets and descenders so the ink gaps
+   stay even. A 0.3em outer margin keeps
+   neighbouring glyphs from touching the chip without changing the
+   padding inside the highlight. line-height 1 and a short inline-block
+   keep the sentence's line spacing from jumping. A name longer than
+   the line still wraps. */
+.linux-guide code:not(.linux-code code) {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+  margin-inline: 0.3em;
+  padding: 0.2em 0.35em 0.35em;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.2em;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 0.9em;
+  line-height: 1;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  text-box: trim-both cap alphabetic;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+@supports not (text-box: trim-both cap alphabetic) {
+  .linux-guide code:not(.linux-code code) {
+    padding: 0.2em 0.35em 0.35em;
+  }
+}
+
+/* Headings, labels, and short leads split into even lines. Body text avoids a lone last word. */
+.linux-guide :is(h1, h2, h3, h4, summary, figcaption, .linux-note-label),
+.linux-guide .linux-flow-steps > p:first-child,
+.linux-guide :is(h1, h2) + p,
+.linux-wizard-bar a {
+  text-wrap: balance;
+}
+
+.linux-guide :is(p, li, dd, dt, td) {
+  text-wrap: pretty;
+}
+
+/* Listings inherit pretty wrapping from step cards; first-fit wrap is cheaper and looks the same in mono. */
+.linux-guide :is(pre, code, .linux-code, kbd, samp) {
+  text-wrap: wrap;
+}
+
+/* The step bar is a body child after the guide. It sticks to the bottom of the screen while
+   reading. At the end of the page it is drawn after the footer, so the footer never covers it. */
+.linux-wizard-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  order: 1;
+  flex-wrap: nowrap;
+  overflow-x: hidden;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(7, 8, 6, 0.82);
+  backdrop-filter: blur(8px);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Buttons follow the centred guide column; the frosted strip stays full width.
+   Below 640px the bar keeps its original px-3 inset, so the phone layout is unchanged. */
+.linux-wizard-bar-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+@media (min-width: 640px) {
+  nav.linux-wizard-bar,
+  .linux-wizard-bar {
+    padding-inline: 0;
+  }
+  .linux-wizard-bar-inner {
+    width: min(calc(100% - 3rem), var(--content-width, 1280px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .linux-wizard-bar-inner {
+    width: min(calc(100% - 6rem), var(--content-width, 1280px));
+  }
+}
+
+@media (max-height: 700px) and (orientation: landscape) {
+  .linux-wizard-bar-inner {
+    width: min(calc(100% - 3rem), var(--content-width, 1280px));
+  }
+}
+
+.linux-wizard-bar a,
+.linux-wizard-bar button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  white-space: nowrap;
+}
+
+.linux-wizard-bar .wizard-btn-prev,
+.linux-wizard-bar .wizard-btn-help {
+  flex: 0 0 auto;
+  gap: 0.35rem;
+  padding-inline: 0.65rem;
+}
+
+.linux-wizard-bar .wizard-btn-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.linux-wizard-bar .wizard-btn-icon-prev {
+  transform: rotate(90deg);
+}
+
+.linux-wizard-bar .wizard-btn-next {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  justify-content: center;
+}
+
+.linux-wizard-bar .wizard-btn-next-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linux-wizard-bar .wizard-next-short {
+  display: none;
+}
+
+@media (max-width: 430px) {
+  .linux-wizard-bar .wizard-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .linux-wizard-bar .wizard-btn-prev,
+  .linux-wizard-bar .wizard-btn-help {
+    padding-inline: 0.55rem;
+  }
+  .linux-wizard-bar .wizard-next-full {
+    display: none;
+  }
+  .linux-wizard-bar .wizard-next-short {
+    display: inline;
+  }
+}
+
+/* From 768px, Help stays on the left of the inner row and Previous/Next sit
+   on the right, each only as wide as its label plus padding. A 22rem cap is
+   the usual ceiling; longer locale labels may use their natural width so
+   they stay on one line. Below 768px the row is unchanged, including the
+   stretching Next button. */
+@media (min-width: 768px) {
+  .linux-wizard-bar-inner {
+    justify-content: flex-start;
+  }
+  .linux-wizard-bar .wizard-btn-help {
+    order: -1;
+    margin-inline-end: auto;
+  }
+  .linux-wizard-bar .wizard-btn-prev,
+  .linux-wizard-bar .wizard-btn-next {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: 8rem;
+    max-width: max(22rem, max-content);
+  }
+  .linux-wizard-bar .wizard-btn-prev {
+    min-width: 7rem;
+  }
+  .linux-wizard-bar .wizard-btn-next-text {
+    overflow: visible;
+    text-overflow: clip;
+  }
+}
+
+.linux-guide .wizard-copy {
+  padding-bottom: 2.5rem;
+}
+
+/* Longer locales can push the first copy button under the step bar at 390px. The step bar stays on
+   one row so long labels do not double its height. If a copy button would still sit under the bar,
+   the reveal script pushes its figure just below it. */
+@media (max-width: 430px) {
+  nav.linux-wizard-bar,
+  .linux-wizard-bar.flex,
+  .linux-wizard-bar-inner {
+    flex-wrap: nowrap;
+  }
+  .linux-wizard-bar a,
+  .linux-wizard-bar button {
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 360px) and (max-width: 430px) {
+  .linux-guide .wizard-copy {
+    padding-top: 0.5rem;
+  }
+  .linux-guide .wizard-copy .mt-4 {
+    margin-top: 0.5rem;
+  }
+  .linux-guide .wizard-copy .mt-6 {
+    margin-top: 0.75rem;
+  }
+  .linux-guide .wizard-copy .linux-flow {
+    gap: 0.75rem;
+  }
+  .linux-guide .wizard-copy .step-cards {
+    margin-block: 0.5rem;
+  }
+}
+
+:is(.linux-guide, header) :is(a, button, summary, label):active {
+  transition: none;
+  filter: brightness(1.4);
+}
+
+.linux-flow {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.linux-flow > * {
+  margin: 0;
+}
+
+.linux-note,
+.linux-callout {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(13, 14, 11, 0.72);
+  padding: 0.85rem 1rem;
+}
+
+/* Stacked callouts, figures, and the paragraph after them keep a consistent gap
+   even when they are not direct children of .linux-flow (for example the
+   "Before you start" wrapper). */
+.linux-block-stack {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.linux-guide :is(.linux-note, .linux-callout) {
+  margin-block: 0.85rem;
+}
+
+.linux-block-stack > :is(.linux-note, .linux-callout) {
+  margin-block: 0;
+}
+
+.linux-guide :is(.linux-note, .linux-callout, figure.linux-glass, details.linux-glass, details.linux-stage) + :is(.linux-note, .linux-callout, figure.linux-glass, details.linux-glass, details.linux-stage, p) {
+  margin-top: 0.85rem;
+}
+
+.linux-note-label {
+  margin: 0 0 0.35rem;
+  color: #d6be78;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.linux-columns {
+  display: grid;
+  gap: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .linux-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.linux-flow .text-foreground-muted {
+  color: var(--foreground);
+}
+
+.linux-guide a.text-gold:not(.no-underline) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.linux-guide :is(button, summary):not(.linux-term-btn),
+.linux-guide :is(button, summary):not(.linux-term-btn):is(:hover, :focus, :focus-visible, :active),
+.linux-guide a.no-underline,
+.linux-guide a.no-underline:is(:hover, :focus, :focus-visible, :active, :visited),
+.linux-shell header :is(button, summary, a.no-underline),
+.linux-shell header :is(button, summary, a.no-underline):is(:hover, :focus, :focus-visible, :active, :visited) {
+  text-decoration-line: none;
+}
+
+.linux-guide :is(button, summary, a.no-underline):focus-visible,
+.linux-shell header :is(button, summary, a.no-underline):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.linux-guide .code-trust {
+  color: #d6be78;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Code header: one row of actions, split by the same hairline the distro
+   sub-navbar uses. Order is VirusTotal, language, Expand or Collapse, Download when present, Copy last. */
+.linux-guide .code-bar {
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.linux-guide .code-bar-title {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linux-guide .code-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.linux-guide .code-bar-item {
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--foreground-muted, #b9b29a);
+  cursor: default;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-align: center;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The divider is a pseudo-element, so it never changes the item width or moves on hover. */
+.linux-guide .code-bar-item + .code-bar-item::after {
+  content: "";
+  position: absolute;
+  inset-block: 50% auto;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1.25rem;
+  background: rgba(255, 255, 255, 0.15);
+  transform: translateY(-50%);
+}
+
+.linux-guide .code-trust-mark,
+.linux-guide .code-copy,
+.linux-guide .code-fold,
+.linux-guide .code-bar-link {
+  cursor: pointer;
+}
+
+/* The language label is a glossary term, so it keeps the label type and shows the same dotted underline. */
+.linux-guide .code-lang .linux-term-btn {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+
+.linux-guide .code-trust-mark {
+  color: #d6be78;
+  gap: 0.25rem;
+  padding-inline: 0.45rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  text-decoration: none;
+}
+
+.linux-guide .code-trust-name {
+  line-height: 1;
+}
+
+.linux-guide .code-trust-tick {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: #5ee9b5;
+}
+
+.linux-guide .code-copy,
+.linux-guide .code-fold,
+.linux-guide .code-bar-link {
+  color: var(--gold, #d6be78);
+}
+
+.linux-guide .code-copy > *,
+.linux-guide .code-fold > *,
+.linux-guide .code-bar-link > * {
+  pointer-events: none;
+}
+
+/* Copy and Download lift one pixel and brighten on hover; press scales down. Only transform and
+   opacity change, for 120ms, and none of it plays for people who ask for less motion. */
+.linux-guide .code-copy,
+.linux-guide .code-fold,
+.linux-guide .code-bar-link {
+  opacity: 0.82;
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms cubic-bezier(0.2, 0, 0, 1);
+  will-change: transform, opacity;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .linux-guide .code-copy:hover,
+  .linux-guide .code-fold:hover,
+  .linux-guide .code-bar-link:hover {
+    opacity: 1;
+    transform: translateY(-1px);
+  }
+}
+
+.linux-guide .code-copy:active,
+.linux-guide .code-fold:active,
+.linux-guide .code-bar-link:active {
+  opacity: 1;
+  transform: scale(0.97);
+}
+
+.linux-guide .code-copy:focus-visible,
+.linux-guide .code-fold:focus-visible,
+.linux-guide .code-bar-link:focus-visible,
+.linux-guide .code-trust-mark:focus-visible {
+  outline: 2px solid var(--gold, #d6be78);
+  outline-offset: -2px;
+}
+
+/* Copy morphs the clipboard into a check with a short scale pop. Only opacity
+   and transform change. The failed state keeps the clipboard and tints red. */
+.linux-guide .code-fold-icon,
+.linux-guide .code-copy-glyph {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.linux-guide .code-fold-icon {
+  transition: transform 180ms ease-out;
+}
+
+.linux-guide .code-fold[aria-expanded="true"] .code-fold-icon {
+  transform: rotate(180deg);
+}
+
+.linux-guide .code-copy-icons {
+  position: relative;
+  width: 16px;
+  height: 16px;
+}
+
+.linux-guide .code-copy-glyph {
+  position: absolute;
+  inset: 0;
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+
+.linux-guide .code-copy-idle {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.linux-guide .code-copy-ok {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.linux-guide .code-copy[data-state] {
+  opacity: 1;
+}
+
+.linux-guide .code-copy[data-state="copied"] .code-copy-idle {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.linux-guide .code-copy[data-state="copied"] .code-copy-ok {
+  opacity: 1;
+  transform: scale(1);
+  animation: code-copy-pop 180ms ease-out;
+}
+
+.linux-guide .code-copy[data-state="failed"] {
+  color: #ffb4a8;
+}
+
+.linux-guide .code-copy[data-state="failed"] .code-copy-idle {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.linux-guide .code-copy[data-state="failed"] .code-copy-ok {
+  opacity: 0;
+}
+
+@keyframes code-copy-pop {
+  from { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.15); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linux-guide .code-copy,
+  .linux-guide .code-fold,
+  .linux-guide .code-bar-link {
+    transition: none;
+    will-change: auto;
+  }
+  .linux-guide .code-copy:hover,
+  .linux-guide .code-fold:hover,
+  .linux-guide .code-bar-link:hover,
+  .linux-guide .code-copy:active,
+  .linux-guide .code-fold:active,
+  .linux-guide .code-bar-link:active {
+    transform: none;
+  }
+  .linux-guide .code-copy[data-state] {
+    animation: none;
+  }
+  .linux-guide .code-fold-icon,
+  .linux-guide .code-copy-glyph {
+    transition: none;
+    animation: none;
+  }
+  .linux-guide .code-copy[data-state="copied"] .code-copy-ok {
+    animation: none;
+    transform: scale(1);
+  }
+}
+
+/* Tighten padding on a phone so VirusTotal, language, fold and copy stay on one row. */
+@media (max-width: 430px) {
+  .linux-guide .code-bar-item {
+    padding-inline: 0.35rem;
+    letter-spacing: 0.04em;
+  }
+  .linux-guide .code-trust-mark {
+    padding-inline: 0.35rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .linux-guide .code-lang svg {
+    display: none;
+  }
+  .linux-guide .code-bar-item.code-lang {
+    padding-inline: 0.3rem;
+  }
+  .linux-guide .code-trust-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .linux-guide .code-trust-mark {
+    padding-inline: 0.65rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .linux-guide .code-bar-item + .code-bar-item::after {
+    display: none;
+  }
+}
+
+.linux-guide .code-trust-pop {
+  max-width: min(22rem, calc(100vw - 24px));
+  border: 1px solid rgba(214, 190, 120, 0.45);
+  background: #11120e;
+  color: var(--foreground);
+  padding: 0.85rem 1rem;
+}
+
+.linux-guide .code-trust-pop p {
+  margin: 0 0 0.5rem;
+}
+
+/* The UA popover rule uses inset:0, height:fit-content, overflow:auto. Once
+   left/top are set, bottom:0 still stretches the box and a scrollbar appears
+   when the help text wraps. Size to the text instead; placement script keeps
+   the box in the viewport. Reset inherited nowrap/uppercase from .code-bar-item
+   so the body wraps and stays inside the viewport. */
+.linux-guide .linux-term,
+.linux-guide .code-trust-pop {
+  box-sizing: border-box;
+  inset: auto;
+  margin: 0;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 24px));
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.5;
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.linux-guide .linux-term {
+  position: fixed;
+  inset: auto;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  box-sizing: border-box;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.5;
+  max-width: min(22rem, calc(100vw - 24px));
+  width: max-content;
+}
+
+.linux-guide .linux-term-btn {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  margin-block: -0.2rem;
+  padding-block: 0.2rem;
+  line-height: 1.1rem;
+  text-align: center;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.linux-guide .linux-keep {
+  white-space: nowrap;
+}
+
+.linux-code .c { color: #8d887c; }
+.linux-code .k { color: #e07a72; }
+.linux-code .s { color: #e6c98a; }
+.linux-code .n { color: #e7a08a; }
+.linux-code .f,
+.linux-code .y { color: #d6be78; }
+.linux-code .v { color: #d7c4a3; }
+.linux-code .p { color: #9a9488; }
+
+/* Same width and gutters as .site-container, so the guide stays centred if utility CSS is absent. */
+.linux-guide .site-container {
+  width: min(calc(100% - 2rem), var(--content-width, 1280px));
+  margin-inline: auto;
+}
+
+/* Opening menu and distro picker: centre the block when it fits, and grow when it does not. */
+.linux-guide .guide-stage {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  width: 100%;
+  padding-block: 2rem;
+}
+
+/* Four stacked cards need a little less height to sit centred on a phone. */
+@media (max-width: 639px) {
+  #distro-title {
+    min-height: 5.2rem;
+  }
+
+  .linux-guide .distro-blurb {
+    min-height: 6rem;
+    line-height: 1.5rem;
+  }
+
+  .linux-guide .guide-stage {
+    padding-block: 1rem;
+  }
+
+  .linux-guide .guide-choices {
+    margin-top: 1rem;
+  }
+
+  .linux-guide .guide-choices-4 > button,
+  .linux-guide .guide-choices-4 > a {
+    min-height: 7.75rem;
+  }
+}
+
+@media (max-width: 359px) {
+  .linux-guide .distro-blurb {
+    min-height: 9rem;
+  }
+}
+
+.linux-guide .guide-choices > :is(a, button):not(.choice-recommended),
+.linux-guide .distro-choice > button {
+  background-color: rgba(13, 14, 11, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+/* Lit glass: gold toward the top edge, a dark scrim under the words, and a halo outside. */
+.linux-guide .choice-recommended,
+.linux-guide .choice-recommended:hover,
+.linux-guide .choice-recommended:focus-visible {
+  isolation: isolate;
+  border-color: rgba(214, 190, 120, 0.45);
+  background-color: #3a2c14;
+  background-image:
+    linear-gradient(180deg, rgba(214, 190, 120, 0.11) 0%, rgba(170, 151, 96, 0.05) 40%, rgba(10, 8, 4, 0.18) 100%),
+    radial-gradient(ellipse 90% 50% at 50% 0%, rgba(230, 207, 140, 0.14), transparent 58%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 190, 0.35),
+    inset 0 0 16px rgba(170, 151, 96, 0.21),
+    0 0 6px rgba(214, 190, 120, 0.28),
+    0 0 14px rgba(170, 151, 96, 0.36),
+    0 8px 22px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.linux-guide .choice-recommended,
+.linux-guide .choice-recommended strong,
+.linux-guide .choice-recommended .text-foreground-muted {
+  color: var(--foreground);
+}
+
+.linux-guide .choice-recommended .text-gold {
+  color: #fff6e4;
+}
+
+.linux-guide .choice-recommended::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: transparent;
+  box-shadow: 0 0 10px 2px rgba(214, 190, 120, 0.40);
+  transition: opacity 160ms ease-out;
+}
+
+.linux-guide .choice-recommended:hover::after,
+.linux-guide .choice-recommended:focus-visible::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .linux-guide,
+  .linux-guide::before,
+  .linux-guide::after,
+  .linux-guide *,
+  .linux-guide *::before,
+  .linux-guide *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.linux-guide .guide-choices {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 1.5rem;
+}
+
+.linux-guide .guide-choices > * {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .linux-guide .site-container {
+    width: min(calc(100% - 3rem), var(--content-width, 1280px));
+  }
+
+  .linux-guide .guide-choices-2,
+  .linux-guide .guide-choices-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .linux-guide .site-container {
+    width: min(calc(100% - 6rem), var(--content-width, 1280px));
+  }
+}
+
+@media (min-width: 1280px) {
+  .linux-guide .guide-choices-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 700px) and (orientation: landscape) {
+  .linux-guide .site-container {
+    width: min(calc(100% - 3rem), var(--content-width, 1280px));
+  }
+}
+
+.linux-shell footer .text-foreground-dim {
+  color: var(--foreground-muted);
+}
+
+.linux-guide .distro-mark svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: var(--ig, #fff);
+}
+
+.linux-guide .distro-mark.is-art svg {
+  width: 3rem;
+  height: 3rem;
+  fill: none;
+}
+
+.linux-guide .subnav-mark svg {
+  width: 1rem;
+  height: 1rem;
+  fill: var(--ig, #fff);
+}
+
+.linux-guide .subnav-mark.is-art svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+}
+
+.linux-guide .linux-code,
+.linux-guide .linux-code code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.linux-guide .linux-code {
+  tab-size: 4;
+  overscroll-behavior: auto;
+}
+
+.linux-menu:not([open]) > :not(summary),
+.linux-guide details:not([open]) > :not(summary) {
+  display: none;
+}
+
+.linux-guide details > summary,
+.linux-menu > summary {
+  list-style: none;
+}
+
+.linux-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.linux-guide details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.linux-guide details > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+  transform: rotate(-45deg);
+}
+
+.linux-guide details.linux-stage > summary {
+  display: grid;
+  grid-template-columns: 1.8rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.85rem 0;
+  cursor: pointer;
+}
+
+.linux-guide details.linux-stage > summary::before {
+  order: 2;
+  align-self: center;
+}
+
+.linux-guide .linux-stage-num,
+.linux-guide ol.step-cards > li::before {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border: 1px solid rgba(170, 151, 96, 0.6);
+  border-radius: 6px;
+  background: rgba(170, 151, 96, 0.14);
+  color: #e6cf8c;
+  font-family: var(--font-barlow), system-ui, sans-serif;
+  font-weight: 700;
+}
+
+.linux-guide details.linux-stage > summary h2 {
+  margin: 0;
+  min-width: 0;
+}
+
+.linux-guide details.linux-stage > .linux-stage-body {
+  padding-bottom: 1.5rem;
+}
+
+.linux-guide details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.linux-guide ol.step-cards {
+  counter-reset: linux-step;
+  list-style: none;
+}
+
+.linux-guide ol.step-cards > li {
+  counter-increment: linux-step;
+}
+
+.linux-guide ol.step-cards > li::before {
+  content: counter(linux-step);
+  position: absolute;
+  top: 0.7rem;
+  left: 0.75rem;
+}
+
+/* Leave room between a numbered step's text and the block that follows it. */
+.linux-guide ol.step-cards > li > .step-follow {
+  margin-top: 1rem;
+}
+
+.linux-guide ol.step-cards > li > .step-follow > :first-child {
+  margin-top: 0;
+}
+
+/* Official language mark, monochrome in the bar colour, tight to the label. */
+.linux-guide .code-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.linux-guide .code-lang-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex-shrink: 0;
+  color: #c4b48a;
+}
+
+.linux-guide .distro-chip { display: flex; min-width: 0; max-width: 100%; }
+
+.linux-tabs { position: relative; }
+.linux-tabs > .linux-tab-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.linux-tabs > .linux-tab-panels > div { display: none; }
+.linux-tabs > .linux-tab-input:nth-of-type(1):checked ~ .linux-tablist label:nth-child(1),
+.linux-tabs > .linux-tab-input:nth-of-type(2):checked ~ .linux-tablist label:nth-child(2),
+.linux-tabs > .linux-tab-input:nth-of-type(3):checked ~ .linux-tablist label:nth-child(3),
+.linux-tabs > .linux-tab-input:nth-of-type(4):checked ~ .linux-tablist label:nth-child(4),
+.linux-tabs > .linux-tab-input:nth-of-type(5):checked ~ .linux-tablist label:nth-child(5),
+.linux-tabs > .linux-tab-input:nth-of-type(6):checked ~ .linux-tablist label:nth-child(6),
+.linux-tabs > .linux-tab-input:nth-of-type(7):checked ~ .linux-tablist label:nth-child(7),
+.linux-tabs > .linux-tab-input:nth-of-type(8):checked ~ .linux-tablist label:nth-child(8),
+.linux-tabs > .linux-tab-input:nth-of-type(9):checked ~ .linux-tablist label:nth-child(9),
+.linux-tabs > .linux-tab-input:nth-of-type(10):checked ~ .linux-tablist label:nth-child(10),
+.linux-tabs > .linux-tab-input:nth-of-type(11):checked ~ .linux-tablist label:nth-child(11),
+.linux-tabs > .linux-tab-input:nth-of-type(12):checked ~ .linux-tablist label:nth-child(12) { border-bottom-color: var(--gold); }
+.linux-tabs > .linux-tab-input:nth-of-type(1):checked ~ .linux-tab-panels > div:nth-child(1),
+.linux-tabs > .linux-tab-input:nth-of-type(2):checked ~ .linux-tab-panels > div:nth-child(2),
+.linux-tabs > .linux-tab-input:nth-of-type(3):checked ~ .linux-tab-panels > div:nth-child(3),
+.linux-tabs > .linux-tab-input:nth-of-type(4):checked ~ .linux-tab-panels > div:nth-child(4),
+.linux-tabs > .linux-tab-input:nth-of-type(5):checked ~ .linux-tab-panels > div:nth-child(5),
+.linux-tabs > .linux-tab-input:nth-of-type(6):checked ~ .linux-tab-panels > div:nth-child(6),
+.linux-tabs > .linux-tab-input:nth-of-type(7):checked ~ .linux-tab-panels > div:nth-child(7),
+.linux-tabs > .linux-tab-input:nth-of-type(8):checked ~ .linux-tab-panels > div:nth-child(8),
+.linux-tabs > .linux-tab-input:nth-of-type(9):checked ~ .linux-tab-panels > div:nth-child(9),
+.linux-tabs > .linux-tab-input:nth-of-type(10):checked ~ .linux-tab-panels > div:nth-child(10),
+.linux-tabs > .linux-tab-input:nth-of-type(11):checked ~ .linux-tab-panels > div:nth-child(11),
+.linux-tabs > .linux-tab-input:nth-of-type(12):checked ~ .linux-tab-panels > div:nth-child(12) { display: block; }
+
+@media (max-width: 560px) {
+  .linux-guide .subnav-distro {
+    padding-inline: 0.35rem;
+  }
+
+  .linux-guide table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .linux-guide table,
+  .linux-guide tbody,
+  .linux-guide tr,
+  .linux-guide td {
+    display: block;
+    width: 100%;
+  }
+
+  .linux-guide tr {
+    margin: 0 0 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+  }
+
+  .linux-guide td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.15rem;
+    color: var(--gold);
+    font-family: var(--font-barlow), system-ui, sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+/* A long listing is skipped in the first layout and shown by the page script behind the black cover. */
+.linux-guide figure[data-defer],
+.linux-guide .code-body[data-defer] {
+  content-visibility: hidden;
+}
+
+@media print {
+  .linux-guide figure[data-defer],
+  .linux-guide .code-body[data-defer] {
+    content-visibility: visible;
+  }
+}
+
+/* Stacked alternatives (launch path): space after the recommended block.
+   Listings themselves stay deferred; the headings and headers stay in the
+   layout so a tap or scrollIntoView can reach them on WebKit. */
+.linux-guide .linux-stack-item + .linux-stack-item {
+  margin-top: 1.25rem;
+}
+
+/* Off-screen lines of a long listing stay out of the first layout. The span is a block so wrapping
+   matches the rest of the pre, and the reserved size only matters once it is near the screen. */
+.linux-guide .linux-code-tail {
+  display: block;
+  content-visibility: auto;
+}
+
+/* Clip the listing body without creating a scroll container. Overflow stays off the
+   figure so language popovers in the header are not trapped now that a collapsed
+   card is only as tall as the header. overflow:hidden would steal scrollIntoView. */
+.linux-guide figure.linux-glass {
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 5.5rem;
+}
+.linux-guide .code-body,
+.linux-guide .code-body-clip {
+  overflow: clip;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Step cards and stacked listings must shrink with the column. A nowrap
+   code header used to inflate them past the viewport. */
+.linux-guide .linux-flow-steps,
+.linux-guide .step-follow,
+.linux-guide .linux-stack,
+.linux-guide .step-cards,
+.linux-guide .step-cards > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Expand/collapse: a collapsed listing hides its body completely, so only the
+   header shows. The full source stays in the DOM so copy and VirusTotal hashes
+   are unchanged. Print (and the beforeprint script) shows the full listing. */
+.linux-guide .code-body {
+  min-width: 0;
+}
+.linux-guide .code-body-clip {
+  min-width: 0;
+  position: relative;
+}
+.linux-guide figure[data-collapsed] .code-body {
+  display: none;
+}
+@media print {
+  .linux-guide figure[data-collapsed] .code-body {
+    display: block;
+  }
+}

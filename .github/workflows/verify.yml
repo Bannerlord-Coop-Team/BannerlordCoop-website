@@ -34,3 +34,8 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test
+      - name: ShellCheck Linux scripts
+        run: |
+          sudo apt-get install --yes shellcheck
+          # oneshot-parts are fragments assembled into public/linux/scripts, which is checked below.
+          find "src/app/(linux)/linux/content/snippets" public/linux/scripts -type f -name '*.sh' -print0 | xargs -0 --no-run-if-empty shellcheck --rcfile=scripts/linux-scripts.shellcheckrc
