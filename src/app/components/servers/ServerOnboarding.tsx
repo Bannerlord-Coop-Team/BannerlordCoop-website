@@ -2,12 +2,13 @@
 
 import { useTranslations } from "@/app/lib/localization/client";
 import { MembershipNextStep } from "./MembershipNextStep";
+import { discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
 import type { WebsiteOnboardingSummary } from "@/app/lib/hosting/membership-onboarding";
 import { ArrowRight, CircleHelp, LoaderCircle, Server, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { submitServerOnboarding } from "@/app/servers/onboarding-actions";
+import { readRegionRequestAvailability, submitServerOnboarding } from "@/app/servers/onboarding-actions";
 import { clearOnboardingIntent, onboardingIntentKey, readOnboardingIntent, storeOnboardingIntent } from "@/app/servers/onboarding-intent";
 import { normalizeOnboardingName, type OnboardingReleaseChannel, type OnboardingIntent, type OnboardingResult, type OnboardingSummary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS, type HostingContinent, type HostingRegionDefinition } from "../../../../supabase/functions/_shared/hosting-regions";
@@ -48,9 +49,16 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     const completionAuthority = useRef<object | null>(null);
     const [pending, setPending] = useState(false);
     const [open, setOpen] = useState(false);
+    const [selected, setSelected] = useState<string | null>(null);
     const [message, setMessage] = useState("");
     const [result, setResult] = useState<OnboardingResult | null>(null);
+    const [receiptEmail, setReceiptEmail] = useState(false);
     const [staleSnapshot, setStaleSnapshot] = useState<OnboardingSummary | null>(null);
+    const directorySnapshot = useRef(summary);
+    useEffect(() => { directorySnapshot.current = summary; }, [summary]);
+    // The receipt uses only a read started after the region save was confirmed.
+    const [postRequestAvailability, setPostRequestAvailability] = useState<{ summary: OnboardingSummary | null; pending: boolean } | null>(null);
+    const availabilityGeneration = useRef(0);
     // Set when the retained intent's last dispatch ended without a definite outcome.
     const [dispatchUnconfirmed, setDispatchUnconfirmed] = useState(false);
     const fallbackRef = useRef<HTMLDivElement>(null);
@@ -71,10 +79,46 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         };
     }, [key]);
 
-    const canOffer = (!websiteSummary || websiteSummary.status === "eligible") && summary !== null && summary !== staleSnapshot && summary.eligibility.eligible && summary.unavailableReason === null;
+    const websiteEligible = !websiteSummary || websiteSummary.status === "eligible";
+    const postSaveSummary = postRequestAvailability?.summary;
+    const receiptSummary = websiteEligible && postSaveSummary?.eligibility.eligible && postSaveSummary.unavailableReason === null
+        ? postSaveSummary : null;
+    const directorySummary = websiteEligible && summary !== staleSnapshot && !postRequestAvailability?.pending ? summary : null;
+    const setupSummary = receiptSummary ?? directorySummary;
+    const canOffer = setupSummary !== null && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
+    const offerReceiptRefresh = postRequestAvailability !== null && receiptSummary === null;
     const busy = !ready || storageError || pending;
+    function openSetup(region = offeredRegions(setupSummary, catalog)[0] ?? null) {
+        setSelected(region);
+        setResult(null);
+        setMessage("");
+        setOpen(true);
+    }
+    function openAlternative(region: string) {
+        if (!busy && intentRef.current === null && receiptSummary?.regions.some(entry => entry.region === region && entry.available)) {
+            openSetup(region);
+        }
+    }
+
+    async function refreshAfterRegionRequest() {
+        const authority = completionAuthority.current;
+        const generation = ++availabilityGeneration.current;
+        setPostRequestAvailability({ summary: null, pending: true });
+        const fresh = await readRegionRequestAvailability(userId).catch(() => null);
+        if (completionAuthority.current === authority && availabilityGeneration.current === generation) {
+            setPostRequestAvailability({ summary: fresh, pending: false });
+        }
+    }
+
+    function refreshAvailability() {
+        if (postRequestAvailability !== null && !postRequestAvailability.pending) {
+            void refreshAfterRegionRequest();
+        }
+        router.refresh();
+    }
+
     /** Submits or replays an exact persisted intent only for the active session. */
-    async function dispatch(candidate: OnboardingIntent) {
+    async function dispatch(candidate: OnboardingIntent, newRegionRequest = false) {
         const authority = completionAuthority.current;
         if (!authority || inFlight.current || !ready || storageError) return;
         inFlight.current = true;
@@ -101,10 +145,17 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 catch { setStorageError(true); }
                 intentRef.current = null;
                 setIntent(null);
-                setStaleSnapshot(summary);
+                setStaleSnapshot(directorySnapshot.current);
+                availabilityGeneration.current++;
+                if (response.ok && response.result.action === "request-region") void refreshAfterRegionRequest();
+                else setPostRequestAvailability(null);
                 router.refresh();
             }
-            if (response.ok) setResult(response.result);
+            if (response.ok) {
+                setReceiptEmail(newRegionRequest && response.result.action === "request-region"
+                    && response.result.requesterEmailStored === true && response.result.request.requestId === candidate.requestId);
+                setResult(response.result);
+            }
             else setMessage(response.message);
         } catch {
             if (completionAuthority.current === authority) {
@@ -121,7 +172,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     /** Creates a request only for an available region and unused authorized allocation. */
     function createCandidate(displayName: string, region: string, releaseChannel: OnboardingReleaseChannel) {
         if (!canOffer || busy || intentRef.current !== null || inFlight.current) return;
-        const entry = summary?.regions.find((entry) => entry.region === region);
+        const entry = setupSummary.regions.find((entry) => entry.region === region);
         if (!entry?.available) return;
         try {
             const requestId = crypto.randomUUID();
@@ -131,10 +182,10 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     /** Records demand for a full region the account has not already requested. */
     function requestCandidate(region: string) {
         if (!canOffer || busy || intentRef.current !== null || inFlight.current) return;
-        const entry = summary?.regions.find((entry) => entry.region === region);
+        const entry = setupSummary.regions.find((entry) => entry.region === region);
         if (!entry || entry.available || entry.request !== null) return;
         try {
-            void dispatch({ action: "request-region", region, requestId: crypto.randomUUID() });
+            void dispatch({ action: "request-region", region, requestId: crypto.randomUUID() }, true);
         } catch { setStorageError(true); }
     }
     /** Releases a retained intent for a region no longer offered, once the owner chooses to. */
@@ -173,10 +224,10 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                     <div><p className={labelStyle}>{t("onboarding.quotaLabel")}</p>
                         <h2 id="available-server-heading" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">{t("onboarding.availableTitle")}</h2>
                         <p className="mt-2 max-w-xl text-sm leading-6 text-foreground-muted">{t("onboarding.availableHint")}</p>
-                        <p className="mt-4 flex items-center gap-2 text-xs text-gold"><ShieldCheck aria-hidden="true" className="size-4" />{t("onboarding.unused", { count: summary.eligibility.remaining, countLabel: number(summary.eligibility.remaining) })}</p>
+                        <p className="mt-4 flex items-center gap-2 text-xs text-gold"><ShieldCheck aria-hidden="true" className="size-4" />{t("onboarding.unused", { count: setupSummary.eligibility.remaining, countLabel: number(setupSummary.eligibility.remaining) })}</p>
                     </div>
                 </div>
-                <button type="button" disabled={busy || intent !== null} onClick={() => { setResult(null); setMessage(""); setOpen(true); }} className={`${primaryButton} shrink-0`}>{t("onboarding.setup")} <ArrowRight aria-hidden="true" className="size-4" /></button>
+                <button type="button" disabled={busy || intent !== null} onClick={() => openSetup()} className={`${primaryButton} shrink-0`}>{t("onboarding.setup")} <ArrowRight aria-hidden="true" className="size-4" /></button>
             </div>
         </section> : websiteSummary ? (ready && !storageError ? <MembershipNextStep summary={staleSnapshot !== null && summary === staleSnapshot ? { ...websiteSummary, status: "unavailable", nextAction: "retry_status" } : websiteSummary} /> : <p role="status" className="mt-7 text-sm">{t("onboarding.checking")}</p>) : <div role="status" className="mt-7 border border-white/10 bg-surface px-5 py-4 text-sm text-foreground-muted">
             {summary === null || summary.unavailableReason !== null || summary === staleSnapshot
@@ -184,14 +235,21 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 : summary.eligibility.reason === "quota_exhausted" ? t("onboarding.quotaUsed") : t("onboarding.noQuota")}
         </div>}
         {!open && recovery}
-        {!open && result && <div className="mt-5 border border-gold/30 bg-surface p-5"><OnboardingReceipt result={result} /></div>}
-        {open && <SetupDialog summary={summary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} recovery={recovery}
-            onSubmit={createCandidate} onRequest={requestCandidate} onDismiss={() => setOpen(false)} onRefresh={() => router.refresh()} fallbackFocus={() => fallbackRef.current?.focus()} />}
+        {!open && result && <div className="mt-5 border border-gold/30 bg-surface p-5">
+            <OnboardingReceipt result={result} receiptEmail={receiptEmail} />
+            {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={receiptSummary} catalog={catalog}
+                onChoose={openAlternative} disabled={busy || intent !== null || postRequestAvailability?.pending === true}
+                onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
+        </div>}
+        {open && <SetupDialog summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
+            selected={selected} onSelect={setSelected} onContinue={() => setResult(null)} onSubmit={createCandidate} onRequest={requestCandidate}
+            onDismiss={() => setOpen(false)} onRefresh={refreshAvailability} receiptAvailabilityPending={postRequestAvailability?.pending === true}
+            offerReceiptRefresh={offerReceiptRefresh} fallbackFocus={() => fallbackRef.current?.focus()} />}
     </div>;
 }
 
 /** Explains the immutable creation receipt without presenting it as live server state. */
-function OnboardingReceipt({ result }: { result: OnboardingResult }) {
+function OnboardingReceipt({ result, receiptEmail }: { result: OnboardingResult; receiptEmail: boolean }) {
     const { t } = useTranslations("servers");
     return <div role="status">
         <h3 className="font-display text-2xl font-semibold">{result.action === "create-server" ? t("onboarding.assigned") : t("onboarding.regionConfirmed")}</h3>
@@ -199,8 +257,15 @@ function OnboardingReceipt({ result }: { result: OnboardingResult }) {
             <p className="mt-3 break-words text-sm leading-6">{t("onboarding.receipt", { name: result.displayName, region: localizedRegionLabel(t, result.region) })}</p>
             <p className="mt-3 text-sm text-foreground-muted">{t("onboarding.receiptSetup", { release: t(result.releaseChannel === "nightly" ? "release.nightly" : "release.stable") })}</p>
             <Link href={`/servers/${encodeURIComponent(result.serverId)}`} className={`${primaryButton} mt-5`}>{t("onboarding.manage")} <ArrowRight aria-hidden="true" className="size-4" /></Link>
-        </> : <p className="mt-3 text-sm leading-6">{t("onboarding.regionReceipt", { region: localizedRegionLabel(t, result.request.region) })}</p>}
+        </> : <p className="mt-3 text-sm leading-6"><RegionRequestMessage region={result.request.region} email={receiptEmail} /></p>}
     </div>;
+}
+
+function RegionRequestMessage({ region, email = false }: { region: string; email?: boolean }) {
+    const { t, rich } = useTranslations("servers");
+    const params = { region: localizedRegionLabel(t, region) };
+    if (email) return t("onboarding.regionReceipt", params);
+    return <>{t("onboarding.regionSaved", params)}{" "}{rich("onboarding.regionRequestSupport", discordSupportSlots(t))}</>;
 }
 /** One continent tab and the offered regions it contains. */
 type ContinentTab = { id: HostingContinent; regions: string[] };
@@ -209,6 +274,37 @@ type ContinentTab = { id: HostingContinent; regions: string[] };
 function offeredRegions(summary: OnboardingSummary | null, catalog: readonly HostingRegionDefinition[]): string[] {
     return (summary?.regions ?? []).map((entry) => entry.region).filter((region) => catalog.some((entry) => entry.key === region));
 }
+
+/** Haversine of the central angle, which ranks distances without converting to kilometers. */
+function geographicDistance(from: HostingRegionDefinition["coordinates"], to: HostingRegionDefinition["coordinates"]): number {
+    const radians = Math.PI / 180;
+    const latitude = (to[0] - from[0]) * radians;
+    const longitude = (to[1] - from[1]) * radians;
+    return Math.sin(latitude / 2) ** 2
+        + Math.cos(from[0] * radians) * Math.cos(to[0] * radians) * Math.sin(longitude / 2) ** 2;
+}
+
+function RegionAlternative({ region, summary, catalog, onChoose, disabled, onRefresh }: {
+    region: string; summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[];
+    onChoose: (region: string) => void; disabled: boolean; onRefresh?: () => void;
+}) {
+    const { t } = useTranslations("servers");
+    if (onRefresh) return <button type="button" disabled={disabled} onClick={onRefresh} className={`${secondaryButton} mt-3`}>{t("onboarding.refresh")}</button>;
+    const requested = catalog.find(({ key }) => key === region);
+    if (!requested || !summary?.eligibility.eligible || summary.unavailableReason !== null) return null;
+    const available = new Set(summary.regions.filter((entry) => entry.available).map((entry) => entry.region));
+    const [closest] = catalog.filter(({ key }) => key !== region && available.has(key))
+        .map(({ key, coordinates }) => ({ key, distance: geographicDistance(requested.coordinates, coordinates) }))
+        .sort((left, right) => left.distance - right.distance);
+
+    return <div className="mt-3">
+        <p className="text-sm text-foreground-muted">{t(closest ? "onboarding.alternativeRegion" : "onboarding.noAlternativeRegion")}</p>
+        {closest && <button type="button" disabled={disabled} onClick={() => onChoose(closest.key)} className={`${secondaryButton} mt-2`}>
+            {t("onboarding.chooseRegion", { region: localizedRegionLabel(t, closest.key) })}
+        </button>}
+    </div>;
+}
+
 /** Groups offered regions into every continent tab; a tab without regions shows "coming soon". */
 function continentTabs(summary: OnboardingSummary | null, catalog: readonly HostingRegionDefinition[]): ContinentTab[] {
     const continents = new Map(catalog.map((entry) => [entry.key, entry.continent]));
@@ -225,8 +321,10 @@ function activeContinent(continents: readonly ContinentTab[], selected: string |
 }
 
 /** Collects validated server details while preserving native dialog focus and submission rules. */
-function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, recovery, onSubmit, onRequest, onDismiss, onRefresh, fallbackFocus }: {
-    summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; recovery: ReactNode;
+function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
+    summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
+    selected: string | null; onSelect: (region: string) => void; onContinue: () => void;
+    receiptAvailabilityPending: boolean; offerReceiptRefresh: boolean;
     onSubmit: (name: string, region: string, releaseChannel: OnboardingReleaseChannel) => void; onRequest: (region: string) => void; onDismiss: () => void; onRefresh: () => void; fallbackFocus: () => void;
 }) {
     const { t } = useTranslations("servers");
@@ -234,9 +332,9 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
     const nameRef = useRef<HTMLInputElement>(null);
     const resultRef = useRef<HTMLDivElement>(null);
     const closeRef = useRef<HTMLButtonElement>(null);
+    const focusAlternative = useRef(false);
     const [name, setName] = useState("");
     const [releaseChannel, setReleaseChannel] = useState<OnboardingReleaseChannel>("stable");
-    const [selected, setSelected] = useState<string | null>(() => offeredRegions(summary, catalog)[0] ?? null);
     const [error, setError] = useState("");
     const [isRefreshing, startRefresh] = useTransition();
     const [refreshRequested, setRefreshRequested] = useState(false);
@@ -254,12 +352,32 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
     useEffect(() => {
         if (result) resultRef.current?.focus();
         else if (pending) closeRef.current?.focus();
-    }, [result, pending]);
+        else if (focusAlternative.current) {
+            focusAlternative.current = false;
+            const selection = dialogRef.current?.querySelector<HTMLInputElement>('input[name="region"]:checked:not(:disabled)');
+            (selection ?? closeRef.current)?.focus();
+        }
+    }, [result, pending, selected]);
     useEffect(() => {
         if (!refreshRequested || isRefreshing) return;
         const timer = window.setTimeout(() => setRefreshRequested(false), REFRESH_FEEDBACK_MIN_MS);
         return () => window.clearTimeout(timer);
     }, [isRefreshing, refreshRequested]);
+    function selectRegion(region: string) {
+        onSelect(region);
+        setReplacement(null);
+        setError("");
+    }
+    function chooseAlternative(region: string) {
+        if (!canOffer || disabled || refreshBusy || !summary?.regions.some(entry => entry.region === region && entry.available)) return;
+        focusAlternative.current = true;
+        selectRegion(region);
+        if (result) onContinue();
+    }
+    function refreshAvailability() {
+        setRefreshRequested(true);
+        startRefresh(onRefresh);
+    }
     /** Requests a full region, or validates the name before forwarding a create. */
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -296,7 +414,13 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
             <div className="flex items-start justify-between gap-3"><div><p className={labelStyle}>{t("onboarding.dialogEyebrow")}</p><h2 id="server-setup-title" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">{t("onboarding.dialogTitle")}</h2></div>
                 <button ref={closeRef} type="button" aria-label={t("onboarding.closeLabel")} onClick={onDismiss} className={`${secondaryButton} size-11 shrink-0 px-0`}><X aria-hidden="true" className="size-5" /></button></div>
             <p id="server-setup-description" className="mt-3 text-sm leading-6 text-foreground-muted">{t("onboarding.dialogHint")}</p>
-            {result ? <div ref={resultRef} tabIndex={-1} className="mt-6 outline-none"><OnboardingReceipt result={result} /><button type="button" onClick={onDismiss} className={`${secondaryButton} mt-5`}>{t("onboarding.done")}</button></div> : <form noValidate onSubmit={submit} className="mt-6">
+            {result ? <div ref={resultRef} tabIndex={-1} className="mt-6 outline-none">
+                <OnboardingReceipt result={result} receiptEmail={receiptEmail} />
+                {result.action === "request-region" && <RegionAlternative region={result.request.region} summary={canOffer ? summary : null} catalog={catalog}
+                    onChoose={chooseAlternative} disabled={disabled || refreshBusy || receiptAvailabilityPending}
+                    onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
+                <button type="button" onClick={onDismiss} className={`${secondaryButton} mt-5`}>{t("onboarding.done")}</button>
+            </div> : <form noValidate onSubmit={submit} className="mt-6">
                 <fieldset disabled={disabled || !canOffer}>
                     <legend className="sr-only">{t("onboarding.details")}</legend>
                     <ol className="space-y-4">
@@ -326,14 +450,13 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                             {continents.map((item, index) => <button key={item.id} type="button" role="tab"
                                 id={`continent-tab-${index}`} aria-selected={continent === index} aria-controls={item.regions.length ? "continent-regions" : undefined}
                                 tabIndex={continent === index ? 0 : -1} disabled={!item.regions.length}
-                                onClick={() => { setSelected(item.regions[0]); setReplacement(null); setError(""); }}
+                                onClick={() => selectRegion(item.regions[0])}
                                 onKeyDown={(event) => {
                                     const step = tabKeyStep(event.key, enabledContinents.indexOf(continent), enabledContinents.length);
                                     if (step === null) return;
                                     event.preventDefault();
                                     const next = enabledContinents[step];
-                                    setSelected(continents[next].regions[0]); setReplacement(null);
-                                    setError("");
+                                    selectRegion(continents[next].regions[0]);
                                     document.getElementById(`continent-tab-${next}`)?.focus();
                                 }}
                                 className={`min-h-11 rounded-sm border px-3 py-2 text-sm ${focusRing} disabled:cursor-not-allowed disabled:opacity-45 ${continent === index ? "border-gold bg-gold/10 text-gold" : "border-white/15 text-foreground-muted"}`}>
@@ -341,7 +464,7 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                             </button>)}
                         </div>
                         <div role="tabpanel" id="continent-regions" aria-labelledby={`continent-tab-${continent}`} className="mt-3 grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">{summary?.regions.filter((region) => continents[continent].regions.some((key) => key === region.region)).map((region) => <label key={region.region} className={`relative flex cursor-pointer items-start gap-2 rounded-sm border p-3 transition-colors hover:border-gold/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-gold ${selected === region.region ? "border-gold bg-gold/10" : "border-white/15 bg-surface"}`}>
-                            <input type="radio" name="region" value={region.region} checked={selected === region.region} onChange={() => { setSelected(region.region); setReplacement(null); }} className="mt-1 size-3.5 shrink-0 accent-gold" />
+                            <input type="radio" name="region" value={region.region} checked={selected === region.region} onChange={() => selectRegion(region.region)} className="mt-1 size-3.5 shrink-0 accent-gold" />
                             <span className="min-w-0"><span className="block text-sm font-medium">{localizedRegionLabel(t, region.region)}</span><span className={`mt-2 block text-xs ${region.available ? "text-emerald-200" : "text-amber-200"}`}>{region.available ? t("onboarding.available") : t("onboarding.full")}{region.request ? ` · ${t("onboarding.requested")}` : ""}</span></span>
                         </label>)}</div>
                     </fieldset></div></div>
@@ -349,7 +472,12 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                     </ol>
                 </fieldset>
                 {!canOffer && <p role="status" className="mt-4 text-sm text-gold">{t("onboarding.changed")}</p>}
-                {entry && !entry.available && <p role="status" className="mt-4 text-sm text-gold">{t(entry.request ? "onboarding.alreadyRequested" : "onboarding.regionFull", { region: localizedRegionLabel(t, entry.region) })}</p>}
+                {canOffer && entry && !entry.available && <>
+                    <p role="status" className="mt-4 text-sm text-gold">{entry.request
+                        ? <RegionRequestMessage region={entry.region} />
+                        : t("onboarding.regionFull", { region: localizedRegionLabel(t, entry.region) })}</p>
+                    <RegionAlternative region={entry.region} summary={summary} catalog={catalog} onChoose={chooseAlternative} disabled={disabled || refreshBusy} />
+                </>}
                 {replacement && entry && !entry.available && <div role="alert" className="mt-4 border border-amber-200/40 bg-amber-200/10 p-4 text-sm">
                     <p>{t("onboarding.replaceWarning", { region: localizedRegionLabel(t, replacement), newRegion: localizedRegionLabel(t, entry.region) })}</p>
                     <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -361,7 +489,7 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                 {recovery}
                 <div className="mt-5 flex flex-col-reverse gap-3 border-t border-white/10 pt-5 sm:flex-row sm:flex-wrap sm:justify-end">
                     <button type="button" onClick={onDismiss} className={secondaryButton}>{pending ? t("onboarding.closePending") : t("onboarding.close")}</button>
-                    <button type="button" disabled={refreshBusy} aria-busy={refreshBusy} onClick={() => { setRefreshRequested(true); startRefresh(onRefresh); }} className={secondaryButton}>
+                    <button type="button" disabled={refreshBusy} aria-busy={refreshBusy} onClick={refreshAvailability} className={secondaryButton}>
                         {refreshBusy && <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />}
                         {t("onboarding.refresh")}
                     </button>
