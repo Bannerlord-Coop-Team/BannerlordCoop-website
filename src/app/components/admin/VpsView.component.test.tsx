@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { HostingAdminHostResources, HostingAdminVpsHost, HostingAdminVpsInventory, HostingRegionCatalogRead } from "@/app/lib/control-plane/types";
+import type { HostingAdminHostResources, HostingAdminRegionRequest, HostingAdminVpsHost, HostingAdminVpsInventory, HostingRegionCatalogRead } from "@/app/lib/control-plane/types";
 import { VpsView } from "./VpsView";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), resources: vi.fn(), billing: vi.fn(), oracle: vi.fn(), regionRequests: vi.fn(), session: vi.fn() }));
@@ -32,7 +32,7 @@ beforeEach(() => {
     document.body.append(container);
     root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 function inventory(liveDataIncluded = false, name = "host-a"): HostingAdminVpsInventory {
     const item = host(name, resources(60, 40), 0);
     return { liveDataIncluded, nextCursor: null, hosts: [{ ...item, resources: liveDataIncluded ? item.resources : null,
@@ -45,6 +45,42 @@ function inventory(liveDataIncluded = false, name = "host-a"): HostingAdminVpsIn
 function oracleCard() {
     return [...container.querySelectorAll('h3')].find(heading => heading.textContent === 'Oracle control plane')!.closest('section')!.textContent;
 }
+
+it.each(["unknown", "rejected"] as const)("confirms a repeat after %s delivery and fences duplicate clicks", async (state) => {
+    const request: HostingAdminRegionRequest = {
+        requestId: "11111111-1111-4111-8111-111111111111", discordUserId: "website-account",
+        requesterLabel: "Requester", region: "france", createdAt: "2026-12-01T11:00:00.000Z",
+        allocatedRegions: [], notifiedAt: null, canNotify: true,
+        ...(state === "unknown" ? { deliveryUnknownId: "22222222-2222-4222-8222-222222222222" }
+            : { deliveryRejectedId: "22222222-2222-4222-8222-222222222222" }),
+    };
+    mocks.regionRequests.mockResolvedValue({ items: [request, { ...request, requestId: "other", deliveryUnknownId: null, deliveryRejectedId: null }], nextCursor: null });
+    let resolve!: (result: { requestId: string; notifiedAt: string; sent: boolean }) => void;
+    const response = new Promise(accept => { resolve = accept; });
+    const defaultRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(input => input.operation === "notify-region-request" ? response : defaultRequest(input));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const sends = () => mocks.request.mock.calls.filter(([input]) => input.operation === "notify-region-request");
+    await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={inventory()} />));
+    const button = [...container.querySelectorAll("button")].find(button => button.textContent === "Re-notify")!;
+    expect(container.textContent).toContain("Notify");
+    const status = state === "unknown" ? "Delivery unknown" : "Delivery failed";
+    expect(container.textContent).toContain(status);
+    await act(async () => button.click());
+    expect(sends()).toHaveLength(0);
+    await act(async () => { button.click(); button.click(); });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(true);
+    expect(sends()).toHaveLength(1);
+    expect(sends()[0][0]).toMatchObject({ accessToken: "test-token", input: {
+        requestId: request.requestId, expectedNotifiedAt: request.notifiedAt, expectedReviewId: request.deliveryUnknownId ?? request.deliveryRejectedId,
+    } });
+    const stamp = "2026-12-02T12:00:00.000Z";
+    await act(async () => resolve({ requestId: request.requestId, notifiedAt: stamp, sent: true }));
+    expect(container.querySelector(`time[datetime="${stamp}"]`)).not.toBeNull();
+    expect(container.textContent).not.toContain(status);
+    expect(button.disabled).toBe(false);
+});
 
 it("loads and refreshes Oracle while fleet resources and billing remain stalled", async () => {
     mocks.resources.mockReturnValue(new Promise(() => {}));
@@ -252,12 +288,13 @@ it("notifies a requester once and keeps the request pending with a notified badg
     await act(async () => notify!.click());
     expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({
         operation: "notify-region-request",
-        input: { requestId: "11111111-1111-4111-8111-111111111111" },
+        input: { requestId: "11111111-1111-4111-8111-111111111111", expectedNotifiedAt: null, expectedReviewId: null },
     }));
     expect(container.textContent).toContain("Notified");
     expect(container.textContent).toContain("United Kingdom");
     const buttons = [...container.querySelectorAll<HTMLButtonElement>("button")].map(button => button.textContent);
     expect(buttons).not.toContain("Notify");
+    expect(buttons).toContain("Re-notify");
     expect(buttons).toContain("Dismiss");
 });
 

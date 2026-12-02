@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import ts from "typescript";
 
 export const PROJECT_REF = "wfvqnijwuyqjibhlcrhz";
-export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false });
+export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false, "subscription-grace-alert": false });
 const exec = promisify(execFile);
 const canonical = (source) => source.replace(/\r\n/gu, "\n").trimEnd() + "\n";
 
@@ -144,8 +144,11 @@ export async function ensureDeployment({ name, expected, mode, read, deploy }) {
 async function smoke(name) {
   // Exercise routing and the gateway auth policy without an owner session or a server mutation.
   const endpoint = "https://" + PROJECT_REF + ".supabase.co/functions/v1/" + name;
-  const response = await fetch(endpoint, { signal: AbortSignal.timeout(30_000), redirect: "error" });
-  if (FUNCTIONS[name]) {
+  const response = await fetch(endpoint, {
+    ...(name === "subscription-grace-alert" ? { method: "POST" } : {}),
+    signal: AbortSignal.timeout(30_000), redirect: "error",
+  });
+  if (FUNCTIONS[name] || name === "subscription-grace-alert") {
     if (response.status !== 401) throw new Error(name + ": unauthenticated request was not rejected");
   } else {
     if (!response.ok) throw new Error(name + ": public read returned HTTP " + response.status);
