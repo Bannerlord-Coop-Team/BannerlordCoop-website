@@ -10,8 +10,8 @@ const inter = localFont({
   preload: true,
   adjustFontFallback: false,
   declarations: [
-    { prop: "font-family", value: '"Inter"' },
-    { prop: "unicode-range", value: "U+??, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
+    { prop: "font-family", value: "Inter" },
+    { prop: "unicode-range", value: "U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
   ],
 });
 
@@ -27,8 +27,8 @@ const cormorantGaramond = localFont({
   preload: true,
   adjustFontFallback: false,
   declarations: [
-    { prop: "font-family", value: '"Cormorant Garamond"' },
-    { prop: "unicode-range", value: "U+??, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
+    { prop: "font-family", value: "Cormorant Garamond" },
+    { prop: "unicode-range", value: "U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
   ],
 });
 
@@ -44,8 +44,8 @@ const barlowCondensed = localFont({
   preload: true,
   adjustFontFallback: false,
   declarations: [
-    { prop: "font-family", value: '"Barlow Condensed"' },
-    { prop: "unicode-range", value: "U+??, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
+    { prop: "font-family", value: "Barlow Condensed" },
+    { prop: "unicode-range", value: "U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD" },
   ],
 });
 
