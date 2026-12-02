@@ -36,6 +36,10 @@ describe("code highlighting", () => {
         const demo = highlight("echo \"hi\" # note\n", "bash");
         expect(demo.some((token) => token.kind === "string")).toBe(true);
         expect(demo.some((token) => token.kind === "comment")).toBe(true);
+        const prose = tokensToHtml(highlight("Paste this prompt.", "text"));
+        expect(prose.startsWith("<span>")).toBe(true);
+        expect(prose.includes('class=')).toBe(false);
+        expect(htmlToText(prose)).toBe("Paste this prompt.");
     });
 });
 
@@ -128,6 +132,22 @@ describe("code folding", () => {
             expect(buttonTag, pre?.[1]).toBeTruthy();
             expect(buttonTag).toContain(`aria-controls="${pre?.[1]}"`);
             expect(buttonTag).toContain(`aria-expanded="${collapsed ? "false" : "true"}"`);
+        }
+    });
+});
+
+describe("glossary popover ids", () => {
+    it("gives every term button and popover a unique id, even when the same term appears twice", async () => {
+        const { t, rich } = await getTranslations("linux", "en");
+        const pages = [
+            renderStaticLinux({ route: { view: "manual" }, locale: "en", t, rich, distroId: "ubuntu", title: t("ui.fullChecklist"), description: t("metadata.description") }),
+            renderStaticLinux({ route: { view: "wizard", step: "launch" }, locale: "en", t, rich, distroId: "ubuntu", title: "Launch", description: t("metadata.description") }),
+        ];
+        for (const page of pages) {
+            const markup = await renderLinuxMarkup(page);
+            const ids = [...markup.matchAll(/\sid="(linux-term[^"]*)"/g)].map((match) => match[1]);
+            expect(ids.length, markup.slice(0, 80)).toBeGreaterThan(0);
+            expect(new Set(ids).size, "duplicate " + ids.filter((id, index) => ids.indexOf(id) !== index).join(", ")).toBe(ids.length);
         }
     });
 });

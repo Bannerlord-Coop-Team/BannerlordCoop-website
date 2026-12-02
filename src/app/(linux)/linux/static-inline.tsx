@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Translator } from "@/app/lib/localization/types";
 import type { RichSlot, RichText } from "./guide-content";
 import type { GuideCtx } from "./guide-ctx";
 
 /** A glossary term button and its popover, sized in CSS and placed by the terms script. */
 export function TermPopover({ idPart, label, title, definition, detail }: { idPart: string; label: ReactNode; title: ReactNode; definition: ReactNode; detail?: ReactNode }) {
-    const popoverId = `linux-term-${idPart}`;
+    const uid = useId().replace(/[^A-Za-z0-9_-]/g, "");
+    const popoverId = `linux-term-${idPart}-${uid}`;
     return (
         <span className="linux-keep">
             <button
@@ -14,7 +15,7 @@ export function TermPopover({ idPart, label, title, definition, detail }: { idPa
                 className="linux-term-btn cursor-help border-0 bg-transparent p-0 font-inherit text-inherit underline decoration-dotted decoration-gold underline-offset-[3px]"
                 aria-controls={popoverId}
                 popoverTarget={popoverId}
-                popoverTargetAction="toggle"
+                popoverTargetAction="show"
                 data-term=""
             >
                 {label}
@@ -40,7 +41,7 @@ function renderSlot(slot: RichSlot, ctx: GuideCtx, name: string): ReactNode {
     const { t, rich } = ctx;
     switch (slot.t) {
         case "code":
-            return <code>{slot.k ? t(slot.k) : slot.v ?? ""}</code>;
+            return <code className="font-mono">{slot.k ? t(slot.k) : slot.v ?? ""}</code>;
         case "term": {
             const label = t(slot.labelKey ?? slot.termKey);
             return <TermPopover idPart={`${name}-${slot.termKey}`} label={label} title={label} definition={t(slot.defKey)} />;

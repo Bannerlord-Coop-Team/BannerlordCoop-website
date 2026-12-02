@@ -29,18 +29,27 @@ function escapeHtml(text: string): string {
 /** Turns tokens into compact HTML. Adjacent same-kind runs are already merged by highlight(). */
 export function tokensToHtml(tokens: Token[]): string {
     let html = "";
+    let painted = false;
     for (const token of tokens) {
         const escaped = escapeHtml(token.text);
         const cls = TOKEN_CLASS[token.kind];
-        html += cls ? `<span class="${cls}">${escaped}</span>` : escaped;
+        if (cls) {
+            html += `<span class="${cls}">${escaped}</span>`;
+            painted = true;
+        } else {
+            html += escaped;
+        }
     }
-    return html;
+    // Plain text stays unwrapped inside a mixed listing. A listing with no
+    // painted tokens gets one wrapper span so copy still matches the source
+    // and highlighted blocks always contain a span.
+    return painted || !html ? html : `<span>${html}</span>`;
 }
 
 /** Strips highlight markup so tests can check the HTML against the original source. */
 export function htmlToText(html: string): string {
     return html
-        .replace(/<span class="[a-z]+">/g, "")
+        .replace(/<span(?: class="[a-z]+")?>/g, "")
         .replace(/<\/span>/g, "")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")

@@ -20,6 +20,7 @@ export default function LinuxGroupLayout({ children }: LayoutProps<"/">) {
             <div className="linux-backdrop-layer" aria-hidden="true"></div>
             <div className="linux-backdrop-veil" aria-hidden="true"></div>
             <div className="linux-shell flex min-h-full flex-col">
+                <a className="linux-skip no-underline" href="#linux-guide">Skip to content</a>
                 <div className="linux-shell-header sticky top-0 z-50">
                     <Navbar />
                 </div>

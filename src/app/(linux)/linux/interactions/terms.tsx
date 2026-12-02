@@ -5,9 +5,24 @@ import { closestElement } from "./dom";
 import { DOM } from "./dom-contract";
 import { popoverPosition } from "./popover-position";
 
+/** Jumps the trigger into view. Site-wide smooth scrolling would otherwise leave it mid-animation. */
+function scrollTriggerIntoView(button: HTMLElement) {
+    const visible = button.getBoundingClientRect();
+    if (visible.top >= 0 && visible.bottom <= window.innerHeight) return;
+    try {
+        button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    } catch {
+        const se = document.scrollingElement || document.documentElement;
+        const rect = button.getBoundingClientRect();
+        if (rect.top < 0) se.scrollTop += rect.top - 12;
+        else if (rect.bottom > window.innerHeight) se.scrollTop += rect.bottom - (window.innerHeight - 12);
+    }
+}
+
 function placeTerm(button: HTMLElement) {
     const pop = document.getElementById(button.getAttribute("aria-controls") || "");
     if (!pop) return;
+    scrollTriggerIntoView(button);
     const margin = 12;
     pop.style.width = "max-content";
     pop.style.maxHeight = "none";
@@ -56,6 +71,14 @@ export function GuideTerms() {
             button.setAttribute("aria-expanded", "true");
             placeTerm(button);
         };
+        const onTermBeforeToggle = (event: Event) => {
+            const pop = event.target as HTMLElement | null;
+            if (!pop?.id || !pop.hasAttribute("popover")) return;
+            const button = document.querySelector<HTMLElement>(`[aria-controls="${pop.id}"]`);
+            if (!button) return;
+            const next = "newState" in event ? String((event as ToggleEvent).newState) : "";
+            if (next === "open") queueMicrotask(() => placeTerm(button));
+        };
         const onTermToggle = (event: Event) => {
             const pop = event.target as HTMLElement | null;
             if (!pop?.id || !pop.hasAttribute("popover")) return;
@@ -63,7 +86,7 @@ export function GuideTerms() {
             if (!button) return;
             if (pop.matches(":popover-open")) {
                 button.setAttribute("aria-expanded", "true");
-                placeTerm(button);
+                if (!pop.style.top) placeTerm(button);
             } else {
                 button.setAttribute("aria-expanded", "false");
             }
@@ -87,6 +110,8 @@ export function GuideTerms() {
             const btn = document.querySelector<HTMLElement>(`[aria-controls="${id}"]`);
             btn?.focus();
         };
+        document.documentElement.setAttribute("data-linux-terms", "ready");
+        document.addEventListener("beforetoggle", onTermBeforeToggle, true);
         document.addEventListener("toggle", onTermToggle);
         document.addEventListener("pointerenter", onTermPointer, true);
         document.addEventListener("focusin", onTermPointer);
@@ -94,6 +119,8 @@ export function GuideTerms() {
         addEventListener("resize", onReposition);
         document.addEventListener("keydown", onEscape);
         return () => {
+            document.documentElement.removeAttribute("data-linux-terms");
+            document.removeEventListener("beforetoggle", onTermBeforeToggle, true);
             document.removeEventListener("toggle", onTermToggle);
             document.removeEventListener("pointerenter", onTermPointer, true);
             document.removeEventListener("focusin", onTermPointer);

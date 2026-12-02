@@ -53,7 +53,6 @@ export function renderStaticLinux(options: {
     }
     return (
         <>
-            <a className="linux-skip no-underline" href="#linux-guide">Skip to content</a>
             <JsonLd
                 data={{
                     "@graph": [
