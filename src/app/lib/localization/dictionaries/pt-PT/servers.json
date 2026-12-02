@@ -58,6 +58,7 @@
   "loading.label": "Carregamento dos servidores",
   "loading.status": "A carregar servidores…",
   "action.invalid": "O pedido guardado é inválido. Não envie um pedido de substituição enquanto o resultado do pedido anterior não for esclarecido.",
+  "action.verifiedEmailRequired": "Verifique o endereço de e-mail da sua conta antes de pedir uma região.",
   "action.accountMismatch": "Inicie sessão com a conta que enviou este pedido e, em seguida, tente novamente o pedido pendente.",
   "action.sessionUnavailable": "A sua sessão autenticada está indisponível. Inicie sessão novamente e, em seguida, tente novamente o pedido pendente.",
   "action.signIn": "Inicie sessão novamente e, em seguida, tente novamente o pedido pendente.",

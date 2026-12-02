@@ -58,6 +58,7 @@
   "loading.label": "Loading servers",
   "loading.status": "Loading servers…",
   "action.invalid": "The retained request is invalid. Do not submit a replacement until its outcome is reconciled.",
+  "action.verifiedEmailRequired": "Verify the email address on your account before requesting a region.",
   "action.accountMismatch": "Sign in with the account that submitted this request, then retry the pending request.",
   "action.sessionUnavailable": "Your authenticated session is unavailable. Sign in again, then retry the pending request.",
   "action.signIn": "Sign in again, then retry the pending request.",

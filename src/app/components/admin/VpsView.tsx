@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AddCapacityPanel } from "./AddCapacityPanel";
 import { ManualVpsOnboardingCard } from "./ManualVpsOnboardingCard";
 import { ProviderVpsOnboardingCard } from "./ProviderVpsOnboardingCard";
@@ -76,6 +76,7 @@ function RegionRequestsPane() {
     const [requests, setRequests] = useState<HostingPage<HostingAdminRegionRequest> | null>(null);
     const [error, setError] = useState("");
     const [pendingRequest, setPendingRequest] = useState<string | null>(null);
+    const inFlight = useRef(false);
     const [reload, setReload] = useState(0);
 
     useEffect(() => {
@@ -103,7 +104,8 @@ function RegionRequestsPane() {
     }, [reload]);
 
     async function resolve(requestId: string, resolution: "fulfilled" | "dismissed") {
-        if (pendingRequest !== null) return;
+        if (inFlight.current) return;
+        inFlight.current = true;
         setPendingRequest(requestId);
         setError("");
         try {
@@ -119,13 +121,16 @@ function RegionRequestsPane() {
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "The region request could not be resolved.");
         } finally {
+            inFlight.current = false;
             setPendingRequest(null);
         }
     }
 
     // Emails the requester that their region has capacity, then marks the row notified.
-    async function notify(requestId: string) {
-        if (pendingRequest !== null) return;
+    async function notify({ requestId, notifiedAt, region }: HostingAdminRegionRequest) {
+        if (inFlight.current) return;
+        if (notifiedAt !== null && !window.confirm(`Send the ${hostingRegionLabel(region)} capacity email to this requester again?`)) return;
+        inFlight.current = true;
         setPendingRequest(requestId);
         setError("");
         try {
@@ -135,7 +140,7 @@ function RegionRequestsPane() {
                 accessToken: session.access_token,
                 requestId: crypto.randomUUID(),
                 operation: "notify-region-request",
-                input: { requestId },
+                input: { requestId, expectedNotifiedAt: notifiedAt },
             });
             setRequests(current => current === null ? current : {
                 ...current,
@@ -144,6 +149,7 @@ function RegionRequestsPane() {
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "The requester could not be notified.");
         } finally {
+            inFlight.current = false;
             setPendingRequest(null);
         }
     }
@@ -176,7 +182,7 @@ function RegionRequestsPane() {
                                     <td className="p-4 text-xs text-foreground-muted">{formatAllocatedRegions(request.allocatedRegions)}</td>
                                     <td className="p-4 text-xs text-foreground-muted"><LocalDateTime value={request.createdAt} /></td>
                                     <td className="p-4"><div className="flex justify-end gap-2">
-                                        {request.notifiedAt === null && request.canNotify && <button type="button" disabled={pendingRequest !== null} onClick={() => void notify(request.requestId)} title="Sends the user a notification email from admin@bannerlordcoop.com." className="min-h-9 border border-gold/40 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-gold hover:border-gold hover:bg-gold/10 disabled:cursor-wait disabled:opacity-50">Notify</button>}
+                                        {request.canNotify && <button type="button" disabled={pendingRequest !== null} onClick={() => void notify(request)} title="Sends the user a notification email from admin@bannerlordcoop.com." className="min-h-9 border border-gold/40 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-gold hover:border-gold hover:bg-gold/10 disabled:cursor-wait disabled:opacity-50">{request.notifiedAt === null ? "Notify" : "Re-notify"}</button>}
                                         <button type="button" disabled={pendingRequest !== null} onClick={() => void resolve(request.requestId, "dismissed")} className="min-h-9 border border-white/20 px-3 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:border-white/40 hover:text-foreground disabled:cursor-wait disabled:opacity-50">Dismiss</button>
                                     </div></td>
                                 </tr>

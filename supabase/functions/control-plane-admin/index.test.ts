@@ -5,6 +5,7 @@ import {
     createControlPlaneAdminHandler,
 } from "../_shared/control-plane-admin.ts";
 import { createRegionRequestNotifier, type RegionRequestNotifier } from "../_shared/region-request-notification.ts";
+import regionMailFixture from "../../../tests/fixtures/region-mail-v1.json";
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "access-token-with-enough-characters";
@@ -521,7 +522,7 @@ test("keeps region notification claim and release operations internal", async ()
         upstreamCalls++;
         return Response.json({});
     });
-    for (const operation of ["claim-region-request-notification", "release-region-request-notification"]) {
+    for (const operation of ["claim-region-request-notification", "release-region-request-notification", "send-region-request-notification"]) {
         const response = await handler(adminRequest(JSON.stringify({
             version: 1, requestId: REQUEST_ID, operation, input: { requestId: REQUEST_ID },
         })));
@@ -531,6 +532,26 @@ test("keeps region notification claim and release operations internal", async ()
     assert.equal(upstreamCalls, 0);
 });
 
+test("passes the previous successful timestamp through the authorized relay and never invokes legacy SMTP for a resend", async () => {
+    const { request: upstream, response } = regionMailFixture.admin;
+    let admin = false;
+    let calls = 0;
+    const handler = createHandler(async (url, init) => {
+        if (String(url).endsWith("/auth/v1/user")) return Response.json(admin ? ADMIN : { ...ADMIN, app_metadata: { role: "Standard" } });
+        calls++;
+        assert.deepEqual(JSON.parse(String(init?.body)), upstream);
+        return Response.json(response);
+    });
+    const request = JSON.stringify({ ...upstream, operation: "notify-region-request" });
+    assert.equal((await handler(adminRequest(request))).status, 403);
+    assert.equal(calls, 0);
+    admin = true;
+    const result = await handler(adminRequest(request));
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), response);
+    assert.equal(calls, 1);
+});
+
 test("notifies a region requester through internal claim operations and returns the browser envelope", async () => {
     const upstream: Array<{ operation: string; input: unknown }> = [];
     const sent: string[] = [];
@@ -538,6 +559,10 @@ test("notifies a region requester through internal claim operations and returns 
         if (String(input).endsWith("/auth/v1/user")) return Response.json(ADMIN);
         const body = JSON.parse(String(init?.body)) as { requestId: string; operation: string; input: unknown };
         upstream.push({ operation: body.operation, input: body.input });
+        if (body.operation === "send-region-request-notification") {
+            return Response.json({ version: 1, requestId: body.requestId, ok: false,
+                error: { code: "invalid_request", message: "Unknown operation", retryable: false } }, { status: 400 });
+        }
         return Response.json({ version: 1, requestId: body.requestId, ok: true, result: {
             requestId: REQUEST_ID, region: "germany", requesterEmail: "owner@example.com",
             notifiedAt: "2026-10-10T12:00:00.000Z", claimed: true,
@@ -551,7 +576,10 @@ test("notifies a region requester through internal claim operations and returns 
     assert.deepEqual(await response.json(), { version: 1, requestId: REQUEST_ID, ok: true, result: {
         requestId: REQUEST_ID, notifiedAt: "2026-10-10T12:00:00.000Z", sent: true,
     } });
-    assert.deepEqual(upstream, [{ operation: "claim-region-request-notification", input: { requestId: REQUEST_ID } }]);
+    assert.deepEqual(upstream, [
+        { operation: "send-region-request-notification", input: { requestId: REQUEST_ID, expectedNotifiedAt: null } },
+        { operation: "claim-region-request-notification", input: { requestId: REQUEST_ID } },
+    ]);
     assert.equal(sent.length, 1);
     assert.match(sent[0] ?? "", /https:\/\/bannerlordcoop\.com\/servers/u);
 });

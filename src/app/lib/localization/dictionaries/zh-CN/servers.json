@@ -57,6 +57,7 @@
   "loading.label": "正在加载服务器",
   "loading.status": "正在加载服务器…",
   "action.invalid": "已保存的请求无效。在核实其处理结果之前，请勿提交替代请求。",
+  "action.verifiedEmailRequired": "申请区域前，请先验证账号邮箱。",
   "action.accountMismatch": "请使用提交此请求的账户登录，然后重试待处理的请求。",
   "action.sessionUnavailable": "您的登录会话不可用。请重新登录，然后重试待处理的请求。",
   "action.signIn": "请重新登录，然后重试待处理的请求。",

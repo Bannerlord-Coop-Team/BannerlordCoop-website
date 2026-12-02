@@ -58,6 +58,7 @@
   "loading.label": "Carregando servidores",
   "loading.status": "Carregando servidores…",
   "action.invalid": "A solicitação armazenada é inválida. Não envie outra até que o resultado da anterior seja esclarecido.",
+  "action.verifiedEmailRequired": "Verifique o endereço de e-mail da sua conta antes de solicitar uma região.",
   "action.accountMismatch": "Entre com a conta que enviou esta solicitação e tente novamente a solicitação pendente.",
   "action.sessionUnavailable": "Sua sessão autenticada está indisponível. Entre novamente e tente de novo a solicitação pendente.",
   "action.signIn": "Entre novamente e tente de novo a solicitação pendente.",

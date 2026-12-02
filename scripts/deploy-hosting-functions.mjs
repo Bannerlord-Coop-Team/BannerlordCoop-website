@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import ts from "typescript";
 
 export const PROJECT_REF = "wfvqnijwuyqjibhlcrhz";
-export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false });
+export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false, "control-plane-region-mail": false });
 const exec = promisify(execFile);
 const canonical = (source) => source.replace(/\r\n/gu, "\n").trimEnd() + "\n";
 
@@ -145,7 +145,7 @@ async function smoke(name) {
   // Exercise routing and the gateway auth policy without an owner session or a server mutation.
   const endpoint = "https://" + PROJECT_REF + ".supabase.co/functions/v1/" + name;
   const response = await fetch(endpoint, { signal: AbortSignal.timeout(30_000), redirect: "error" });
-  if (FUNCTIONS[name]) {
+  if (FUNCTIONS[name] || name === "control-plane-region-mail") {
     if (response.status !== 401) throw new Error(name + ": unauthenticated request was not rejected");
   } else {
     if (!response.ok) throw new Error(name + ": public read returned HTTP " + response.status);
