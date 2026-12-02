@@ -5,9 +5,9 @@
 @custom-variant cjk (&:is(:lang(ja), :lang(ko), :lang(zh)));
 
 :root {
-  --font-inter: "Inter Supplemental", var(--font-inter-latin);
-  --font-cormorant: "Cormorant Garamond Supplemental", var(--font-cormorant-latin);
-  --font-barlow: "Barlow Condensed Supplemental", var(--font-barlow-latin);
+  --font-inter: "Inter", "Inter Fallback";
+  --font-cormorant: "Cormorant Garamond", "Cormorant Garamond Fallback";
+  --font-barlow: "Barlow Condensed", "Barlow Condensed Fallback";
 
   --background: #070806;
   --surface: #0c0d0b;
