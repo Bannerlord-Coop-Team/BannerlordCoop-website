@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { boundedJson } from "./membership.ts";
+import { isReversedCharge } from "./patreon-membership.ts";
 import { isLapseDisplayContact, isLapseTimestamp, LAPSE_UUID, operatorGrantReason, type LapseInventory, type LapseServer } from "./patreon-lapse-inventory.ts";
 import { isEmailAddress, type SmtpMessage } from "./smtp.ts";
 
@@ -156,8 +157,24 @@ export function lapseReportDiagnosticText(report: LapseReport): string {
 }
 
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
+// Whether a Patreon attribute is null or a string of at most 64 characters.
+function optionalShortString(value: unknown): value is string | null { return value === null || typeof value === "string" && value.length <= 64; }
+type PatreonMember = { userId: string; patronStatus: string | null; chargeStatus: string | null; entitledCents: number };
+// Return a page member's user id and selection attributes, throwing when any is missing or malformed.
+function validMember(member: unknown): PatreonMember {
+    const user = record(member) && record(member.relationships) && record(member.relationships.user) ? member.relationships.user.data : null;
+    const a = record(member) ? member.attributes : null;
+    if (!record(user) || typeof user.id !== "string" || !/^\d{1,32}$/u.test(user.id) || !record(a)
+        || !optionalShortString(a.patron_status) || !optionalShortString(a.last_charge_status)
+        || !Number.isSafeInteger(a.currently_entitled_amount_cents) || (a.currently_entitled_amount_cents as number) < 0) {
+        throw new Error("Incomplete Patreon member");
+    }
+    return { userId: user.id, patronStatus: a.patron_status, chargeStatus: a.last_charge_status, entitledCents: a.currently_entitled_amount_cents as number };
+}
+// Whether a validated member is an active $20+ patron whose last charge was not reversed.
+function qualifyingPatron(m: PatreonMember): boolean { return m.patronStatus === "active_patron" && m.entitledCents >= 2000 && !isReversedCharge(m.chargeStatus); }
 
-// Preserve the deployed report's $20 active-patron selection; all requests stay on this fixed Patreon route.
+// Preserve the deployed report's $20 active-patron selection, minus reversed charges; all requests stay on this fixed Patreon route.
 export async function fetchQualifyingPatrons(fetcher: typeof fetch, campaignId: string, creatorAccessToken: string): Promise<Set<string>> {
     if (!/^\d{1,32}$/u.test(campaignId)) throw new Error("Invalid Patreon campaign");
     const patrons = new Set<string>();
@@ -166,7 +183,7 @@ export async function fetchQualifyingPatrons(fetcher: typeof fetch, campaignId: 
     for (let page = 0; page < 100; page++) {
         const url = new URL(`https://www.patreon.com/api/oauth2/v2/campaigns/${campaignId}/members`);
         url.searchParams.set("include", "user");
-        url.searchParams.set("fields[member]", "patron_status,currently_entitled_amount_cents");
+        url.searchParams.set("fields[member]", "patron_status,currently_entitled_amount_cents,last_charge_status");
         url.searchParams.set("page[count]", "100");
         if (cursor) url.searchParams.set("page[cursor]", cursor);
         const response = await fetcher(url, { redirect: "error", signal: AbortSignal.timeout(10_000),
@@ -174,17 +191,7 @@ export async function fetchQualifyingPatrons(fetcher: typeof fetch, campaignId: 
         if (!response.ok) throw new Error("Patreon membership read failed");
         const body = await boundedJson(response, 512 * 1024, undefined, { allowJsonApi: true });
         if (!record(body) || !Array.isArray(body.data) || body.data.length > 100) throw new Error("Incomplete Patreon page");
-        for (const member of body.data) {
-            const user = record(member) && record(member.relationships) && record(member.relationships.user) ? member.relationships.user.data : null;
-            const attributes = record(member) ? member.attributes : null;
-            if (!record(user) || typeof user.id !== "string" || !/^\d{1,32}$/u.test(user.id)
-                || !record(attributes) || !(attributes.patron_status === null
-                    || typeof attributes.patron_status === "string" && attributes.patron_status.length <= 64)
-                || !Number.isSafeInteger(attributes.currently_entitled_amount_cents) || (attributes.currently_entitled_amount_cents as number) < 0) {
-                throw new Error("Incomplete Patreon member");
-            }
-            if (attributes.patron_status === "active_patron" && (attributes.currently_entitled_amount_cents as number) >= 2000) patrons.add(user.id);
-        }
+        for (const patron of body.data.map(validMember).filter(qualifyingPatron)) patrons.add(patron.userId);
         const next = record(body.meta) && record(body.meta.pagination) && record(body.meta.pagination.cursors) ? body.meta.pagination.cursors.next : null;
         if (next === null || next === undefined || next === "") return patrons;
         if (typeof next !== "string" || next.length > 2048 || cursors.has(next)) throw new Error("Invalid Patreon pagination");

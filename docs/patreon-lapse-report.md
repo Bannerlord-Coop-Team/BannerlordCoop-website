@@ -1,7 +1,8 @@
 # Daily subscription funding report
 
 `patreon-lapse-alert` is the existing daily, scheduler-secret-authenticated operator
-report. It retains the active USD20 Patreon criterion and site SMTP settings.
+report. It retains the active USD20 Patreon criterion, excluding reversed charges
+([paid-access loss](subscription-expiry-evidence.md)), and site SMTP settings.
 It never changes a grant, grace, server, job or deletion decision.
 Grant notes such as “Trial 1 day” and “3 mo” remain notes without an inferred expiry.
 
