@@ -60,7 +60,8 @@ paid-through deadline. No paid-through date is available in this adapter's
 supported response: `paidThroughAt` is always null. We never request or infer
 expiry from `next_charge_date`, pledge cadence, lifetime payment or last charge.
 Former/cancelled patrons without independent paid-through evidence are
-`review_required`; declined evidence is nonqualifying; pending charge status,
+`review_required`; declined or reversed charge evidence is nonqualifying
+([paid-access loss](subscription-expiry-evidence.md)); pending charge status,
 free trials/gifts, future charge dates, non-USD campaigns, tier/policy mapping
 disagreements and member identity conflicts require review. An incomplete or
 malformed provider read (missing or duplicate included resources, missing

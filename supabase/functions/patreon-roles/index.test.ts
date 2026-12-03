@@ -97,13 +97,17 @@ test("paid-through cancellation retains role; explicit loss of tier revokes it",
     assert.equal(parsePatreonMembership(data, campaignId, tierId, memberId).eligible, false);
 });
 
-test("trials and failed charges do not grant the paid benefit; gifts with current tier do", () => {
+test("trials and failed or reversed charges do not grant the paid benefit; gifts with current tier do", () => {
     const data = membership();
     data.data.attributes.is_free_trial = true;
     assert.equal(parsePatreonMembership(data, campaignId, tierId, memberId).eligible, false);
     data.data.attributes.is_free_trial = false;
+    for (const status of ["Declined", "Refunded", "Refunded by Patreon", "Fraud"]) {
+        data.data.attributes.last_charge_status = status;
+        assert.equal(parsePatreonMembership(data, campaignId, tierId, memberId).eligible, false, status);
+    }
+    // Reset to a failed charge so only the gift can grant the benefit.
     data.data.attributes.last_charge_status = "Declined";
-    assert.equal(parsePatreonMembership(data, campaignId, tierId, memberId).eligible, false);
     data.data.attributes.is_gifted = true;
     assert.equal(parsePatreonMembership(data, campaignId, tierId, memberId).eligible, true);
 });

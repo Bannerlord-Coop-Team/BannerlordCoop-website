@@ -43,7 +43,7 @@ test("current entitled upgrade qualifies intentionally, not proof of captured $2
     assert.equal(validUntil(result.evidence), "2026-09-08T12:00:00.000Z"); assert.match(result.evidence.evidenceSha256!, /^[a-f0-9]{64}$/u);
     assert.equal((await verifyPatreonMembership(body, null, now)).evidence.verification, "unverified");
 });
-test("wrong campaign/tier, pending, declined, former, missing, future and incomplete provider data fail closed", async () => {
+test("wrong campaign/tier, pending, declined, refunded, former, missing, future and incomplete provider data fail closed", async () => {
     const cases: [string, (body: ReturnType<typeof identity>) => void, string][] = [
         ["numeric member", b => { b.included[0].id = "2"; b.data.relationships.memberships.data[0].id = "2"; }, "unknown"],
         ["malformed included member", b => { b.included[0].id = "not-a-uuid"; }, "unknown"],
@@ -56,6 +56,7 @@ test("wrong campaign/tier, pending, declined, former, missing, future and incomp
         ["unlisted $20 tier", b => { b.included[0].relationships!.currently_entitled_tiers!.data[0].id = "21"; b.included[2].id = "21"; }, "qualifying"],
         ["cheap tier", b => { b.included[2].attributes.amount_cents = 1999; }, "nonqualifying"],
         ["declined", b => { b.included[0].attributes.last_charge_status = "Declined"; }, "nonqualifying"],
+        ["refunded holding tier", b => { b.included[0].attributes.last_charge_status = "Refunded"; }, "nonqualifying"],
         ["pending", b => { b.included[0].attributes.last_charge_status = "Pending"; }, "review_required"],
         ["former without paid-through", b => { b.included[0].attributes.patron_status = "former_patron"; }, "review_required"],
         ["future charge", b => { b.included[0].attributes.last_charge_date = "2099-01-01T00:00:00Z"; }, "review_required"],
@@ -262,7 +263,7 @@ test("$50 allocation policy checks provider amounts and versions for OAuth and w
 });
 
 
-test("a complete creator read without an entitled tier listed at $20+ confirms paid-access loss", async () => {
+test("a complete creator read without an entitled tier listed at $20+, or with a reversed charge, confirms paid-access loss", async () => {
     const campaign = { data: { type: "campaign", id: "10" } };
     const freeTier = { type: "tier", id: "21", attributes: { amount_cents: 0 }, relationships: { campaign } };
     const lowTier = { type: "tier", id: "22", attributes: { amount_cents: 1000 }, relationships: { campaign } };
@@ -282,9 +283,18 @@ test("a complete creator read without an entitled tier listed at $20+ confirms p
     const read = (body: ReturnType<typeof member>) => verifyPatreonAllocation(body, policy, now);
 
     // Declined, refunded or lapsed members, and a $10 paid tier, all start grace; $0 tiers are dropped.
-    for (const [status, charge, cents, tiers, kept] of [["declined_patron", "Declined", 0, [], []], ["former_patron", "Paid", 0, ["21"], []],
-        ["former_patron", "Refunded", 0, ["21"], []], ["former_patron", "Declined", 0, [], []], ["former_patron", "Paid", 500, ["21"], []],
-        ["active_patron", "Paid", 1000, ["21", "22"], ["22"]]] as const) {
+    for (const [status, charge, cents, tiers, kept] of [
+        ["declined_patron", "Declined", 0, [], []],
+        ["former_patron", "Paid", 0, ["21"], []],
+        ["former_patron", "Refunded", 0, ["21"], []],
+        ["former_patron", "Declined", 0, [], []],
+        ["former_patron", "Paid", 500, ["21"], []],
+        ["active_patron", "Paid", 1000, ["21", "22"], ["22"]],
+        // A reversed charge is loss even while Patreon still lists the $20 tier until the next charge date.
+        ["active_patron", "Refunded", 2000, ["20", "21"], ["20"]],
+        ["active_patron", "Refunded by Patreon", 2000, ["20"], ["20"]],
+        ["active_patron", "Fraud", 2000, ["20", "22"], ["20", "22"]],
+    ] as const) {
         const ended = await read(member(status, cents, [...tiers], charge));
         assert.deepEqual([ended.verification, ended.paidAccessEndedAt, ended.tierIds, ended.paidThroughAt], ["nonqualifying", now, kept, null], `${status} ${charge}`);
     }
@@ -298,14 +308,26 @@ test("a complete creator read without an entitled tier listed at $20+ confirms p
         const qualifying = await read(member("active_patron", cents, [...tiers]));
         assert.deepEqual([qualifying.verification, qualifying.paidAccessEndedAt], ["qualifying", undefined], `${tiers} at ${cents}`);
     }
-    // A still-entitled $20+ tier or a charge in flight is never loss.
-    for (const [status, cents, tiers, charge] of [["former_patron", 2000, ["20", "21"], "Paid"], ["declined_patron", 2000, ["20"], "Declined"],
-        ["active_patron", 1000, ["22"], "Pending"], ["declined_patron", 0, [], "Pending"], ["former_patron", 0, [], "Pending"]] as const) {
+    // A still-entitled $20+ tier with an unreversed or only partly refunded charge, or a charge in flight, is never loss.
+    for (const [status, charge, cents, tiers] of [
+        ["former_patron", "Paid", 2000, ["20", "21"]],
+        ["declined_patron", "Declined", 2000, ["20"]],
+        ["active_patron", "Partially Refunded", 2000, ["20"]],
+        ["active_patron", "Refund Pending", 2000, ["20"]],
+        ["active_patron", "Pending", 1000, ["22"]],
+        ["declined_patron", "Pending", 0, []],
+        ["former_patron", "Pending", 0, []],
+    ] as const) {
         assert.equal((await read(member(status, cents, [...tiers], charge))).paidAccessEndedAt, undefined, `${status} ${charge}`);
     }
 
     // OAuth identity reads never confirm loss, even for the same member.
-    for (const oauth of [member("former_patron", 0, ["21"]), member("declined_patron", 0, [], "Declined"), member("active_patron", 1000, ["22"])]) {
+    for (const oauth of [
+        member("former_patron", 0, ["21"]),
+        member("declined_patron", 0, [], "Declined"),
+        member("active_patron", 1000, ["22"]),
+        member("active_patron", 2000, ["20"], "Refunded"),
+    ]) {
         const linked = identity();
         linked.included[0] = oauth.data;
         linked.included.push(freeTier as never, lowTier as never, unlistedTier as never);

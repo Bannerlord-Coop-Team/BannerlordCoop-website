@@ -3,15 +3,22 @@
 A member qualifies only while entitled to a paid tier or level whose list price is at
 least $20 (`minimumCents` / `minimumPrice`), whatever its id and whatever discount they
 pay; `qualifyingTierIds`/`qualifyingLevelIds` stay in the policy but no longer gate.
-A complete creator-authenticated Patreon read adds `nonqualifying` evidence with
-`paidAccessEndedAt` when an `active_patron`, `declined_patron` or `former_patron`
-(any last charge status except `Pending`) has no such tier. `tierIds` keeps the
-remaining paid tiers, for example a $5 tier, and drops $0 tiers. It is the
-observation time, not a guessed billing or historical expiration date. A
-still-entitled $20+ tier, a pending charge, incomplete or conflicting data, free
-trials, gifts, outages and OAuth reads never produce it. A member with
-`patron_status: null` (free, never paid) stays `review_required`, not loss. Boosty's rules are in
-[Boosty membership adapter](boosty-membership.md#evidence).
+A complete creator-authenticated Patreon read of an `active_patron`, `declined_patron`
+or `former_patron` whose last charge is not `Pending` adds `nonqualifying` evidence with
+`paidAccessEndedAt` (the observation time, not a guessed expiry) when:
+
+- no such tier is entitled; or
+- the last charge is reversed (`Refunded`, `Refunded by Patreon`, `Fraud`), even while
+  Patreon still lists the tier.
+
+`tierIds` keeps the remaining paid tiers, for example a $5 tier, and drops $0 tiers.
+
+- **Never loss:** a still-entitled $20+ tier with an unreversed charge, a pending charge,
+  incomplete or conflicting data, free trials, gifts, outages, OAuth reads (a reversed
+  charge there is `nonqualifying` without `paidAccessEndedAt`), and `patron_status: null`
+  (free, never paid; stays `review_required`).
+
+Boosty's rules are in [Boosty membership adapter](boosty-membership.md#evidence).
 `20261123000000_membership_price_and_loss_breaker.sql` lets the Patreon and Boosty
 validators accept loss with paid `tierIds` and Patreon qualifying evidence on any tier.
 

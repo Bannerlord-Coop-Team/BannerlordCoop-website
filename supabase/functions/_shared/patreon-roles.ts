@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, parsePolicy, timestamp, type Policy } from "./membership.ts";
-import { verifyPatreonAllocation } from "./patreon-membership.ts";
+import { isReversedCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { checkDatabaseContention, DatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -108,10 +108,10 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
             throw new Error("billing_unavailable");
         }
         if (attributes.is_free_trial !== true) {
-            if (attributes.is_gifted || attributes.last_charge_status === "Paid") eligible = true;
-            else if (!["Declined", "Refunded", "Fraud", "Deleted"].includes(String(attributes.last_charge_status))) {
-                throw new Error("billing_unavailable");
-            }
+            const charge = attributes.last_charge_status;
+            const knownUnpaid = charge === "Declined" || charge === "Deleted" || isReversedCharge(charge);
+            if (attributes.is_gifted || charge === "Paid") eligible = true;
+            else if (!knownUnpaid) throw new Error("billing_unavailable");
         }
     }
     // The database resolves this stable identity through the existing OAuth link.

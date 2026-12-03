@@ -367,24 +367,29 @@ test("inventory loader makes exactly one fixed read RPC request, including meani
     }
 });
 
-test("Patreon uses exact paginated GETs, active USD20 selection, and refuses incomplete or looping pages", async () => {
-    const member = (id: string, status: string | null, cents: number) => ({ relationships: { user: { data: { id } } }, attributes: { patron_status: status, currently_entitled_amount_cents: cents } });
+test("Patreon uses exact paginated GETs, active USD20 selection without reversed charges, and refuses incomplete or looping pages", async () => {
+    const member = (id: string, status: string | null, cents: number, charge: string | null = "Paid") => ({ relationships: { user: { data: { id } } }, attributes: { patron_status: status, currently_entitled_amount_cents: cents, last_charge_status: charge } });
     const urls: string[] = [];
     const fetcher: typeof fetch = async (url, init) => {
         urls.push(String(url));
         assert.equal(init?.method ?? "GET", "GET"); assert.equal(init?.redirect, "error"); assert.equal(init?.body, undefined);
         assert.deepEqual(init?.headers, { authorization: "Bearer fixture-creator-token", "user-agent": "BannerlordCoop - patreon lapse alert" });
         assert.ok(init?.signal instanceof AbortSignal);
-        return urls.length === 1 ? json({ data: [member("1", "active_patron", 2000), member("2", "former_patron", 10000), member("3", "active_patron", 1999), member("5", null, 0)], meta: { pagination: { cursors: { next: "next page" } } } })
+        return urls.length === 1 ? json({ data: [member("1", "active_patron", 2000), member("2", "former_patron", 10000), member("3", "active_patron", 1999), member("5", null, 0, null), member("6", "active_patron", 2000, "Refunded")], meta: { pagination: { cursors: { next: "next page" } } } })
             : json({ data: [member("4", "active_patron", 5000)] });
     };
     assert.deepEqual([...await fetchQualifyingPatrons(fetcher, "100", "fixture-creator-token")], ["1", "4"]);
     assert.deepEqual(urls, [
-        "https://www.patreon.com/api/oauth2/v2/campaigns/100/members?include=user&fields%5Bmember%5D=patron_status%2Ccurrently_entitled_amount_cents&page%5Bcount%5D=100",
-        "https://www.patreon.com/api/oauth2/v2/campaigns/100/members?include=user&fields%5Bmember%5D=patron_status%2Ccurrently_entitled_amount_cents&page%5Bcount%5D=100&page%5Bcursor%5D=next+page",
+        "https://www.patreon.com/api/oauth2/v2/campaigns/100/members?include=user&fields%5Bmember%5D=patron_status%2Ccurrently_entitled_amount_cents%2Clast_charge_status&page%5Bcount%5D=100",
+        "https://www.patreon.com/api/oauth2/v2/campaigns/100/members?include=user&fields%5Bmember%5D=patron_status%2Ccurrently_entitled_amount_cents%2Clast_charge_status&page%5Bcount%5D=100&page%5Bcursor%5D=next+page",
     ]);
     for (const body of [{}, { data: [{}] }, { data: [], meta: { pagination: { cursors: { next: "loop" } } } }]) {
         await assert.rejects(fetchQualifyingPatrons(async () => json(body), "100", "fixture-creator-token"));
+    }
+    const missingChargeStatus = member("7", "active_patron", 2000);
+    delete (missingChargeStatus.attributes as Partial<typeof missingChargeStatus.attributes>).last_charge_status;
+    for (const body of [{ data: [missingChargeStatus] }, { data: [member("7", "active_patron", 2000, "x".repeat(65))] }]) {
+        await assert.rejects(fetchQualifyingPatrons(async () => json(body), "100", "fixture-creator-token"), /Incomplete Patreon member/u);
     }
 });
 
