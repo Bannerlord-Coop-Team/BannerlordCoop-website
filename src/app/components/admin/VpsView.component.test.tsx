@@ -298,7 +298,7 @@ it("notifies a requester once and keeps the request pending with a notified badg
     expect(buttons).toContain("Dismiss");
 });
 
-it("shows the requester ID when the label is unavailable and hides ineligible Notify", async () => {
+it("shows the requester ID and explains why email notification is unavailable", async () => {
     const accountId = "33333333-3333-4333-8333-333333333333";
     mocks.regionRequests.mockResolvedValue({ items: [{
         requestId: "22222222-2222-4222-8222-222222222222",
@@ -315,7 +315,8 @@ it("shows the requester ID when the label is unavailable and hides ineligible No
         : options.input.includeLiveData ? mocks.resources(options) : mocks.billing(options));
     await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={inventory(true)} />));
     expect(container.textContent).toContain("Dismiss");
-    expect(container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1].textContent).toBe(accountId);
+    expect(container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1].firstChild?.textContent).toBe(accountId);
+    expect(container.textContent).toContain("No confirmed email");
     expect(container.textContent).not.toContain("Notify");
 });
 
