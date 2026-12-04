@@ -358,10 +358,12 @@ labels occupied slots with the owner's website email or Discord ID when availabl
 The owner filter uses the website account ID or legacy Discord ID.
 
 The bottom of the VPS view loads the pending region-request queue through the
-`region-requests` operation. The Edge Function resolves website account labels
-for the returned page through the same service-role lookup as VPS owners.
-The admin table shows the requester's current website email when available,
-alongside the requested and allocated regions, timestamp, and **Dismiss** action.
+`region-requests` operation. The Edge Function reads linked Discord identities
+for that page with a service-role lookup. When the linked identity lacks a
+username, the function uses a cached Discord bot lookup if it has a Discord ID.
+The admin table shows the username, optional display name, and copyable Discord
+ID. If a username is unavailable, it shows the current website email when
+available, then falls back to the Discord ID or website account ID.
 A successful dismissal removes the row and records the administrator resolution.
 The email captured with the request stays server-side and determines notification
 eligibility.

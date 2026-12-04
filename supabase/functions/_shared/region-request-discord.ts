@@ -12,6 +12,7 @@ const DISCORD_MISS_TTL_MS = 30_000;
 
 type DiscordIdentity = { id: string; username: string | null; displayName: string | null };
 type CachedProfile = { expiresAt: number; profile: Promise<DiscordIdentity | null> };
+type RegionRequester = { requesterDiscord: DiscordIdentity | null; requesterWebsiteEmail: string | null };
 
 /** Lookup runs on the Edge after the admin check, using only principals returned by the control plane. */
 export function createRegionRequesterReader(
@@ -55,21 +56,28 @@ export function createRegionRequesterReader(
     return async (principals: readonly string[]) => {
         const requested = new Set(principals.filter(id => websiteAccountId(id) || isDiscordSnowflake(id)));
         const stored = requested.size === 0 ? [] : await readStored({ p_principals: [...requested] }).catch(() => []);
-        const identities = new Map<string, DiscordIdentity>();
+        const requesters = new Map<string, RegionRequester>();
         if (Array.isArray(stored)) {
             for (const row of stored) {
-                if (row && requested.has(row.principal) && isDiscordSnowflake(row.discord_user_id)) {
-                    identities.set(row.principal, discordIdentity(row.discord_user_id, row.username, row.display_name));
+                if (row && requested.has(row.principal)) {
+                    requesters.set(row.principal, {
+                        requesterDiscord: isDiscordSnowflake(row.discord_user_id)
+                            ? discordIdentity(row.discord_user_id, row.username, row.display_name) : null,
+                        requesterWebsiteEmail: websiteAccountId(row.principal) ? boundedLabel(row.website_email, 254) : null,
+                    });
                 }
             }
         }
         for (const id of requested) {
-            if (isDiscordSnowflake(id) && !identities.has(id)) identities.set(id, discordIdentity(id, null, null));
+            if (isDiscordSnowflake(id) && !requesters.has(id)) {
+                requesters.set(id, { requesterDiscord: discordIdentity(id, null, null), requesterWebsiteEmail: null });
+            }
         }
-        if (!botToken) return identities;
+        if (!botToken) return requesters;
 
-        const byId = new Map([...identities.values()].filter(identity => identity.username).map(identity => [identity.id, identity]));
-        const missing = [...new Set([...identities.values()].map(identity => identity.id))].filter(id => !byId.has(id));
+        const identities = [...requesters.values()].flatMap(({ requesterDiscord }) => requesterDiscord ? [requesterDiscord] : []);
+        const byId = new Map(identities.filter(identity => identity.username).map(identity => [identity.id, identity]));
+        const missing = [...new Set(identities.map(identity => identity.id))].filter(id => !byId.has(id));
         const signal = AbortSignal.timeout(DISCORD_LOOKUP_BUDGET_MS);
         for (let offset = 0; offset < missing.length; offset += DISCORD_LOOKUP_CONCURRENCY) {
             const batch = missing.slice(offset, offset + DISCORD_LOOKUP_CONCURRENCY);
@@ -78,26 +86,26 @@ export function createRegionRequesterReader(
                 if (profile?.username) byId.set(profile.id, profile);
             }
         }
-        for (const [principal, identity] of identities) {
+        for (const requester of requesters.values()) {
+            const identity = requester.requesterDiscord;
+            if (!identity || identity.username) continue;
             const resolved = byId.get(identity.id);
-            if (!identity.username && resolved) {
-                identities.set(principal, { ...resolved, displayName: identity.displayName ?? resolved.displayName });
-            }
+            if (resolved) requester.requesterDiscord = { ...resolved, displayName: identity.displayName ?? resolved.displayName };
         }
-        return identities;
+        return requesters;
     };
 }
 
 function discordIdentity(id: string, username: unknown, displayName: unknown): DiscordIdentity {
     return {
         id,
-        username: discordLabel(typeof username === "string" ? username.trim().replace(/#0$/u, "") : username),
-        displayName: discordLabel(displayName),
+        username: boundedLabel(typeof username === "string" ? username.trim().replace(/#0$/u, "") : username, 80),
+        displayName: boundedLabel(displayName, 80),
     };
 }
 
-function discordLabel(value: unknown) {
+function boundedLabel(value: unknown, maximumLength: number) {
     if (typeof value !== "string") return null;
     const label = value.trim();
-    return label && label.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(label) ? label : null;
+    return label && label.length <= maximumLength && !/[\p{Cc}\p{Cf}]/u.test(label) ? label : null;
 }

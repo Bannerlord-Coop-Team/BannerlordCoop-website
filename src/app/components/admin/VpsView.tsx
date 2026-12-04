@@ -203,7 +203,7 @@ function RegionRequestsPane() {
 
 function RegionRequester({ request }: { request: HostingAdminRegionRequest }) {
     const discord = request.requesterDiscord;
-    if (!discord?.username) return discord?.id ?? request.discordUserId;
+    if (!discord?.username) return request.requesterWebsiteEmail ?? discord?.id ?? request.discordUserId;
     return <>
         <span className="font-semibold text-foreground">@{discord.username}</span>
         {discord.displayName && discord.displayName !== discord.username && <span className="ml-2">{discord.displayName}</span>}

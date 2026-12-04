@@ -185,8 +185,12 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
                 return envelopeError(502, requestId, "invalid_response", "The control plane returned an invalid response.", true, cors);
             }
             const { result } = projected;
-            const identities = await readRequesters(result.items.map(item => item.discordUserId));
-            const items = result.items.map(item => ({ ...item, requesterDiscord: identities.get(item.discordUserId) ?? null }));
+            const requesters = await readRequesters(result.items.map(item => item.discordUserId));
+            const items = result.items.map(item => {
+                const requester = requesters.get(item.discordUserId);
+                return { ...item, requesterDiscord: requester?.requesterDiscord ?? null,
+                    requesterWebsiteEmail: requester?.requesterDiscord?.username ? null : requester?.requesterWebsiteEmail ?? null };
+            });
             text = JSON.stringify({ ...projected, result: { ...result, items } });
         }
         return new Response(text, {

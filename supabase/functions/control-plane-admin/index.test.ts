@@ -461,6 +461,8 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
     const missingAccountId = "44444444-4444-4444-8444-444444444444";
     const linkedId = "987654321098765432";
     const storedEmail = "old-requester@example.test";
+    const currentEmail = "current-requester@example.test";
+    const unusedEmail = "linked-requester@example.test";
     const request = {
         requestId: REQUEST_ID, guildId: "709516043332354119", discordUserId: accountId,
         region: "germany", status: "outstanding", createdAt: "2026-10-08T12:00:00.000Z",
@@ -495,7 +497,10 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
             assert.equal(headers.get("authorization"), `Bearer ${SERVICE_ROLE_KEY}`);
             assert.equal(headers.get("content-type"), "application/json");
             assert.deepEqual(JSON.parse(String(init?.body)), { p_principals: [accountId, missingAccountId, legacyId, missingDiscordId] });
-            return Response.json([{ principal: accountId, discord_user_id: linkedId, username: "linked_requester#0", display_name: "Linked requester" }]);
+            return Response.json([
+                { principal: accountId, discord_user_id: linkedId, username: "linked_requester#0", display_name: "Linked requester", website_email: unusedEmail },
+                { principal: missingAccountId, discord_user_id: null, username: null, display_name: null, website_email: currentEmail },
+            ]);
         }
         assert.equal(url, "https://control-plane.example.test/v1/admin/control-plane");
         assert.equal(headers.get("authorization"), `Bearer ${TOKEN}`);
@@ -519,9 +524,10 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
     assert.equal(labelReads, 1);
     const payload = await response.text();
     assert.ok(!payload.includes(storedEmail));
+    assert.ok(!payload.includes(unusedEmail));
     const projected = {
         requestId: REQUEST_ID, discordUserId: request.discordUserId, region: request.region,
-        createdAt: request.createdAt, allocatedRegions: request.allocatedRegions, notifiedAt: null,
+        createdAt: request.createdAt, allocatedRegions: request.allocatedRegions, notifiedAt: null, requesterWebsiteEmail: null,
     };
     const linked = { id: linkedId, username: "linked_requester", displayName: "Linked requester" };
     assert.deepEqual(JSON.parse(payload), { version: 1, requestId: REQUEST_ID, ok: true, result: {
@@ -529,7 +535,8 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
             { ...projected, requesterDiscord: linked, canNotify: true },
             { ...projected, requestId: "55555555-5555-4555-8555-555555555555", requesterDiscord: linked, canNotify: false },
             { ...projected, requestId: "22222222-2222-4222-8222-222222222222", requesterDiscord: linked, canNotify: false },
-            { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId, requesterDiscord: null, canNotify: false },
+            { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId,
+                requesterDiscord: null, requesterWebsiteEmail: currentEmail, canNotify: false },
             { ...projected, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, canNotify: false,
                 requesterDiscord: { id: legacyId, username: "older_requester", displayName: "Older requester" } },
             { ...projected, requestId: missingDiscordRequestId, discordUserId: missingDiscordId, canNotify: false,
