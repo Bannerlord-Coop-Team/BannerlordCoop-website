@@ -145,8 +145,9 @@ enough to identify which validation check failed.
 Run `npm run test:installer-linux` on Linux or WSL with Bash, Python 3, and 7-Zip
 (`7zz` or `7z`) installed. The suite executes the interactive installer against
 local HTTP fixtures and temporary installs, including rollback failures, without
-contacting the gateway or launching the game. `npm test` also runs this suite on
-Linux and checks that the packaged Linux scripts match their canonical sources.
+contacting the gateway or launching the game. CI runs the Linux installer suite
+in its own step. `npm test` checks that the packaged Linux scripts match their
+canonical sources.
 
 ## Required production setup
 

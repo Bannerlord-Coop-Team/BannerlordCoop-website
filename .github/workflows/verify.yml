@@ -34,3 +34,6 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test
+      - name: Test Linux installer
+        timeout-minutes: 10
+        run: npm run test:installer-linux
