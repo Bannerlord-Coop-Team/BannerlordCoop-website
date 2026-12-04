@@ -139,12 +139,13 @@ test("accepts authenticated server-side calls without emitting CORS", async () =
 });
 
 /** Creates an isolated Edge handler with injected network. */
-function createHandler(fetchImplementation: typeof fetch, defaultContext = true, notifyRegionRequest?: RegionRequestNotifier) {
+function createHandler(fetchImplementation: typeof fetch, defaultContext = true, notifyRegionRequest?: RegionRequestNotifier, discordBotToken?: string) {
     return createControlPlaneAdminHandler({
         allowedOrigins: [ORIGIN, "https://bannerlordcoop.netlify.app"],
         supabaseUrl: "https://project.supabase.co",
         supabasePublishableKey: "publishable-key-with-enough-characters",
         supabaseServiceRoleKey: SERVICE_ROLE_KEY,
+        discordBotToken,
         controlPlaneAdminUrl: "https://control-plane.example.test",
         fetchImplementation: (input, init) => defaultContext && String(input).endsWith("/rpc/website_session_context") ? Promise.resolve(Response.json({ impersonationId: null })) : fetchImplementation(input, init),
         notifyRegionRequest,
@@ -455,31 +456,51 @@ const regionRequestsRequest = JSON.stringify({
     version: 1, requestId: REQUEST_ID, operation: "region-requests", input: { cursor: null, limit: 100 },
 });
 
-test("resolves labels only for website accounts on the authorized region request page", async () => {
+test("prefers linked Discord names and caches bot lookups for the authorized waitlist", async () => {
     const accountId = "33333333-3333-4333-8333-333333333333";
     const missingAccountId = "44444444-4444-4444-8444-444444444444";
-    const email = "requester@example.test";
+    const linkedId = "987654321098765432";
     const storedEmail = "old-requester@example.test";
+    const currentEmail = "current-requester@example.test";
+    const unusedEmail = "linked-requester@example.test";
     const request = {
         requestId: REQUEST_ID, guildId: "709516043332354119", discordUserId: accountId,
         region: "germany", status: "outstanding", createdAt: "2026-10-08T12:00:00.000Z",
         requesterEmail: storedEmail, allocatedRegions: ["france"], notifiedAt: null,
     };
     const legacyId = "123456789012345678";
+    const missingDiscordId = "123456789012345679";
+    const missingDiscordRequestId = "66666666-6666-4666-8666-666666666666";
     const nextCursor = "next-region-request";
+    const botToken = "synthetic-discord-bot-token";
+    const discordCalls: string[] = [];
     let labelReads = 0;
     const handler = createHandler(async (input, init) => {
         const url = String(input);
         if (url.endsWith("/auth/v1/user")) return Response.json(ADMIN);
-        assert.equal(init?.method, "POST");
         const headers = new Headers(init?.headers);
-        if (url === "https://project.supabase.co/rest/v1/rpc/admin_vps_owner_labels") {
+        if (url.startsWith("https://discord.com/api/v10/users/")) {
+            const id = url.split("/").at(-1)!;
+            discordCalls.push(id);
+            assert.equal(init?.method ?? "GET", "GET");
+            assert.equal(init?.redirect, "error");
+            assert.equal(headers.get("authorization"), `Bot ${botToken}`);
+            assert.match(headers.get("user-agent") ?? "", /^DiscordBot /u);
+            if (id === missingDiscordId) return Response.json({}, { status: 404 });
+            assert.equal(id, legacyId);
+            return Response.json({ id, username: "older_requester", global_name: "Older requester" });
+        }
+        assert.equal(init?.method, "POST");
+        if (url === "https://project.supabase.co/rest/v1/rpc/admin_region_request_discord") {
             labelReads++;
             assert.equal(headers.get("apikey"), SERVICE_ROLE_KEY);
             assert.equal(headers.get("authorization"), `Bearer ${SERVICE_ROLE_KEY}`);
             assert.equal(headers.get("content-type"), "application/json");
-            assert.deepEqual(JSON.parse(String(init?.body)), { p_account_ids: [accountId, missingAccountId] });
-            return Response.json([{ account_id: accountId, label: email }]);
+            assert.deepEqual(JSON.parse(String(init?.body)), { p_principals: [accountId, missingAccountId, legacyId, missingDiscordId] });
+            return Response.json([
+                { principal: accountId, discord_user_id: linkedId, username: "linked_requester#0", display_name: "Linked requester", website_email: unusedEmail },
+                { principal: missingAccountId, discord_user_id: null, username: null, display_name: null, website_email: currentEmail },
+            ]);
         }
         assert.equal(url, "https://control-plane.example.test/v1/admin/control-plane");
         assert.equal(headers.get("authorization"), `Bearer ${TOKEN}`);
@@ -492,30 +513,40 @@ test("resolves labels only for website accounts on the authorized region request
                 { ...request, requestId: "22222222-2222-4222-8222-222222222222", requesterEmail: null },
                 { ...request, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId, requesterEmail: null },
                 { ...request, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, requesterEmail: null },
+                { ...request, requestId: missingDiscordRequestId, discordUserId: missingDiscordId, requesterEmail: null },
             ],
             nextCursor,
         } });
-    });
+    }, true, undefined, botToken);
     const response = await handler(adminRequest(regionRequestsRequest));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(labelReads, 1);
     const payload = await response.text();
     assert.ok(!payload.includes(storedEmail));
+    assert.ok(!payload.includes(unusedEmail));
     const projected = {
         requestId: REQUEST_ID, discordUserId: request.discordUserId, region: request.region,
-        createdAt: request.createdAt, allocatedRegions: request.allocatedRegions, notifiedAt: null,
+        createdAt: request.createdAt, allocatedRegions: request.allocatedRegions, notifiedAt: null, requesterWebsiteEmail: null,
     };
+    const linked = { id: linkedId, username: "linked_requester", displayName: "Linked requester" };
     assert.deepEqual(JSON.parse(payload), { version: 1, requestId: REQUEST_ID, ok: true, result: {
         items: [
-            { ...projected, requesterLabel: email, canNotify: true },
-            { ...projected, requestId: "55555555-5555-4555-8555-555555555555", requesterLabel: email, canNotify: false },
-            { ...projected, requestId: "22222222-2222-4222-8222-222222222222", requesterLabel: email, canNotify: false },
-            { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId, requesterLabel: null, canNotify: false },
-            { ...projected, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, requesterLabel: legacyId, canNotify: false },
+            { ...projected, requesterDiscord: linked, canNotify: true },
+            { ...projected, requestId: "55555555-5555-4555-8555-555555555555", requesterDiscord: linked, canNotify: false },
+            { ...projected, requestId: "22222222-2222-4222-8222-222222222222", requesterDiscord: linked, canNotify: false },
+            { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId,
+                requesterDiscord: null, requesterWebsiteEmail: currentEmail, canNotify: false },
+            { ...projected, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, canNotify: false,
+                requesterDiscord: { id: legacyId, username: "older_requester", displayName: "Older requester" } },
+            { ...projected, requestId: missingDiscordRequestId, discordUserId: missingDiscordId, canNotify: false,
+                requesterDiscord: { id: missingDiscordId, username: null, displayName: null } },
         ],
         nextCursor,
     } });
+    const refreshed = await handler(adminRequest(regionRequestsRequest));
+    assert.equal(await refreshed.text(), payload);
+    assert.deepEqual(discordCalls, [legacyId, missingDiscordId]);
 });
 
 test("keeps region notification claim and release operations internal", async () => {

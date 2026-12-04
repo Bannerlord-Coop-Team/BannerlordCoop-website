@@ -1,6 +1,6 @@
 import type { ControlPlaneCall, RegionRequestNotifier } from "./region-request-notification.ts";
+import { createRegionRequesterReader, REGION_REQUEST_DISCORD_RPC } from "./region-request-discord.ts";
 import { verifyWebsiteSessionContext } from "./session-context.ts";
-import { readWebsiteAccountLabels, websiteAccountId, WEBSITE_ACCOUNT_LABEL_RPC } from "./website-account-labels.ts";
 
 const MAXIMUM_REQUEST_BYTES = 64 * 1024;
 const MAXIMUM_AUTH_RESPONSE_BYTES = 512 * 1024;
@@ -15,6 +15,7 @@ export type ControlPlaneAdminHandlerOptions = {
     supabaseUrl: string;
     supabasePublishableKey: string;
     supabaseServiceRoleKey?: string;
+    discordBotToken?: string;
     controlPlaneAdminUrl: string;
     fetchImplementation?: typeof fetch;
     authTimeoutMilliseconds?: number;
@@ -32,7 +33,7 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
     }
     const supabaseOrigin = validateOrigin(options.supabaseUrl);
     const userEndpoint = new URL("/auth/v1/user", supabaseOrigin);
-    const accountLabelsEndpoint = new URL(`/rest/v1/rpc/${WEBSITE_ACCOUNT_LABEL_RPC}`, supabaseOrigin);
+    const requesterIdentityEndpoint = new URL(`/rest/v1/rpc/${REGION_REQUEST_DISCORD_RPC}`, supabaseOrigin);
     const upstreamEndpoint = new URL("/v1/admin/control-plane", validateOrigin(options.controlPlaneAdminUrl));
     if (options.supabasePublishableKey.length < 20 || options.supabasePublishableKey.length > 4_096) {
         throw new Error("Supabase publishable key is invalid");
@@ -47,6 +48,20 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
         MAXIMUM_UPSTREAM_TIMEOUT_MILLISECONDS,
     );
     const serviceRoleKey = options.supabaseServiceRoleKey;
+    const readRequesters = createRegionRequesterReader(async params => {
+        if (!serviceRoleKey) return [];
+        const signal = AbortSignal.timeout(4_000);
+        const response = await fetchImplementation(requesterIdentityEndpoint, {
+            method: "POST", redirect: "error", cache: "no-store",
+            headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, "content-type": "application/json" },
+            body: JSON.stringify(params), signal,
+        });
+        if (!response.ok) {
+            void response.body?.cancel().catch(() => undefined);
+            return [];
+        }
+        return JSON.parse(await readBoundedText(response, MAXIMUM_AUTH_RESPONSE_BYTES, signal));
+    }, fetchImplementation, options.discordBotToken);
 
     return async (request: Request): Promise<Response> => {
         const origin = request.headers.get("origin");
@@ -170,10 +185,11 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
                 return envelopeError(502, requestId, "invalid_response", "The control plane returned an invalid response.", true, cors);
             }
             const { result } = projected;
-            const labels = await requesterLabels(result.items.map(item => item.discordUserId));
+            const requesters = await readRequesters(result.items.map(item => item.discordUserId));
             const items = result.items.map(item => {
-                const accountId = websiteAccountId(item.discordUserId);
-                return { ...item, requesterLabel: accountId === null ? item.discordUserId : labels[accountId] ?? null };
+                const requester = requesters.get(item.discordUserId);
+                return { ...item, requesterDiscord: requester?.requesterDiscord ?? null,
+                    requesterWebsiteEmail: requester?.requesterDiscord?.username ? null : requester?.requesterWebsiteEmail ?? null };
             });
             text = JSON.stringify({ ...projected, result: { ...result, items } });
         }
@@ -186,23 +202,6 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
             },
         });
     };
-
-    async function requesterLabels(principals: readonly string[]): Promise<Record<string, string>> {
-        if (!serviceRoleKey) return {};
-        return readWebsiteAccountLabels(principals, async params => {
-            const signal = AbortSignal.timeout(4_000);
-            const response = await fetchImplementation(accountLabelsEndpoint, {
-                method: "POST", redirect: "error", cache: "no-store",
-                headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, "content-type": "application/json" },
-                body: JSON.stringify(params), signal,
-            });
-            if (!response.ok) {
-                void response.body?.cancel().catch(() => undefined);
-                throw new Error("Website account labels unavailable");
-            }
-            return JSON.parse(await readBoundedText(response, MAXIMUM_AUTH_RESPONSE_BYTES, signal));
-        }).catch(() => ({}));
-    }
 
     // Dispatches `notify-region-request` to the notifier and wraps its outcome in the response envelope.
     async function notifyRegionRequest(

@@ -382,7 +382,8 @@ export type HostingAdminVpsAvailableHost = {
 
 /** Browser projection of an outstanding region request. */
 export type HostingAdminRegionRequest = {
-    requesterLabel?: string | null;
+    requesterDiscord?: { id: string; username: string | null; displayName: string | null } | null;
+    requesterWebsiteEmail?: string | null;
     requestId: string;
     discordUserId: string;
     region: string;

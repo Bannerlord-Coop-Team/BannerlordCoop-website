@@ -31,6 +31,7 @@ Deno.serve(createControlPlaneAdminHandler({
     supabaseUrl,
     supabasePublishableKey: publishableKey,
     supabaseServiceRoleKey: serviceKey,
+    discordBotToken: Deno.env.get("DISCORD_BOT_TOKEN")?.trim(),
     controlPlaneAdminUrl: required("CONTROL_PLANE_ADMIN_URL"),
     notifyRegionRequest: mailConfig === null || !serviceKey ? undefined : createRegionRequestNotifier({
         from: mailConfig.from,
