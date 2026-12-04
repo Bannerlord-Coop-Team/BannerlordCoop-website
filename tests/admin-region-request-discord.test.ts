@@ -34,7 +34,7 @@ test("the waitlist lookup resolves linked Discord identities by either stored pr
                 ($5, 'discord', '333333333333333333', '{"full_name":"unrelated_user"}'),
                 ($6, 'discord', $7, '{"global_name":"Legacy display"}')
         `, [linked, discord, deleted, deletedDiscord, unrelated, noMetadata, discordWithoutName]);
-        await db.exec(await readFile("supabase/migrations/20261204000000_admin_region_request_discord.sql", "utf8"));
+        await db.exec(await readFile("supabase/migrations/20261204200000_admin_region_request_discord.sql", "utf8"));
         for (const role of ["anon", "authenticated"]) {
             await db.exec(`set role ${role}`);
             await assert.rejects(db.query(query, [[linked]]), { code: "42501" });
