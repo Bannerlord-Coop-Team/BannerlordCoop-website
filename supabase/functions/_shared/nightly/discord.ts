@@ -44,7 +44,7 @@ type BearerToken = { token_type: "Bearer"; access_token: string; scope: string }
 type DiscordReply = { response: Response; text: string };
 
 /** A Discord request before the shared transport adds the user agent and the timeout. */
-type DiscordRequest = { method?: string; headers: Record<string, string>; body?: URLSearchParams };
+type DiscordRequest = { method?: string; headers: Record<string, string>; body?: URLSearchParams; redirect?: RequestRedirect };
 
 /** The Discord calls the gateway makes: OAuth for the signed-in user and the bot's member lookup. */
 export interface DiscordApi {
@@ -73,6 +73,19 @@ export function assertDiscordCredentials(credentials: DiscordCredentials): void 
 /** Creates the Discord client over an injected fetch, mapping upstream failures to gateway errors. */
 export function createDiscordApi(credentials: DiscordCredentials, fetchImplementation: typeof fetch): DiscordApi {
     return new DiscordHttpApi(credentials, fetchImplementation);
+}
+
+/** Reads Discord's public user profile with the bot credential. */
+export async function readDiscordBotUser(userId: string, botToken: string, fetchImplementation: typeof fetch, signal: AbortSignal) {
+    if (!isDiscordSnowflake(userId)) return null;
+    const reply = await sendDiscord(
+        fetchImplementation, `${DISCORD_API}/users/${userId}`, { headers: { authorization: `Bot ${botToken}` }, redirect: "error" },
+        MAXIMUM_MEMBER_RESPONSE_BYTES, signal,
+    );
+    if (reply.response.status === 404) return null;
+    const user = parseMemberReply(reply);
+    if (!hasSnowflakeId(user) || user.id !== userId) throw new GatewayError(502, "discord_response_invalid");
+    return user as { id: string; username?: unknown; global_name?: unknown };
 }
 
 // Talks to Discord's REST API with the application's credentials and the DiscordBot user agent.
@@ -164,14 +177,18 @@ class DiscordHttpApi implements DiscordApi {
     }
 
     /** Sends one Discord request with the user agent and the timeout, then reads its bounded, strict-UTF-8 body. */
-    private async send(url: string, request: DiscordRequest, maximumBytes: number): Promise<DiscordReply> {
-        const response = await this.fetchImplementation(url, {
-            ...request,
-            headers: { ...request.headers, "user-agent": DISCORD_USER_AGENT },
-            signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
-        });
-        return { response, text: await readDiscordText(response, maximumBytes) };
+    private send(url: string, request: DiscordRequest, maximumBytes: number): Promise<DiscordReply> {
+        return sendDiscord(this.fetchImplementation, url, request, maximumBytes, AbortSignal.timeout(DISCORD_TIMEOUT_MS));
     }
+}
+
+async function sendDiscord(fetchImplementation: typeof fetch, url: string, request: DiscordRequest, maximumBytes: number, signal: AbortSignal): Promise<DiscordReply> {
+    const response = await fetchImplementation(url, {
+        ...request,
+        headers: { ...request.headers, "user-agent": DISCORD_USER_AGENT },
+        signal,
+    });
+    return { response, text: await readDiscordText(response, maximumBytes) };
 }
 
 /**

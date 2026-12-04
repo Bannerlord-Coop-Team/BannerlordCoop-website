@@ -49,7 +49,7 @@ function oracleCard() {
 it.each(["unknown", "rejected"] as const)("confirms a repeat after %s delivery and fences duplicate clicks", async (state) => {
     const request: HostingAdminRegionRequest = {
         requestId: "11111111-1111-4111-8111-111111111111", discordUserId: "website-account",
-        requesterLabel: "Requester", region: "france", createdAt: "2026-12-01T11:00:00.000Z",
+        region: "france", createdAt: "2026-12-01T11:00:00.000Z",
         allocatedRegions: [], notifiedAt: null, canNotify: true,
         ...(state === "unknown" ? { deliveryUnknownId: "22222222-2222-4222-8222-222222222222" }
             : { deliveryRejectedId: "22222222-2222-4222-8222-222222222222" }),
@@ -224,13 +224,14 @@ it.each([true, undefined])("does not reload an already complete or legacy respon
     expect(mocks.resources).not.toHaveBeenCalled();
 });
 
-it("shows a pending requester's account label and removes the request after an inline resolution", async () => {
+it("shows a pending requester's Discord names and copyable ID, then removes the dismissed row", async () => {
     const accountId = "33333333-3333-4333-8333-333333333333";
-    const label = "requester@example.test";
+    const discordId = "123456789012345678";
+    const displayName = "<b>Requester</b>";
     mocks.regionRequests.mockResolvedValue({ items: [{
         requestId: "11111111-1111-4111-8111-111111111111",
         discordUserId: accountId,
-        requesterLabel: label,
+        requesterDiscord: { id: discordId, username: "discord_requester", displayName },
         region: "united-kingdom",
         createdAt: "2026-10-08T12:00:00.000Z",
         canNotify: true,
@@ -247,7 +248,9 @@ it("shows a pending requester's account label and removes the request after an i
     expect(container.textContent).toContain("Pending region requests");
     expect(container.textContent).toContain("United Kingdom");
     expect(container.textContent).toContain("Germany");
-    expect(container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1].textContent).toBe(label);
+    const requester = container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1];
+    expect([...requester!.children].map(element => element.textContent)).toEqual(["@discord_requester", displayName, discordId]);
+    expect(requester?.querySelector("b")).toBeNull();
     expect(container.textContent).not.toContain(accountId);
     expect(container.textContent).toContain("Dismiss");
     expect(container.textContent).not.toContain("Approve");
@@ -303,7 +306,6 @@ it("shows the requester ID and explains why email notification is unavailable", 
     mocks.regionRequests.mockResolvedValue({ items: [{
         requestId: "22222222-2222-4222-8222-222222222222",
         discordUserId: accountId,
-        requesterLabel: null,
         region: "germany",
         createdAt: "2026-10-08T12:00:00.000Z",
         canNotify: false,
