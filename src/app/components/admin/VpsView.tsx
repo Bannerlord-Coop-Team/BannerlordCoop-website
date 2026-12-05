@@ -208,6 +208,7 @@ function RegionRequester({ request }: { request: HostingAdminRegionRequest }) {
         <span className="font-semibold text-foreground">@{discord.username}</span>
         {discord.displayName && discord.displayName !== discord.username && <span className="ml-2">{discord.displayName}</span>}
         <span className="mt-1 block font-mono text-[0.62rem] text-foreground-dim">{discord.id}</span>
+        {request.requesterWebsiteEmail && <span className="mt-1 block wrap-anywhere">{request.requesterWebsiteEmail}</span>}
     </>;
 }
 

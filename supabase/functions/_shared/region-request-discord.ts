@@ -12,7 +12,11 @@ const DISCORD_MISS_TTL_MS = 30_000;
 
 type DiscordIdentity = { id: string; username: string | null; displayName: string | null };
 type CachedProfile = { expiresAt: number; profile: Promise<DiscordIdentity | null> };
-type RegionRequester = { requesterDiscord: DiscordIdentity | null; requesterWebsiteEmail: string | null };
+type RegionRequester = {
+    requesterDiscord: DiscordIdentity | null;
+    requesterWebsiteEmail: string | null;
+    requesterConfirmedEmail: string | null;
+};
 
 /** Lookup runs on the Edge after the admin check, using only principals returned by the control plane. */
 export function createRegionRequesterReader(
@@ -60,17 +64,22 @@ export function createRegionRequesterReader(
         if (Array.isArray(stored)) {
             for (const row of stored) {
                 if (row && requested.has(row.principal)) {
+                    const id = isDiscordSnowflake(row.discord_user_id) ? row.discord_user_id : row.principal;
                     requesters.set(row.principal, {
-                        requesterDiscord: isDiscordSnowflake(row.discord_user_id)
-                            ? discordIdentity(row.discord_user_id, row.username, row.display_name) : null,
+                        requesterDiscord: isDiscordSnowflake(id) ? discordIdentity(id, row.username, row.display_name) : null,
                         requesterWebsiteEmail: websiteAccountId(row.principal) ? boundedLabel(row.website_email, 254) : null,
+                        requesterConfirmedEmail: boundedLabel(row.confirmed_website_email, 254),
                     });
                 }
             }
         }
         for (const id of requested) {
             if (isDiscordSnowflake(id) && !requesters.has(id)) {
-                requesters.set(id, { requesterDiscord: discordIdentity(id, null, null), requesterWebsiteEmail: null });
+                requesters.set(id, {
+                    requesterDiscord: discordIdentity(id, null, null),
+                    requesterWebsiteEmail: null,
+                    requesterConfirmedEmail: null,
+                });
             }
         }
         if (!botToken) return requesters;

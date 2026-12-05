@@ -54,7 +54,7 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
         const response = await fetchImplementation(requesterIdentityEndpoint, {
             method: "POST", redirect: "error", cache: "no-store",
             headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, "content-type": "application/json" },
-            body: JSON.stringify(params), signal,
+            body: JSON.stringify({ ...params, p_include_confirmed_email: true }), signal,
         });
         if (!response.ok) {
             void response.body?.cancel().catch(() => undefined);
@@ -188,8 +188,10 @@ export function createControlPlaneAdminHandler(options: ControlPlaneAdminHandler
             const requesters = await readRequesters(result.items.map(item => item.discordUserId));
             const items = result.items.map(item => {
                 const requester = requesters.get(item.discordUserId);
+                const email = requester?.requesterDiscord?.username
+                    ? requester.requesterConfirmedEmail : requester?.requesterWebsiteEmail;
                 return { ...item, requesterDiscord: requester?.requesterDiscord ?? null,
-                    requesterWebsiteEmail: requester?.requesterDiscord?.username ? null : requester?.requesterWebsiteEmail ?? null };
+                    requesterWebsiteEmail: email ?? null };
             });
             text = JSON.stringify({ ...projected, result: { ...result, items } });
         }

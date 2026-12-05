@@ -361,8 +361,9 @@ The bottom of the VPS view loads the pending region-request queue through the
 `region-requests` operation. The Edge Function reads linked Discord identities
 for that page with a service-role lookup. When the linked identity lacks a
 username, the function uses a cached Discord bot lookup if it has a Discord ID.
-The admin table shows the username, optional display name, and copyable Discord
-ID. If a username is unavailable, it shows the current website email when
+The admin table shows the username, optional display name, copyable Discord ID,
+and the confirmed address of the website account that owns the request when
+available. If a username is unavailable, it shows the current website email when
 available, then falls back to the Discord ID or website account ID.
 A successful dismissal removes the row and records the administrator resolution.
 The email captured with the request stays server-side and determines notification
