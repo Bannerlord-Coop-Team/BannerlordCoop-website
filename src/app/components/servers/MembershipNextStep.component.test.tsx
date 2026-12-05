@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { MembershipNextStep } from "./MembershipNextStep";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DISCORD_SUPPORT_URL } from "../../../../supabase/functions/_shared/discord-support";
 import { composeOnboarding, EMPTY_MEMBERSHIP, type WebsiteOnboardingSummary } from "@/app/lib/hosting/membership-onboarding";
 vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn() }));
 const refresh = vi.hoisted(() => vi.fn());
@@ -30,6 +31,13 @@ it("tells a linked patron below the hosting tier which tier includes a server", 
     expect(html).toContain("$20/month Veteran tier or higher");
     expect(html).not.toContain("No qualifying subscription benefit");
 });
+it("asks patrons to wait after linking before opening a General Help ticket", () => {
+    const summary = composeOnboarding(null, null, null, null);
+    const html = renderToStaticMarkup(<LocalizationProvider locale="en" messages={{ servers }}><MembershipNextStep summary={{ ...summary, status: "review_required", nextAction: "contact_support" }} /></LocalizationProvider>);
+    expect(html).toContain("Wait up to 15 minutes after linking your Patreon account");
+    expect(html).toContain("If it’s still missing after 15 minutes, open a General Help support ticket");
+    expect(html).toContain(`href="${DISCORD_SUPPORT_URL}"`);
+});
 it("reassures a confirmed patron and refreshes pending allowance without resubmitting authorization", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     vi.useFakeTimers(); refresh.mockClear();
@@ -40,7 +48,10 @@ it("reassures a confirmed patron and refreshes pending allowance without resubmi
     try {
         await act(async () => root.render(view(summary)));
         expect(container.textContent).toContain("Your Patreon membership is confirmed");
-        expect(container.textContent).toContain("usually takes a few seconds; refreshing automatically");
+        expect(container.textContent).toContain("up to 15 minutes to appear after you link your Patreon account");
+        expect(container.textContent).toContain("This page refreshes automatically");
+        expect(container.textContent).toContain("If your allowance is still missing after 15 minutes, open a General Help support ticket");
+        expect(container.querySelector("a")?.getAttribute("href")).toBe(DISCORD_SUPPORT_URL);
         expect(container.querySelector("form")).toBeNull();
         await act(async () => vi.advanceTimersByTime(1_999));
         expect(refresh).not.toHaveBeenCalled();
