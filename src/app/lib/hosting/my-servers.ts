@@ -120,6 +120,7 @@ export class MyServersApiError extends Error {
         readonly operationId?: string,
         readonly parsedEnvelope = false,
         readonly retryAfter: string | null = null,
+        readonly status?: number,
     ) {
         super(message);
         this.name = "MyServersApiError";
@@ -560,7 +561,7 @@ export async function readMyServersResponse(
     if (operationId !== undefined && typeof operationId !== "string") throw invalidResponse();
     if (operationId !== undefined && !REQUEST_ID.test(operationId)) throw invalidResponse();
 
-    throw new MyServersApiError(code, message, retryable, operationId, true, response.headers.get("retry-after"));
+    throw new MyServersApiError(code, message, retryable, operationId, true, response.headers.get("retry-after"), response.status);
 }
 
 // Resolves the configured endpoint with optional website presentation, preserving URL/security checks.

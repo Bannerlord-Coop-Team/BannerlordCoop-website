@@ -161,7 +161,63 @@ test("rejects forged privileges, secret config fields, unsafe file pairs and abs
     assert.deepEqual(parseOwnerFileMutation(save), save);
     for (const name of ["../Campaign.sav", "Campaign.zip", "Other.sav", "Campaign\\file.sav"]) assert.throws(() => parseOwnerFileMutation({ ...save, files: [{ ...save.files[0], basename: name }, save.files[1]] }));
     assert.throws(() => parseOwnerFileMutation({ ...save, files: [{ ...save.files[0], base64: "a" }, save.files[1]] }));
-    assert.throws(() => parseOwnerFileMutation({ ...save, files: [{ ...save.files[0], base64: "A".repeat(28 * 1024 * 1024) }, save.files[1]] }));
+    assert.throws(() => parseOwnerFileMutation({ ...save, files: [{ ...save.files[0], base64: "!AAA" }, save.files[1]] }));
+});
+
+test("forwards a full 30 MiB save pair and refuses a one-byte excess at either limit", async () => {
+    const mib = 1_048_576;
+    const valid = {
+        action: "import-save", serverId: requestId, expectedUpdatedAt: input.expectedUpdatedAt, displayName: "Campaign",
+        files: [
+            { basename: "Campaign.sav", base64: Buffer.alloc(25 * mib).toString("base64") },
+            { basename: "Campaign.json", base64: Buffer.alloc(5 * mib).toString("base64") },
+        ],
+    };
+    const job = { kind: "job", outcome: "enqueued", jobId: requestId, action: "import-save", state: "queued" };
+    let calls = 0;
+    const run = handler(async (url, init) => {
+        calls++;
+        assert.equal(String(url), "https://cp.test/v1/user/files");
+        assert.deepEqual(JSON.parse(String(init?.body)), { version: 1, requestId, operation: "file-transfer", input: valid });
+        return Response.json({ version: 1, requestId, ok: true, result: job });
+    });
+    const accepted = await run(request(valid));
+    assert.equal(accepted.status, 200);
+    assert.deepEqual((await accepted.json()).result, job);
+
+    for (const [files, message] of [
+        [[{ ...valid.files[0], base64: "YQ==" }, { ...valid.files[1], base64: Buffer.alloc(5 * mib + 1).toString("base64") }],
+            "The companion .json file must be 5 MiB or less."],
+        [[{ ...valid.files[0], base64: Buffer.alloc(25 * mib + 1).toString("base64") }, valid.files[1]],
+            "The save and companion together must be 30 MiB or less."],
+    ] as const) {
+        const refused = await run(request({ ...valid, files }));
+        assert.equal(refused.status, 413);
+        assert.deepEqual(await refused.json(), {
+            version: 1, requestId, ok: false, error: { code: "payload_too_large", message, retryable: false },
+        });
+    }
+    assert.equal(calls, 1);
+});
+
+test("refuses a declared or streamed file-transfer JSON body over 42 MiB", async () => {
+    const maximumBytes = 42 * 1_048_576;
+    const run = handler(async () => assert.fail("Oversized bodies must not be forwarded"));
+    for (const incoming of [
+        new Request("https://edge.test/my-servers?resource=file-transfer", {
+            method: "POST", headers: { authorization: `Bearer ${token}`, "x-request-id": requestId,
+                "content-type": "application/json", "content-length": String(maximumBytes + 1) },
+        }),
+        request(" ".repeat(maximumBytes - 1)),
+    ]) {
+        const response = await run(incoming);
+        assert.equal(response.status, 413);
+        assert.deepEqual(await response.json(), {
+            version: 1, requestId, ok: false, error: {
+                code: "payload_too_large", message: "The JSON request body must be 42 MiB or less.", retryable: false,
+            },
+        });
+    }
 });
 
 test("download response has its own bounded allowance and retains binary data larger than normal mutation results", async () => {

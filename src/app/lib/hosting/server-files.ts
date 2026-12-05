@@ -1,5 +1,5 @@
 import { serverLogDownloadHeaders } from "../../../../supabase/functions/_shared/server-log-contract";
-import { requestMyServersApi, myServersEndpoint } from "./my-servers";
+import { MyServersApiError, requestMyServersApi, myServersEndpoint } from "./my-servers";
 import {
     MAXIMUM_WEB_FILE_RESPONSE_BYTES,
     parseOwnerFileStatus,
@@ -17,14 +17,31 @@ export async function getMyServerFiles(accessToken: string, serverId: string) {
     return result;
 }
 
+function isSaveImportBusy(error: unknown): error is MyServersApiError {
+    return error instanceof MyServersApiError && error.parsedEnvelope && error.status === 503
+        && error.code === "busy" && error.retryable && error.operationId === undefined;
+}
+
 export async function submitMyServerFile(accessToken: string, requestId: string, input: OwnerFileMutation) {
-    const result = parseOwnerFileResult(await requestMyServersApi(accessToken, {
-        method: "POST", body: JSON.stringify(input), requestId,
-        configureEndpoint(url) { url.searchParams.set("resource", "file-transfer"); },
-    }));
-    if (result === null || result.kind !== "rejected" && (input.action === "import-config" ? result.kind !== "configuration"
-        : result.kind !== "job" || result.action !== input.action)) throw new Error("File response does not match the request");
-    return result;
+    const body = JSON.stringify(input);
+    for (let retry = 0; ; retry++) {
+        try {
+            const result = parseOwnerFileResult(await requestMyServersApi(accessToken, {
+                method: "POST", body, requestId,
+                configureEndpoint(url) { url.searchParams.set("resource", "file-transfer"); },
+            }));
+            if (result === null || result.kind !== "rejected" && (input.action === "import-config" ? result.kind !== "configuration"
+                : result.kind !== "job" || result.action !== input.action)) throw new Error("File response does not match the request");
+            return result;
+        } catch (error) {
+            if (input.action !== "import-save" || !isSaveImportBusy(error) || retry >= 3) throw error;
+            const seconds = error.retryAfter ?? "";
+            const delay = /^\d+$/u.test(seconds) ? Number(seconds) * 1_000 : 2_000;
+            // Leave a long server-directed wait to the owner.
+            if (delay > 10_000) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+    }
 }
 
 export async function getMyServerFileResult(accessToken: string, serverId: string, transferRequestId: string) {

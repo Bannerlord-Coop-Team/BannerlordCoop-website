@@ -7,7 +7,7 @@ import { ownerRefusalMessage } from "@/app/lib/hosting/owner-refusal";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { getMyServerFiles, getMyServerFileResult, submitMyServerFile, downloadMyServerSave } from "@/app/lib/hosting/server-files";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
-import { MAXIMUM_WEB_SAVE_BYTES, MAXIMUM_WEB_CONFIG_BYTES, parseOwnerFileMutation, requireUuid } from "../../../supabase/functions/_shared/server-file-contract";
+import { MAXIMUM_WEB_CONFIG_BYTES, parseOwnerFileMutation, requireUuid, saveImportSizeIssue, SAVE_IMPORT_SIZE_MESSAGES, SaveImportSizeError } from "../../../supabase/functions/_shared/server-file-contract";
 import { omitUnchangedImportDefault, readConfigurationFile } from "../../../supabase/functions/_shared/configuration-file-import";
 import { revalidatePath } from "next/cache";
 
@@ -20,12 +20,21 @@ async function currentToken(expectedUserId: string) {
 }
 
 // Localizes existing action-specific failure codes without exposing internal errors.
-async function failure(error: unknown, notSubmitted = false) {
+async function failure(error: unknown, notSubmitted = false, isSaveImport = false) {
     const { t } = await getTranslations("managed-server");
     const code = error instanceof MyServersApiError ? error.code : "unconfirmed";
-    // Older generic throttles have no Retry-After and keep their existing recovery.
+    let sizeIssue = error instanceof SaveImportSizeError ? error.issue : undefined;
+    if (isSaveImport && code === "payload_too_large" && error instanceof MyServersApiError
+        && error.status === 413 && error.parsedEnvelope && !error.retryable && error.operationId === undefined) {
+        sizeIssue = error.message === SAVE_IMPORT_SIZE_MESSAGES.companion ? "companion" : "combined";
+    }
+    if (sizeIssue) {
+        return { ok: false as const, sizeRejected: true as const, notSubmitted, rejected: !notSubmitted, stale: false,
+            message: t(sizeIssue === "companion" ? "transfers.saveImportCompanionTooLarge" : "transfers.saveImportCombinedTooLarge") };
+    }
     if (error instanceof MyServersApiError && error.parsedEnvelope && error.retryable
-        && error.operationId === undefined && error.retryAfter && (code === "rate_limited" || code === "busy")) {
+        && error.operationId === undefined && (error.retryAfter && (code === "rate_limited" || code === "busy")
+            || isSaveImport && error.status === 503 && code === "busy")) {
         return { ok: false as const, busy: true as const, notSubmitted, rejected: true, stale: false,
             message: t(code === "rate_limited" ? "action.file.rateLimited" : "action.file.busy") };
     }
@@ -51,11 +60,12 @@ async function failure(error: unknown, notSubmitted = false) {
 // Authenticates and validates transfers while preserving original file bytes.
 export async function submitManagedServerFile(form: FormData, expectedUserId: string) {
     let submissionStarted = false;
+    const action = form.get("action");
     try {
         const token = await currentToken(expectedUserId);
         const requestId = form.get("requestId");
         requireUuid(requestId);
-        const common = { serverId: form.get("serverId"), expectedUpdatedAt: form.get("expectedUpdatedAt"), action: form.get("action") };
+        const common = { serverId: form.get("serverId"), expectedUpdatedAt: form.get("expectedUpdatedAt"), action };
         let input: unknown = common;
         if (common.action === "import-config") {
             const file = form.get("config");
@@ -71,9 +81,10 @@ export async function submitManagedServerFile(form: FormData, expectedUserId: st
             input = { ...common, ...imported };
         } else if (common.action === "import-save") {
             const files = form.getAll("files");
-            if (![1, 2].includes(files.length) || files.some((file) => !(file instanceof File))
-                || (files as File[]).reduce((sum, file) => sum + file.size, 0) > MAXIMUM_WEB_SAVE_BYTES) throw new Error("Invalid save files");
-            input = { ...common, displayName: form.get("displayName"), files: await Promise.all((files as File[]).map(async (file) => {
+            if (![1, 2].includes(files.length) || !files.every((file) => file instanceof File)) throw new Error("Invalid save files");
+            const sizeIssue = saveImportSizeIssue(files);
+            if (sizeIssue) throw new SaveImportSizeError(sizeIssue);
+            input = { ...common, displayName: form.get("displayName"), files: await Promise.all(files.map(async (file) => {
                 const bytes = Buffer.from(await file.arrayBuffer());
                 try { return { basename: file.name, base64: bytes.toString("base64") }; } finally { bytes.fill(0); }
             })) };
@@ -83,7 +94,7 @@ export async function submitManagedServerFile(form: FormData, expectedUserId: st
         const result = await submitMyServerFile(token, requestId, mutation);
         revalidatePath(`/servers/${String(common.serverId)}`);
         return { ok: true as const, result };
-    } catch (error) { return await failure(error, !submissionStarted); }
+    } catch (error) { return await failure(error, !submissionStarted, action === "import-save"); }
 }
 
 // Reads the retained transfer under the existing authentication guard.
