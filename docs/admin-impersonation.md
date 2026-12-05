@@ -90,8 +90,8 @@ must use the same guard, including when they accept browser bearer tokens.
    Supabase migration process. This new migration is required before deploying
    consumers because ordinary authenticated requests also call the context RPC.
 2. Deploy the paired ControlPlane authentication change, the `website-account`,
-   `patreon-start`, `patreon-complete`, `patreon-callback` and `control-plane-admin`
-   Edge Functions. Use their existing reviewed release processes. The legacy
+   `patreon-start`, `patreon-complete`, `patreon-callback`, `afdian-link` and
+   `control-plane-admin` Edge Functions. Use their existing reviewed release processes. The legacy
    console gateway source and tests have been retired; this does not shut down
    any deployed service. Any still-active historical accepting service must
    retain or separately commission its session-context guard before enabling

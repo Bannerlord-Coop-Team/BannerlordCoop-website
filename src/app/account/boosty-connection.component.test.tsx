@@ -6,7 +6,7 @@ import account from "@/app/lib/localization/dictionaries/en/account.json";
 import type { BoostyStatus } from "../../../supabase/functions/_shared/boosty-account";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
+vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), linkAfdianAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
 vi.mock("@/app/account/AccountStatusSync", () => ({ AccountStatusSync: () => null }));
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
@@ -45,7 +45,7 @@ it("shows a read-only status: how to link by email, or the linked verification, 
 it("the account page reads Boosty status only when enabled and shows it only when the Edge reports it configured", async () => {
     const page = async () => { const view = document.createElement("div"); view.innerHTML = renderToStaticMarkup(await AccountPage({ searchParams: Promise.resolve({}) })); return view; };
     expect((await page()).querySelector("#boosty-heading")).toBeNull();
-    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalledWith("website-account", expect.anything());
     vi.stubEnv("BOOSTY_STATUS_ENABLED", "true");
     mocks.invoke.mockResolvedValue({ data: { ...base, linked: true, verification: "qualifying" }, error: null });
     expect((await page()).querySelector("#boosty-heading")?.textContent).toBe("Boosty");

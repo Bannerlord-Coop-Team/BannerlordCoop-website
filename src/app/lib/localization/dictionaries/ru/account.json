@@ -49,5 +49,13 @@
   "boosty.linked": "Ваша подписка Boosty привязана по электронной почте учётной записи.",
   "boosty.notFound": "Ни одна подписка Boosty не использует электронную почту этой учётной записи. Чтобы привязать подписку, оформите её на Boosty с той же почтой.",
   "boosty.nonqualifying": "Ваша подписка Boosty не включает подходящий уровень.",
-  "boosty.checking": "Ваша подписка Boosty скоро будет проверена."
+  "boosty.checking": "Ваша подписка Boosty скоро будет проверена.",
+  "afdian.linked": "Ваш аккаунт Afdian привязан.",
+  "afdian.benefits": "Подключите Afdian, чтобы привязать вашу поддержку к этому аккаунту.",
+  "afdian.connect": "Подключить Afdian",
+  "afdian.relink": "Переподключить Afdian",
+  "afdian.connectPending": "Открываем Afdian…",
+  "error.afdianAuthorization": "Не удалось подключить Afdian. Проверьте подключение ниже и попробуйте снова.",
+  "error.afdianExpired": "Этот вход в Afdian истёк или уже был использован. Подключите Afdian снова.",
+  "error.afdianInUse": "Этот аккаунт Afdian уже привязан к другому аккаунту сайта."
 }

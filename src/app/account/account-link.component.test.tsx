@@ -3,13 +3,14 @@ const mocks = vi.hoisted(() => ({ client: vi.fn(), unlink: vi.fn(), invoke: vi.f
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.client }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`redirect:${url}`); } }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ has: (key:string) => mocks.jar.has(key), get: (key:string) => mocks.jar.has(key) ? { value: mocks.jar.get(key) } : undefined, set: (key:string,value:string) => mocks.jar.set(key,value), delete: (key:string) => mocks.jar.delete(key) }) }));
-import { disconnectDiscordAccount, disconnectPatreonAccount, linkDiscordAccount } from "./actions";
+import { disconnectDiscordAccount, disconnectPatreonAccount, linkAfdianAccount, linkDiscordAccount } from "./actions";
 vi.mock("@/app/lib/supabase/admin", () => ({ getSupabaseAdminClient: mocks.admin }));
 vi.mock("@/app/account/AccountStatusSync", () => ({ AccountStatusSync: () => null }));
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
 import { GET as discordCallback } from "./discord/callback/route";
 import { GET as patreonCallback } from "./patreon/callback/route";
+import { GET as afdianCallback } from "./afdian/callback/route";
 import { NextRequest } from "next/server";
 const a = "aaaaaaaa-1111-4111-8111-111111111111";
 const token = "a".repeat(64);
@@ -116,4 +117,31 @@ it("account switch before Discord callback cannot exchange OAuth code or complet
     const request = new NextRequest("https://website.example/account/discord/callback?code=synthetic", { headers: { cookie: `__Host-account-link=${token}` } });
     const response = await discordCallback(request);
     expect(response.headers.get("location")).toBe("https://website.example/account?discord=repair"); expect(mocks.exchange).not.toHaveBeenCalled();
+});
+it("Afdian linking redirects only to Afdian's authorize page", async () => {
+    mocks.invoke.mockResolvedValue({ data: { url: "https://afdian.com/oauth2/authorize?state=s" }, error: null });
+    await expect(linkAfdianAccount()).rejects.toThrow("redirect:https://afdian.com/oauth2/authorize?state=s");
+    expect(mocks.invoke).toHaveBeenCalledWith("afdian-link", { headers: { Authorization: "Bearer synthetic-jwt" }, body: { operation: "start" } });
+    mocks.invoke.mockResolvedValue({ data: { url: "https://attacker.invalid/oauth2/authorize" }, error: null });
+    await expect(linkAfdianAccount()).rejects.toThrow("redirect:/account?afdian=error");
+});
+it.each([
+    ["linked", { data: { linked: true }, error: null }],
+    ["in_use", { data: null, error: { context: Response.json({ error: "afdian_account_in_use" }, { status: 409 }) } }],
+    ["expired", { data: null, error: { context: Response.json({ error: "expired" }, { status: 400 }) } }],
+    ["error", { data: null, error: { context: Response.json({ error: "afdian_unavailable" }, { status: 502 }) } }],
+])("Afdian callback relays code and state as the signed-in account and reports %s", async (outcome, reply) => {
+    mocks.invoke.mockResolvedValue(reply);
+    const response = await afdianCallback(new NextRequest(`https://website.example/account/afdian/callback?code=c&state=${token}`));
+    expect(response.headers.get("location")).toBe(`https://website.example/account?afdian=${outcome}`);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(mocks.invoke).toHaveBeenCalledWith("afdian-link", { headers: { Authorization: "Bearer synthetic-jwt" }, body: { operation: "complete", code: "c", state: token }, timeout: 10_000 });
+});
+it.each(["anonymous", "session", "invalid"])("Afdian callback rejects %s without calling afdian-link", async scenario => {
+    if (scenario === "anonymous") mocks.user.mockResolvedValue({ data: { user: null } });
+    if (scenario === "session") mocks.session.mockResolvedValue({ data: { session: { user: { id: "other" } } } });
+    const state = scenario === "invalid" ? "bad" : token;
+    const response = await afdianCallback(new NextRequest(`https://website.example/account/afdian/callback?code=c&state=${state}`));
+    expect(response.headers.get("location")).toBe("https://website.example/account?afdian=error");
+    expect(mocks.invoke).not.toHaveBeenCalled();
 });

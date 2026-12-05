@@ -13,9 +13,11 @@ vi.mock("@/app/account/AccountStatusSync", async importOriginal => {
 });
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
-vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
+vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), linkAfdianAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/app/lib/hosting/website-account-status", () => ({ getWebsiteAccountStatus: mocks.status }));
+// The Afdian section reads its own status; these tests check that OAuth query flags never invoke Edge completion.
+vi.mock("@/app/lib/auth/afdian-status", () => ({ readAfdianLinked: async () => { throw new Error("Afdian status unavailable"); } }));
 const accountId = "aaaaaaaa-1111-4111-8111-111111111111";
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({
     auth: {

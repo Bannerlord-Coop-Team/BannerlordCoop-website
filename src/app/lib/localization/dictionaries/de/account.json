@@ -49,5 +49,13 @@
   "boosty.linked": "Dein Boosty-Abonnement ist über die E-Mail-Adresse deines Kontos verknüpft.",
   "boosty.notFound": "Kein Boosty-Abonnement nutzt die E-Mail-Adresse dieses Kontos. Abonniere auf Boosty mit derselben E-Mail-Adresse, um es zu verknüpfen.",
   "boosty.nonqualifying": "Dein Boosty-Abonnement enthält keine qualifizierende Stufe.",
-  "boosty.checking": "Deine Boosty-Mitgliedschaft wird in Kürze geprüft."
+  "boosty.checking": "Deine Boosty-Mitgliedschaft wird in Kürze geprüft.",
+  "afdian.linked": "Dein Afdian-Konto ist verknüpft.",
+  "afdian.benefits": "Verbinde Afdian, um deine Unterstützung mit diesem Konto zu verknüpfen.",
+  "afdian.connect": "Afdian verbinden",
+  "afdian.relink": "Afdian erneut verbinden",
+  "afdian.connectPending": "Afdian wird geöffnet…",
+  "error.afdianAuthorization": "Afdian konnte nicht verbunden werden. Prüfe unten deine Verbindung und versuche es erneut.",
+  "error.afdianExpired": "Diese Afdian-Anmeldung ist abgelaufen oder wurde bereits verwendet. Verbinde Afdian erneut.",
+  "error.afdianInUse": "Dieses Afdian-Konto ist bereits mit einem anderen Website-Konto verknüpft."
 }

@@ -49,5 +49,13 @@
   "boosty.linked": "Boosty aboneliğin hesabının e-posta adresiyle bağlandı.",
   "boosty.notFound": "Bu hesabın e-posta adresini kullanan bir Boosty aboneliği yok. Bağlamak için Boosty'de aynı e-posta adresiyle abone ol.",
   "boosty.nonqualifying": "Boosty aboneliğin uygun bir seviye içermiyor.",
-  "boosty.checking": "Boosty üyeliğin kısa süre içinde kontrol edilecek."
+  "boosty.checking": "Boosty üyeliğin kısa süre içinde kontrol edilecek.",
+  "afdian.linked": "Afdian hesabın bağlandı.",
+  "afdian.benefits": "Desteğini bu hesaba bağlamak için Afdian'ı bağla.",
+  "afdian.connect": "Afdian'ı bağla",
+  "afdian.relink": "Afdian'ı yeniden bağla",
+  "afdian.connectPending": "Afdian açılıyor…",
+  "error.afdianAuthorization": "Afdian bağlanamadı. Aşağıdaki bağlantını kontrol et ve tekrar dene.",
+  "error.afdianExpired": "Bu Afdian girişinin süresi doldu veya zaten kullanıldı. Afdian'ı yeniden bağla.",
+  "error.afdianInUse": "Bu Afdian hesabı zaten başka bir site hesabına bağlı."
 }
