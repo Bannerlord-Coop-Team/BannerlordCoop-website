@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "exchanges": [
+    {
+      "method": "POST",
+      "path": "/v1/user/files",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-000000000001",
+        "operation": "file-transfer",
+        "input": {
+          "action": "import-save",
+          "serverId": "11111111-1111-4111-8111-000000000099",
+          "expectedUpdatedAt": "2026-12-05T00:00:00.000Z",
+          "displayName": "Campaign",
+          "files": [
+            {
+              "basename": "Campaign.sav",
+              "byteSize": 26214400,
+              "fillByte": 63,
+              "prefixBase64": "QkxDUAE="
+            },
+            {
+              "basename": "Campaign.json",
+              "byteSize": 5242880,
+              "fillByte": 32,
+              "prefixBase64": "e30="
+            }
+          ]
+        }
+      },
+      "requestBytes": 41943382,
+      "requestSha256": "6e6aa51dd881cdb13889e07c93ae2ff57b3972263961f480de0521cd0cbb94dc",
+      "status": 200,
+      "retryAfter": null,
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-000000000001",
+        "ok": true,
+        "result": {
+          "kind": "job",
+          "outcome": "enqueued",
+          "jobId": "11111111-1111-4111-8111-000000000100",
+          "action": "import-save",
+          "state": "queued"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/v1/user/files",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-000000000003",
+        "operation": "file-transfer",
+        "input": {
+          "action": "import-save",
+          "serverId": "11111111-1111-4111-8111-000000000099",
+          "expectedUpdatedAt": "2026-12-05T00:00:00.000Z",
+          "displayName": "Campaign",
+          "files": [
+            {
+              "basename": "Campaign.sav",
+              "byteSize": 26214401,
+              "fillByte": 63,
+              "prefixBase64": "QkxDUAE="
+            },
+            {
+              "basename": "Campaign.json",
+              "byteSize": 5242880,
+              "fillByte": 32,
+              "prefixBase64": "e30="
+            }
+          ]
+        }
+      },
+      "requestBytes": 41943382,
+      "requestSha256": "b658c60d83b77872673045b821a779a3e964b0bf4c0b174ada8cd3819a44ffa6",
+      "status": 413,
+      "retryAfter": null,
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-000000000003",
+        "ok": false,
+        "error": {
+          "code": "payload_too_large",
+          "message": "The save and companion together must be 30 MiB or less.",
+          "retryable": false
+        }
+      }
+    }
+  ]
+}
