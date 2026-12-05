@@ -456,13 +456,14 @@ const regionRequestsRequest = JSON.stringify({
     version: 1, requestId: REQUEST_ID, operation: "region-requests", input: { cursor: null, limit: 100 },
 });
 
-test("prefers linked Discord names and caches bot lookups for the authorized waitlist", async () => {
+test("shows confirmed emails with Discord names and preserves email-only fallbacks for admins", async () => {
     const accountId = "33333333-3333-4333-8333-333333333333";
     const missingAccountId = "44444444-4444-4444-8444-444444444444";
     const linkedId = "987654321098765432";
     const storedEmail = "old-requester@example.test";
     const currentEmail = "current-requester@example.test";
     const unusedEmail = "linked-requester@example.test";
+    const legacyConfirmedEmail = "confirmed-legacy@example.test";
     const request = {
         requestId: REQUEST_ID, guildId: "709516043332354119", discordUserId: accountId,
         region: "germany", status: "outstanding", createdAt: "2026-10-08T12:00:00.000Z",
@@ -496,10 +497,13 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
             assert.equal(headers.get("apikey"), SERVICE_ROLE_KEY);
             assert.equal(headers.get("authorization"), `Bearer ${SERVICE_ROLE_KEY}`);
             assert.equal(headers.get("content-type"), "application/json");
-            assert.deepEqual(JSON.parse(String(init?.body)), { p_principals: [accountId, missingAccountId, legacyId, missingDiscordId] });
+            assert.deepEqual(JSON.parse(String(init?.body)), {
+                p_principals: [accountId, missingAccountId, legacyId, missingDiscordId], p_include_confirmed_email: true,
+            });
             return Response.json([
                 { principal: accountId, discord_user_id: linkedId, username: "linked_requester#0", display_name: "Linked requester", website_email: unusedEmail },
                 { principal: missingAccountId, discord_user_id: null, username: null, display_name: null, website_email: currentEmail },
+                { principal: legacyId, discord_user_id: null, username: null, display_name: null, confirmed_website_email: legacyConfirmedEmail },
             ]);
         }
         assert.equal(url, "https://control-plane.example.test/v1/admin/control-plane");
@@ -538,7 +542,8 @@ test("prefers linked Discord names and caches bot lookups for the authorized wai
             { ...projected, requestId: "33333333-3333-4333-8333-333333333333", discordUserId: missingAccountId,
                 requesterDiscord: null, requesterWebsiteEmail: currentEmail, canNotify: false },
             { ...projected, requestId: "44444444-4444-4444-8444-444444444444", discordUserId: legacyId, canNotify: false,
-                requesterDiscord: { id: legacyId, username: "older_requester", displayName: "Older requester" } },
+                requesterDiscord: { id: legacyId, username: "older_requester", displayName: "Older requester" },
+                requesterWebsiteEmail: legacyConfirmedEmail },
             { ...projected, requestId: missingDiscordRequestId, discordUserId: missingDiscordId, canNotify: false,
                 requesterDiscord: { id: missingDiscordId, username: null, displayName: null } },
         ],

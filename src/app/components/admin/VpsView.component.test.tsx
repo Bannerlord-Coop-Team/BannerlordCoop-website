@@ -224,7 +224,7 @@ it.each([true, undefined])("does not reload an already complete or legacy respon
     expect(mocks.resources).not.toHaveBeenCalled();
 });
 
-it("shows a pending requester's Discord names and copyable ID, then removes the dismissed row", async () => {
+it.each([null, "confirmed-requester@example.test"])("shows Discord details and optional website email (%s), then removes the dismissed row", async requesterWebsiteEmail => {
     const accountId = "33333333-3333-4333-8333-333333333333";
     const discordId = "123456789012345678";
     const displayName = "<b>Requester</b>";
@@ -232,6 +232,7 @@ it("shows a pending requester's Discord names and copyable ID, then removes the 
         requestId: "11111111-1111-4111-8111-111111111111",
         discordUserId: accountId,
         requesterDiscord: { id: discordId, username: "discord_requester", displayName },
+        requesterWebsiteEmail,
         region: "united-kingdom",
         createdAt: "2026-10-08T12:00:00.000Z",
         canNotify: true,
@@ -249,7 +250,9 @@ it("shows a pending requester's Discord names and copyable ID, then removes the 
     expect(container.textContent).toContain("United Kingdom");
     expect(container.textContent).toContain("Germany");
     const requester = container.querySelector('[aria-labelledby="pending-region-requests-heading"] tbody tr')?.children[1];
-    expect([...requester!.children].map(element => element.textContent)).toEqual(["@discord_requester", displayName, discordId]);
+    const expected = ["@discord_requester", displayName, discordId];
+    if (requesterWebsiteEmail) expected.push(requesterWebsiteEmail);
+    expect([...requester!.children].map(element => element.textContent)).toEqual(expected);
     expect(requester?.querySelector("b")).toBeNull();
     expect(container.textContent).not.toContain(accountId);
     expect(container.textContent).toContain("Dismiss");
