@@ -19,6 +19,17 @@ TOKEN=''
 MODULES_DIR=''
 SERVER_DIR=''
 
+# Current and legacy server executable names, in launcher preference order.
+SERVER_TUI=ServerTUI.exe
+SERVER_GUI=ServerGUI.exe
+LEGACY_LAUNCHER=BannerlordCoopServer.exe
+LEGACY_MANAGER=BannerlordCoopServerManager.exe
+SERVER_LAUNCHERS=("$SERVER_TUI" "$LEGACY_LAUNCHER")
+declare -A SERVER_REPLACEMENTS=(["$LEGACY_LAUNCHER"]="$SERVER_TUI" ["$LEGACY_MANAGER"]="$SERVER_GUI")
+SERVER_PROCESSES=("${SERVER_LAUNCHERS[@]}" "$SERVER_GUI" "$LEGACY_MANAGER")
+LAUNCHER_MISSING="is missing $SERVER_TUI or $LEGACY_LAUNCHER"
+SHARED_FOLDERS=(ClientModules)
+
 pause_at_end() {
     [ "${BANNERLORDCOOP_INSTALLER_LAUNCHER:-}" = 1 ] && return 0
     [ -t 0 ] || return 0
@@ -48,9 +59,12 @@ ask() {
 is_hex64() { [ ${#1} -eq 64 ] && [ -z "${1//[0-9a-f]/}" ]; }
 is_hex40() { [ ${#1} -eq 40 ] && [ -z "${1//[0-9a-f]/}" ]; }
 is_num() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+is_positive() { is_num "$1" && [ "$1" -gt 0 ]; }
+# Whether $1 is a whole number from 1 to $2.
+in_range() { is_positive "$1" && [ "$1" -le "$2" ]; }
 
 hsize() {
-    [ -n "${1:-}" ] && [ "$1" -gt 0 ] 2>/dev/null || { printf 'unknown size'; return; }
+    is_positive "${1:-}" || { printf 'unknown size'; return; }
     awk -v b="$1" 'BEGIN{
         if (b>=1073741824) printf "%.2f GiB", b/1073741824;
         else printf "%.1f MiB", b/1048576
@@ -176,7 +190,7 @@ check_url() {
     fi
 }
 
-for required in curl python3 sha256sum mktemp stat awk df pgrep; do
+for required in curl python3 sha256sum mktemp stat awk df; do
     command -v "$required" >/dev/null 2>&1 || die "Required command not found: $required" \
         "These are all standard on any distro."
 done
@@ -310,9 +324,177 @@ select_client_path() {
     done
 }
 
+# Whether path $1 exists, a dangling symlink included.
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+
+# Resolve existing parents and leave the server entry itself visible to the link check.
+normalize_server_path() {
+    python3 -c 'import os, stat, sys
+path = os.path.expanduser(sys.argv[1]).rstrip("/") or "/"
+while path.endswith("/."):
+    path = path[:-2].rstrip("/") or "/"
+parent, name = os.path.split(path)
+tail = [name]
+try:
+    while True:
+        try:
+            info = os.stat(parent or ".")
+            break
+        except FileNotFoundError:
+            if os.path.lexists(parent):
+                raise
+            parent, part = os.path.split(parent)
+            tail.append(part)
+    if not stat.S_ISDIR(info.st_mode):
+        sys.exit(f"{parent} is not a folder.")
+    if len(tail) > 1 and ".." in tail:
+        sys.exit("Could not resolve the server folder. Choose a path without .. after a missing folder.")
+    target = os.path.join(os.path.realpath(parent or "."), *reversed(tail))
+    if name in ("", ".", ".."):
+        target = os.path.realpath(target)
+except OSError as error:
+    sys.exit(f"Could not resolve the server folder. {error}")
+if target == "/":
+    sys.exit("Choose a server folder below the file system root.")
+print(target)' "$1"
+}
+
+# The file descriptor holds the lock until the installer exits.
+lock_target() {
+    local lock status busy="Another installer is already changing $1. Let it finish, then run this one again."
+    lock="$(dirname "$1")/.$(basename "$1").installer-lock"
+    exec 9>>"$lock" || die "Could not create the installer lock $lock."
+    python3 -c 'import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(75)'
+    status=$?
+    case "$status" in
+        0) ;;
+        75) die "$busy" ;;
+        *) die "Could not create the installer lock $lock (lock exit $status)." ;;
+    esac
+}
+
+# Writes to variable $1 the exe run by a NUL separated command line, past the Wine,
+# Proton and Python programs that start it, their options and verbs.
+command_program() {
+    local arg name context=''
+    while IFS= read -r -d '' arg; do
+        # Options, --log=path included, never name the program.
+        case "$arg" in -*) continue ;; esac
+        # wine start's own switches; /d, /node, /affinity and /machine take a value.
+        case "$context:${arg,,}" in
+            start:/d|start:/node|start:/affinity|start:/machine|start:/progidopen) context=start-value; continue ;;
+            start-value:*) context=start; continue ;;
+            start:/b|start:/i|start:/l|start:/w|start:/wait|start:/unix|start:/exec|start:/min|start:/max) continue ;;
+            start:/low|start:/normal|start:/high|start:/realtime|start:/abovenormal|start:/belownormal) continue ;;
+        esac
+        name=${arg##*[/\\]}
+        name=${name,,}
+        case "$context:$name" in
+            *:wine|*:wine64|*:wine-preloader|*:wine64-preloader|*:wineloader|*:umu-run|*:python|*:python3|*:python3.*)
+                context=host; continue ;;
+            *:proton) context=proton; continue ;;
+            proton:run|proton:waitforexitandrun|proton:runinprefix) continue ;;
+            host:start|host:start.exe) context=start; continue ;;
+        esac
+        printf -v "$1" '%s' "$name"
+        return 0
+    done
+    return 1
+}
+
+# Whether any process runs a SERVER_PROCESSES exe. Fails closed: a process
+# folder that is missing or can't be listed stops the install. Tests add a
+# fixture folder with BANNERLORDCOOP_INSTALLER_PROC_ROOT; /proc is always read.
+server_process_running() {
+    local roots=(/proc) root cmdline program wanted
+    [ -n "${BANNERLORDCOOP_INSTALLER_PROC_ROOT:-}" ] && roots+=("$BANNERLORDCOOP_INSTALLER_PROC_ROOT")
+    for root in "${roots[@]}"; do
+        if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+            die "Could not check whether the dedicated server is running: $root can't be read."
+        fi
+        for cmdline in "$root"/[0-9]*/cmdline; do
+            # /proc command lines are regular files; anything else, such as a FIFO, could block.
+            [ -f "$cmdline" ] || continue
+            [ -r "$cmdline" ] || continue
+            command_program program < "$cmdline" 2>/dev/null || continue
+            for wanted in "${SERVER_PROCESSES[@]}"; do
+                [ "$program" = "${wanted,,}" ] && return 0
+            done
+        done
+    done
+    return 1
+}
+
+assert_server_stopped() {
+    if server_process_running; then
+        die "The dedicated server or its manager is running. Close Server TUI and Server GUI before installing an update."
+    fi
+}
+
+# Shared by the save checks and recovery. Listing or inspecting an unreadable entry must fail.
+SAVE_WALK=$(cat <<'PY'
+import os, stat, sys
+from contextlib import contextmanager
+
+@contextmanager
+def save_check():
+    try:
+        yield
+    except OSError as error:
+        sys.exit(str(error))
+
+def entry(path):
+    try:
+        return os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+def unreadable(error):
+    raise error
+
+def walk(root, *, topdown=True):
+    for folder, dirs, files in os.walk(root, topdown=topdown, onerror=unreadable):
+        for name in sorted(dirs + files):
+            path = os.path.join(folder, name)
+            yield path, os.lstat(path)
+PY
+)
+
+# Stops when the server folder, the previous install or either save tree has a link.
+assert_no_linked_saves() {
+    local server=$1 links
+    links=$(python3 -c "$SAVE_WALK
+$(cat <<'PY'
+def is_link(info):
+    return info is not None and stat.S_ISLNK(info.st_mode)
+
+with save_check():
+    links = []
+    for root in sys.argv[1:]:
+        if is_link(entry(root)):
+            links.append(root)
+            continue
+        data = os.path.join(root, "server-data")
+        info = entry(data)
+        if is_link(info):
+            links.append(data)
+        elif info is not None and stat.S_ISDIR(info.st_mode):
+            links.extend(path for path, info in walk(data) if is_link(info))
+    print(", ".join(links))
+PY
+)" "$server" "$server.previous") || die "Could not check $server and $server.previous for linked folders. The install stopped before replacing the server or clearing the previous install."
+    [ -z "$links" ] || die "The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe. Replace the link with the real folder, or update by hand." \
+        "Linked: $links"
+}
+
+# Prints the Server TUI exe in $1.
 server_executable_name() {
     local dir=$1 name
-    for name in ServerTUI.exe BannerlordCoopServer.exe; do
+    for name in "${SERVER_LAUNCHERS[@]}"; do
         if [ -f "$dir/$name" ]; then
             printf '%s\n' "$name"
             return 0
@@ -321,19 +503,49 @@ server_executable_name() {
     return 1
 }
 
-select_server_path() {
-    local recommended answer path items
-    recommended="$HOME/Downloads/BannerlordCoop Dedicated Server"
-    printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
-    items=$(command ls -A "$recommended" 2>/dev/null || true)
-    if { [ -z "$items" ] || server_executable_name "$recommended" >/dev/null; } \
-        && ask "Install it in the recommended folder?
-  $recommended"; then
-        SERVER_DIR=$recommended
-        return 0
+assert_previous_install_owned() {
+    local previous="$1.previous"
+    exists "$previous" || return 0
+    # Report links and access errors before trying to read the ownership markers.
+    if [ -L "$previous" ] || { [ -d "$previous" ] && [ ! -x "$previous" ]; }; then
+        assert_no_linked_saves "$1"
     fi
-    if [ -n "$items" ] && ! server_executable_name "$recommended" >/dev/null; then
-        printf 'The recommended folder already contains unrelated files, so it will not be used.\n'
+    [ -f "$previous/.bannerlordcoop-install.json" ] && return 0
+    server_executable_name "$previous" >/dev/null && return 0
+    die "The installer could not recognize $previous as a previous server install. Move that folder somewhere safe, then run the installer again."
+}
+
+assert_server_folders_safe() {
+    assert_no_linked_saves "$1"
+    assert_previous_install_owned "$1"
+}
+
+server_path_available() {
+    local path=$1 items
+    if exists "$path" && [ ! -d "$path" ] && [ ! -L "$path" ]; then
+        printf 'The selected path is a file, not a folder.\n'
+        return 1
+    fi
+    # The link check after locking reports linked server roots, including dangling links.
+    [ -d "$path" ] || return 0
+    items=$(command ls -A -- "$path") || return 1
+    [ -z "$items" ] || server_executable_name "$path" >/dev/null
+}
+
+select_server_path() {
+    local recommended answer path
+    printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
+    recommended=$(normalize_server_path "$HOME/Downloads/BannerlordCoop Dedicated Server") || recommended=''
+    if [ -n "$recommended" ]; then
+        if server_path_available "$recommended"; then
+            if ask "Install it in the recommended folder?
+  $recommended"; then
+                SERVER_DIR=$recommended
+                return 0
+            fi
+        else
+            printf 'The recommended folder could not be used.\n'
+        fi
     fi
     while :; do
         printf 'Enter an empty folder or an existing BannerlordCoop dedicated-server folder (or Q to cancel): '
@@ -341,18 +553,12 @@ select_server_path() {
         case "$answer" in
             [Qq]|[Qq][Uu][Ii][Tt]) die "Installation cancelled." ;;
         esac
-        path=${answer%"/"}
-        if [ -f "$path" ]; then
-            printf 'The selected path is a file, not a folder.\n'
+        path=$(normalize_server_path "$answer") || continue
+        if ! server_path_available "$path"; then
+            printf 'Choose an empty folder or an existing BannerlordCoop server installation.\n'
             continue
         fi
-        items=$(command ls -A "$path" 2>/dev/null || true)
-        if [ -n "$items" ] && ! server_executable_name "$path" >/dev/null; then
-            printf 'That folder is not empty and is not an existing BannerlordCoop server installation.\n'
-            printf 'Choose an empty folder so unrelated files cannot be overwritten.\n'
-            continue
-        fi
-        if ask "Install the dedicated server into ${path}?"; then
+        if ask "Install the dedicated server into $path?"; then
             SERVER_DIR=$path
             return 0
         fi
@@ -489,8 +695,7 @@ printf 'Latest nightly: %s (%s)\n' "$(display_date "$REL_DATE" "$BUILT_AT")" "$(
 
 check_client_url
 is_hex64 "$CLIENT_SHA" || die "The nightly client release metadata is invalid."
-is_num "$CLIENT_BYTES" && [ "$CLIENT_BYTES" -gt 0 ] \
-    || die "The nightly client release metadata is invalid."
+is_positive "$CLIENT_BYTES" || die "The nightly client release metadata is invalid."
 [[ $CLIENT_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
     || die "The nightly client release metadata is invalid."
 
@@ -501,44 +706,39 @@ else
         || die "The nightly server release metadata is invalid."
 fi
 is_hex64 "$FULL_SHA" || die "The nightly server release metadata is invalid."
-is_num "$FULL_BYTES" && [ "$FULL_BYTES" -gt 0 ] && [ "$FULL_BYTES" -le "$MAX_SERVER" ] \
-    || die "The nightly server release metadata is invalid."
+in_range "$FULL_BYTES" "$MAX_SERVER" || die "The nightly server release metadata is invalid."
 [[ $FULL_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
     || die "The nightly server release metadata is invalid."
 if [ -z "$INC_LAYOUT" ] || [ -z "$INC_FP" ]; then
     die "The incremental Windows server release metadata is invalid."
 fi
-if [ -n "$INC_LAYOUT" ] || [ -n "$INC_FP" ]; then
-        [ "$INC_LAYOUT" = base-overlay-v1 ] || die "The incremental Windows server release metadata is invalid."
-        [ "$INC_VER" = 1 ] || die "The incremental Windows server release metadata is invalid."
-        is_hex64 "$INC_FP" || die "The incremental Windows server release metadata is invalid."
-        compat_count=0
-        seen=''
-        while IFS= read -r fp; do
-            [ -n "$fp" ] || continue
-            is_hex64 "$fp" || die "The incremental Windows server compatibility metadata is invalid."
-            case "$seen" in
-                *"|$fp|"*) die "The incremental Windows server compatibility metadata is invalid." ;;
-            esac
-            seen="$seen|$fp|"
-            compat_count=$((compat_count + 1))
-        done <<EOF
+[ "$INC_LAYOUT" = base-overlay-v1 ] || die "The incremental Windows server release metadata is invalid."
+[ "$INC_VER" = 1 ] || die "The incremental Windows server release metadata is invalid."
+is_hex64 "$INC_FP" || die "The incremental Windows server release metadata is invalid."
+compat_count=0
+seen=''
+while IFS= read -r fp; do
+    [ -n "$fp" ] || continue
+    is_hex64 "$fp" || die "The incremental Windows server compatibility metadata is invalid."
+    case "$seen" in
+        *"|$fp|"*) die "The incremental Windows server compatibility metadata is invalid." ;;
+    esac
+    seen="$seen|$fp|"
+    compat_count=$((compat_count + 1))
+done <<EOF
 $COMPAT_FPS
 EOF
-        [ "$compat_count" -le 16 ] || die "The incremental Windows server compatibility metadata is invalid."
-        check_url "$BASE_URL" base
-        check_url "$UPD_URL" update
-        is_hex64 "$BASE_SHA" && is_hex64 "$UPD_SHA" \
-            || die "The incremental Windows server release metadata is invalid."
-        is_num "$BASE_BYTES" && [ "$BASE_BYTES" -gt 0 ] && [ "$BASE_BYTES" -le "$MAX_BASE" ] \
-            || die "The incremental Windows server base metadata is invalid."
-        is_num "$UPD_BYTES" && [ "$UPD_BYTES" -gt 0 ] && [ "$UPD_BYTES" -le "$MAX_UPDATE" ] \
-            || die "The incremental Windows server update metadata is invalid."
-        [[ $BASE_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
-            || die "The incremental Windows server base metadata is invalid."
-        [[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
-            || die "The incremental Windows server update metadata is invalid."
-fi
+[ "$compat_count" -le 16 ] || die "The incremental Windows server compatibility metadata is invalid."
+check_url "$BASE_URL" base
+check_url "$UPD_URL" update
+is_hex64 "$BASE_SHA" || die "The incremental Windows server release metadata is invalid."
+is_hex64 "$UPD_SHA" || die "The incremental Windows server release metadata is invalid."
+in_range "$BASE_BYTES" "$MAX_BASE" || die "The incremental Windows server base metadata is invalid."
+in_range "$UPD_BYTES" "$MAX_UPDATE" || die "The incremental Windows server update metadata is invalid."
+[[ $BASE_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
+    || die "The incremental Windows server base metadata is invalid."
+[[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
+    || die "The incremental Windows server update metadata is invalid."
 
 [ "$WANT_CLIENT" = 1 ] && select_client_path
 [ "$WANT_SERVER" = 1 ] && select_server_path
@@ -548,19 +748,47 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-if [ "$WANT_SERVER" = 1 ] && pgrep -f '(ServerTUI|BannerlordCoopServer)\.exe' >/dev/null 2>&1; then
-    die "The dedicated server is running. Stop it before installing an update."
+WORK=''
+ROLLBACK=''
+# Warn only while a partial update might still need its rollback folder.
+ROLLBACK_ON_EXIT=delete
+# The old install while it is moved aside during a publish.
+MOVED_ASIDE=''
+on_exit() {
+    rm -rf "$AUTH_WORK" "$WORK"
+    case "$ROLLBACK_ON_EXIT" in
+        delete) [ -z "$ROLLBACK" ] || rm -rf "$ROLLBACK" ;;
+        warn)
+            printf '\nThe server update stopped part way. Your previous server files are kept in the rollback folder %s. Copy them back into %s before you start the server.\n' "$ROLLBACK" "$SERVER_DIR" >&2
+            ;;
+        reported) ;; # Keep the rollback folder already reported.
+    esac
+    if [ -n "$MOVED_ASIDE" ] && exists "$MOVED_ASIDE"; then
+        printf '\nThe install stopped part way. Your previous install is kept at %s.\n' "$MOVED_ASIDE" >&2
+    fi
+}
+trap on_exit EXIT
+
+if [ "$WANT_SERVER" = 1 ]; then
+    assert_previous_install_owned "$SERVER_DIR"
+    mkdir -p "$(dirname "$SERVER_DIR")" || die "Could not create $(dirname "$SERVER_DIR")."
+    lock_target "$SERVER_DIR"
+    assert_server_stopped
+    # Before any download, so a server with linked save folders is left exactly as it is.
+    assert_server_folders_safe "$SERVER_DIR"
 fi
 
 WORK_BASE=''
 [ "$WANT_SERVER" = 1 ] && WORK_BASE=$(dirname "$SERVER_DIR")
 [ -z "$WORK_BASE" ] && [ "$WANT_CLIENT" = 1 ] && WORK_BASE=$MODULES_DIR
 [ -n "$WORK_BASE" ] && mkdir -p "$WORK_BASE" 2>/dev/null
-WORK=''
 [ -n "$WORK_BASE" ] && WORK=$(mktemp -d "$WORK_BASE/.bannerlordcoop-installer-XXXXXX" 2>/dev/null || true)
+# The server stage must sit beside the server folder, so publishing it is a rename on one file system.
+if [ -z "$WORK" ] && [ "$WANT_SERVER" = 1 ]; then
+    die "Could not create a work folder in $WORK_BASE." "The installer needs to write there, beside the server folder."
+fi
 [ -n "$WORK" ] || WORK=$(mktemp -d "${TMPDIR:-/tmp}/bannerlordcoop-installer-XXXXXX") \
     || die "Cannot create a work directory."
-trap 'rm -rf "$AUTH_WORK" "$WORK"' EXIT
 
 need_space() {
     local want=$1 path=$2 what=$3 parent avail
@@ -585,7 +813,7 @@ need_space() {
 get() {
     local url=$1 dest=$2 expected=$3 hash=$4 label=$5
     is_hex64 "$hash" || die "Refusing to download $label: no valid sha256 to check it against."
-    is_num "$expected" && [ "$expected" -gt 0 ] || die "Refusing to download $label: no valid size."
+    is_positive "$expected" || die "Refusing to download $label: no valid size."
     if [ "$PROGRESS" = 1 ]; then
         curl -fsS --proto '=https' --tlsv1.2 --max-time 14400 \
             --max-filesize "$expected" "${AUTH[@]}" -o "$dest" "$url" &
@@ -611,24 +839,6 @@ get() {
     sum=$(sha256sum "$dest" | cut -d' ' -f1)
     [ "$sum" = "$hash" ] || die "$label did not match the published SHA-256 hash. The nightly may still be updating; try again shortly."
     printf 'Downloaded %s.\n' "$label"
-}
-
-assert_stage() {
-    local root=$1 required
-    server_executable_name "$root" >/dev/null || {
-        printf 'The server release is missing ServerTUI.exe or BannerlordCoopServer.exe.\n' >&2
-        return 1
-    }
-    for required in \
-        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
-        "engine/Modules/Native/SubModule.xml" \
-        "engine/Modules/Coop/SubModule.xml" \
-        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
-        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
-        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
-    do
-        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
-    done
 }
 
 write_state() {
@@ -671,27 +881,230 @@ print(data["updateSha256"])
 PY
 }
 
-publish_dir() {
-    local src=$1 dst=$2 keep=${3:-}
-    mkdir -p "$(dirname "$dst")" || die "Could not create $(dirname "$dst")."
-    local old=""
-    if [ -d "$dst" ]; then
-        old="$dst.replacing.$$"
-        rm -rf "$old"
-        mv "$dst" "$old" || die "Could not move the old install aside." "$dst"
-    fi
-    if ! mv "$src" "$dst"; then
-        [ -n "$old" ] && mv "$old" "$dst"
+# Removes path $1 and fails when anything of it is left.
+clear_path() {
+    rm -rf "$1"
+    ! exists "$1"
+}
+
+# Renames $1 to exactly $2, never into a folder already at $2.
+move_exact() {
+    exists "$2" && return 1
+    mv -T -n "$1" "$2" && ! exists "$1"
+}
+
+assert_stage() {
+    local root=$1 required
+    server_executable_name "$root" >/dev/null || { printf 'The server release %s.\n' "$LAUNCHER_MISSING" >&2; return 1; }
+    for required in \
+        "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
+        "engine/Modules/Native/SubModule.xml" \
+        "engine/Modules/Coop/SubModule.xml" \
+        "engine/Modules/Coop/bin/Win64_Shipping_Server/Coop.Core.dll" \
+        "engine/Modules/DedicatedServer.Windows/SubModule.xml" \
+        "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
+    do
+        [ -e "$root/$required" ] || { printf 'The server release is missing %s.\n' "$required" >&2; return 1; }
+    done
+}
+
+# Whether folder $1 holds a whole server: a non-empty launcher and every file
+# assert_stage checks. Windows full archive installs have no marker, so it is not needed.
+server_install_complete() {
+    local launcher
+    launcher=$(server_executable_name "$1") || return 1
+    [ -s "$1/$launcher" ] || return 1
+    assert_stage "$1" 2>/dev/null
+}
+
+# Stop when an unfinished publish may have left the only saves in the previous install.
+assert_no_stranded_install() {
+    local previous
+    server_install_complete "$SERVER_DIR" && return 0
+    for previous in "$SERVER_DIR.previous" "$SERVER_DIR".replacing.*; do
+        exists "$previous" || continue
+        if ! exists "$SERVER_DIR"; then
+            die "The server folder $SERVER_DIR is missing, but an earlier install left your previous server at $previous." \
+                "Move it back to $SERVER_DIR, then run the installer again."
+        fi
+        die "The server folder $SERVER_DIR holds no complete server, and an earlier install left your previous server at $previous." \
+            "Neither is changed. Keep the saves you need from both server-data folders, remove the folder you don't need, then run the installer again."
+    done
+}
+
+# Copies into stage $1 the entries players added to each SHARED_FOLDERS folder
+# of the current install that the stage does not ship.
+carry_shared_entries() {
+    local stage=$1 shared child name
+    for shared in "${SHARED_FOLDERS[@]}"; do
+        [ -d "$SERVER_DIR/$shared" ] || continue
+        for child in "$SERVER_DIR/$shared"/* "$SERVER_DIR/$shared"/.[!.]*; do
+            exists "$child" || continue
+            name=${child##*/}
+            exists "$stage/$shared/$name" && continue
+            { mkdir -p "$stage/$shared" && cp -a "$child" "$stage/$shared/$name"; } \
+                || die "Could not keep $shared/$name from your current install."
+        done
+    done
+}
+
+# Prints $1, or $1.<n> for the first n that no file, folder or link has yet.
+free_path() {
+    local path=$1 n=0
+    while exists "$path"; do
+        n=$((n + 1))
+        path="$1.$n"
+    done
+    printf '%s' "$path"
+}
+
+# Moves stage $1 into $2, restoring the install moved to $3 if the publish fails.
+publish_staged_directory() {
+    local src=$1 dst=$2 old=$3
+    if ! move_exact "$src" "$dst"; then
+        MOVED_ASIDE=''
+        # Whatever is at $dst now is never removed: it may not be the installer's.
+        if exists "$dst"; then
+            [ -n "$old" ] || die "Could not publish to $dst, because something is already there."
+            die "Could not publish to $dst, and the old install could not be moved back because something is there." \
+                "Your previous install is kept at $old. Check $dst, then move the one you want to $dst."
+        fi
+        if [ -n "$old" ] && ! move_exact "$old" "$dst"; then
+            die "Could not publish to $dst, and the old install could not be moved back." \
+                "It is kept at $old. Move it back to $dst before you use it."
+        fi
         die "Could not publish to $dst."
     fi
-    if [ -n "$old" ]; then
-        if [ "$keep" = keep ]; then
-            rm -rf "$dst.previous"
-            mv "$old" "$dst.previous" || rm -rf "$old"
+    MOVED_ASIDE=''
+}
+
+publish_dir() {
+    local src=$1 dst=$2 old=''
+    mkdir -p "$(dirname "$dst")" || die "Could not create $(dirname "$dst")."
+    if [ -d "$dst" ]; then
+        old=$(free_path "$dst.replacing.$$")
+        MOVED_ASIDE=$old
+        move_exact "$dst" "$old" || die "Could not move the old install aside." "$dst"
+    fi
+    publish_staged_directory "$src" "$dst" "$old"
+    [ -z "$old" ] || rm -rf "$old"
+}
+
+# Renames the previous install's save tree into the live tree before pruning exact duplicates.
+recover_server_data() {
+    local previous=$1 output
+    if ! output=$(python3 -c "$SAVE_WALK
+$(cat <<'PY'
+from filecmp import cmp
+
+def prune_duplicate(path, recovered, active):
+    target = os.path.join(active, os.path.relpath(path, recovered))
+    if os.path.commonpath((recovered, target)) == recovered:
+        return False
+    if not os.path.isfile(target) or not cmp(path, target, shallow=False):
+        return False
+    os.unlink(path)
+    return True
+
+source, active, timestamp = sys.argv[1:]
+with save_check():
+    info = entry(source)
+if info is None:
+    sys.exit(0)
+if not stat.S_ISDIR(info.st_mode):
+    sys.exit(f'{source} is not a folder.')
+
+base = os.path.join(active, f'recovered-{timestamp}')
+recovered = base
+try:
+    os.makedirs(active, exist_ok=True)
+    suffix = 0
+    while True:
+        try:
+            os.mkdir(recovered)
+            break
+        except FileExistsError:
+            suffix += 1
+            recovered = f'{base}.{suffix}'
+    try:
+        # Replace only the empty folder we reserved, without a cross volume copy.
+        os.rename(source, recovered)
+    except OSError:
+        try:
+            os.rmdir(recovered)
+        except OSError as cleanup_error:
+            print(cleanup_error, file=sys.stderr)
+        raise
+except OSError as error:
+    sys.exit(f'Could not move the saves from the previous install at {source} to {recovered}. '
+             f'The previous install stays. {error}')
+try:
+    carried = 0
+    for path, info in walk(recovered, topdown=False):
+        if stat.S_ISDIR(info.st_mode) and not os.listdir(path):
+            os.rmdir(path)
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        if not prune_duplicate(path, recovered, active):
+            carried += 1
+    if not os.listdir(recovered):
+        os.rmdir(recovered)
+    if carried:
+        print(f'Kept {carried} file(s) from {source} in {recovered}. Your current saves are not changed.')
+except OSError as error:
+    sys.exit(f'The moved saves are in {recovered}. {error}')
+PY
+)" "$previous/server-data" "$SERVER_DIR/server-data" "$(date +%Y%m%d-%H%M%S)" 2>&1); then
+        die "$output"
+    fi
+    [ -z "$output" ] || printf '%s\n' "$output"
+}
+
+# Replaces the server, carrying the live saves and shared entries into the stage.
+publish_server_stage() {
+    local stage=$1 previous="$SERVER_DIR.previous"
+    assert_no_stranded_install
+    assert_server_stopped
+    # Players can add linked saves during the download, so check again before moving them.
+    assert_server_folders_safe "$SERVER_DIR"
+    recover_server_data "$previous"
+    if [ -d "$SERVER_DIR/server-data" ]; then
+        mkdir -p "$stage/server-data"
+        cp -a "$SERVER_DIR/server-data/." "$stage/server-data/" \
+            || die "Could not preserve server-data (your saves and config)."
+    fi
+    carry_shared_entries "$stage"
+    write_state "$stage" "$BASE_SHA" || die "The install marker could not be written."
+    assert_server_stopped
+    # A save tree that reappeared during staging has not been recovered.
+    python3 -c "$SAVE_WALK
+with save_check():
+    sys.exit(1 if entry(sys.argv[1]) is not None else 0)" "$previous/server-data" \
+        || die "$previous/server-data appeared or could not be checked while the installer worked. The previous install stays." \
+            "Run the installer again."
+    # The server is stopped and nothing writes to the previous install during staging.
+    clear_path "$previous" \
+        || die "Could not clear the previous install at $previous. Close anything using it and run the installer again."
+    move_stage_into_place "$SERVER_DIR" "$stage" "$previous"
+}
+
+move_stage_into_place() {
+    local server=$1 stage=$2 previous=$3 old='' entries
+    if exists "$server"; then
+        entries=$(command ls -Ab -- "$server") || die "Could not list the server folder at $server."
+        if [ -z "$entries" ]; then
+            # An empty destination has no server install to keep.
+            rmdir -- "$server" || die "Could not remove the empty server folder at $server."
         else
-            rm -rf "$old"
+            MOVED_ASIDE=$previous
+            if ! move_exact "$server" "$previous"; then
+                MOVED_ASIDE=''
+                die "Could not move the server to $previous. Check whether the previous install appeared while the installer worked."
+            fi
+            old=$previous
         fi
     fi
+    publish_staged_directory "$stage" "$server" "$old"
 }
 
 fingerprint_matches() {
@@ -717,12 +1130,21 @@ install_client() {
     printf 'Client installed: %s/Coop\n' "$MODULES_DIR"
 }
 
-overlay_owned() {
-    local stage=$1 installed_base=$2 server_executable
-    server_executable=$(server_executable_name "$stage") \
-        || die "The server update is missing ServerTUI.exe or BannerlordCoopServer.exe."
+is_shared_folder() {
+    local shared
+    for shared in "${SHARED_FOLDERS[@]}"; do
+        [ "$1" = "$shared" ] && return 0
+    done
+    return 1
+}
+
+# Sets UPDATE_OWNED to the server paths update stage $1 replaces in server folder $2, as
+# Get-ServerUpdateOwnedPaths does on Windows.
+server_update_owned_paths() {
+    local stage=$1 server=$2 launcher
+    launcher=$(server_executable_name "$stage") || die "The server update $LAUNCHER_MISSING."
     local required=(
-        "$server_executable"
+        "$launcher"
         "engine/Modules/Coop"
         "engine/Modules/DedicatedServer.Windows/SubModule.xml"
         "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
@@ -749,17 +1171,128 @@ overlay_owned() {
     for relative in "${required[@]}"; do
         [ -e "$stage/$relative" ] || die "The server update is missing $relative."
     done
-    local owned=("${required[@]}")
+    UPDATE_OWNED=("${required[@]}")
     for relative in "${optional[@]}"; do
-        [ -e "$stage/$relative" ] && owned+=("$relative")
+        [ -e "$stage/$relative" ] && UPDATE_OWNED+=("$relative")
     done
-    mkdir -p "$WORK/rollback" || die "Could not create a rollback copy."
+    # The rest of the update's top level is release owned too, Server GUI and
+    # its runtime among it, so the manager updates together with the launcher.
+    local entry child
+    for entry in "$stage"/* "$stage"/.[!.]*; do
+        exists "$entry" || continue
+        relative=${entry##*/}
+        case "$relative" in
+            engine|server-data|.bannerlordcoop*|"$launcher"|release-info.txt) continue ;;
+        esac
+        if is_shared_folder "$relative" && [ -d "$entry" ]; then
+            for child in "$entry"/* "$entry"/.[!.]*; do
+                exists "$child" && UPDATE_OWNED+=("$relative/${child##*/}")
+            done
+            continue
+        fi
+        UPDATE_OWNED+=("$relative")
+    done
+    # A release from before the rename leaves the newer build's exes stale, and
+    # the current launcher would win over the one it ships, so both exes go.
+    if [ "$launcher" = "$LEGACY_LAUNCHER" ]; then
+        for relative in "${SERVER_REPLACEMENTS[$LEGACY_LAUNCHER]}" "${SERVER_REPLACEMENTS[$LEGACY_MANAGER]}"; do
+            exists "$stage/$relative" && continue
+            exists "$server/$relative" && UPDATE_OWNED+=("$relative")
+        done
+    fi
+}
+UPDATE_OWNED=()
+
+# Matches BannerlordCoop.DedicatedServer/source/DedicatedServer.Windows.Launcher/LegacyExes.cs.
+# Keep the old launcher until a whole Server GUI replaces the old manager.
+retire_renamed_exes() {
+    local root=$1 stage=$2
+    local launcher=${SERVER_REPLACEMENTS[$LEGACY_LAUNCHER]} manager=${SERVER_REPLACEMENTS[$LEGACY_MANAGER]}
+    [ -f "$stage/$launcher" ] || return 0
+    [ -f "$root/$launcher" ] || return 0
+    if [ -f "$root/$LEGACY_MANAGER" ]; then
+        [ -f "$stage/$manager" ] || return 0
+        [ -f "$root/$manager" ] || return 0
+        local installed staged
+        if ! installed=$(sha256sum 2>&1 < "$root/$manager"); then
+            printf 'Kept the old exes because the installer could not hash %s. %s\n' "$root/$manager" "$installed" >&2
+            return 0
+        fi
+        if ! staged=$(sha256sum 2>&1 < "$stage/$manager"); then
+            printf 'Kept the old exes because the installer could not hash %s. %s\n' "$stage/$manager" "$staged" >&2
+            return 0
+        fi
+        [ "$installed" = "$staged" ] || return 0
+        if ! rm -f "$root/$LEGACY_MANAGER"; then
+            printf 'Could not remove the old %s; Server TUI removes it when it starts.\n' "$LEGACY_MANAGER"
+            return 0
+        fi
+    fi
+    if [ -f "$root/$LEGACY_LAUNCHER" ] && ! rm -f "$root/$LEGACY_LAUNCHER"; then
+        printf 'Could not remove the old %s; Server TUI removes it when it starts.\n' "$LEGACY_LAUNCHER"
+    fi
+}
+
+# Puts each server path in $@ back from the rollback folder, removing whatever
+# the update left there first. Fails when any could not be restored.
+restore_owned() {
+    local relative failed=0
+    for relative in "$@"; do
+        if ! clear_path "$SERVER_DIR/$relative"; then
+            failed=1
+            continue
+        fi
+        exists "$ROLLBACK/$relative" || continue
+        { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
+            cp -a "$ROLLBACK/$relative" "$SERVER_DIR/$relative"; } || failed=1
+    done
+    return "$failed"
+}
+
+# Rolls back the paths in $@ and stops. When any could not be restored, the
+# rollback folder beside the server stays and the message names it.
+fail_update() {
+    if restore_owned "$@"; then
+        ROLLBACK_ON_EXIT=delete
+        die "The server update failed and was rolled back."
+    fi
+    ROLLBACK_ON_EXIT=reported
+    die "The server update failed and could not be fully rolled back." \
+        "Your previous server files are kept in the rollback folder $ROLLBACK. Copy them back into $SERVER_DIR before you start the server."
+}
+
+# Check from the server root down before backing up or changing any owned path.
+assert_unlinked_update_parents() {
+    local server=$1 relative parent
+    shift
+    for relative in "$@"; do
+        parent=$server
+        while [[ $relative = */* ]]; do
+            parent="$parent/${relative%%/*}"
+            [ ! -L "$parent" ] || die "Could not update the server because $parent is a linked folder. Replace the link with the real folder, or update by hand."
+            relative=${relative#*/}
+        done
+    done
+}
+
+# Replaces the paths update stage $1 owns in the server folder, backed up first
+# and rolled back on any failure, then writes the marker for base $2.
+overlay_owned() {
+    local stage=$1 installed_base=$2 relative
+    server_update_owned_paths "$stage" "$SERVER_DIR"
+    local owned=("${UPDATE_OWNED[@]}")
+    assert_unlinked_update_parents "$SERVER_DIR" "${owned[@]}"
+    ROLLBACK=$(mktemp -d "$(dirname "$SERVER_DIR")/.bannerlordcoop-rollback-XXXXXX") \
+        || die "Could not create a rollback folder beside $SERVER_DIR."
     for relative in "${owned[@]}"; do
-        [ -e "$SERVER_DIR/$relative" ] || continue
-        mkdir -p "$WORK/rollback/$(dirname "$relative")"
-        cp -a "$SERVER_DIR/$relative" "$WORK/rollback/$relative" \
+        exists "$SERVER_DIR/$relative" || continue
+        mkdir -p "$ROLLBACK/$(dirname "$relative")"
+        cp -a "$SERVER_DIR/$relative" "$ROLLBACK/$relative" \
             || die "Could not back up $relative before updating."
     done
+    assert_server_stopped
+    # From the first change until the commit or a whole rollback, the rollback folder stays.
+    ROLLBACK_ON_EXIT=warn
     local applied=()
     for relative in "${owned[@]}"; do
         if [ "$relative" = "server-data/mod-config.json" ] && [ -f "$SERVER_DIR/$relative" ]; then
@@ -768,48 +1301,28 @@ overlay_owned() {
         # Include the current target before any destructive operation, just as
         # Windows does: a failed copy may already have removed or changed it.
         applied+=("$relative")
-        if ! { rm -rf "${SERVER_DIR:?}/$relative" && \
-            mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
+        # A target that did not fully go would take the copy inside it.
+        if ! clear_path "$SERVER_DIR/$relative"; then
+            printf 'Could not remove the old %s. Close anything using it and run the installer again.\n' "$relative" >&2
+            fail_update "${applied[@]}"
+        fi
+        exists "$stage/$relative" || continue
+        if ! { mkdir -p "$SERVER_DIR/$(dirname "$relative")" && \
             cp -a "$stage/$relative" "$SERVER_DIR/$relative"; }; then
-            for done in "${applied[@]}"; do
-                rm -rf "${SERVER_DIR:?}/$done"
-                [ -e "$WORK/rollback/$done" ] && {
-                    mkdir -p "$SERVER_DIR/$(dirname "$done")"
-                    cp -a "$WORK/rollback/$done" "$SERVER_DIR/$done" || true
-                }
-            done
-            die "The server update failed and was rolled back."
+            fail_update "${applied[@]}"
         fi
     done
     if ! assert_stage "$SERVER_DIR" || ! write_state "$SERVER_DIR" "$installed_base"; then
-        for done in "${applied[@]}"; do
-            rm -rf "${SERVER_DIR:?}/$done"
-            [ -e "$WORK/rollback/$done" ] && {
-                mkdir -p "$SERVER_DIR/$(dirname "$done")"
-                cp -a "$WORK/rollback/$done" "$SERVER_DIR/$done" || true
-            }
-        done
-        die "The server update failed and was rolled back."
+        fail_update "${applied[@]}"
     fi
+    ROLLBACK_ON_EXIT=delete
+    retire_renamed_exes "$SERVER_DIR" "$stage"
 }
 
+# Every server release this installer accepts is incremental (see the metadata
+# check above), so a server always installs as an overlay or a complete stage.
 install_server() {
     printf '\nInstalling the Windows dedicated server...\n'
-    if [ -z "$INC_LAYOUT" ]; then
-        get "$SERVER_ARCHIVE_URI" "$WORK/server.7z" "$FULL_BYTES" "$FULL_SHA" "dedicated server"
-        unz "$WORK/server.7z" "$WORK/stage" "dedicated server" || die "Could not extract the server archive."
-        server_executable_name "$WORK/stage" >/dev/null && [ -d "$WORK/stage/engine" ] \
-            || die "The server archive does not contain a valid dedicated server."
-        if [ -d "$SERVER_DIR/server-data" ]; then
-            mkdir -p "$WORK/stage/server-data"
-            cp -a "$SERVER_DIR/server-data/." "$WORK/stage/server-data/" \
-                || die "Could not preserve server-data (your saves and config)."
-        fi
-        publish_dir "$WORK/stage" "$SERVER_DIR" keep
-        printf 'Dedicated server installed: %s\n' "$SERVER_DIR"
-        return 0
-    fi
-
     local state_fp='' state_base='' state_upd='' same_base=0
     if state=$(read_state "$SERVER_DIR/.bannerlordcoop-install.json"); then
         state_fp=$(printf '%s' "$state" | sed -n '1p')
@@ -828,27 +1341,23 @@ install_server() {
         || die "Could not extract the update."
 
     if [ "$same_base" = 1 ]; then
+        assert_no_linked_saves "$SERVER_DIR"
         overlay_owned "$WORK/update-stage" "$state_base"
         printf 'Dedicated server updated without downloading the unchanged engine and assets.\n'
         return 0
     fi
 
+    # A publish follows, so stop now rather than after the base download if it would have to stop.
+    assert_no_stranded_install
     get "$BASE_URL" "$WORK/server-base.7z" "$BASE_BYTES" "$BASE_SHA" "dedicated server base"
     unz "$WORK/server-base.7z" "$WORK/complete-stage" "dedicated server base" \
         || die "Could not extract the base."
     unz "$WORK/server-update.7z" "$WORK/complete-stage" "dedicated server update" \
         || die "Could not overlay the update."
     assert_stage "$WORK/complete-stage" || die "The downloaded server release is incomplete."
-    if [ -d "$SERVER_DIR/server-data" ]; then
-        mkdir -p "$WORK/complete-stage/server-data"
-        cp -a "$SERVER_DIR/server-data/." "$WORK/complete-stage/server-data/" \
-            || die "Could not preserve server-data (your saves and config)."
-    fi
-    write_state "$WORK/complete-stage" "$BASE_SHA" \
-        || die "The install marker could not be written."
-    publish_dir "$WORK/complete-stage" "$SERVER_DIR" keep
+    publish_server_stage "$WORK/complete-stage"
     printf 'Dedicated server installed with an incremental-update base.\n'
-    [ -d "$SERVER_DIR.previous" ] && printf 'The previous installation is retained for rollback at %s.previous\n' "$SERVER_DIR"
+    [ -d "$SERVER_DIR.previous" ] && printf 'The previous install is kept at %s.previous\n' "$SERVER_DIR"
 }
 
 [ "$WANT_CLIENT" = 1 ] && install_client

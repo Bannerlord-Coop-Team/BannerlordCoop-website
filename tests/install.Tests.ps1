@@ -301,6 +301,9 @@ function Get-Archive {
     param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
     New-Item -ItemType File -Path $Destination -Force | Out-Null
 }
+# Releases before the rename ship BannerlordCoopServer.exe; later ones ship ServerTUI.exe and ServerGUI.exe.
+$script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+$script:FixtureRevision = 'first'
 function Expand-SevenZipArchive {
     param($SevenZip, $Archive, $Destination)
     if ($Destination -like '*client-stage') {
@@ -336,7 +339,17 @@ function Expand-SevenZipArchive {
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll') -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Destination 'server-data\Game Saves') -Force | Out-Null
-    New-Item -ItemType File -Path (Join-Path $Destination $script:FixtureServerExecutable) -Force | Out-Null
+    foreach ($launcher in $script:FixtureLaunchers) {
+        Set-Content -LiteralPath (Join-Path $Destination $launcher) -Value "$launcher $script:FixtureRevision"
+    }
+    if ($script:FixtureLaunchers -contains 'ServerGUI.exe') {
+        # Server GUI ships with its Electron runtime at the release root.
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'resources\app') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Destination 'resources\app\main.js') -Value "app $script:FixtureRevision"
+        Set-Content -LiteralPath (Join-Path $Destination 'ffmpeg.dll') -Value "ffmpeg $script:FixtureRevision"
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'ClientModules\CoodszImageExporter') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $Destination 'ClientModules\CoodszImageExporter\SubModule.xml') -Value "exporter $script:FixtureRevision"
+    }
     New-Item -ItemType File -Path (Join-Path $Destination 'release-info.txt') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\server-config.json') -Value 'new default'
     New-Item -ItemType File -Path (Join-Path $Destination 'server-data\Game Saves\default_new_game.sav') -Force | Out-Null
@@ -344,7 +357,6 @@ function Expand-SevenZipArchive {
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\mod-config.json') -Value 'nightly seed'
 }
 
-$script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
 $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('BannerlordCoopInstallBehaviorTests-' + [guid]::NewGuid().ToString('N'))
 try {
     $modules = Join-Path $installRoot 'game\Modules'
@@ -384,16 +396,19 @@ try {
     }
 
     foreach ($serverExecutable in @('BannerlordCoopServer.exe', 'ServerTUI.exe')) {
-        $script:FixtureServerExecutable = $serverExecutable
+        $script:FixtureLaunchers = @($serverExecutable)
         $freshServer = Join-Path $installRoot "fresh-$serverExecutable"
+        New-Item -ItemType Directory -Path $freshServer | Out-Null
         Install-Server $validManifest.server $freshServer 'unused.exe'
         if (-not (Test-Path -LiteralPath (Join-Path $freshServer $serverExecutable) -PathType Leaf)) {
             throw "The fresh dedicated server install did not publish $serverExecutable."
         }
+        if (Test-ServerPathEntry "$freshServer.previous") { throw "The empty destination was kept as a previous install." }
     }
-    $script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
     $server = Join-Path $installRoot 'server'
     New-Item -ItemType Directory -Path (Join-Path $server 'server-data\Game Saves') -Force | Out-Null
+    [IO.File]::WriteAllText("$server\BannerlordCoopServer.exe", 'previous server')
     Set-Content -LiteralPath (Join-Path $server 'server-data\server-config.json') -Value 'my configuration'
     Set-Content -LiteralPath (Join-Path $server 'server-data\mod-config.json') -Value 'my gameplay configuration'
     Set-Content -LiteralPath (Join-Path $server 'server-data\Game Saves\saveauto1.sav') -Value 'my save'
@@ -436,9 +451,9 @@ try {
     $nextRelease.incremental.update.sha256 = '9' * 64
     $nextRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('9' * 64) + '/server-update.7z'
     $script:DownloadedLabels = @()
-    $script:FixtureServerExecutable = 'ServerTUI.exe'
+    $script:FixtureLaunchers = @('ServerTUI.exe')
     Install-Server $nextRelease $server 'unused.exe'
-    $script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
     if (-not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe') -PathType Leaf)) {
         throw 'The incremental update did not publish ServerTUI.exe.'
     }
@@ -470,7 +485,1004 @@ try {
     if ($migratedState.baseFingerprint -ne ('7' * 64) -or $migratedState.baseSha256 -ne ('e' * 64)) {
         throw 'A compatible legacy base was not canonicalized without losing its actual SHA.'
     }
+
+    $serverDll = 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll'
+    $oldFiles = [ordered]@{
+        'BannerlordCoopServerManager.exe' = 'old manager'
+        'resources\app\main.js' = 'old app'
+        'resources\old.txt' = 'old file'
+        'ClientModules\MyCustomMod\SubModule.xml' = 'my mod'
+    }
+    function New-ServerScenario {
+        param(
+            [string]$Name,
+            [object]$Release = $validManifest.server,
+            [string[]]$Launchers = @('BannerlordCoopServer.exe')
+        )
+
+        $path = Join-Path $installRoot $Name
+        $priorLaunchers = $script:FixtureLaunchers
+        $priorRevision = $script:FixtureRevision
+        try {
+            $script:FixtureLaunchers = $Launchers
+            $script:FixtureRevision = 'first'
+            Install-Server $Release $path 'unused.exe'
+        } finally {
+            $script:FixtureLaunchers = $priorLaunchers
+            $script:FixtureRevision = $priorRevision
+        }
+        return $path
+    }
+    function New-LegacyServerScenario {
+        param([string]$Name)
+
+        $path = New-ServerScenario $Name
+        foreach ($oldFile in $oldFiles.GetEnumerator()) {
+            $oldPath = Join-Path $path $oldFile.Key
+            New-Item -ItemType Directory -Path (Split-Path -Parent $oldPath) -Force | Out-Null
+            Set-Content -LiteralPath $oldPath -Value $oldFile.Value
+        }
+        return $path
+    }
+    function Get-ScenarioMarker {
+        param([string]$Path)
+        return Get-Content -LiteralPath (Join-Path $Path '.bannerlordcoop-install.json') -Raw
+    }
+    function Test-OldServerFiles {
+        param([string]$ServerPath)
+        foreach ($oldFile in $oldFiles.GetEnumerator()) {
+            $oldPath = Join-Path $ServerPath $oldFile.Key
+            if (-not (Test-Path -LiteralPath $oldPath -PathType Leaf) -or
+                (Get-Content -LiteralPath $oldPath -Raw).Trim() -cne $oldFile.Value) { return $false }
+        }
+        return (Get-Content -LiteralPath (Join-Path $ServerPath 'BannerlordCoopServer.exe') -Raw).Trim() -ceq 'BannerlordCoopServer.exe first'
+    }
+    function Get-KeptRollback {
+        param([string]$Message)
+        if ($Message -notmatch 'Your previous server files are kept in the rollback folder (.+)\. Copy them back') { return $null }
+        return $Matches[1]
+    }
+    function Get-InstallerWorkspaces {
+        return @(Get-ChildItem -LiteralPath $installRoot -Force -Filter '.bannerlordcoop-installer-*')
+    }
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $script:FixtureRevision = 'second'
+    $renamedRelease = $migratedRelease.PSObject.Copy()
+    $renamedRelease.incremental = $migratedRelease.incremental.PSObject.Copy()
+    $renamedRelease.incremental.update = $migratedRelease.incremental.update.PSObject.Copy()
+    $renamedRelease.incremental.update.sha256 = '5' * 64
+    $renamedRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('5' * 64) + '/server-update.7z'
+
+    # A Server GUI copy failure rolls the renamed update back.
+    $server = New-LegacyServerScenario 'rollback-server'
+    $beforeRollback = Get-ScenarioMarker $server
+    function Copy-Item {
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ServerGUI.exe') { throw 'Simulated Server GUI copy failure.' }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    $rollbackMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $rollbackMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Copy-Item
+    if ($rollbackMessage -cne 'Simulated Server GUI copy failure.' -or
+        (Get-ScenarioMarker $server) -cne $beforeRollback -or
+        @('ServerTUI.exe', 'ServerGUI.exe', 'ffmpeg.dll', 'ClientModules\CoodszImageExporter' | Where-Object { Test-Path -LiteralPath (Join-Path $server $_) }).Count -ne 0 -or
+        -not (Test-OldServerFiles $server) -or
+        (Get-InstallerWorkspaces).Count -ne 0 -or
+        @(Get-ChildItem -LiteralPath $installRoot -Force -Filter '.bannerlordcoop-rollback-*').Count -ne 0) {
+        throw 'A failed Server GUI copy did not roll the renamed update back to the old install.'
+    }
+
+    # A restore that fails keeps the rollback folder and names it.
+    $server = New-LegacyServerScenario 'failed-restore-server'
+    $beforeRestore = Get-ScenarioMarker $server
+    function Copy-Item {
+        [CmdletBinding()]
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ServerGUI.exe') { throw 'Simulated Server GUI copy failure.' }
+        if ($LiteralPath -like "*\.bannerlordcoop-rollback-*\$serverDll") {
+            Write-Error 'Simulated restore failure.'
+            return
+        }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    $restoreMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $restoreMessage = $_.Exception.Message }
+    Remove-Item -LiteralPath Function:\Copy-Item
+    $kept = Get-KeptRollback $restoreMessage
+    if ($restoreMessage -notlike "The server update failed and could not be fully rolled back ($serverDll (Simulated restore failure.)).*Simulated Server GUI copy failure." -or
+        $null -eq $kept -or -not (Test-Path -LiteralPath (Join-Path $kept $serverDll) -PathType Leaf) -or
+        (Get-ScenarioMarker $server) -cne $beforeRestore -or (Get-InstallerWorkspaces).Count -ne 0) {
+        throw 'A failed restore did not keep and name the rollback folder.'
+    }
+    Remove-Item -LiteralPath $kept -Recurse -Force
+
+    # A held file stops the old folder from going, so the update fails before it copies into what is left.
+    $server = New-LegacyServerScenario 'held-resources-server'
+    $beforeHeld = Get-ScenarioMarker $server
+    $held = [IO.File]::Open((Join-Path $server 'resources\app\main.js'), 'Open', 'Read', 'Read')
+    $heldMessage = $null
+    try { Install-Server $renamedRelease $server 'unused.exe' } catch { $heldMessage = $_.Exception.Message } finally { $held.Dispose() }
+    $kept = Get-KeptRollback $heldMessage
+    if ($heldMessage -notlike '*could not be fully rolled back (*resources*Could not remove the old resources. Close any program using it and run the installer again.*being used by another process*' -or
+        (Test-Path -LiteralPath (Join-Path $server 'resources\resources')) -or
+        (Test-Path -LiteralPath (Join-Path $server 'resources\app\app')) -or
+        (Get-ScenarioMarker $server) -cne $beforeHeld -or (Get-InstallerWorkspaces).Count -ne 0 -or
+        $null -eq $kept -or
+        (Get-Content -LiteralPath (Join-Path $kept 'resources\old.txt') -Raw).Trim() -cne 'old file') {
+        throw "A folder that could not be removed did not fail the update before the copy: $heldMessage"
+    }
+    Remove-Item -LiteralPath $kept -Recurse -Force
+
+    $server = New-LegacyServerScenario 'renamed-server'
+    $script:DownloadedLabels = @()
+    Install-Server $renamedRelease $server 'unused.exe'
+    if ($script:DownloadedLabels.Count -ne 1 -or
+        (Get-ServerInstallState $server).updateSha256 -ne ('5' * 64) -or
+        (Get-Content -LiteralPath (Join-Path $server 'ServerTUI.exe') -Raw).Trim() -cne 'ServerTUI.exe second') {
+        throw 'An install from before the rename did not take an incremental update that ships ServerTUI.exe.'
+    }
+    foreach ($managerFile in @(
+        @{ Path = 'ServerGUI.exe'; Contents = 'ServerGUI.exe second' },
+        @{ Path = 'ffmpeg.dll'; Contents = 'ffmpeg second' },
+        @{ Path = 'resources\app\main.js'; Contents = 'app second' },
+        @{ Path = 'ClientModules\CoodszImageExporter\SubModule.xml'; Contents = 'exporter second' },
+        @{ Path = 'ClientModules\MyCustomMod\SubModule.xml'; Contents = 'my mod' }
+    )) {
+        $managerPath = Join-Path $server $managerFile.Path
+        if (-not (Test-Path -LiteralPath $managerPath -PathType Leaf) -or
+            (Get-Content -LiteralPath $managerPath -Raw).Trim() -cne $managerFile.Contents) {
+            throw "The incremental update did not install the Server GUI file $($managerFile.Path)."
+        }
+    }
+    if ((Test-Path -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $server 'BannerlordCoopServerManager.exe'))) {
+        throw 'The exes the release renamed were left beside ServerTUI.exe and ServerGUI.exe.'
+    }
+    if ((Get-ServerExecutableName $server) -cne 'ServerTUI.exe') {
+        throw 'A server folder with only ServerTUI.exe was not recognized as a server install.'
+    }
+    if ((Test-Path -LiteralPath (Join-Path $server 'resources\old.txt')) -or (Get-InstallerWorkspaces).Count -ne 0) {
+        throw 'A successful update kept a stale runtime file or its workspace.'
+    }
+
+    function New-LegacyExeScenario {
+        param([string]$Name, $InstalledManager, $StagedManager, [switch]$NoStagedLauncher, [switch]$NoOldManager)
+        $legacy = Join-Path $installRoot "legacy-$Name"
+        $stage = Join-Path $installRoot "legacy-stage-$Name"
+        New-Item -ItemType Directory -Path $legacy, $stage | Out-Null
+        Set-Content -LiteralPath (Join-Path $legacy 'ServerTUI.exe') -Value 'launcher'
+        Set-Content -LiteralPath (Join-Path $legacy 'BannerlordCoopServer.exe') -Value 'old launcher'
+        if (-not $NoOldManager) { Set-Content -LiteralPath (Join-Path $legacy 'BannerlordCoopServerManager.exe') -Value 'old manager' }
+        if (-not $NoStagedLauncher) { Set-Content -LiteralPath (Join-Path $stage 'ServerTUI.exe') -Value 'launcher' }
+        if ($null -ne $InstalledManager) { Set-Content -LiteralPath (Join-Path $legacy 'ServerGUI.exe') -Value $InstalledManager -NoNewline }
+        if ($null -ne $StagedManager) { Set-Content -LiteralPath (Join-Path $stage 'ServerGUI.exe') -Value $StagedManager -NoNewline }
+        return $legacy, $stage
+    }
+    function Get-LegacyExes {
+        param([string]$Path)
+        return (@('BannerlordCoopServer.exe', 'BannerlordCoopServerManager.exe') | Where-Object {
+            Test-Path -LiteralPath (Join-Path $Path $_)
+        }) -join ','
+    }
+
+    $bothLegacyExes = 'BannerlordCoopServer.exe,BannerlordCoopServerManager.exe'
+    $legacy, $legacyStage = New-LegacyExeScenario 'missing-manager' $null $null
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes $legacy) -cne $bothLegacyExes) {
+        throw 'An update without Server GUI removed an old exe the old manager still needs.'
+    }
+    # Same size, other bytes: robocopy skips such a file when its time matches too.
+    $legacy, $legacyStage = New-LegacyExeScenario 'different-manager' 'gui1' 'gui2'
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes $legacy) -cne $bothLegacyExes) {
+        throw 'A ServerGUI.exe that does not match the release replaced the old manager.'
+    }
+    $legacy, $legacyStage = New-LegacyExeScenario 'missing-launcher' 'gui' 'gui' -NoStagedLauncher
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes $legacy) -cne $bothLegacyExes) {
+        throw 'A release without ServerTUI.exe retired the exes it ships.'
+    }
+    $legacy, $legacyStage = New-LegacyExeScenario 'unreadable-manager' 'gui' 'gui'
+    $heldGui = [IO.File]::Open((Join-Path $legacy 'ServerGUI.exe'), 'Open', 'Read', 'None')
+    try { Remove-RenamedServerExes $legacy $legacyStage } finally { $heldGui.Dispose() }
+    if ((Get-LegacyExes $legacy) -cne $bothLegacyExes) {
+        throw 'A ServerGUI.exe that could not be read caused the old exes to be retired.'
+    }
+    $legacy, $legacyStage = New-LegacyExeScenario 'held-manager' 'gui' 'gui'
+    $heldManager = [IO.File]::Open((Join-Path $legacy 'BannerlordCoopServerManager.exe'), 'Open', 'Read', 'Read')
+    try { Remove-RenamedServerExes $legacy $legacyStage } finally { $heldManager.Dispose() }
+    if ((Get-LegacyExes $legacy) -cne $bothLegacyExes) {
+        throw 'The old launcher was removed while the old manager could not go.'
+    }
+    $legacy, $legacyStage = New-LegacyExeScenario 'whole-manager' 'gui' 'gui'
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes $legacy) -cne '') {
+        throw 'A whole ServerGUI.exe did not retire the old manager and launcher.'
+    }
+    $legacy, $legacyStage = New-LegacyExeScenario 'launcher-only' $null $null -NoOldManager
+    Remove-RenamedServerExes $legacy $legacyStage
+    if ((Get-LegacyExes $legacy) -cne '') {
+        throw 'The old launcher stayed with no old manager left to need it.'
+    }
+
+    $script:FixtureLaunchers = @('ServerGUI.exe')
+    $missingRelease = $renamedRelease.PSObject.Copy()
+    $missingRelease.incremental = $renamedRelease.incremental.PSObject.Copy()
+    $missingRelease.incremental.update = $renamedRelease.incremental.update.PSObject.Copy()
+    $missingRelease.incremental.update.sha256 = '4' * 64
+    $missingRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('4' * 64) + '/server-update.7z'
+    $server = New-ServerScenario 'missing-launcher-server' $renamedRelease @('ServerTUI.exe', 'ServerGUI.exe')
+    $beforeMissing = Get-ScenarioMarker $server
+    $missingMessage = $null
+    try { Install-Server $missingRelease $server 'unused.exe' } catch { $missingMessage = $_.Exception.Message }
+    if ($missingMessage -cne 'The server update is missing ServerTUI.exe or BannerlordCoopServer.exe.' -or
+        (Get-ScenarioMarker $server) -cne $beforeMissing -or @(Get-InstallationSupportLines $missingMessage) -match 'GoodbyeDPI') {
+        throw 'An incremental update without Server TUI was not refused before it changed the install.'
+    }
+    $missingStage = Join-Path $installRoot 'missing-launcher-stage'
+    Expand-SevenZipArchive 'unused.exe' 'unused.7z' $missingStage
+    $missingMessage = $null
+    try { Assert-ServerStage $missingStage } catch { $missingMessage = $_.Exception.Message }
+    if ($missingMessage -cne 'The server release is missing ServerTUI.exe or BannerlordCoopServer.exe.') {
+        throw 'A server release without Server TUI passed the stage check.'
+    }
+
+    # A release from before the rename replaces the newer build's exes, and the server starting during the download
+    # stops it before anything changes.
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    $script:FixtureRevision = 'third'
+    $olderRelease = $renamedRelease.PSObject.Copy()
+    $olderRelease.incremental = $renamedRelease.incremental.PSObject.Copy()
+    $olderRelease.incremental.update = $renamedRelease.incremental.update.PSObject.Copy()
+    $olderRelease.incremental.update.sha256 = '3' * 64
+    $olderRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('3' * 64) + '/server-update.7z'
+    $server = New-ServerScenario 'started-server' $renamedRelease @('ServerTUI.exe', 'ServerGUI.exe')
+    $beforeStarted = Get-ScenarioMarker $server
+    $probeFolder = Join-Path $server 'probe'
+    New-Item -ItemType Directory -Path $probeFolder -Force | Out-Null
+    $probeExe = Join-Path $probeFolder 'probe.exe'
+    Microsoft.PowerShell.Management\Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $probeExe
+    $script:Probe = $null
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        if ($Label -eq 'dedicated server update' -and $null -eq $script:Probe) {
+            $script:Probe = Start-Process -FilePath $probeExe -ArgumentList '-n', '60', '127.0.0.1' -WindowStyle Hidden -PassThru
+        }
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    $startedMessage = $null
+    try {
+        try { Install-Server $olderRelease $server 'unused.exe' } catch { $startedMessage = $_.Exception.Message }
+    } finally {
+        if ($script:Probe) { Stop-Process -Id $script:Probe.Id -Force -ErrorAction SilentlyContinue; $script:Probe.WaitForExit() }
+    }
+    if ($startedMessage -cne 'The dedicated server or its manager is running. Close Server TUI and Server GUI before installing an update.' -or
+        (Get-ScenarioMarker $server) -cne $beforeStarted -or
+        -not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe'))) {
+        throw "A server that started during the download did not stop the update before it changed anything: $startedMessage"
+    }
+    Remove-Item -LiteralPath $probeFolder -Recurse -Force
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    $server = New-ServerScenario 'older-release-server' $renamedRelease @('ServerTUI.exe', 'ServerGUI.exe')
+    Install-Server $olderRelease $server 'unused.exe'
+    if ((Get-ServerInstallState $server).updateSha256 -ne ('3' * 64) -or
+        (Get-ServerExecutableName $server) -cne 'BannerlordCoopServer.exe' -or
+        (Get-Content -LiteralPath (Join-Path $server 'BannerlordCoopServer.exe') -Raw).Trim() -cne 'BannerlordCoopServer.exe third' -or
+        (Test-Path -LiteralPath (Join-Path $server 'ServerGUI.exe'))) {
+        throw 'A release from before the rename kept the newer ServerTUI.exe or ServerGUI.exe, or lost its own launcher.'
+    }
+
+    # Ctrl+C skips catch blocks and runs finally blocks; a labelled break unwinds the installer the same way.
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $interruptedRelease = $olderRelease.PSObject.Copy()
+    $interruptedRelease.incremental = $olderRelease.incremental.PSObject.Copy()
+    $interruptedRelease.incremental.update = $olderRelease.incremental.update.PSObject.Copy()
+    $interruptedRelease.incremental.update.sha256 = '2' * 64
+    $interruptedRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('2' * 64) + '/server-update.7z'
+    $server = New-ServerScenario 'interrupted-server' $olderRelease
+    $beforeInterrupt = Get-ScenarioMarker $server
+    $script:HostLines = @()
+    function Write-Host {
+        param([object]$Object, [object]$ForegroundColor)
+        $script:HostLines += [string]$Object
+    }
+    function Copy-Item {
+        param([string]$LiteralPath, [string]$Destination, [switch]$Recurse, [switch]$Force)
+        if ($LiteralPath -like '*\update-stage\ffmpeg.dll') { break interrupt }
+        Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
+    }
+    :interrupt foreach ($once in 1) { Install-Server $interruptedRelease $server 'unused.exe' }
+    Remove-Item -LiteralPath Function:\Copy-Item, Function:\Write-Host
+    $interruptLine = @($script:HostLines | Where-Object { $_ -like 'The server update stopped part way.*' }) | Select-Object -First 1
+    $kept = if ($interruptLine -match 'kept in the rollback folder (.+)\. Copy them back') { $Matches[1] } else { $null }
+    if ($null -eq $kept -or
+        -not (Test-Path -LiteralPath (Join-Path $kept 'release-info.txt') -PathType Leaf) -or
+        (Get-ScenarioMarker $server) -cne $beforeInterrupt -or (Get-InstallerWorkspaces).Count -ne 0) {
+        throw "An update stopped part way did not keep and name its rollback folder: $($script:HostLines -join ' | ')"
+    }
+    if ($kept) { Remove-Item -LiteralPath $kept -Recurse -Force }
+
+    # Another installer holding the server folder's lock keeps this one out.
+    $server = New-ServerScenario 'held-lock-server' $olderRelease
+    $beforeLock = Get-ScenarioMarker $server
+    $heldLock = [IO.File]::Open((Join-Path $installRoot '.held-lock-server.installer-lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $lockMessage = $null
+    try { Install-Server $interruptedRelease $server 'unused.exe' } catch { $lockMessage = $_.Exception.Message } finally { $heldLock.Dispose() }
+    if ($lockMessage -notlike "Another installer is already changing $server. Let it finish*" -or
+        (Get-ScenarioMarker $server) -cne $beforeLock) {
+        throw "A second installer did not stop at the server folder's lock: $lockMessage"
+    }
+
+    # A lock that can't be created for any other reason says so instead of blaming another installer.
+    $lockFolder = Join-Path $installRoot '.locked-server.installer-lock'
+    New-Item -ItemType Directory -Path $lockFolder -Force | Out-Null
+    $lockMessage = $null
+    try { Install-Server $interruptedRelease (Join-Path $installRoot 'locked-server') 'unused.exe' } catch { $lockMessage = $_.Exception.Message }
+    if ($lockMessage -notlike "Could not create the installer lock $lockFolder. *") {
+        throw "A lock that could not be created was reported as another installer: $lockMessage"
+    }
+
+    # An install that did not finish left the server, saves included, only in the previous install, beside a server
+    # folder that holds no whole server. Neither folder may change.
+    $stranded = Join-Path $installRoot 'stranded-server'
+    $strandedFull = $validManifest.server.PSObject.Copy()
+    $strandedFull.incremental = $null
+    New-Item -ItemType Directory -Path "$stranded.previous\server-data\Game Saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$stranded.previous\BannerlordCoopServer.exe", 'previous server')
+    Set-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Value 'my save'
+    $incompleteServers = [ordered]@{
+        'missing' = $null
+        'empty' = @{}
+        'empty launcher and marker' = @{ 'ServerTUI.exe' = ''; '.bannerlordcoop-install.json' = '{}' }
+        'no engine' = @{ 'ServerTUI.exe' = 'server'; '.bannerlordcoop-install.json' = '{}' }
+        'empty launcher beside a whole engine' = @{
+            'ServerTUI.exe' = ''
+            'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.dll' = 'engine'
+            'engine\Modules\Native\SubModule.xml' = 'native'
+            'engine\Modules\Coop\SubModule.xml' = 'coop'
+            'engine\Modules\Coop\bin\Win64_Shipping_Server\Coop.Core.dll' = 'coop dll'
+            'engine\Modules\DedicatedServer.Windows\SubModule.xml' = 'server module'
+            'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll' = 'server dll'
+        }
+    }
+    foreach ($case in $incompleteServers.GetEnumerator()) {
+        Remove-Item -LiteralPath $stranded -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -ne $case.Value) {
+            New-Item -ItemType Directory -Path $stranded -Force | Out-Null
+            foreach ($file in $case.Value.GetEnumerator()) {
+                $filePath = Join-Path $stranded $file.Key
+                New-Item -ItemType Directory -Path (Split-Path -Parent $filePath) -Force | Out-Null
+                [IO.File]::WriteAllText($filePath, $file.Value)
+            }
+        }
+        $expected = if ($null -eq $case.Value) {
+            "The server folder $stranded is missing, but an earlier install left your previous server at $stranded.previous.*"
+        } else {
+            "The server folder $stranded holds no complete server, and an earlier install left your previous server at $stranded.previous.*"
+        }
+        # Both the nightly and the create build (full archive) path stop the same way.
+        foreach ($strandedRelease in @($validManifest.server, $strandedFull)) {
+            $strandedMessage = $null
+            try { Install-Server $strandedRelease $stranded 'unused.exe' } catch { $strandedMessage = $_.Exception.Message }
+            $left = if (Test-Path -LiteralPath $stranded) {
+                @(Get-ChildItem -LiteralPath $stranded -Force -Recurse -File | ForEach-Object { $_.FullName.Substring($stranded.Length + 1) } | Sort-Object) -join ','
+            } else { $null }
+            $before = if ($null -ne $case.Value) { @($case.Value.Keys | Sort-Object) -join ',' } else { $null }
+            if ($strandedMessage -notlike $expected -or $left -cne $before -or
+                (Get-Content -LiteralPath "$stranded.previous\server-data\Game Saves\my-save.sav" -Raw).Trim() -cne 'my save') {
+                $path = if ($null -eq $strandedRelease.incremental) { 'full archive' } else { 'nightly' }
+                throw "A $path install beside a server folder that is $($case.Key) did not stop with both folders unchanged: $strandedMessage"
+            }
+        }
+    }
+
+    # The saves of a previous install the server folder lacks byte for byte move into server-data\recovered-* before the copy
+    # is cleared, so even a server that only looks whole never loses them.
+    $newBaseRelease = $validManifest.server.PSObject.Copy()
+    $newBaseRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $newBaseRelease.incremental.baseFingerprint = 'c' * 64
+    $newBaseRelease.incremental.compatibleBaseFingerprints = @()
+    function New-PreviousInstall {
+        param([string]$Server, [hashtable]$Saves)
+        New-Item -ItemType Directory -Path "$Server.previous\server-data\Game Saves" -Force | Out-Null
+        [IO.File]::WriteAllText("$Server.previous\.bannerlordcoop-install.json", '{}')
+        foreach ($save in $Saves.GetEnumerator()) {
+            [IO.File]::WriteAllText("$Server.previous\server-data\Game Saves\$($save.Key)", $save.Value)
+        }
+    }
+    function Get-RecoveredSaves {
+        param([string]$Server)
+        return @(Get-ChildItem -Path (Join-Path $Server 'server-data\recovered-*\Game Saves\*') -File -ErrorAction SilentlyContinue |
+            ForEach-Object { [IO.File]::ReadAllText($_.FullName) } | Sort-Object)
+    }
+
+    $keptServer = Join-Path $installRoot 'kept-server'
+    Install-Server $validManifest.server $keptServer 'unused.exe'
+    [IO.File]::WriteAllText((Join-Path $keptServer 'server-data\Game Saves\my-save.sav'), 'my save')
+    [IO.File]::WriteAllText((Join-Path $keptServer 'server-data\Game Saves\changed.sav'), 'new changed')
+    $keptState = Get-Content -LiteralPath (Join-Path $keptServer '.bannerlordcoop-install.json') -Raw
+    New-PreviousInstall $keptServer @{ 'my-save.sav' = 'my save'; 'old-save.sav' = 'old save'; 'changed.sav' = 'old changed' }
+    Install-Server $newBaseRelease $keptServer 'unused.exe'
+    # The saves it lacks or holds with other bytes come along; the one it has byte for byte does not.
+    if ((@(Get-RecoveredSaves $keptServer) -join ',') -cne 'old changed,old save' -or
+        [IO.File]::ReadAllText((Join-Path $keptServer 'server-data\Game Saves\changed.sav')) -cne 'new changed' -or
+        (Get-Content -LiteralPath "$keptServer.previous\.bannerlordcoop-install.json" -Raw) -cne $keptState -or
+        [IO.File]::ReadAllText((Join-Path $keptServer 'server-data\Game Saves\my-save.sav')) -cne 'my save') {
+        throw 'A whole server beside a previous install did not install, or did not keep only the saves it lacked.'
+    }
+
+    $readOnlyServer = New-ServerScenario 'read-only-save-server'
+    $liveSave = "$readOnlyServer\server-data\Game Saves\same.sav"
+    [IO.File]::WriteAllText($liveSave, 'same save')
+    New-PreviousInstall $readOnlyServer @{ 'same.sav' = 'same save' }
+    [IO.File]::SetAttributes("$readOnlyServer.previous\server-data\Game Saves\same.sav", [IO.FileAttributes]::ReadOnly)
+    $readOnlyOutput = Install-Server $newBaseRelease $readOnlyServer 'unused.exe' 6>&1 | Out-String
+    if ((Get-ServerInstallState $readOnlyServer).baseFingerprint -cne $newBaseRelease.incremental.baseFingerprint -or
+        (@(Get-RecoveredSaves $readOnlyServer) -join ',') -cne 'same save' -or
+        [IO.File]::ReadAllText($liveSave) -cne 'same save' -or
+        $readOnlyOutput -notmatch 'Kept 1 file\(s\)') {
+        throw 'A read-only duplicate save was not kept while replacing the server.'
+    }
+
+    $lookalike = Join-Path $installRoot 'lookalike-server'
+    $lookalikeFiles = @{ 'ServerTUI.exe' = 'server'; '.bannerlordcoop-install.json' = '{}' }
+    foreach ($engineFile in @($incompleteServers['empty launcher beside a whole engine'].Keys | Where-Object { $_ -like 'engine\*' })) {
+        $lookalikeFiles[$engineFile] = 'engine file'
+    }
+    foreach ($file in $lookalikeFiles.GetEnumerator()) {
+        $filePath = Join-Path $lookalike $file.Key
+        New-Item -ItemType Directory -Path (Split-Path -Parent $filePath) -Force | Out-Null
+        [IO.File]::WriteAllText($filePath, $file.Value)
+    }
+    New-PreviousInstall $lookalike @{ 'only-save.sav' = 'only save' }
+    Install-Server $validManifest.server $lookalike 'unused.exe'
+    if ((@(Get-RecoveredSaves $lookalike) -join ',') -cne 'only save') {
+        throw 'A server that only looks whole lost the only save in its previous install.'
+    }
+
+    $heldSave = New-ServerScenario 'held-save-server'
+    $heldState = Get-ScenarioMarker $heldSave
+    [IO.File]::WriteAllText("$heldSave\server-data\Game Saves\locked.sav", 'active')
+    New-PreviousInstall $heldSave @{ 'locked.sav' = 'locked'; 'another.sav' = 'unique' }
+    $realMove = ${function:Move-ServerDirectory}
+    $script:LockedSave = $null
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        & $realMove $Source $Destination
+        if ($Source -eq "$heldSave.previous\server-data") {
+            $script:LockedSave = [IO.File]::Open("$Destination\Game Saves\locked.sav", 'Open', 'Read', 'None')
+        }
+    }
+    $keepMessage = $null
+    try { Install-Server $newBaseRelease $heldSave 'unused.exe' } catch { $keepMessage = $_.Exception.Message } finally {
+        if ($script:LockedSave) { $script:LockedSave.Dispose() }
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+    }
+    if ($keepMessage -notlike "Could not finish keeping the saves from the previous install at $heldSave.previous. The moved saves are in *" -or
+        (Test-ServerPathEntry "$heldSave.previous\server-data") -or
+        (@(Get-RecoveredSaves $heldSave) -join ',') -cne 'locked,unique' -or
+        (Get-ScenarioMarker $heldSave) -cne $heldState) {
+        throw "Saves could not be read after the move and were not kept: $keepMessage"
+    }
+
+    $hardLinkServer = New-ServerScenario 'recovery-hard-link-server'
+    New-PreviousInstall $hardLinkServer @{ 'only.sav' = 'only' }
+    $liveHardLink = "$hardLinkServer\server-data\Game Saves\only.sav"
+    New-Item -ItemType HardLink -Path $liveHardLink -Target "$hardLinkServer.previous\server-data\Game Saves\only.sav" | Out-Null
+    Install-Server $newBaseRelease $hardLinkServer 'unused.exe'
+    if (@(Get-ChildItem -LiteralPath "$hardLinkServer\server-data" -Directory -Filter 'recovered-*').Count -ne 0 -or
+        [IO.File]::ReadAllText($liveHardLink) -cne 'only') {
+        throw 'Recovery did not remove only the duplicate hard link.'
+    }
+
+    $crossVolume = New-ServerScenario 'cross-volume-server'
+    $crossVolumeState = Get-ScenarioMarker $crossVolume
+    New-PreviousInstall $crossVolume @{ 'only.sav' = 'only' }
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        if ($Source -eq "$crossVolume.previous\server-data") { throw [ComponentModel.Win32Exception]::new(17) }
+        & $realMove $Source $Destination
+    }
+    $crossVolumeMessage = $null
+    try { Install-Server $newBaseRelease $crossVolume 'unused.exe' } catch { $crossVolumeMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+    }
+    $moveError = [ComponentModel.Win32Exception]::new(17).Message
+    if ($crossVolumeMessage -notlike "Could not move the saves from the previous install at $crossVolume.previous*$moveError" -or
+        [IO.File]::ReadAllText("$crossVolume.previous\server-data\Game Saves\only.sav") -cne 'only' -or
+        @(Get-RecoveredSaves $crossVolume).Count -ne 0 -or (Get-ScenarioMarker $crossVolume) -cne $crossVolumeState) {
+        throw "A cross volume recovery changed the install or lost the save: $crossVolumeMessage"
+    }
+
+    $collision = New-ServerScenario 'recovery-collision-server'
+    $baseName = 'recovered-20261201-120000'
+    $existing = "$collision\server-data\$baseName\Game Saves"
+    New-Item -ItemType Directory -Path $existing -Force | Out-Null
+    [IO.File]::WriteAllText("$existing\only.sav", 'first')
+    New-PreviousInstall $collision @{ 'only.sav' = 'second' }
+    function Get-Date {
+        param($Format)
+        if ($Format -eq 'yyyyMMdd-HHmmss') { return '20261201-120000' }
+        Microsoft.PowerShell.Utility\Get-Date @PSBoundParameters
+    }
+    try { Install-Server $newBaseRelease $collision 'unused.exe' } finally {
+        Remove-Item -LiteralPath Function:\Get-Date
+    }
+    if ([IO.File]::ReadAllText("$existing\only.sav") -cne 'first' -or
+        [IO.File]::ReadAllText("$collision\server-data\$baseName.1\Game Saves\only.sav") -cne 'second') {
+        throw 'A recovery folder collision did not keep both saves.'
+    }
+
+    # A same base update changes the server in place and leaves a previous install alone.
+    $inPlace = Join-Path $installRoot 'in-place-server'
+    Install-Server $validManifest.server $inPlace 'unused.exe'
+    New-PreviousInstall $inPlace @{ 'old-save.sav' = 'old save' }
+    $inPlaceRelease = $validManifest.server.PSObject.Copy()
+    $inPlaceRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $inPlaceRelease.incremental.update = $validManifest.server.incremental.update.PSObject.Copy()
+    $inPlaceRelease.incremental.update.sha256 = '1' * 64
+    $inPlaceRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('1' * 64) + '/server-update.7z'
+    Install-Server $inPlaceRelease $inPlace 'unused.exe'
+    if ((Get-ServerInstallState $inPlace).updateSha256 -ne ('1' * 64) -or
+        [IO.File]::ReadAllText("$inPlace.previous\server-data\Game Saves\old-save.sav") -cne 'old save' -or
+        @(Get-RecoveredSaves $inPlace).Count -ne 0) {
+        throw 'A same base update beside a previous install did not leave the copy alone.'
+    }
+
+    # A junction or symbolic link anywhere in the server's server-data or in .previous stops the install before any
+    # download, with the server, .previous and every save as they were. Links are never followed.
+    function Get-TreeSnapshot {
+        param([string]$Root)
+        if (-not (Test-ServerPathEntry $Root)) { return '' }
+        $rootItem = Get-Item -LiteralPath $Root -Force
+        if (Test-ServerLink $rootItem) { return "link:$([string]@($rootItem.Target)[0])" }
+        $tree = Get-ServerDataTree $Root
+        return (@(@($tree.Files | ForEach-Object { "$($_.Relative)=$([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.Path)))" }) +
+            @($tree.Links | ForEach-Object { "link:$_" })) | Sort-Object) -join ','
+    }
+    function Assert-LinkedSavesStop {
+        param([string]$Server, [string]$Link)
+        $before = (Get-TreeSnapshot $Server) + '|' + (Get-TreeSnapshot "$Server.previous")
+        $script:DownloadedLabels = @()
+        $linkMessage = $null
+        try { Install-Server $newBaseRelease $Server 'unused.exe' } catch { $linkMessage = $_.Exception.Message }
+        $after = (Get-TreeSnapshot $Server) + '|' + (Get-TreeSnapshot "$Server.previous")
+        if ($null -eq $linkMessage -or
+            -not $linkMessage.StartsWith("The updater won't change a server whose saves folder has linked folders or files, so your saves stay safe.") -or
+            -not $linkMessage.Contains($Link) -or $after -cne $before -or $script:DownloadedLabels.Count -ne 0) {
+            throw "A server with the link $Link did not stop before anything changed: $linkMessage"
+        }
+    }
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        $script:DownloadedLabels += $Label
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    function New-LinkedServer {
+        param([string]$Name)
+        $linked = Join-Path $installRoot $Name
+        Install-Server $validManifest.server $linked 'unused.exe'
+        New-PreviousInstall $linked @{}
+        return $linked
+    }
+
+    $manualServer = New-ServerScenario 'manual-backup-server'
+    New-PreviousInstall $manualServer @{ 'manual.sav' = 'manual backup' }
+    Remove-Item -LiteralPath "$manualServer.previous\.bannerlordcoop-install.json"
+    [IO.File]::WriteAllText("$manualServer.previous\notes.txt", 'keep these too')
+    $manualBefore = (Get-TreeSnapshot $manualServer) + '|' + (Get-TreeSnapshot "$manualServer.previous")
+    $script:DownloadedLabels = @()
+    $manualMessage = $null
+    try { Install-Server $newBaseRelease $manualServer 'unused.exe' } catch { $manualMessage = $_.Exception.Message }
+    $manualAfter = (Get-TreeSnapshot $manualServer) + '|' + (Get-TreeSnapshot "$manualServer.previous")
+    if ($manualMessage -notlike "*could not recognize $manualServer.previous as a previous server install*" -or
+        $manualAfter -cne $manualBefore -or $script:DownloadedLabels.Count -ne 0) {
+        throw "An unrelated previous folder did not stop the install before either folder changed. $manualMessage"
+    }
+
+    $linkedModulesServer = New-ServerScenario 'linked-client-modules-server'
+    $outsideModules = Join-Path $installRoot 'outside-client-modules'
+    New-Item -ItemType Directory -Path "$outsideModules\CoodszImageExporter" -Force | Out-Null
+    [IO.File]::WriteAllText("$outsideModules\CoodszImageExporter\SubModule.xml", 'outside the server')
+    $linkedModules = Join-Path $linkedModulesServer 'ClientModules'
+    New-Item -ItemType Junction -Path $linkedModules -Target $outsideModules | Out-Null
+    $linkedModulesBefore = (Get-TreeSnapshot $linkedModulesServer) + '|' + (Get-TreeSnapshot $outsideModules)
+    foreach ($release in @($renamedRelease, $strandedFull)) {
+        $linkedModulesMessage = $null
+        $priorLaunchers = $script:FixtureLaunchers
+        try {
+            $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+            Install-Server $release $linkedModulesServer 'unused.exe'
+        } catch {
+            $linkedModulesMessage = $_.Exception.Message
+        } finally {
+            $script:FixtureLaunchers = $priorLaunchers
+        }
+        $linkedModulesAfter = (Get-TreeSnapshot $linkedModulesServer) + '|' + (Get-TreeSnapshot $outsideModules)
+        if ($linkedModulesMessage -notlike "*$linkedModules is a linked folder*" -or $linkedModulesAfter -cne $linkedModulesBefore) {
+            $layout = if ($null -eq $release.incremental) { 'pinned install' } else { 'incremental update' }
+            throw "The $layout did not stop before writing through the ClientModules junction. $linkedModulesMessage"
+        }
+    }
+
+    $liveLink = New-LinkedServer 'live-link-server'
+    $outsideProfiles = Join-Path $installRoot 'outside-profiles'
+    New-Item -ItemType Directory -Path $outsideProfiles -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $outsideProfiles 'player.json'), 'player')
+    New-Item -ItemType Junction -Path "$liveLink\server-data\Profiles" -Target $outsideProfiles | Out-Null
+    Assert-LinkedSavesStop $liveLink "$liveLink\server-data\Profiles"
+
+    $copyLink = New-LinkedServer 'copy-link-server'
+    New-Item -ItemType Directory -Path "$copyLink.previous\real-saves" -Force | Out-Null
+    [IO.File]::WriteAllText("$copyLink.previous\real-saves\linked.sav", 'linked')
+    New-Item -ItemType Junction -Path "$copyLink.previous\server-data\Game Saves" -Target "$copyLink.previous\real-saves" | Out-Null
+    Assert-LinkedSavesStop $copyLink "$copyLink.previous\server-data\Game Saves"
+
+    $dataLink = New-LinkedServer 'data-link-server'
+    foreach ($data in @((Join-Path $dataLink 'server-data'), "$dataLink.previous\server-data")) {
+        $moved = "$data-real"
+        Move-Item -LiteralPath $data -Destination $moved
+        New-Item -ItemType Junction -Path $data -Target $moved | Out-Null
+        try { Assert-LinkedSavesStop $dataLink $data } finally {
+            [IO.Directory]::Delete($data)
+            Move-Item -LiteralPath $moved -Destination $data
+        }
+    }
+
+    $danglingServer = New-LinkedServer 'dangling-server'
+    New-Item -ItemType Directory -Path "$danglingServer.previous\CampaignArchive" -Force | Out-Null
+    [IO.File]::WriteAllText("$danglingServer.previous\CampaignArchive\only.sav", 'only')
+    New-Item -ItemType Directory -Path (Join-Path $danglingServer 'CampaignArchive') -Force | Out-Null
+    New-Item -ItemType Junction -Path "$danglingServer.previous\server-data\Campaign" -Target (Join-Path $danglingServer 'CampaignArchive') | Out-Null
+    Remove-Item -LiteralPath (Join-Path $danglingServer 'CampaignArchive') -Force
+    Assert-LinkedSavesStop $danglingServer "$danglingServer.previous\server-data\Campaign"
+
+    $offlineServer = New-LinkedServer 'offline-server'
+    Remove-Item -LiteralPath "$offlineServer.previous\server-data" -Recurse -Force
+    $usedDrives = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Name.ToUpperInvariant() })
+    $freeDrive = @(68..90 | ForEach-Object { ([char]$_).ToString() } | Where-Object { $usedDrives -notcontains $_ }) | Select-Object -Last 1
+    $offlineTarget = Join-Path $installRoot 'offline-drive'
+    New-Item -ItemType Directory -Path "$offlineTarget\server-data" -Force | Out-Null
+    & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" $offlineTarget
+    try {
+        New-Item -ItemType Junction -Path "$offlineServer.previous\server-data" -Target "$($freeDrive):\server-data" | Out-Null
+    } finally {
+        & "$env:SystemRoot\System32\subst.exe" "$($freeDrive):" '/d'
+    }
+    if (-not (Get-Item -LiteralPath "$offlineServer.previous\server-data" -Force).Target) { throw 'The test could not create a junction to a missing drive.' }
+    Assert-LinkedSavesStop $offlineServer "$offlineServer.previous\server-data"
+
+    $brokenCopy = Join-Path $installRoot 'broken-copy-server'
+    Install-Server $validManifest.server $brokenCopy 'unused.exe'
+    New-Item -ItemType Directory -Path (Join-Path $installRoot 'broken-copy-target') -Force | Out-Null
+    New-Item -ItemType Junction -Path "$brokenCopy.previous" -Target (Join-Path $installRoot 'broken-copy-target') | Out-Null
+    Remove-Item -LiteralPath (Join-Path $installRoot 'broken-copy-target') -Force
+    Assert-LinkedSavesStop $brokenCopy "$brokenCopy.previous"
+
+    # A link that appears during the download stops the install right before .previous is cleared.
+    $lateServer = New-LinkedServer 'late-link-server'
+    New-PreviousInstall $lateServer @{ 'only.sav' = 'only' }
+    $lateState = Get-Content -LiteralPath (Join-Path $lateServer '.bannerlordcoop-install.json') -Raw
+    $lateLink = "$lateServer.previous\server-data\Late"
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        if ($Label -eq 'dedicated server base' -and -not (Test-ServerPathEntry $lateLink)) {
+            New-Item -ItemType Junction -Path $lateLink -Target $installRoot | Out-Null
+        }
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+    $lateMessage = $null
+    try { Install-Server $newBaseRelease $lateServer 'unused.exe' } catch { $lateMessage = $_.Exception.Message }
+    if ($null -eq $lateMessage -or -not $lateMessage.Contains($lateLink) -or
+        -not $lateMessage.StartsWith("The updater won't change a server whose saves folder has linked folders") -or
+        [IO.File]::ReadAllText("$lateServer.previous\server-data\Game Saves\only.sav") -cne 'only' -or
+        (Get-Content -LiteralPath (Join-Path $lateServer '.bannerlordcoop-install.json') -Raw) -cne $lateState -or
+        @(Get-ChildItem -LiteralPath (Join-Path $lateServer 'server-data') -Directory -Filter 'recovered-*').Count -ne 0) {
+        throw "A link made during the download did not stop the install before .previous was cleared: $lateMessage"
+    }
+    [IO.Directory]::Delete($lateLink)
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        New-Item -ItemType File -Path $Destination -Force | Out-Null
+    }
+
+    # A junction whose ACL denies reading its extended attributes shows no LinkType, but its directory entry still says
+    # it is a junction.
+    $hiddenLink = New-LinkedServer 'hidden-link-server'
+    $hiddenTarget = Join-Path $installRoot 'hidden-target'
+    New-Item -ItemType Directory -Path $hiddenTarget -Force | Out-Null
+    $hiddenJunction = "$hiddenLink\server-data\Hidden"
+    New-Item -ItemType Junction -Path $hiddenJunction -Target $hiddenTarget | Out-Null
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    & "$env:SystemRoot\System32\icacls.exe" $hiddenJunction /deny "${me}:(REA)" | Out-Null
+    try {
+        if (-not [string]::IsNullOrEmpty([string](Get-Item -LiteralPath $hiddenJunction -Force).LinkType)) {
+            throw 'The test could not hide the junction''s LinkType.'
+        }
+        Assert-LinkedSavesStop $hiddenLink $hiddenJunction
+    } finally {
+        & "$env:SystemRoot\System32\icacls.exe" $hiddenJunction /remove:d $me | Out-Null
+    }
+
+    # A server folder that is a junction to its own .previous would lose its rollback when .previous is cleared.
+    $rootLink = Join-Path $installRoot 'root-link-server'
+    Install-Server $validManifest.server "$rootLink.previous" 'unused.exe'
+    New-Item -ItemType Junction -Path $rootLink -Target "$rootLink.previous" | Out-Null
+    Assert-LinkedSavesStop $rootLink $rootLink
+    [IO.Directory]::Delete($rootLink)
+
+    # The selected server folder can become a junction while the pinned archive downloads.
+    $latePinnedServer = Join-Path $installRoot 'late-pinned-server'
+    $latePinnedTarget = Join-Path $installRoot 'late-pinned-target'
+    New-Item -ItemType Directory -Path $latePinnedServer, $latePinnedTarget | Out-Null
+    [IO.File]::WriteAllText("$latePinnedTarget\.bannerlordcoop-install.json", 'keep this marker')
+    $latePinnedBefore = Get-TreeSnapshot $latePinnedTarget
+    $fixtureGetArchive = (Get-Item Function:\Get-Archive).ScriptBlock
+    function Get-Archive {
+        param($Uri, $Destination, $ExpectedBytes, $ExpectedSha256, $Label)
+        [IO.Directory]::Delete($latePinnedServer)
+        New-Item -ItemType Junction -Path $latePinnedServer -Target $latePinnedTarget | Out-Null
+        & $fixtureGetArchive @PSBoundParameters
+    }
+    $latePinnedMessage = $null
+    try {
+        Install-Server $strandedFull $latePinnedServer 'unused.exe'
+    } catch {
+        $latePinnedMessage = $_.Exception.Message
+    } finally {
+        Set-Item -LiteralPath Function:\Get-Archive -Value $fixtureGetArchive
+        if ((Test-ServerPathEntry $latePinnedServer) -and (Test-ServerLink (Get-Item -LiteralPath $latePinnedServer -Force))) {
+            [IO.Directory]::Delete($latePinnedServer)
+        }
+    }
+    if ($latePinnedMessage -notlike "*Linked: $latePinnedServer*" -or
+        (Get-TreeSnapshot $latePinnedTarget) -cne $latePinnedBefore) {
+        throw "A server root that became a junction during a pinned download did not stop the install before the target changed: $latePinnedMessage"
+    }
+
+    # A save that appears in .previous during staging prevents clearing it.
+    $realRobocopy = (Get-Item Function:\Invoke-Robocopy).ScriptBlock
+    $stagingServer = New-ServerScenario 'staging-previous-save-server'
+    New-PreviousInstall $stagingServer @{ 'only.sav' = 'only' }
+    $stagingState = Get-ScenarioMarker $stagingServer
+    $lateSave = "$stagingServer.previous\server-data\late.sav"
+    function Invoke-Robocopy {
+        param($Arguments)
+        & $realRobocopy -Arguments $Arguments
+        if ($Arguments[0] -eq "$stagingServer\server-data") {
+            [void][IO.Directory]::CreateDirectory("$stagingServer.previous\server-data")
+            [IO.File]::WriteAllText($lateSave, 'late')
+        }
+    }
+    $stagingMessage = $null
+    try { Install-Server $newBaseRelease $stagingServer 'unused.exe' } catch { $stagingMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    }
+    if ($stagingMessage -notlike "$stagingServer.previous\server-data appeared while the installer worked.*" -or
+        (@(Get-RecoveredSaves $stagingServer) -join ',') -cne 'only' -or
+        (Get-ScenarioMarker $stagingServer) -cne $stagingState -or [IO.File]::ReadAllText($lateSave) -cne 'late') {
+        throw "A save added to the previous install during staging did not stop it from being cleared. $stagingMessage"
+    }
+
+    # A .previous whose server-data is a file is not a folder of saves, so the install stops and keeps it.
+    $fileData = New-LinkedServer 'file-data-server'
+    Remove-Item -LiteralPath "$fileData.previous\server-data" -Recurse -Force
+    [IO.File]::WriteAllText("$fileData.previous\server-data", 'not a folder')
+    $fileDataMessage = $null
+    try { Install-Server $newBaseRelease $fileData 'unused.exe' } catch { $fileDataMessage = $_.Exception.Message }
+    if ($fileDataMessage -notlike '*server-data is not a folder*' -or
+        [IO.File]::ReadAllText("$fileData.previous\server-data") -cne 'not a folder') {
+        throw "A .previous whose server-data is a file was not kept: $fileDataMessage"
+    }
+
+    # A .previous that can't be read stops the install with the real cause, whatever the language of Windows.
+    $unreadable = New-LinkedServer 'unreadable-copy-server'
+    $lockedFolder = "$unreadable.previous\server-data\Locked"
+    New-Item -ItemType Directory -Path $lockedFolder -Force | Out-Null
+    & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /deny "${me}:(RD)" | Out-Null
+    try {
+        $listMessage = $null
+        try { Get-ChildItem -LiteralPath $lockedFolder -Force -ErrorAction Stop | Out-Null } catch { $listMessage = $_.Exception.Message }
+        $readMessage = $null
+        try { Install-Server $newBaseRelease $unreadable 'unused.exe' } catch { $readMessage = $_.Exception.Message }
+    } finally {
+        & "$env:SystemRoot\System32\icacls.exe" $lockedFolder /remove:d $me | Out-Null
+    }
+    if ([string]::IsNullOrEmpty($listMessage)) { throw 'The test could not lock the folder against listing.' }
+    if ($null -eq $readMessage -or
+        -not $readMessage.StartsWith("Could not check $unreadable and $unreadable.previous for linked folders. The install stopped before replacing the server or clearing the previous install. ") -or
+        -not $readMessage.Contains($listMessage)) {
+        throw "A .previous that could not be read did not name the real cause: $readMessage"
+    }
+
+    # When both are installed, a server with linked saves stops the install before the client changes.
+    $bothServer = New-LinkedServer 'both-server'
+    New-Item -ItemType Junction -Path "$bothServer\server-data\Profiles" -Target $outsideProfiles | Out-Null
+    $stubbed = [ordered]@{
+        'Get-InstallerPin' = { $null }
+        'Read-InstallChoice' = { 'Both' }
+        'Get-NightlyAccessToken' = { 'token' }
+        'Get-ReleaseManifest' = { $validManifest }
+        'Get-NightlyDisplayDate' = { 'today' }
+        'Select-ClientModulesPath' = { Join-Path $installRoot 'both-modules' }
+        'Select-ServerPath' = { $bothServer }
+        'Read-YesNo' = { $true }
+        'Assert-ClientUnlocked' = { }
+        'Get-SevenZip' = { 'unused.exe' }
+        'Install-Client' = { $script:ClientInstalled = $true }
+        'Show-InstallationComplete' = { }
+    }
+    $originals = @{}
+    foreach ($stub in $stubbed.GetEnumerator()) {
+        $originals[$stub.Key] = (Get-Item -LiteralPath "Function:\$($stub.Key)").ScriptBlock
+        Set-Item -LiteralPath "Function:\$($stub.Key)" -Value $stub.Value
+    }
+    $script:ClientInstalled = $false
+    $bothMessage = $null
+    try { Invoke-BannerlordCoopInstaller } catch { $bothMessage = $_.Exception.Message } finally {
+        foreach ($stub in $stubbed.GetEnumerator()) { Set-Item -LiteralPath "Function:\$($stub.Key)" -Value $originals[$stub.Key] }
+    }
+    if ($script:ClientInstalled -or $null -eq $bothMessage -or
+        -not $bothMessage.StartsWith("The updater won't change a server whose saves folder has linked folders or files")) {
+        throw "A server with linked saves did not stop the install before the client changed: $bothMessage"
+    }
+
+    # Only junctions and symbolic links are links. An app alias is another kind of reparse point and stays a plain file.
+    # A reparse point that PowerShell reports with no LinkType, so never a junction or symbolic link standing in.
+    $alias = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps') -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and [string]::IsNullOrEmpty([string]$_.LinkType) }) | Select-Object -First 1
+    if ($null -eq $alias) {
+        Write-Host 'No app alias on this PC; skipping the app alias check.' -ForegroundColor Yellow
+    } elseif (Test-ServerLink $alias) {
+        throw "An app alias was treated as a link: $($alias.FullName)"
+    }
+
+
+    # A new base keeps the client modules players added.
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $customServer = Join-Path $installRoot 'custom-server'
+    New-Item -ItemType Directory -Path (Join-Path $customServer 'ClientModules\MyCustomMod') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml') -Value 'my mod'
+    Set-Content -LiteralPath (Join-Path $customServer 'BannerlordCoopServer.exe') -Value 'old launcher'
+    Install-Server $validManifest.server $customServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $customServer 'ServerTUI.exe')) -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml')) -or
+        (Get-Content -LiteralPath (Join-Path $customServer 'ClientModules\MyCustomMod\SubModule.xml') -Raw).Trim() -cne 'my mod' -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'ClientModules\CoodszImageExporter\SubModule.xml'))) {
+        throw 'An install with a new base lost the client modules players added.'
+    }
+
+    $script:FixtureLaunchers = @('ServerTUI.exe', 'ServerGUI.exe')
+    $fullRelease = $validManifest.server.PSObject.Copy()
+    $fullRelease.incremental = $null
+    $fullServer = Join-Path $installRoot 'full-server'
+    New-Item -ItemType Directory -Path $fullServer -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fullServer 'BannerlordCoopServer.exe') -Value 'old launcher'
+    Set-Content -LiteralPath (Join-Path $fullServer 'BannerlordCoopServerManager.exe') -Value 'old manager'
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerTUI.exe') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe') -PathType Leaf)) {
+        throw 'A full server archive that ships ServerTUI.exe was not installed.'
+    }
+    if ((Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServer.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $fullServer 'BannerlordCoopServerManager.exe'))) {
+        throw 'A full server archive copied over an old install left the exes it renamed.'
+    }
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if ((Get-ServerExecutableName $fullServer) -cne 'BannerlordCoopServer.exe' -or
+        (Test-Path -LiteralPath (Join-Path $fullServer 'ServerGUI.exe'))) {
+        throw 'A full archive from before the rename left the newer ServerTUI.exe or ServerGUI.exe in charge.'
+    }
+
+    # A full archive copied over an install keeps the client modules players added, and drops the nightly marker
+    # before it changes live files, so a copy that stops part way never passes for that nightly.
+    New-Item -ItemType Directory -Path (Join-Path $fullServer 'ClientModules\MyCustomMod') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $fullServer 'ClientModules\MyCustomMod\SubModule.xml') -Value 'my mod'
+    Install-Server $fullRelease $fullServer 'unused.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $fullServer 'ClientModules\MyCustomMod\SubModule.xml'))) {
+        throw 'A full archive install lost the client modules players added.'
+    }
+    Set-Content -LiteralPath (Join-Path $fullServer '.bannerlordcoop-install.json') -Value '{}'
+    $realRobocopy = ${function:Invoke-Robocopy}
+    function Invoke-Robocopy {
+        param($Arguments)
+        throw 'Simulated copy failure.'
+    }
+    $copyMessage = $null
+    try { Install-Server $fullRelease $fullServer 'unused.exe' } catch { $copyMessage = $_.Exception.Message }
+    Set-Item -LiteralPath Function:\Invoke-Robocopy -Value $realRobocopy
+    if ($copyMessage -cne 'Simulated copy failure.' -or
+        (Test-Path -LiteralPath (Join-Path $fullServer '.bannerlordcoop-install.json'))) {
+        throw 'A full archive that stopped part way kept the nightly marker of the install it changed.'
+    }
+
+    # A stage move that fails before it changes anything puts the old install back.
+    $swapServer = Join-Path $installRoot 'swap-server'
+    Install-Server $validManifest.server $swapServer 'unused.exe'
+    $swapState = Get-Content -LiteralPath (Join-Path $swapServer '.bannerlordcoop-install.json') -Raw
+    $swapRelease = $validManifest.server.PSObject.Copy()
+    $swapRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $swapRelease.incremental.baseFingerprint = 'f' * 64
+    $swapRelease.incremental.compatibleBaseFingerprints = @()
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        if ($Source -like '*\complete-stage') { throw 'Simulated move failure.' }
+        & $realMove $Source $Destination
+    }
+    $swapMessage = $null
+    try { Install-Server $swapRelease $swapServer 'unused.exe' } catch { $swapMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+    }
+    if ($swapMessage -cne 'Simulated move failure.' -or
+        (Get-Content -LiteralPath (Join-Path $swapServer '.bannerlordcoop-install.json') -Raw) -cne $swapState -or
+        (Test-Path -LiteralPath "$swapServer.previous")) {
+        throw "A stage move that failed did not put the old install back: $swapMessage"
+    }
+
+    # A failed path probe must never hide the backup when the restore destination is occupied.
+    $rollbackRace = New-ServerScenario 'rollback-destination-race'
+    $rollbackRaceState = Get-ScenarioMarker $rollbackRace
+    $rollbackSave = 'server-data\Game Saves\only.sav'
+    [IO.File]::WriteAllText("$rollbackRace\$rollbackSave", 'only')
+    $realEntry = (Get-Item Function:\Test-ServerPathEntry).ScriptBlock
+    $script:RestorePending = $false
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        if ($Source -like '*\complete-stage') {
+            $script:RestorePending = $true
+            throw 'Simulated move failure.'
+        }
+        if ($script:RestorePending -and $Destination -eq $rollbackRace) {
+            [void][IO.Directory]::CreateDirectory($Destination)
+        }
+        & $realMove $Source $Destination
+    }
+    function Test-ServerPathEntry {
+        param([string]$Path)
+        if ($script:RestorePending) { throw 'Simulated rollback path probe failure.' }
+        & $realEntry $Path
+    }
+    $rollbackMessage = $null
+    try { Install-Server $swapRelease $rollbackRace 'unused.exe' } catch { $rollbackMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+        Set-Item -LiteralPath Function:\Test-ServerPathEntry -Value $realEntry
+    }
+    if ($rollbackMessage -notlike "*It is kept at $rollbackRace.previous.*Simulated move failure.*" -or
+        @(Get-ChildItem -LiteralPath $rollbackRace -Force).Count -ne 0 -or
+        (Get-ScenarioMarker "$rollbackRace.previous") -cne $rollbackRaceState -or
+        [IO.File]::ReadAllText("$rollbackRace.previous\$rollbackSave") -cne 'only') {
+        throw "Rollback moved the previous install into a folder it did not create. $rollbackMessage"
+    }
+
+    # Something that takes the server folder's place mid swap stops the install instead of taking the stage inside it.
+    $raceRelease = $validManifest.server.PSObject.Copy()
+    $raceRelease.incremental = $validManifest.server.incremental.PSObject.Copy()
+    $raceRelease.incremental.baseFingerprint = 'f' * 64
+    $raceRelease.incremental.compatibleBaseFingerprints = @()
+    function Move-ServerDirectory {
+        param([string]$Source, [string]$Destination)
+        & $realMove $Source $Destination
+        if ($Destination -like '*.previous') { New-Item -ItemType Directory -Path (Join-Path $Source 'intruder') -Force | Out-Null }
+    }
+    $raceMessage = $null
+    try { Install-Server $raceRelease $customServer 'unused.exe' } catch { $raceMessage = $_.Exception.Message } finally {
+        Set-Item -LiteralPath Function:\Move-ServerDirectory -Value $realMove
+    }
+    # Both the unexpected folder and the previous install survive.
+    if ($raceMessage -notlike "*could not be moved back. It is kept at $customServer.previous.*" -or
+        (Test-Path -LiteralPath (Join-Path $customServer 'complete-stage')) -or
+        -not (Test-Path -LiteralPath (Join-Path $customServer 'intruder') -PathType Container) -or
+        -not (Test-Path -LiteralPath "$customServer.previous\ClientModules\MyCustomMod\SubModule.xml")) {
+        throw "A folder that took the server's place mid swap did not stop the install: $raceMessage"
+    }
 } finally {
+    $script:FixtureLaunchers = @('BannerlordCoopServer.exe')
+    $script:FixtureRevision = 'first'
     Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
