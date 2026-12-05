@@ -46,6 +46,36 @@ it("honors Retry-After and resends the same save request ID and body", async () 
 });
 
 it.each([
+    ["Sat, 05 Dec 2026 20:00:06 GMT", "2026-12-05T20:00:00.500Z"],
+    ["Saturday, 05-Dec-26 20:00:06 GMT", "2026-12-05T20:00:00.500Z"],
+    ["Sat Dec  5 20:00:06 2026", "2026-12-05T20:00:00.500Z"],
+    ["Sunday, 05-Dec-55 20:00:06 GMT", "2055-12-05T20:00:00.500Z"],
+])("waits until the Retry-After HTTP-date %s in UTC", async (date, now) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    const request = vi.mocked(requestMyServersApi);
+    const job = { kind: "job", outcome: "enqueued", jobId: requestId, action: "import-save", state: "queued" };
+    request.mockRejectedValueOnce(new MyServersApiError("busy", "Busy", true, undefined, true, date, 503))
+        .mockResolvedValueOnce(job);
+    const outcome = submitMyServerFile("token", requestId, saveImport);
+    await vi.advanceTimersByTimeAsync(5_499);
+    expect(request).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(outcome).resolves.toEqual(job);
+    expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("leaves a Retry-After HTTP-date beyond the automatic retry window to the owner", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T20:00:00.000Z"));
+    const request = vi.mocked(requestMyServersApi);
+    const error = new MyServersApiError("busy", "Busy", true, undefined, true, "Sat, 05 Dec 2026 20:00:11 GMT", 503);
+    request.mockRejectedValue(error);
+    await expect(submitMyServerFile("token", requestId, saveImport)).rejects.toBe(error);
+    expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([
     ["busy", 503, true, 4],
     ["busy", 503, false, 1],
     ["busy", 429, true, 1],

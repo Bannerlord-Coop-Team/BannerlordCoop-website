@@ -22,6 +22,29 @@ function isSaveImportBusy(error: unknown): error is MyServersApiError {
         && error.code === "busy" && error.retryable && error.operationId === undefined;
 }
 
+function retryAfterDelay(header: string | null): number {
+    const value = header?.trim() ?? "";
+    if (/^\d+$/u.test(value)) return Number(value) * 1_000;
+    const now = Date.now();
+    // The obsolete RFC 850 date uses a rolling 50-year window for its two-digit year.
+    const obsolete = /^([A-Za-z]+, \d{2}-[A-Za-z]{3}-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/u.exec(value);
+    if (obsolete) {
+        const [, prefix, shortYear, time] = obsolete;
+        const cutoff = new Date(now);
+        const cutoffYear = cutoff.getUTCFullYear() + 50;
+        cutoff.setUTCFullYear(cutoffYear);
+        const year = cutoffYear - (cutoffYear - Number(shortYear)) % 100;
+        const candidate = Date.parse(`${prefix}${year}${time}`);
+        const timestamp = candidate > cutoff.getTime() ? Date.parse(`${prefix}${year - 100}${time}`) : candidate;
+        return Number.isNaN(timestamp) ? 2_000 : Math.max(0, timestamp - now);
+    }
+    // HTTP also permits an asctime date, whose timezone is implicitly GMT.
+    const asctime = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/u.test(value);
+    const date = asctime ? `${value} GMT` : value;
+    const timestamp = asctime || /^[A-Za-z]{3}, .+ GMT$/u.test(date) ? Date.parse(date) : NaN;
+    return Number.isNaN(timestamp) ? 2_000 : Math.max(0, timestamp - now);
+}
+
 export async function submitMyServerFile(accessToken: string, requestId: string, input: OwnerFileMutation) {
     const body = JSON.stringify(input);
     for (let retry = 0; ; retry++) {
@@ -35,8 +58,7 @@ export async function submitMyServerFile(accessToken: string, requestId: string,
             return result;
         } catch (error) {
             if (input.action !== "import-save" || !isSaveImportBusy(error) || retry >= 3) throw error;
-            const seconds = error.retryAfter ?? "";
-            const delay = /^\d+$/u.test(seconds) ? Number(seconds) * 1_000 : 2_000;
+            const delay = retryAfterDelay(error.retryAfter);
             // Leave a long server-directed wait to the owner.
             if (delay > 10_000) throw error;
             await new Promise((resolve) => setTimeout(resolve, delay));

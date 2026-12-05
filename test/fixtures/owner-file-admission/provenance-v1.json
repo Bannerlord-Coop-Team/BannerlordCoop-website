@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.owner-file-admission",
+  "fixtureSha256": "e3ce89289aa1491453ad4c6e7252a3c75418d743e4716bef88004cf40de63aa6",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/1783",
+    "captureHead": "e967edb269eaf36d3bc4d719084413b62aaf15da",
+    "sources": {
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "de77c15a6b348ae17fbc6882ea1de1347f4f45dc4ce12dc6e907a798a4e8fa84"
+    }
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/501",
+    "captureHead": "f34eda45add43ce903b0fa9fee32c54b39800806",
+    "sources": {
+      "supabase/functions/_shared/my-servers.ts": "547329aec0bf83939b6b549e94d2e5530ee94189880047f26922360f1328d7b7"
+    }
+  },
+  "capture": {
+    "transport": "Website my-servers handler -> loopback ControlPlane owner HTTP adapter",
+    "sanitization": "Fixed synthetic IDs, response bytes and timestamps. Authorization values are omitted.",
+    "limits": "The authenticator and transfer controller are simulated. The deployed Edge and actual file transfers are outside this capture.",
+    "digestEncoding": "SHA-256 of UTF-8 with LF line endings"
+  }
+}

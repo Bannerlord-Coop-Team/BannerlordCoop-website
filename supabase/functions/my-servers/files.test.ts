@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION, wireModConfiguration } from "../_shared/managed-server-configuration.ts";
@@ -110,7 +111,7 @@ test("configuration transfer preserves verified bearer, exact input and durable 
 test("replays captured control-plane admission replies for file transfers and save downloads", async () => {
     const fixturePath = new URL("../../../test/fixtures/owner-file-admission/", import.meta.url);
     const capture = readFileSync(new URL("v1.json", fixturePath), "utf8").replaceAll("\r\n", "\n");
-    const { fixtureSha256 } = JSON.parse(readFileSync(new URL("provenance.json", fixturePath), "utf8"));
+    const { fixtureSha256 } = JSON.parse(readFileSync(new URL("provenance-v1.json", fixturePath), "utf8"));
     assert.equal(createHash("sha256").update(capture).digest("hex"), fixtureSha256);
     const { schemaVersion, exchanges } = JSON.parse(capture);
     assert.equal(schemaVersion, 1);
@@ -164,40 +165,60 @@ test("rejects forged privileges, secret config fields, unsafe file pairs and abs
     assert.throws(() => parseOwnerFileMutation({ ...save, files: [{ ...save.files[0], base64: "!AAA" }, save.files[1]] }));
 });
 
-test("forwards a full 30 MiB save pair and refuses a one-byte excess at either limit", async () => {
-    const mib = 1_048_576;
-    const valid = {
+test("replays the paired 30 MiB acceptance and one-byte combined refusal", async () => {
+    const fixturePath = new URL("../../../test/fixtures/owner-file-admission/", import.meta.url);
+    const capture = readFileSync(new URL("v2.json", fixturePath), "utf8").replaceAll("\r\n", "\n");
+    const { fixtureSha256 } = JSON.parse(readFileSync(new URL("provenance.json", fixturePath), "utf8"));
+    assert.equal(createHash("sha256").update(capture).digest("hex"), fixtureSha256);
+    assert.equal(ownerFileSizeCapture.schemaVersion, 2);
+    assert.deepEqual(ownerFileSizeCapture.exchanges.map(({ status }) => status), [200, 413]);
+    for (const exchange of ownerFileSizeCapture.exchanges) {
+        const { request: recorded, requestBytes, requestSha256, status, retryAfter, response: envelope } = exchange;
+        const files = recorded.input.files.map(({ basename, byteSize, fillByte, prefixBase64 }) => {
+            const bytes = Buffer.alloc(byteSize, fillByte);
+            Buffer.from(prefixBase64, "base64").copy(bytes);
+            return { basename, base64: bytes.toString("base64") };
+        });
+        const input = { ...recorded.input, files };
+        const wire = JSON.stringify({ ...recorded, input });
+        assert.equal(Buffer.byteLength(wire), requestBytes);
+        assert.equal(createHash("sha256").update(wire).digest("hex"), requestSha256);
+        let calls = 0;
+        const run = handler(async (url, init) => {
+            calls++;
+            assert.equal(status, 200, "Edge must refuse the oversized pair before forwarding");
+            assert.equal(String(url), `https://cp.test${exchange.path}`);
+            assert.equal(init?.method, exchange.method);
+            assert.equal(new Headers(init?.headers).get("x-request-id"), recorded.requestId);
+            assert.equal(String(init?.body), wire);
+            return Response.json(envelope, { status });
+        });
+        const response = await run(new Request("https://edge.test/my-servers?resource=file-transfer", {
+            method: exchange.method, headers: { authorization: `Bearer ${token}`,
+                "content-type": "application/json", "x-request-id": recorded.requestId },
+            body: JSON.stringify(input),
+        }));
+        assert.equal(response.status, status);
+        assert.equal(response.headers.get("Retry-After"), retryAfter);
+        assert.deepEqual(await response.json(), envelope);
+        assert.equal(calls, Number(status === 200));
+    }
+});
+
+test("refuses a companion one byte over its independent limit before forwarding", async () => {
+    const response = await handler(async () => assert.fail("Oversized companion must not be forwarded"))(request({
         action: "import-save", serverId: requestId, expectedUpdatedAt: input.expectedUpdatedAt, displayName: "Campaign",
         files: [
-            { basename: "Campaign.sav", base64: Buffer.alloc(25 * mib).toString("base64") },
-            { basename: "Campaign.json", base64: Buffer.alloc(5 * mib).toString("base64") },
+            { basename: "Campaign.sav", base64: "YQ==" },
+            { basename: "Campaign.json", base64: Buffer.alloc(5 * 1_048_576 + 1).toString("base64") },
         ],
-    };
-    const job = { kind: "job", outcome: "enqueued", jobId: requestId, action: "import-save", state: "queued" };
-    let calls = 0;
-    const run = handler(async (url, init) => {
-        calls++;
-        assert.equal(String(url), "https://cp.test/v1/user/files");
-        assert.deepEqual(JSON.parse(String(init?.body)), { version: 1, requestId, operation: "file-transfer", input: valid });
-        return Response.json({ version: 1, requestId, ok: true, result: job });
+    }));
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), {
+        version: 1, requestId, ok: false, error: {
+            code: "payload_too_large", message: "The companion .json file must be 5 MiB or less.", retryable: false,
+        },
     });
-    const accepted = await run(request(valid));
-    assert.equal(accepted.status, 200);
-    assert.deepEqual((await accepted.json()).result, job);
-
-    for (const [files, message] of [
-        [[{ ...valid.files[0], base64: "YQ==" }, { ...valid.files[1], base64: Buffer.alloc(5 * mib + 1).toString("base64") }],
-            "The companion .json file must be 5 MiB or less."],
-        [[{ ...valid.files[0], base64: Buffer.alloc(25 * mib + 1).toString("base64") }, valid.files[1]],
-            "The save and companion together must be 30 MiB or less."],
-    ] as const) {
-        const refused = await run(request({ ...valid, files }));
-        assert.equal(refused.status, 413);
-        assert.deepEqual(await refused.json(), {
-            version: 1, requestId, ok: false, error: { code: "payload_too_large", message, retryable: false },
-        });
-    }
-    assert.equal(calls, 1);
 });
 
 test("refuses a declared or streamed file-transfer JSON body over 42 MiB", async () => {
