@@ -4,7 +4,11 @@ import { remoteImagePatterns } from "./src/app/lib/remote-image-hosts";
 
 const nextConfig: NextConfig = {
     turbopack: {root: process.cwd()},
-    experimental: { serverActions: { bodySizeLimit: "22mb" } },
+    experimental: {
+        // The middleware body clone and the server action both carry the multipart upload.
+        proxyClientMaxBodySize: "32mb",
+        serverActions: { bodySizeLimit: "32mb" },
+    },
     output: process.env.WORKERS_CI === "1" ? "standalone" : undefined,
     async redirects() {
         return [

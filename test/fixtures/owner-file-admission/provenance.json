@@ -1,27 +1,33 @@
 {
   "schemaVersion": 1,
   "contract": "managed-hosting.owner-file-admission",
-  "fixtureSha256": "e3ce89289aa1491453ad4c6e7252a3c75418d743e4716bef88004cf40de63aa6",
+  "fixtureFile": "v2.json",
+  "fixtureVersion": 2,
+  "fixtureSha256": "5740d8936aa668023d07de4da1292d343c2f112aadb2b9db19a2aba19c129697",
   "producer": {
     "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
-    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/1783",
-    "captureHead": "e967edb269eaf36d3bc4d719084413b62aaf15da",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/1944",
+    "sourcePullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/1941",
+    "captureHead": "2e80f3a17168c4991b6ad7471591b018e2bb860f",
     "sources": {
-      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "de77c15a6b348ae17fbc6882ea1de1347f4f45dc4ce12dc6e907a798a4e8fa84"
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "d1928805dc9a9f47e011eb4b1365597d9b74062b47f495020d30b2ac32ebfe9a",
+      "src/hosting/lifecycle/owner-file-contract.ts": "a1b5c0be084f256bc4e5f0e22d25c7092adcdb945a40546104d195a1a694a79a",
+      "src/hosting/lifecycle/owner-save-import-limits.ts": "9ef76e3ddd7ba60552e31297da11c26f7c4b4900f51f93f0b9a188e64d798fa5"
     }
   },
   "consumer": {
     "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
-    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/501",
-    "captureHead": "f34eda45add43ce903b0fa9fee32c54b39800806",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/515",
+    "captureHead": "e8c697ef72ee78091869dbb427f7721eac138a88",
     "sources": {
-      "supabase/functions/_shared/my-servers.ts": "547329aec0bf83939b6b549e94d2e5530ee94189880047f26922360f1328d7b7"
+      "supabase/functions/_shared/my-servers.ts": "c76fc4c751d35ac986501dfb027ead554dbb299b1cd89bd6864f4df7b1e1cbd2",
+      "supabase/functions/_shared/server-file-contract.ts": "9579eb310f028ff6745b91ecfd9ae511c23a4aa9d246029e23a2ea1ff1b69ac1"
     }
   },
   "capture": {
-    "transport": "Website my-servers handler -> loopback ControlPlane owner HTTP adapter",
-    "sanitization": "Fixed synthetic IDs, response bytes and timestamps. Authorization values are omitted.",
-    "limits": "The authenticator and transfer controller are simulated. The deployed Edge and actual file transfers are outside this capture.",
-    "digestEncoding": "SHA-256 of UTF-8 with LF line endings"
+    "transport": "Website my-servers handler to loopback ControlPlane owner HTTP adapter. The one-byte overage was also sent directly to ControlPlane because Edge refuses it before forwarding.",
+    "sanitization": "Fixed synthetic request and job UUIDs, timestamps, filenames and file recipes. Authorization is omitted. Materialize each file by filling byteSize bytes with fillByte, copying the decoded prefix at offset zero, then encoding the result as base64.",
+    "limits": "The authenticator and transfer controller are simulated. The capture covers the HTTP boundaries and dispatch. It does not cover the deployed Next multipart route, real runner or gameplay.",
+    "digestEncoding": "SHA-256 of UTF-8 with LF line endings for files and source hashes. The request digest covers the compact serialized UTF-8 JSON after expanding the file recipes."
   }
 }
