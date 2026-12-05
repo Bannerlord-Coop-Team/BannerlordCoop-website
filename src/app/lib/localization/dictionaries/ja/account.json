@@ -49,5 +49,13 @@
   "boosty.linked": "Boosty のサブスクリプションはアカウントのメールアドレスでリンクされています。",
   "boosty.notFound": "このアカウントのメールアドレスを使う Boosty のサブスクリプションはありません。リンクするには、同じメールアドレスで Boosty に登録してください。",
   "boosty.nonqualifying": "Boosty のサブスクリプションに対象のレベルが含まれていません。",
-  "boosty.checking": "Boosty のメンバーシップはまもなく確認されます。"
+  "boosty.checking": "Boosty のメンバーシップはまもなく確認されます。",
+  "afdian.linked": "Afdianアカウントは連携済みです。",
+  "afdian.benefits": "Afdianを連携して、支援をこのアカウントに紐付けます。",
+  "afdian.connect": "Afdianを連携",
+  "afdian.relink": "Afdianを再連携",
+  "afdian.connectPending": "Afdianを開いています…",
+  "error.afdianAuthorization": "Afdianを連携できませんでした。下の連携状況を確認してから、もう一度お試しください。",
+  "error.afdianExpired": "このAfdianサインインは期限切れか、すでに使用されています。もう一度Afdianを連携してください。",
+  "error.afdianInUse": "このAfdianアカウントは、すでに別のサイトアカウントに連携されています。"
 }

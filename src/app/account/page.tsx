@@ -12,6 +12,8 @@ import type { AccountStatus } from "@/app/lib/hosting/membership-onboarding";
 import { getWebsiteAccountStatus } from "@/app/lib/hosting/website-account-status";
 import { boostyStatusEnabled, readBoostyStatus } from "@/app/lib/hosting/boosty-status";
 import { BoostyConnection } from "@/app/account/BoostyConnection";
+import { AfdianConnection } from "@/app/account/AfdianConnection";
+import { readAfdianLinked } from "@/app/lib/auth/afdian-status";
 import type { BoostyStatus } from "../../../supabase/functions/_shared/boosty-account";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -28,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 export const dynamic = "force-dynamic";
 /** Renders authenticated account status and localized connection controls without changing account authority. */
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ patreon?: string; discord?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ patreon?: string; discord?: string; afdian?: string }> }) {
     const supabase = await getSupabaseServerClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) redirect("/login?next=/account");
@@ -38,12 +40,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     const params = await searchParams;
     let status: AccountStatus | null = null;
     let boosty: BoostyStatus | null = null;
+    let afdianLinked: boolean | null = null;
     try {
         const { data: { session } } = await supabase.auth.getSession();
         if (session && session.user.id === user.id) {
-            // An unread or unreadable Boosty status hides its section rather than guessing it.
-            [status, boosty] = await Promise.all([getWebsiteAccountStatus(user.id, session.access_token),
-                boostyStatusEnabled() ? readBoostyStatus(supabase, session.access_token).catch(() => null) : null]);
+            // An unread or unreadable Boosty or Afdian status hides its section rather than guessing it.
+            [status, boosty, afdianLinked] = await Promise.all([getWebsiteAccountStatus(user.id, session.access_token),
+                boostyStatusEnabled() ? readBoostyStatus(supabase, session.access_token).catch(() => null) : null,
+                readAfdianLinked(supabase, session.access_token).catch(() => null)]);
         }
     } catch { /* Query parameters never establish current link state. */ }
 
@@ -74,6 +78,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {params.patreon === "disconnect_error" && <p role="alert" className="mt-4 text-sm">{t("error.patreonDisconnect")}</p>}
         {params.discord === "repair" && <p role="alert" className="mt-4">{t("error.discordRepair")}</p>}
         {["error", "confirm_error", "cancelled"].includes(params.patreon ?? "") && <p role="alert" className="mt-4">{t("error.patreonAuthorization")}</p>}
+        {params.afdian === "error" && <p role="alert" className="mt-4">{t("error.afdianAuthorization")}</p>}
+        {params.afdian === "expired" && <p role="alert" className="mt-4">{t("error.afdianExpired")}</p>}
+        {params.afdian === "in_use" && <p role="alert" className="mt-4">{t("error.afdianInUse")}</p>}
         <section id="link-account" className="mt-10" aria-labelledby="connections-heading">
             <h2 id="connections-heading" className="font-display text-2xl font-semibold">{t("connections.heading")}</h2>
             <div className="mt-4 divide-y divide-white/10 rounded-sm border border-white/10 bg-surface">
@@ -125,6 +132,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                     {status?.membership.linked && <DisconnectAccount provider="Patreon" action={disconnectPatreonAccount.bind(null, user.id)} />}
                 </section>
                 {boosty?.configured && <BoostyConnection status={boosty} t={t} />}
+                {afdianLinked !== null && <AfdianConnection linked={afdianLinked} buttonClass={primaryButton} t={t} />}
             </div>
         </section>
         <section className="mt-8 rounded-sm border border-white/10 bg-surface p-5 sm:p-6" aria-labelledby="servers-heading">

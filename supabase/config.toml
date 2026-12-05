@@ -39,6 +39,10 @@ verify_jwt = false
 [functions.patreon-complete]
 verify_jwt = false
 
+# Start and completion both verify the bearer token with Supabase Auth itself.
+[functions.afdian-link]
+verify_jwt = false
+
 # Dedicated closed credential verification, not Supabase JWT authority.
 [functions.control-plane-membership-v1]
 verify_jwt = false

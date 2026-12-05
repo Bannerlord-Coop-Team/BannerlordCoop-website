@@ -49,5 +49,13 @@
   "boosty.linked": "你的 Boosty 订阅已通过账户邮箱关联。",
   "boosty.notFound": "没有使用此账户邮箱的 Boosty 订阅。如需关联，请在 Boosty 上使用相同邮箱订阅。",
   "boosty.nonqualifying": "你的 Boosty 订阅不包含符合条件的等级。",
-  "boosty.checking": "你的 Boosty 会员资格将很快得到验证。"
+  "boosty.checking": "你的 Boosty 会员资格将很快得到验证。",
+  "afdian.linked": "你的爱发电账号已关联。",
+  "afdian.benefits": "关联爱发电，将你的赞助与此账号绑定。",
+  "afdian.connect": "关联爱发电",
+  "afdian.relink": "重新关联爱发电",
+  "afdian.connectPending": "正在打开爱发电…",
+  "error.afdianAuthorization": "无法关联爱发电。请检查下方的关联状态，然后重试。",
+  "error.afdianExpired": "此次爱发电登录已过期或已被使用。请重新关联爱发电。",
+  "error.afdianInUse": "该爱发电账号已关联到另一个网站账号。"
 }

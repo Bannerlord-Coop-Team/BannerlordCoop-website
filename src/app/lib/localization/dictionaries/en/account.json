@@ -49,5 +49,13 @@
   "boosty.linked": "Your Boosty subscription is linked through your account email.",
   "boosty.notFound": "No Boosty subscription uses this account's email. To link one, subscribe on Boosty with the same email.",
   "boosty.nonqualifying": "Your Boosty subscription does not include a qualifying level.",
-  "boosty.checking": "Your Boosty membership will be checked shortly."
+  "boosty.checking": "Your Boosty membership will be checked shortly.",
+  "afdian.linked": "Your Afdian account is linked.",
+  "afdian.benefits": "Connect Afdian to link your sponsorship to this account.",
+  "afdian.connect": "Connect Afdian",
+  "afdian.relink": "Reconnect Afdian",
+  "afdian.connectPending": "Opening Afdian…",
+  "error.afdianAuthorization": "Afdian could not be connected. Check your connection below, then try again.",
+  "error.afdianExpired": "That Afdian sign-in expired or was already used. Connect Afdian again.",
+  "error.afdianInUse": "That Afdian account is already linked to another website account."
 }
