@@ -43,6 +43,23 @@ test("current entitled upgrade qualifies intentionally, not proof of captured $2
     assert.equal(validUntil(result.evidence), "2026-09-08T12:00:00.000Z"); assert.match(result.evidence.evidenceSha256!, /^[a-f0-9]{64}$/u);
     assert.equal((await verifyPatreonMembership(body, null, now)).evidence.verification, "unverified");
 });
+test("a paid entitled hosting tier qualifies when Patreon omits secondary billing data", async () => {
+    const body = identity();
+    const attributes: Record<string, unknown> = body.included[0].attributes;
+    attributes.is_free_trial = null;
+    delete attributes.currently_entitled_amount_cents;
+    attributes.last_charge_date = null;
+
+    const oauth = await verifyPatreonMembership(body, policy, now);
+    const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+    for (const evidence of [oauth.evidence, creator]) {
+        assert.equal(evidence.verification, "qualifying");
+        assert.equal(validUntil(evidence), "2026-09-08T12:00:00.000Z");
+        assert.equal(evidence.paidThroughAt, null);
+        assert.equal(evidence.paidAccessEndedAt, undefined);
+    }
+});
+
 test("wrong campaign/tier, pending, declined, refunded, former, missing, future and incomplete provider data fail closed", async () => {
     const cases: [string, (body: ReturnType<typeof identity>) => void, string][] = [
         ["numeric member", b => { b.included[0].id = "2"; b.data.relationships.memberships.data[0].id = "2"; }, "unknown"],
@@ -58,10 +75,13 @@ test("wrong campaign/tier, pending, declined, refunded, former, missing, future 
         ["declined", b => { b.included[0].attributes.last_charge_status = "Declined"; }, "nonqualifying"],
         ["refunded holding tier", b => { b.included[0].attributes.last_charge_status = "Refunded"; }, "nonqualifying"],
         ["pending", b => { b.included[0].attributes.last_charge_status = "Pending"; }, "review_required"],
-        ["former without paid-through", b => { b.included[0].attributes.patron_status = "former_patron"; }, "review_required"],
+        ["former without paid-through evidence", b => { b.included[0].attributes.patron_status = "former_patron"; }, "review_required"],
         ["future charge", b => { b.included[0].attributes.last_charge_date = "2099-01-01T00:00:00Z"; }, "review_required"],
         ["incomplete includes", b => { b.included.pop(); }, "unknown"],
-        ["missing payment fields", b => { delete (b.included[0].attributes as { last_charge_date?: string }).last_charge_date; }, "unknown"],
+        ["malformed charge date", b => { b.included[0].attributes.last_charge_date = "invalid"; }, "unknown"],
+        ["missing patron status", b => { delete (b.included[0].attributes as { patron_status?: string }).patron_status; }, "unknown"],
+        ["missing charge status", b => { delete (b.included[0].attributes as { last_charge_status?: string }).last_charge_status; }, "unknown"],
+        ["missing trial status", b => { delete (b.included[0].attributes as { is_free_trial?: boolean }).is_free_trial; }, "unknown"],
         ["gifted", b => { b.included[0].attributes.is_gifted = true; }, "review_required"],
         ["wrong member identity", b => { b.included[0].relationships!.user!.data.id = "3"; }, "review_required"],
         ["wrong currency", b => { b.included[1].attributes.currency = "EUR"; }, "review_required"],
@@ -167,9 +187,11 @@ test("incomplete provider reads are retryable with a fixed reason; conflicts and
     // A membership reference without resources is still incomplete, not nonqualifying.
     const bare = await verifyPatreonMembership({ data: identity().data }, policy, now);
     assert.equal(bare.failure, "Missing member"); assert.equal(bare.evidence.verification, "unknown");
-    // Creator-authenticated allocation reads keep the three-state contract patreon_role_sync accepts.
-    const allocation = await verifyPatreonAllocation({ data: truncated.included[0], included: truncated.included.slice(1) }, policy, now);
-    assert.equal(allocation.verification, "review_required");
+    // The creator worker retries incomplete reads before sending any allocation evidence.
+    await assert.rejects(
+        verifyPatreonAllocation({ data: truncated.included[0], included: truncated.included.slice(1) }, policy, now),
+        /Missing tier amount/u,
+    );
 });
 test("Patreon pagination refuses cursor-only, malformed and contradictory metadata at every relevant level", async () => {
     const targets = [
@@ -353,14 +375,15 @@ test("confirmed former membership with no remaining benefits emits loss, never c
     assert.equal((await verifyPatreonMembership(body, fifty, now)).evidence.paidAccessEndedAt, undefined);
     assert.deepEqual(parseSnapshot({ version: 1, accountId, discordUserId: "123456789012345678",
         patreonUserId: "1", linkGeneration: "1", revision: "1", linkState: "linked", ...ended }).paidAccessEndedAt, now);
-    // A free member who never paid (null status), or an unknown status, is review, never loss.
-    for (const status of ["unsupported", null]) {
-        (body.included[0].attributes as Record<string, unknown>).patron_status = status;
-        assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined], String(status));
-    }
+    // A reported null status requires review. An invalid status retries without claiming loss.
+    const attributes: Record<string, unknown> = body.included[0].attributes;
+    attributes.patron_status = null;
+    assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined]);
+    attributes.patron_status = "unsupported";
+    await assert.rejects(read(), /Missing payment\/status evidence/u);
     body.included[0].attributes.patron_status = "former_patron";
     const incomplete = { data: body.included[0], included: body.included.slice(1), links: { next: "https://untrusted.invalid" } };
-    assert.equal((await verifyPatreonAllocation(incomplete, fifty, now)).paidAccessEndedAt, undefined);
+    await assert.rejects(verifyPatreonAllocation(incomplete, fifty, now), /Incomplete links/u);
     const partial = { ...body, links: { next: "https://untrusted.invalid" } };
     const unknown = (await verifyPatreonMembership(partial, fifty, now, true)).evidence;
     assert.deepEqual([unknown.verification, unknown.paidAccessEndedAt], ["unknown", undefined]);

@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, parsePolicy, timestamp, type Policy } from "./membership.ts";
-import { isReversedCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { checkDatabaseContention, DatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -104,13 +104,15 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
     // event itself never revokes access. Trials do not receive this paid benefit.
     let eligible = false;
     if (entitled) {
-        if (![true, false, null].includes(attributes.is_free_trial as boolean | null) || typeof attributes.is_gifted !== "boolean") {
-            throw new Error("billing_unavailable");
-        }
-        if (attributes.is_free_trial !== true) {
-            const charge = attributes.last_charge_status;
-            const knownUnpaid = charge === "Declined" || charge === "Deleted" || isReversedCharge(charge);
-            if (attributes.is_gifted || charge === "Paid") eligible = true;
+        const charge = attributes.last_charge_status;
+        const trial = attributes.is_free_trial;
+        const gifted = attributes.is_gifted;
+        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes);
+        const knownBillingFlags = (trial === null || typeof trial === "boolean") && typeof gifted === "boolean";
+        if (!knownBillingFlags) {
+            if (!knownUnpaid) throw new Error("billing_unavailable");
+        } else if (trial !== true) {
+            if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
             else if (!knownUnpaid) throw new Error("billing_unavailable");
         }
     }
