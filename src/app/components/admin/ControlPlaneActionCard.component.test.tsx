@@ -294,3 +294,35 @@ it("keeps job generations and optional maintenance slot omission", async () => {
     await act(async () => container.querySelector("form")!.requestSubmit());
     expect(request.mock.calls[2][0].input).toEqual({ serverId: "server-a", expectedUpdatedAt: "2026-09-06T12:00:00Z" });
 });
+
+it("submits the prefilled server and chosen maintenance slot after dismissing searches", async () => {
+    const updatedAt = "2026-09-06T12:00:00Z";
+    request.mockResolvedValue({});
+    await act(async () => root.render(<ControlPlaneActionCard operation="update-settings" title="Settings" description="Settings"
+        fields={[{ ...servers, defaultValue: JSON.stringify({ id: "server-a", updatedAt }) },
+            { name: "patch.maintenanceSlot", label: "Maintenance slot", kind: "searchable",
+                options: [{ label: "10:00–12:00", value: "10:00-12:00" }, { label: "12:00–14:00", value: "12:00-14:00" }] }]} />));
+
+    const server = combo("serverId");
+    await act(async () => server.focus());
+    await type(server, "Bravo");
+    expect(optionButtons(server).map((button) => button.textContent)).toEqual(["Bravo"]);
+    await key(server, "Escape");
+    expect(server.value).toBe("Alpha");
+    expect(server.getAttribute("aria-expanded")).toBe("false");
+
+    await select("patch.maintenanceSlot", 2);
+    const slot = combo("patch.maintenanceSlot");
+    await act(async () => slot.focus());
+    await type(slot, "14:00");
+    expect(optionButtons(slot).map((button) => button.textContent)).toEqual(["12:00–14:00"]);
+    await act(async () => submit().focus());
+    expect(slot.value).toBe("10:00–12:00");
+    expect(slot.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => submit().click());
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0].input).toEqual({
+        serverId: "server-a", expectedUpdatedAt: updatedAt, patch: { maintenanceSlot: "10:00-12:00" },
+    });
+});

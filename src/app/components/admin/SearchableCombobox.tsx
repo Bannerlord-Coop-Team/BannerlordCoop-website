@@ -5,6 +5,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 type Option = { label: string; value: string };
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+// Open above the field on phones so the menu clears the submit button and onscreen keyboard.
+const popupPosition = "absolute inset-x-0 bottom-full z-30 mb-1 sm:bottom-auto sm:top-full sm:mb-0 sm:mt-1";
 
 /** An editable listbox whose search text is separate from the value sent by the form. */
 export function SearchableCombobox({
@@ -115,9 +117,8 @@ export function SearchableCombobox({
                 onClick={() => setOpen(true)}
                 onBlur={close}
                 onChange={(event) => {
-                    const text = event.target.value;
-                    if (!allowCustomValue) setQuery(text);
-                    if (allowCustomValue || value) onChange(allowCustomValue ? text : "");
+                    if (allowCustomValue) onChange(event.target.value);
+                    else setQuery(event.target.value);
                     setOpen(true);
                     setActiveValue(null);
                 }}
@@ -127,7 +128,7 @@ export function SearchableCombobox({
             {name && <input type="hidden" name={name} value={formValue} disabled={disabled} />}
             {showOptions && (
                 <ul id={listId} role="listbox" aria-labelledby={`${id}-label`}
-                    className="z-30 mt-1 max-h-[min(15rem,30dvh)] w-full overflow-auto overscroll-contain border border-white/15 bg-surface shadow-lg sm:absolute">
+                    className={`${popupPosition} max-h-[min(15rem,30dvh)] overflow-auto overscroll-contain border border-white/15 bg-surface shadow-lg`}>
                     {matches.map((option, index) => (
                         <li key={option.value} role="presentation">
                             <button type="button" id={`${listId}-${index}`} role="option" aria-selected={option.value === value}
@@ -141,7 +142,7 @@ export function SearchableCombobox({
                 </ul>
             )}
             {open && !disabled && matches.length === 0 && noMatches && (
-                <p role="status" className="z-30 mt-1 w-full border border-white/15 bg-surface px-3 py-2 text-xs text-foreground-muted shadow-lg sm:absolute">{noMatches}</p>
+                <p role="status" className={`${popupPosition} border border-white/15 bg-surface px-3 py-2 text-xs text-foreground-muted shadow-lg`}>{noMatches}</p>
             )}
         </div>
     );

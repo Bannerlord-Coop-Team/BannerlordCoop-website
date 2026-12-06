@@ -87,8 +87,8 @@ Operations uses searchable pickers for servers, jobs, website accounts, regions,
 maintenance slots, and backups. Choices are sorted by their displayed labels
 with natural numeric ordering. Type a name, displayed status, or ID to narrow
 the list. Use the arrow keys and Enter to select a result, or tap its row on a
-phone. Escape closes the list. Account fields also accept a website account UUID
-entered directly.
+phone. Escape or leaving the field restores the selected label. Account fields
+also accept a website account UUID entered directly.
 
 The page provides:
 
