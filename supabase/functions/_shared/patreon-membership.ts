@@ -48,18 +48,15 @@ const LOSS_STATUSES: unknown[] = ["active_patron", "declined_patron", "former_pa
 const REVERSED_CHARGE_STATUSES: unknown[] = ["Refunded", "Refunded by Patreon", "Fraud"];
 // Whether a last charge status is a documented Patreon reversal; Patreon keeps listing the paid tier until the next charge date.
 export function isReversedCharge(status: unknown): boolean { return REVERSED_CHARGE_STATUSES.includes(status); }
-// Whether a validated known patron with no charge still Pending has lost access: a reversed charge or no $20+ tier.
-function confirmsLoss(a: Record<string, unknown>, hasQualifyingTier: boolean): boolean {
-    return (isReversedCharge(a.last_charge_status) || !hasQualifyingTier) && LOSS_STATUSES.includes(a.patron_status) && a.last_charge_status !== "Pending";
+export function hasExplicitNonpayment(member: Record<string, unknown>): boolean {
+    return isReversedCharge(member.last_charge_status)
+        || member.last_charge_status === "Declined" || member.patron_status === "declined_patron";
 }
-// Decide a validated member's verification when no loss is confirmed; declined or reversed charges are nonqualifying.
-function memberVerdict(a: Record<string, unknown>, hasQualifyingTier: boolean): Verification {
-    if (isReversedCharge(a.last_charge_status) || a.patron_status === "declined_patron" || a.last_charge_status === "Declined") return "nonqualifying";
-    if (a.last_charge_status !== "Paid") return "review_required";
-    if (a.patron_status === "active_patron") return hasQualifyingTier ? "qualifying" : "nonqualifying";
-    // Patreon can continue to entitle a former patron through the period they paid for.
-    if (a.patron_status === "former_patron" && hasQualifyingTier) return "qualifying";
-    return "review_required";
+
+// A charge reversal is conclusive. A tier downgrade also needs a known patron status and a charge that is not pending.
+function confirmsLoss(member: Record<string, unknown>, hasQualifyingTier: boolean): boolean {
+    return isReversedCharge(member.last_charge_status)
+        || (!hasQualifyingTier && LOSS_STATUSES.includes(member.patron_status) && member.last_charge_status !== "Pending");
 }
 
 function chargeTimestamp(value: unknown): number | null {
@@ -67,6 +64,29 @@ function chargeTimestamp(value: unknown): number | null {
     const timestamp = Date.parse(value);
     if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 19) !== value.slice(0, 19)) return null;
     return timestamp;
+}
+
+function memberVerdict(billing: Record<string, unknown>, hasQualifyingTier: boolean, now: string): Verification {
+    if (hasExplicitNonpayment(billing)) return "nonqualifying";
+
+    const { patron_status: patron, last_charge_status: charge, is_free_trial: trial, is_gifted: gifted } = billing;
+    const chargedAt = chargeTimestamp(billing.last_charge_date);
+    const eligible = patron === "active_patron" && charge === "Paid" && hasQualifyingTier;
+    const amount = billing.currently_entitled_amount_cents;
+    if ((patron !== null && !LOSS_STATUSES.includes(patron))
+        || (charge !== null && (typeof charge !== "string" || charge.length === 0))
+        || typeof gifted !== "boolean"
+        || (typeof trial !== "boolean" && !(eligible && trial === null))
+        || (chargedAt === null && !(eligible && billing.last_charge_date == null))
+        || (!eligible && (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0))) {
+        incomplete("Missing payment/status evidence");
+    }
+    if ((chargedAt !== null && chargedAt > Date.parse(now)) || trial === true || gifted) {
+        throw new Error("Payment/status evidence conflicts with policy");
+    }
+    // A listed tier after cancellation is insufficient without paid-through evidence.
+    if (patron !== "active_patron" || charge !== "Paid") return "review_required";
+    return eligible ? "qualifying" : "nonqualifying";
 }
 
 // This is current subscription-benefit evidence, NOT proof of a settled charge.
@@ -122,24 +142,16 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
                     tierIds.push(ref.id);
                 }
                 evidence.tierIds = tierIds.sort();
-                const a = member.attributes;
-                if (!record(a) || typeof a.is_gifted !== "boolean") incomplete("Missing payment/status evidence");
-                const verdict = memberVerdict(a, hasQualifyingTier);
-                const paid = verdict === "qualifying";
-                const chargedAt = chargeTimestamp(a.last_charge_date);
-                // The paid status and currently entitled tier establish a positive benefit.
-                // Keep requiring full billing data before treating a read as evidence of loss.
-                if ((typeof a.is_free_trial !== "boolean" && !(paid && a.is_free_trial === null))
-                    || (chargedAt === null && !(paid && a.last_charge_date == null))
-                    || (!paid && (!Number.isSafeInteger(a.currently_entitled_amount_cents) || (a.currently_entitled_amount_cents as number) < 0))) {
-                    incomplete("Missing payment/status evidence");
+                const billing = member.attributes;
+                if (!record(billing)) incomplete("Missing payment/status evidence");
+                evidence.verification = memberVerdict(billing, hasQualifyingTier, now);
+                // Only creator reads can mark paid access ended. The worker's loss breaker
+                // guards a broad loss of tier data before it can change existing servers.
+                if (confirmEndedAccess && confirmsLoss(billing, hasQualifyingTier)) {
+                    evidence.verification = "nonqualifying";
+                    evidence.tierIds = paidTierIds.sort();
+                    evidence.paidAccessEndedAt = now;
                 }
-                if ((chargedAt !== null && chargedAt > Date.parse(now)) || a.is_free_trial === true || a.is_gifted) {
-                    throw new Error("Payment/status evidence conflicts with policy");
-                }
-                // Only a complete creator read confirms loss (keeping only paid tiers), even for an active Paid patron with no tier, since the campaign allows no custom pledges and the mass-loss breaker catches an empty-tier API glitch.
-                if (confirmEndedAccess && confirmsLoss(a, hasQualifyingTier)) { evidence.verification = "nonqualifying"; evidence.tierIds = paidTierIds.sort(); evidence.paidAccessEndedAt = now; }
-                else evidence.verification = verdict;
             }
         } catch (error) {
             failure = error instanceof Error && error.message ? error.message : "Unexpected verification failure";

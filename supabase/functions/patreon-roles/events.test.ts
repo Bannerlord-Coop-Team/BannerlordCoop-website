@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { BOOSTY_ADAPTER_STAND_IN } from "../../../tests/boosty-adapter-stand-in.ts";
 import { sqlLossBreaker } from "../../../tests/loss-breaker-database.ts";
 import { readFile } from "node:fs/promises";
@@ -367,6 +367,80 @@ async function allocationEvent(worker = allocationHandler()) {
     assert.equal((await worker(new Request(endpoint, { method: "POST", body, headers: {
         "x-patreon-event": "members:update", "x-patreon-signature": createHmac("md5", webhookSecret).update(body).digest("hex"),
     } }))).status, 202);
+}
+
+async function acknowledgeAllocation(revision: number) {
+    const claim = randomUUID();
+    const { events } = (await db.query<{ result: { events: { eventId: string; accountId: string }[] } }>(
+        "select public.membership_claim($1,10) as result", [claim])).rows[0].result;
+    assert.equal(events.length, 1);
+    const [{ eventId, accountId }] = events;
+    assert.equal(accountId, user);
+    const rows = (await db.query<{ revision: number }>("select revision from public.membership_outbox where event_id=$1", [eventId])).rows;
+    assert.equal(Number(rows[0].revision), revision);
+    const result = await db.query<{ ack: { acknowledged: boolean } }>(
+        "select public.membership_ack_claim($1,$2,$3) as ack", [eventId, randomUUID(), claim]);
+    assert.equal(result.rows[0].ack.acknowledged, true);
+    assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+}
+
+test("a paid active Patreon read replaces acknowledged review-required evidence", async () => {
+    await allocationLink();
+    const former = allocationSnapshot();
+    former.data.attributes.patron_status = "former_patron";
+    const reviewWorker = allocationHandler(async () => Response.json(former));
+    assert.equal((await runWorker(reviewWorker)).status, 200);
+    const review = await allocationHead();
+    assert.equal(review.evidence.verification, "review_required");
+    await acknowledgeAllocation(Number(review.revision));
+
+    const paid = allocationSnapshot();
+    const billing: Record<string, unknown> = paid.data.attributes;
+    billing.is_free_trial = null;
+    delete billing.last_charge_date;
+    delete billing.currently_entitled_amount_cents;
+    const worker = allocationHandler(async () => Response.json(paid));
+    await allocationEvent(worker);
+    assert.equal((await runWorker(worker)).status, 200);
+    const recovered = await allocationHead();
+    assert.equal(recovered.evidence.verification, "qualifying");
+    assert.equal(Number(recovered.revision), Number(review.revision) + 1);
+    await acknowledgeAllocation(Number(recovered.revision));
+});
+
+test("an incomplete creator read preserves the acknowledged qualifying revision and outbox", async () => {
+    await allocationLink();
+    assert.equal((await runWorker(allocationHandler())).status, 200);
+    const current = await allocationHead();
+    assert.equal(current.evidence.verification, "qualifying");
+    await acknowledgeAllocation(Number(current.revision));
+
+    const incomplete = allocationSnapshot();
+    delete (incomplete.data.attributes as { patron_status?: string }).patron_status;
+    const retrying = allocationHandler(async () => Response.json(incomplete));
+    await allocationEvent(retrying);
+    assert.equal((await runWorker(retrying)).status, 503);
+    assert.deepEqual(await allocationHead(), current);
+    assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+});
+
+for (const charge of ["Refunded", "Declined"]) {
+    test(`an explicit ${charge} charge withdraws the allowance even without secondary billing fields`, async () => {
+        await allocationLink();
+        assert.equal((await runWorker(allocationHandler())).status, 200);
+        const current = await allocationHead();
+        assert.equal(current.evidence.verification, "qualifying");
+
+        const settled = allocationSnapshot();
+        const payment = { ...settled, data: { ...settled.data, attributes: { last_charge_status: charge } } };
+        const worker = allocationHandler(async () => Response.json(payment));
+        await allocationEvent(worker);
+        assert.equal((await runWorker(worker)).status, 200);
+        const revoked = await allocationHead();
+        assert.equal(revoked.evidence.verification, "nonqualifying");
+        assert.equal(Number(revoked.revision), Number(current.revision) + 1);
+        assert.equal(await role(), "User");
+    });
 }
 
 test("signed events grant one allocation evidence source and remove it after a downgrade without changing manual roles", async () => {

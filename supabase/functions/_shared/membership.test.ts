@@ -75,10 +75,12 @@ test("wrong campaign/tier, pending, declined, refunded, former, missing, future 
         ["declined", b => { b.included[0].attributes.last_charge_status = "Declined"; }, "nonqualifying"],
         ["refunded holding tier", b => { b.included[0].attributes.last_charge_status = "Refunded"; }, "nonqualifying"],
         ["pending", b => { b.included[0].attributes.last_charge_status = "Pending"; }, "review_required"],
-        ["former with paid tier still entitled", b => { b.included[0].attributes.patron_status = "former_patron"; }, "qualifying"],
+        ["former without paid-through evidence", b => { b.included[0].attributes.patron_status = "former_patron"; }, "review_required"],
         ["future charge", b => { b.included[0].attributes.last_charge_date = "2099-01-01T00:00:00Z"; }, "review_required"],
         ["incomplete includes", b => { b.included.pop(); }, "unknown"],
         ["malformed charge date", b => { b.included[0].attributes.last_charge_date = "invalid"; }, "unknown"],
+        ["missing patron status", b => { delete (b.included[0].attributes as { patron_status?: string }).patron_status; }, "unknown"],
+        ["missing charge status", b => { delete (b.included[0].attributes as { last_charge_status?: string }).last_charge_status; }, "unknown"],
         ["missing trial status", b => { delete (b.included[0].attributes as { is_free_trial?: boolean }).is_free_trial; }, "unknown"],
         ["gifted", b => { b.included[0].attributes.is_gifted = true; }, "review_required"],
         ["wrong member identity", b => { b.included[0].relationships!.user!.data.id = "3"; }, "review_required"],
@@ -373,11 +375,12 @@ test("confirmed former membership with no remaining benefits emits loss, never c
     assert.equal((await verifyPatreonMembership(body, fifty, now)).evidence.paidAccessEndedAt, undefined);
     assert.deepEqual(parseSnapshot({ version: 1, accountId, discordUserId: "123456789012345678",
         patreonUserId: "1", linkGeneration: "1", revision: "1", linkState: "linked", ...ended }).paidAccessEndedAt, now);
-    // A free member who never paid (null status), or an unknown status, is review, never loss.
-    for (const status of ["unsupported", null]) {
-        (body.included[0].attributes as Record<string, unknown>).patron_status = status;
-        assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined], String(status));
-    }
+    // A reported null status requires review. An invalid status retries without claiming loss.
+    const attributes: Record<string, unknown> = body.included[0].attributes;
+    attributes.patron_status = null;
+    assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined]);
+    attributes.patron_status = "unsupported";
+    await assert.rejects(read(), /Missing payment\/status evidence/u);
     body.included[0].attributes.patron_status = "former_patron";
     const incomplete = { data: body.included[0], included: body.included.slice(1), links: { next: "https://untrusted.invalid" } };
     await assert.rejects(verifyPatreonAllocation(incomplete, fifty, now), /Incomplete links/u);
