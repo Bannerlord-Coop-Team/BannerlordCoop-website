@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 type Option = { label: string; value: string };
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-// Open above the field on phones so the menu clears the submit button and onscreen keyboard.
-const popupPosition = "absolute inset-x-0 bottom-full z-30 mb-1 sm:bottom-auto sm:top-full sm:mb-0 sm:mt-1";
+const popupGap = 4;
+const popupPosition = "absolute inset-x-0 top-(--picker-top) bottom-(--picker-bottom) z-30 max-h-(--picker-height) overflow-auto";
 
 /** An editable listbox whose search text is separate from the value sent by the form. */
 export function SearchableCombobox({
@@ -41,6 +41,7 @@ export function SearchableCombobox({
     className: string;
 }) {
     const listId = useId();
+    const anchorRef = useRef<HTMLDivElement>(null);
     const activeOption = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState("");
@@ -57,6 +58,45 @@ export function SearchableCombobox({
     const showOptions = open && !disabled && matches.length > 0;
     const activeIndex = activeValue === null && autoHighlight ? 0 : matches.findIndex(({ value }) => value === activeValue);
     const activeId = showOptions && matches[activeIndex] ? `${listId}-${activeIndex}` : undefined;
+
+    useLayoutEffect(() => {
+        const anchor = anchorRef.current;
+        if (!open || disabled || !anchor) return;
+        const viewport = window.visualViewport;
+        const submit = anchor.closest("form")?.querySelector('button[type="submit"], input[type="submit"]');
+
+        const positionPopup = () => {
+            const field = anchor.getBoundingClientRect();
+            const viewportTop = viewport?.offsetTop ?? 0;
+            const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+            const button = submit?.getBoundingClientRect();
+            // Leave the submit control reachable when it sits in the popup's path.
+            const bottom = button && button.top >= field.bottom && button.left < field.right && button.right > field.left
+                ? Math.min(viewportBottom, button.top)
+                : viewportBottom;
+            const above = field.top - viewportTop - 2 * popupGap;
+            const below = bottom - field.bottom - 2 * popupGap;
+            const opensUp = above > below;
+            const fieldInView = field.bottom > viewportTop && field.top < viewportBottom;
+            const height = fieldInView ? Math.max(0, opensUp ? above : below) : 0;
+            const offset = `calc(100% + ${popupGap}px)`;
+            anchor.style.setProperty("--picker-top", opensUp ? "auto" : offset);
+            anchor.style.setProperty("--picker-bottom", opensUp ? offset : "auto");
+            anchor.style.setProperty("--picker-height", `min(15rem, 30dvh, ${height}px)`);
+        };
+
+        positionPopup();
+        window.addEventListener("resize", positionPopup);
+        window.addEventListener("scroll", positionPopup, true);
+        viewport?.addEventListener("resize", positionPopup);
+        viewport?.addEventListener("scroll", positionPopup);
+        return () => {
+            window.removeEventListener("resize", positionPopup);
+            window.removeEventListener("scroll", positionPopup, true);
+            viewport?.removeEventListener("resize", positionPopup);
+            viewport?.removeEventListener("scroll", positionPopup);
+        };
+    }, [open, disabled]);
 
     useEffect(() => {
         activeOption.current?.scrollIntoView?.({ block: "nearest" });
@@ -94,7 +134,7 @@ export function SearchableCombobox({
     }
 
     return (
-        <div className="relative min-w-0">
+        <div ref={anchorRef} className="relative min-w-0">
             <input
                 ref={(input) => {
                     input?.setCustomValidity(required && !allowCustomValue && !selected ? "Choose an option from the list." : "");
@@ -128,7 +168,7 @@ export function SearchableCombobox({
             {name && <input type="hidden" name={name} value={formValue} disabled={disabled} />}
             {showOptions && (
                 <ul id={listId} role="listbox" aria-labelledby={`${id}-label`}
-                    className={`${popupPosition} max-h-[min(15rem,30dvh)] overflow-auto overscroll-contain border border-white/15 bg-surface shadow-lg`}>
+                    className={`${popupPosition} overscroll-contain border border-white/15 bg-surface shadow-lg`}>
                     {matches.map((option, index) => (
                         <li key={option.value} role="presentation">
                             <button type="button" id={`${listId}-${index}`} role="option" aria-selected={option.value === value}
