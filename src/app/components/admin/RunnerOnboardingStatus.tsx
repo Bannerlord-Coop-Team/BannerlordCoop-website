@@ -107,7 +107,9 @@ export function RunnerOnboardingStatus({
     if (onboarding === null) {
         return (
             <div>
-                <span title="The VPS is registered as provider inventory but has no managed-runner enrollment." className="inline-flex cursor-help border border-gold/25 bg-gold/8 px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-gold">Not onboarded</span>
+                <div role="status">
+                    <span title="The VPS is registered as provider inventory but has no managed-runner enrollment." className="inline-flex cursor-help border border-gold/25 bg-gold/8 px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-gold">Not onboarded</span>
+                </div>
                 <button
                     type="button"
                     onClick={requestOnboarding}
@@ -128,41 +130,43 @@ export function RunnerOnboardingStatus({
     // A decommission job the switch paused waits without spending an attempt: a state, not an error.
     const paused = slotDecommissionPaused(onboarding);
     return (
-        <div aria-live={pending ? "polite" : undefined}>
-            <span
-                title={growthFailed ? "The existing runner remains onboarded. Additional slot preparation failed."
-                    : paused ? SLOT_DECOMMISSION_PAUSED : runnerStateExplanation(onboarding.state)}
-                className={`inline-flex cursor-help border px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] ${good && !growthFailed ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : bad ? "border-crimson/30 bg-crimson/10 text-red-200" : "border-gold/25 bg-gold/8 text-gold"}`}
-            >
-                {growthFailed ? "Slot growth failed" : onboarding.state}
-            </span>
-            {!growthFailed && (!compact || !good) && <p className="mt-2 max-w-56 text-[0.65rem] text-foreground-muted">{humanize(onboarding.progressStage)}</p>}
-            {paused
-                ? <p className="mt-1 max-w-56 text-[0.6rem] text-gold/80" title={onboarding.errorCode ?? undefined}>{SLOT_DECOMMISSION_PAUSED}</p>
-                : onboarding.errorCode && <p className="mt-1 max-w-56 font-mono text-[0.6rem] text-red-200">{onboarding.errorCode}</p>}
-            {!compact && onboarding.sourceCommit && <p className="mt-1 font-mono text-[0.6rem] text-foreground-dim" title={onboarding.sourceCommit}>{onboarding.sourceCommit.slice(0, 12)}</p>}
-            {!compact && targetSourceCommit && !current && <p className="mt-1 font-mono text-[0.58rem] text-gold/75" title={`Available runner target ${targetSourceCommit}`}>Target {targetSourceCommit.slice(0, 12)}</p>}
-            {!compact && update && updateStatus && (
-                <div className="mt-3 border-t border-white/10 pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[0.6rem] uppercase tracking-[0.08em] text-foreground-dim">Latest update</span>
-                        <RunnerStateBadge label={updateStatus.label} explanation={updateStatus.explanation} />
+        <div>
+            <div role="status">
+                <span
+                    title={growthFailed ? "The existing runner remains onboarded. Additional slot preparation failed."
+                        : paused ? SLOT_DECOMMISSION_PAUSED : runnerStateExplanation(onboarding.state)}
+                    className={`inline-flex cursor-help border px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] ${good && !growthFailed ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : bad ? "border-crimson/30 bg-crimson/10 text-red-200" : "border-gold/25 bg-gold/8 text-gold"}`}
+                >
+                    {growthFailed ? "Slot growth failed" : onboarding.state}
+                </span>
+                {!growthFailed && (!compact || !good) && <p className="mt-2 max-w-56 text-[0.65rem] text-foreground-muted">{humanize(onboarding.progressStage)}</p>}
+                {paused
+                    ? <p className="mt-1 max-w-56 text-[0.6rem] text-gold/80" title={onboarding.errorCode ?? undefined}>{SLOT_DECOMMISSION_PAUSED}</p>
+                    : onboarding.errorCode && <p className="mt-1 max-w-56 font-mono text-[0.6rem] text-red-200">{onboarding.errorCode}</p>}
+                {!compact && onboarding.sourceCommit && <p className="mt-1 font-mono text-[0.6rem] text-foreground-dim" title={onboarding.sourceCommit}>{onboarding.sourceCommit.slice(0, 12)}</p>}
+                {!compact && targetSourceCommit && !current && <p className="mt-1 font-mono text-[0.58rem] text-gold/75" title={`Available runner target ${targetSourceCommit}`}>Target {targetSourceCommit.slice(0, 12)}</p>}
+                {!compact && update && updateStatus && (
+                    <div className="mt-3 border-t border-white/10 pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[0.6rem] uppercase tracking-[0.08em] text-foreground-dim">Latest update</span>
+                            <RunnerStateBadge label={updateStatus.label} explanation={updateStatus.explanation} />
+                        </div>
+                        {updateStatus.progressStage !== null && <p className="mt-2 max-w-56 text-[0.65rem] text-foreground-muted">{humanize(updateStatus.progressStage)}</p>}
+                        <p className="mt-1 font-mono text-[0.58rem] text-foreground-dim" title={`${update.priorSourceCommit} → ${update.targetSourceCommit}`}>
+                            {update.priorSourceCommit.slice(0, 8)} → {update.targetSourceCommit.slice(0, 8)}
+                        </p>
+                        {update.errorCode && <p className={`mt-1 max-w-56 font-mono text-[0.6rem] ${updateStatus.highlightError ? "text-red-200" : "text-foreground-muted"}`}>{update.errorCode}</p>}
                     </div>
-                    {updateStatus.progressStage !== null && <p className="mt-2 max-w-56 text-[0.65rem] text-foreground-muted">{humanize(updateStatus.progressStage)}</p>}
-                    <p className="mt-1 font-mono text-[0.58rem] text-foreground-dim" title={`${update.priorSourceCommit} → ${update.targetSourceCommit}`}>
-                        {update.priorSourceCommit.slice(0, 8)} → {update.targetSourceCommit.slice(0, 8)}
-                    </p>
-                    {update.errorCode && <p className={`mt-1 max-w-56 font-mono text-[0.6rem] ${updateStatus.highlightError ? "text-red-200" : "text-foreground-muted"}`}>{update.errorCode}</p>}
-                </div>
-            )}
-            {compact && update && updateStatus && updateStatus.label !== "succeeded" && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-[0.58rem] uppercase tracking-[0.08em] text-foreground-dim">Update</span>
-                    <RunnerStateBadge label={updateStatus.label} explanation={updateStatus.explanation} />
-                    {update.errorCode && <span className={`font-mono text-[0.58rem] ${updateStatus.highlightError ? "text-red-200" : "text-foreground-muted"}`}>{update.errorCode}</span>}
-                </div>
-            )}
-            {!compact && (onboardingPending || updatePending) && <p className="mt-2 text-[0.58rem] uppercase tracking-[0.08em] text-gold/70">Refreshing progress automatically</p>}
+                )}
+                {compact && update && updateStatus && updateStatus.label !== "succeeded" && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-[0.58rem] uppercase tracking-[0.08em] text-foreground-dim">Update</span>
+                        <RunnerStateBadge label={updateStatus.label} explanation={updateStatus.explanation} />
+                        {update.errorCode && <span className={`font-mono text-[0.58rem] ${updateStatus.highlightError ? "text-red-200" : "text-foreground-muted"}`}>{update.errorCode}</span>}
+                    </div>
+                )}
+                {!compact && (onboardingPending || updatePending) && <p className="mt-2 text-[0.58rem] uppercase tracking-[0.08em] text-gold/70">Refreshing progress automatically</p>}
+            </div>
             {bad && (
                 <button
                     type="button"
