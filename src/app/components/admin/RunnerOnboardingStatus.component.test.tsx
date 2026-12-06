@@ -57,6 +57,24 @@ it("preserves the stopped-server gate in compact mode", async () => {
     expect(actionButton("Stop servers first").disabled).toBe(true);
 });
 
+it("keeps the status region mounted from enrolment through slot growth failure", async () => {
+    const props = { targetSourceCommit: "new-source", runningServers: 1 };
+    await renderRunner({ ...props, onboarding: null });
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("Not onboarded");
+    await renderRunner(props);
+    expect(container.querySelector('[role="status"]')).toBe(status);
+    expect(status?.textContent).toBe("succeeded");
+    await renderRunner({ ...props, onboarding: {
+        state: "succeeded", progressStage: "growth-failed", errorCode: "runner_cpu_burst_preflight_failed",
+        sourceCommit: "current-source", updatedAt: "2026-12-05T08:10:46Z",
+    } });
+    expect(container.querySelector('[role="status"]')).toBe(status);
+    expect(status?.textContent).toContain("Slot growth failed");
+    expect(status?.textContent).toContain("runner_cpu_burst_preflight_failed");
+    expect(status?.querySelector("button")).toBeNull();
+});
+
 it.each([true, false])("shows failed slot growth and a later staged revision separately (compact=%s)", async compact => {
     await renderRunner({ compact, targetSourceCommit: "new-source", runningServers: 1,
         onboarding: { state: "succeeded", progressStage: "growth-failed", errorCode: "runner_cpu_burst_preflight_failed",
