@@ -83,6 +83,13 @@ Deploy [ControlPlane #280](https://github.com/Bannerlord-Coop-Team/BannerlordCoo
 older backend rejects the request without a fallback. Earlier website versions
 remain compatible with the API's original full Overview response.
 
+Operations uses searchable pickers for servers, jobs, website accounts, regions,
+maintenance slots, and backups. Choices are sorted by their displayed labels
+with natural numeric ordering. Type a name, displayed status, or ID to narrow
+the list. Use the arrow keys and Enter to select a result, or tap its row on a
+phone. Escape closes the list. Account fields also accept a website account UUID
+entered directly.
+
 The page provides:
 
 - clickable fleet health summaries, exact registered-VPS/managed-server/slot capacity, reconciliation, and global controls;

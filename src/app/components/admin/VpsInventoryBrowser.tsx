@@ -15,6 +15,7 @@ import {
 import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
 import type { HostingRegionPayload } from "../../../../supabase/functions/_shared/hosting-regions";
 import { useId, useMemo, useState } from "react";
+import { SearchableCombobox } from "./SearchableCombobox";
 
 type VpsInventoryBrowserProps = {
     hosts: HostingAdminVpsHost[];
@@ -136,18 +137,8 @@ function VpsFilters({
     emptySlotsOnly: boolean;
     onEmptySlotsOnlyChange: (value: boolean) => void;
 }) {
-    const listId = useId();
     const ownerIdInputId = useId();
-    const [open, setOpen] = useState(false);
-    const [active, setActive] = useState(0);
-    const suggestions = ownerIdSuggestions(ownerIds, ownerId);
-    const showSuggestions = open && suggestions.length > 0;
-    const activeIndex = suggestions.length === 0 ? 0 : Math.min(active, suggestions.length - 1);
-
-    function selectOwnerId(value: string) {
-        onOwnerIdChange(value);
-        setOpen(false);
-    }
+    const suggestions = ownerIdSuggestions(ownerIds, ownerId).map((value) => ({ label: value, value }));
 
     return (
         <div className="mt-6 grid gap-4 border border-white/10 bg-surface p-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(16rem,0.8fr)_auto] lg:items-end" role="region" aria-label="VPS filters">
@@ -176,59 +167,18 @@ function VpsFilters({
                     })}
                 </div>
             </fieldset>
-            <div className="relative">
-                <label htmlFor={ownerIdInputId} className="font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted">Owner ID</label>
-                <input
+            <div className="min-w-0">
+                <label htmlFor={ownerIdInputId} id={`${ownerIdInputId}-label`} className="font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted">Owner ID</label>
+                <SearchableCombobox
                     id={ownerIdInputId}
-                    type="search"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded={showSuggestions}
-                    aria-controls={showSuggestions ? listId : undefined}
-                    aria-activedescendant={showSuggestions ? `${listId}-option-${activeIndex}` : undefined}
+                    options={suggestions}
                     value={ownerId}
-                    autoComplete="off"
+                    onChange={onOwnerIdChange}
+                    allowCustomValue
+                    autoHighlight
                     placeholder="Filter by owner ID"
-                    onChange={(event) => {
-                        onOwnerIdChange(event.target.value);
-                        setOpen(true);
-                        setActive(0);
-                    }}
-                    onFocus={() => setOpen(true)}
-                    onBlur={() => setOpen(false)}
-                    onKeyDown={(event) => {
-                        if (event.key === "ArrowDown" && suggestions.length > 0) {
-                            event.preventDefault();
-                            setOpen(true);
-                            setActive((current) => Math.min(current + 1, suggestions.length - 1));
-                        } else if (event.key === "ArrowUp" && suggestions.length > 0) {
-                            event.preventDefault();
-                            setOpen(true);
-                            setActive((current) => Math.max(current - 1, 0));
-                        } else if (event.key === "Enter" && showSuggestions && suggestions[activeIndex] !== undefined) {
-                            event.preventDefault();
-                            selectOwnerId(suggestions[activeIndex]);
-                        } else if (event.key === "Escape") setOpen(false);
-                    }}
                     className="mt-2 min-h-10 w-full border border-white/15 bg-background px-3 text-xs text-foreground outline-none placeholder:text-foreground-dim focus:border-gold"
                 />
-                {showSuggestions && (
-                    <ul id={listId} role="listbox" className="absolute z-10 mt-1 max-h-60 w-full overflow-auto border border-white/15 bg-surface shadow-lg">
-                        {suggestions.map((suggestion, index) => (
-                            <li key={suggestion} id={`${listId}-option-${index}`} role="option" aria-selected={index === activeIndex}>
-                                <button
-                                    type="button"
-                                    onMouseDown={(event) => event.preventDefault()}
-                                    onMouseEnter={() => setActive(index)}
-                                    onClick={() => selectOwnerId(suggestion)}
-                                    className={`w-full px-3 py-2 text-left text-xs ${index === activeIndex ? "bg-gold/10 text-gold" : "text-foreground hover:bg-white/5"}`}
-                                >
-                                    {suggestion}
-                                </button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
             </div>
             <label className="flex items-center gap-3 self-end text-xs text-foreground-muted">
                 <input
