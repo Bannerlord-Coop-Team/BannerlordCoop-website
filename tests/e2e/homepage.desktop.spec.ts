@@ -13,7 +13,7 @@ test("uses the complete top navigation on large screens", async ({ page }) => {
     const communityButton = primaryNavigation.getByRole("button", { name: "Community" });
     await communityButton.click();
     await expect(communityButton).toHaveAttribute("aria-expanded", "true");
-    for (const name of ["Discord", "Changelog", "Support"]) {
+    for (const name of ["Discord", "Changelog", "Donate"]) {
         await expect(primaryNavigation.getByRole("link", { name, exact: true })).toBeVisible();
     }
 
