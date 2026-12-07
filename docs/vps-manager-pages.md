@@ -19,8 +19,9 @@
 
 ## Refreshing the API contract
 
-The client is generated from a pinned copy of the manager's OpenAPI document.
+`src/app/lib/vps-manager/api/schema.d.ts` is generated from the manager's served `/openapi.json` (the website listener's slice of its spec) and committed; its first line names the source. Builds never fetch the spec.
 
-1. Copy `openapi/openapi.yaml` from the VPS Manager repo to `src/app/lib/vps-manager/api/openapi.yaml`.
-2. Run `npm run vps-manager:types` to regenerate `src/app/lib/vps-manager/api/schema.d.ts`.
-3. Run `npx tsc --noEmit`; type errors show where the website must follow a contract change.
+1. After a manager API change is deployed, run `npm run vps-manager:types`.
+2. Run `npx tsc --noEmit`; type errors show where the website must follow the contract change.
+
+- Source: `VPS_MANAGER_SPEC_URL`, default `https://vps-manager.bannerlordcoop.com/openapi.json`; it also takes a local manager URL (`http://127.0.0.1:<port>/openapi.json`) or a spec file path, for changes not deployed yet.
