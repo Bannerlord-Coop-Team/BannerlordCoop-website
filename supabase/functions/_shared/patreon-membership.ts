@@ -41,9 +41,21 @@ function relationship(value: Record<string, unknown>, name: string): unknown {
 // reported as retryable "unknown" evidence, never as a review case; only policy or
 // identity conflicts and explicit non-paid statuses require review. Every message is a
 // fixed adapter string that is safe to log. Provider bodies are never retained or logged.
-class IncompleteProviderRead extends Error {}
-function incomplete(message: string): never { throw new IncompleteProviderRead(message); }
-export type MembershipVerification = { patreonUserId: string; evidence: Evidence; failure: string | null };
+type EvidenceFailureReason = "evidence_unavailable" | "policy_excluded";
+export class PatreonEvidenceFailure extends Error {
+    constructor(message: string, readonly reason: EvidenceFailureReason = "evidence_unavailable") {
+        super(message);
+    }
+}
+function incomplete(message: string, reason?: EvidenceFailureReason): never {
+    throw new PatreonEvidenceFailure(message, reason);
+}
+export type MembershipVerification = {
+    patreonUserId: string;
+    evidence: Evidence;
+    failure: string | null;
+    failureReason?: EvidenceFailureReason;
+};
 const LOSS_STATUSES: unknown[] = ["active_patron", "declined_patron", "former_patron"];
 const REVERSED_CHARGE_STATUSES: unknown[] = ["Refunded", "Refunded by Patreon", "Fraud"];
 // Whether a last charge status is a documented Patreon reversal; Patreon keeps listing the paid tier until the next charge date.
@@ -79,7 +91,8 @@ function memberVerdict(billing: Record<string, unknown>, hasQualifyingTier: bool
         || (typeof trial !== "boolean" && !(eligible && trial === null))
         || (chargedAt === null && !(eligible && billing.last_charge_date == null))
         || (!eligible && (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0))) {
-        incomplete("Missing payment/status evidence");
+        const excluded = trial === true || gifted === true;
+        incomplete("Missing payment/status evidence", excluded ? "policy_excluded" : "evidence_unavailable");
     }
     if ((chargedAt !== null && chargedAt > Date.parse(now)) || trial === true || gifted) {
         throw new Error("Payment/status evidence conflicts with policy");
@@ -97,6 +110,7 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
     const user = body.data;
     const evidence: Evidence = { verification: policy === null ? "unverified" : "review_required", campaignId: policy?.campaignId ?? null, memberId: null, tierIds: [], verifiedAt: policy === null ? null : now, paidThroughAt: null, policyVersion: policy?.policyVersion ?? POLICY_VERSION, evidenceSha256: null };
     let failure: string | null = null;
+    let failureReason: EvidenceFailureReason | undefined;
     if (policy !== null) {
         try {
             completePagination(body, 1);
@@ -155,12 +169,13 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
             }
         } catch (error) {
             failure = error instanceof Error && error.message ? error.message : "Unexpected verification failure";
-            evidence.verification = error instanceof IncompleteProviderRead ? "unknown" : "review_required";
+            if (error instanceof PatreonEvidenceFailure) failureReason = error.reason;
+            evidence.verification = failureReason ? "unknown" : "review_required";
         }
         // Only normalized evidence is retained, never raw provider bodies or credentials.
         evidence.evidenceSha256 = await sha256(JSON.stringify({ patreonUserId: user.id, ...evidence }));
     }
-    return { patreonUserId: user.id, evidence, failure };
+    return { patreonUserId: user.id, evidence, failure, ...(failureReason && { failureReason }) };
 }
 
 /** Reuse OAuth evidence validation for a creator-authenticated member read. */
@@ -173,6 +188,8 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
         included: [body.data, ...body.included], links: body.links, meta: body.meta,
     }, policy, now, true);
     // Let the creator worker retry instead of replacing the last authoritative allocation evidence.
-    if (result.evidence.verification === "unknown") incomplete(result.failure ?? "Incomplete member evidence");
+    if (result.evidence.verification === "unknown") {
+        incomplete(result.failure ?? "Incomplete member evidence", result.failureReason);
+    }
     return result.evidence;
 }
