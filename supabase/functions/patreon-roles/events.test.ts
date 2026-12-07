@@ -431,7 +431,7 @@ test("an incomplete creator read preserves the acknowledged qualifying revision 
 });
 
 for (const existing of ["review_required", "qualifying"]) {
-    test(`a gifted Patreon membership records policy exclusion and preserves an existing ${existing} revision`, async () => {
+    test(`a free-trial Patreon membership records policy exclusion and preserves an existing ${existing} revision`, async () => {
         await allocationLink();
         const initial = allocationSnapshot();
         if (existing === "review_required") initial.data.attributes.patron_status = "former_patron";
@@ -441,9 +441,9 @@ for (const existing of ["review_required", "qualifying"]) {
         await acknowledgeAllocation(Number(before.revision));
 
         const fixture = allocationSnapshot();
-        const gifted = { ...fixture, data: { ...fixture.data, attributes: { ...fixture.data.attributes,
-            is_gifted: true, last_charge_status: null, last_charge_date: null } } };
-        const worker = allocationHandler(async () => Response.json(gifted));
+        const trial = { ...fixture, data: { ...fixture.data, attributes: { ...fixture.data.attributes,
+            is_free_trial: true, last_charge_status: null, last_charge_date: null } } };
+        const worker = allocationHandler(async () => Response.json(trial));
         await allocationEvent(worker);
         assert.equal((await runWorker(worker)).status, 503);
         assert.equal(await roleReadFailure(), "policy_excluded");
@@ -451,6 +451,26 @@ for (const existing of ["review_required", "qualifying"]) {
         assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
     });
 }
+
+test("a gifted Patreon membership funds an allocation and its end records loss that starts grace", async () => {
+    await allocationLink();
+    const gifted = allocationSnapshot();
+    Object.assign(gifted.data.attributes, { is_gifted: true, last_charge_status: null, last_charge_date: null });
+    const active = allocationHandler(async () => Response.json(gifted));
+    await allocationEvent(active);
+    assert.equal((await runWorker(active)).status, 200);
+    const funded = await allocationHead();
+    assert.deepEqual([funded.evidence.verification, funded.evidence.tierIds], ["qualifying", [tier]]);
+    await acknowledgeAllocation(Number(funded.revision));
+
+    Object.assign(gifted.data.attributes, { patron_status: "former_patron", currently_entitled_amount_cents: 0 });
+    gifted.data.relationships.currently_entitled_tiers.data = [];
+    const ended = allocationHandler(async () => Response.json(gifted));
+    await allocationEvent(ended);
+    assert.equal((await runWorker(ended)).status, 200);
+    const { verification, tierIds, paidAccessEndedAt } = (await allocationHead()).evidence;
+    assert.deepEqual([verification, tierIds, typeof paidAccessEndedAt], ["nonqualifying", [], "string"]);
+});
 
 test("a malformed successful Patreon response records an evidence failure", async () => {
     await allocationLink();

@@ -82,7 +82,8 @@ test("wrong campaign/tier, pending, declined, refunded, former, missing, future 
         ["missing patron status", b => { delete (b.included[0].attributes as { patron_status?: string }).patron_status; }, "unknown"],
         ["missing charge status", b => { delete (b.included[0].attributes as { last_charge_status?: string }).last_charge_status; }, "unknown"],
         ["missing trial status", b => { delete (b.included[0].attributes as { is_free_trial?: boolean }).is_free_trial; }, "unknown"],
-        ["gifted", b => { b.included[0].attributes.is_gifted = true; }, "review_required"],
+        ["gifted free trial", b => { b.included[0].attributes.is_gifted = true; b.included[0].attributes.is_free_trial = true; }, "review_required"],
+        ["gifted with a pending charge", b => { b.included[0].attributes.is_gifted = true; b.included[0].attributes.last_charge_status = "Pending"; }, "review_required"],
         ["wrong member identity", b => { b.included[0].relationships!.user!.data.id = "3"; }, "review_required"],
         ["wrong currency", b => { b.included[1].attributes.currency = "EUR"; }, "review_required"],
         ["free trial", b => { b.included[0].attributes.is_free_trial = true; }, "review_required"],
@@ -357,6 +358,44 @@ test("a complete creator read without an entitled tier listed at $20+, or with a
         assert.equal(identityRead.evidence.paidAccessEndedAt, undefined);
         assert.notEqual(identityRead.evidence.verification, "qualifying");
     }
+});
+
+// Builds an uncharged gifted membership on one tier at the given list price; tierIds empty means the gift ended.
+function gift(patronStatus: string | null, tierCents: number, tierIds: string[] = ["20"]) {
+    const body = identity();
+    const member = body.included[0];
+    Object.assign(member.attributes, { patron_status: patronStatus, is_gifted: true, last_charge_status: null, last_charge_date: null,
+        currently_entitled_amount_cents: tierIds.length === 0 ? 0 : tierCents });
+    body.included[2].attributes.amount_cents = tierCents;
+    assert.ok(member.relationships?.currently_entitled_tiers);
+    member.relationships.currently_entitled_tiers.data = tierIds.map(id => ({ type: "tier", id }));
+    return { oauth: body, creator: { data: member, included: body.included.slice(1) } };
+}
+
+test("an active gifted membership on a $20+ tier qualifies for hosting and its evidence names the tier", async () => {
+    const { oauth, creator } = gift("active_patron", 2000);
+    for (const evidence of [(await verifyPatreonMembership(oauth, policy, now)).evidence, await verifyPatreonAllocation(creator, policy, now)]) {
+        assert.deepEqual([evidence.verification, evidence.tierIds, evidence.paidAccessEndedAt], ["qualifying", ["20"], undefined]);
+    }
+});
+
+test("a gifted membership on a tier below $20 does not qualify for hosting", async () => {
+    const { oauth, creator } = gift("active_patron", 1999);
+    assert.equal((await verifyPatreonMembership(oauth, policy, now)).evidence.verification, "nonqualifying");
+    assert.equal((await verifyPatreonAllocation(creator, policy, now)).verification, "nonqualifying");
+});
+
+test("an ended gift records paid-access loss at the observation time so the hosting grace starts", async () => {
+    // Patreon has no gift expiry field; the ended gift is seen as a lost tier entitlement, with or without a patron status.
+    for (const status of ["former_patron", "active_patron", null]) {
+        const { oauth, creator } = gift(status, 2000, []);
+        const ended = await verifyPatreonAllocation(creator, policy, now);
+        assert.deepEqual([ended.verification, ended.tierIds, ended.paidAccessEndedAt, ended.paidThroughAt], ["nonqualifying", [], now, null], String(status));
+        assert.equal((await verifyPatreonMembership(oauth, policy, now)).evidence.paidAccessEndedAt, undefined, "OAuth reads never confirm loss");
+    }
+    // A former gift still listing the $20 tier keeps its benefit until Patreon removes the tier.
+    const listed = await verifyPatreonAllocation(gift("former_patron", 2000).creator, policy, now);
+    assert.deepEqual([listed.verification, listed.paidAccessEndedAt], ["review_required", undefined]);
 });
 
 test("confirmed former membership with no remaining benefits emits loss, never cancellation or ambiguity alone", async () => {
