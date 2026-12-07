@@ -1,12 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { hostServedRegionKeys } from "@/app/lib/control-plane/presentation";
 import { classifyRunnerUpdate } from "@/app/lib/control-plane/runner-update-status";
-import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
+import type { HostingAdminVpsHost, VpsCapacityCaps } from "@/app/lib/control-plane/types";
 import { paginateItems } from "@/app/lib/pagination";
 import { HOSTING_REGIONS, hostingRegionLabel, type HostingRegionPayload } from "../../../../supabase/functions/_shared/hosting-regions";
 
 type RegionCatalog = readonly HostingRegionPayload[] | null;
-type PlacedHost = Pick<HostingAdminVpsHost, "countryCode" | "locationId" | "region" | "totalSlots" | "occupiedSlots" | "availableServers">;
+type CapacityHost = Pick<HostingAdminVpsHost, "totalSlots" | "occupiedSlots" | "availableServers" | "slotSizing">;
+export type PlacedHost = CapacityHost & Pick<HostingAdminVpsHost, "countryCode" | "locationId" | "region">;
 const UNPLACED_REGION = "unplaced";
 
 export const VPS_PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -100,20 +101,54 @@ export function vpsRegionOptions(hosts: readonly PlacedHost[], catalog: RegionCa
     return unplaced ? [...options, { value: UNPLACED_REGION, label: "No stored region" }] : options;
 }
 
-export type VpsRegionSlotSummary = {
-    region: string;
-    label: string;
+type SlotCounts = {
     totalSlots: number;
     takenSlots: number;
     allocatableSlots: number;
+    unavailableSlots: number;
+    capped: VpsCapacityCaps;
 };
 
-export type VpsFleetSlotSummary = {
-    totalSlots: number;
-    takenSlots: number;
-    allocatableSlots: number;
-    regions: VpsRegionSlotSummary[];
-};
+export type VpsRegionSlotSummary = SlotCounts & { region: string; label: string };
+export type VpsFleetSlotSummary = SlotCounts & { regions: VpsRegionSlotSummary[] };
+
+const CAP_LABELS = { ram: "RAM", pressure: "pressure", cpuSteal: "CPU steal", disk: "disk", target: "other target" } as const;
+const CAP_REASONS = Object.keys(CAP_LABELS) as (keyof VpsCapacityCaps)[];
+const emptyCounts = (): SlotCounts => ({
+    totalSlots: 0, takenSlots: 0, allocatableSlots: 0, unavailableSlots: 0,
+    capped: { ram: 0, pressure: 0, cpuSteal: 0, disk: 0, target: 0 },
+});
+
+export function vpsCapacityCapLabel(capped: VpsCapacityCaps) {
+    const count = CAP_REASONS.reduce((sum, key) => sum + capped[key], 0);
+    if (count === 0) return null;
+    const reasons = CAP_REASONS.filter(key => capped[key] > 0).map(key => `${CAP_LABELS[key]} ${capped[key]}`);
+    return `Capped by sizing: ${count} (${reasons.join(", ")})`;
+}
+
+export function vpsHostSlotCounts(host: CapacityHost): SlotCounts {
+    const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    const takenSlots = Array.isArray(host.occupiedSlots) ? host.occupiedSlots.length : 0;
+    const allocatableSlots = validCount(host.availableServers) ? host.availableServers : 0;
+    const physical = validCount(host.totalSlots) ? host.totalSlots : 0;
+    const sizing = host.slotSizing;
+    const known = sizing && validCount(sizing.effectiveSlots) && sizing.effectiveSlots >= takenSlots + allocatableSlots
+        && sizing.capped && CAP_REASONS.every(key => validCount(sizing.capped[key]))
+        && CAP_REASONS.reduce((sum, key) => sum + sizing.capped[key], sizing.effectiveSlots) === physical;
+    const totalSlots = known ? sizing.effectiveSlots : Math.max(physical, takenSlots + allocatableSlots);
+    return {
+        totalSlots, takenSlots, allocatableSlots, unavailableSlots: totalSlots - takenSlots - allocatableSlots,
+        capped: known ? sizing.capped : emptyCounts().capped,
+    };
+}
+
+function addSlotCounts(total: SlotCounts, next: SlotCounts) {
+    total.totalSlots += next.totalSlots;
+    total.takenSlots += next.takenSlots;
+    total.allocatableSlots += next.allocatableSlots;
+    total.unavailableSlots += next.unavailableSlots;
+    for (const key of CAP_REASONS) total.capped[key] += next.capped[key];
+}
 
 export type RegionSlotOutline = "full" | "one-left" | "open";
 
@@ -127,25 +162,17 @@ export function regionSlotOutline(takenSlots: number, totalSlots: number): Regio
     return "open";
 }
 
-/** Counts prepared slots and slots assigned to a server, for the whole fleet and each region it serves. */
+/** Counts effective capacity for the whole fleet and for every region a host serves. */
 export function summarizeVpsSlots(hosts: readonly PlacedHost[], catalog: RegionCatalog = null): VpsFleetSlotSummary {
-    const totals = new Map<string, { totalSlots: number; takenSlots: number; allocatableSlots: number }>();
-    let totalSlots = 0;
-    let takenSlots = 0;
-    let allocatableSlots = 0;
+    const fleet = emptyCounts();
+    const totals = new Map<string, SlotCounts>();
     for (const host of hosts) {
-        const total = Number.isSafeInteger(host.totalSlots) && host.totalSlots > 0 ? host.totalSlots : 0;
-        const taken = Array.isArray(host.occupiedSlots) ? host.occupiedSlots.length : 0;
-        totalSlots += total;
-        takenSlots += taken;
-        allocatableSlots += Number.isSafeInteger(host.availableServers) && host.availableServers > 0 ? host.availableServers : 0;
+        const counts = vpsHostSlotCounts(host);
+        addSlotCounts(fleet, counts);
         const keys = hostServedRegionKeys(host, catalog);
-        // A host that satisfies more than one placement is capacity for each of those regions.
         for (const region of keys.length > 0 ? keys : [UNPLACED_REGION]) {
-            const current = totals.get(region) ?? { totalSlots: 0, takenSlots: 0, allocatableSlots: 0 };
-            current.totalSlots += total;
-            current.takenSlots += taken;
-            current.allocatableSlots += Number.isSafeInteger(host.availableServers) && host.availableServers > 0 ? host.availableServers : 0;
+            const current = totals.get(region) ?? emptyCounts();
+            addSlotCounts(current, counts);
             totals.set(region, current);
         }
     }
@@ -156,7 +183,7 @@ export function summarizeVpsSlots(hosts: readonly PlacedHost[], catalog: RegionC
             label: region === UNPLACED_REGION ? "No stored region" : hostingRegionLabel(region),
             ...counts,
         }));
-    return { totalSlots, takenSlots, allocatableSlots, regions };
+    return { ...fleet, regions };
 }
 
 export function vpsSlotOwnerId(slot: OccupiedSlot) {

@@ -393,6 +393,8 @@ it("shows resources and runner state while billing is pending, then merges only 
     const billing = deferred();
     mocks.billing.mockReturnValue(billing.promise);
     const live = inventory(true);
+    live.hosts[0].occupiedSlots.push(...host("host-a", resources(60, 40), 1).occupiedSlots);
+    live.hosts[0].availableServers = 1;
     live.hosts[0].runningServers = 2;
     mocks.resources.mockResolvedValue(live);
     await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={inventory()} />));
@@ -400,11 +402,11 @@ it("shows resources and runner state while billing is pending, then merges only 
     expect(container.textContent).toContain("Runner current");
     expect(container.textContent).toContain("Loading billing readings");
     expect(container.querySelector('[data-label="Billing"]')?.textContent).toContain("Loading");
-    expect(container.querySelector('[data-label="Capacity"]')?.textContent).toContain("Running2");
+    expect(container.querySelector('[data-label="Capacity"]')?.textContent).toContain("Taken2");
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-a"]')!.click());
     await act(async () => billing.resolve({ ...inventory(), hosts: inventory(true).hosts }));
     expect(container.querySelector('[data-label="Billing"]')?.textContent).toContain("$12.32 / month");
-    expect(container.querySelector('[data-label="Capacity"]')?.textContent).toContain("Running2");
+    expect(container.querySelector('[data-label="Capacity"]')?.textContent).toContain("Taken2");
     expect(container.textContent).toContain("47.7%");
     expect(container.querySelector('button[aria-label="Collapse details for host-a"]')).not.toBeNull();
     expect(mocks.resources).toHaveBeenCalledWith(expect.objectContaining({ input: { includeLiveData: true, includeProviderInventory: false, storedAfter: null } }));
