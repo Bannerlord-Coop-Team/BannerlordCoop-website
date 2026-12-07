@@ -167,9 +167,10 @@ function CapacitySummary({ host }: { host: HostingAdminVpsHost }) {
     const slots = vpsHostSlotCounts(host);
     const caps = vpsCapacityCapLabel(slots.capped);
     return <div className="max-w-32">
-        <dl aria-label={`${slots.totalSlots} total slots, ${slots.takenSlots} taken, ${slots.allocatableSlots} free`} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+        <dl aria-label={`${slots.totalSlots} total slots, ${slots.takenSlots} taken, ${host.runningServers} running, ${slots.allocatableSlots} free`} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
             <dt className="text-foreground-muted">Total</dt><dd className="font-semibold text-foreground">{slots.totalSlots}</dd>
             <dt className="text-foreground-muted">Taken</dt><dd className="font-semibold text-foreground">{slots.takenSlots}</dd>
+            <dt className="text-foreground-muted">Running</dt><dd className="font-semibold text-foreground">{host.runningServers}</dd>
             <dt className="text-foreground-muted">Free</dt><dd className="font-semibold text-foreground">{slots.allocatableSlots}</dd>
         </dl>
         {caps && <p className="mt-1 text-xs text-foreground-muted">{caps}</p>}

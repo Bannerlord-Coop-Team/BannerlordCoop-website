@@ -66,15 +66,15 @@ describe("compact VPS host inventory", () => {
             <VpsSlotSummary hosts={result.hosts} />
             <VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />
         </>));
-        expect(container.querySelector(`dl[aria-label="5 total slots, 3 taken, ${available} free"]`)?.textContent)
-            .toBe(`Total5Taken3Free${available}`);
+        expect(container.querySelector(`dl[aria-label="5 total slots, 3 taken, 1 running, ${available} free"]`)?.textContent)
+            .toBe(`Total5Taken3Running1Free${available}`);
         expect(container.textContent).toContain(`${available} free now · ${unavailable} unavailable`);
         expect(container.textContent?.match(/Capped by sizing: 3 \(RAM 3\)/gu)).toHaveLength(3);
     });
 
 
 
-    it("renders Total, Taken and Free for the shared incident fixture", async () => {
+    it("renders Total, Taken, Running and Free for the shared incident fixture", async () => {
         const fixture = JSON.parse(readFileSync("test/fixtures/vps-slot-availability/v1.json", "utf8"));
         const requestId = "11111111-1111-4111-8111-111111111111";
         const result = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
@@ -83,8 +83,8 @@ describe("compact VPS host inventory", () => {
         const details = result.hosts[0].slotAvailability!;
         expect(parseSlotAvailability(details)).toEqual(details);
         await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
-        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 free"]')?.textContent)
-            .toBe("Total8Taken1Free0");
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
         expect(container.textContent).not.toContain("Storage evidence is stale");
         const capacity = container.querySelector('[data-label="Capacity"]')!;
         expect(capacity.textContent).not.toMatch(/Admissible|Ready|launch-proven|relocation candidates/);
@@ -107,8 +107,8 @@ describe("compact VPS host inventory", () => {
         }), requestId, true);
         expect(parseSlotAvailability(result.hosts[0].slotAvailability)).toEqual(result.hosts[0].slotAvailability);
         await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
-        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 free"]')?.textContent)
-            .toBe("Total8Taken1Free0");
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
         expect(container.textContent).not.toContain(label);
     });
 
@@ -125,8 +125,8 @@ describe("compact VPS host inventory", () => {
             }] },
         }), requestId, true);
         await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
-        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 free"]')?.textContent)
-            .toBe("Total8Taken1Free0");
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
         expect(container.textContent).toContain("future-host");
         expect(container.textContent).not.toContain("future_gate");
     });
@@ -224,9 +224,9 @@ describe("compact VPS host inventory", () => {
 
         expect(container.textContent).toContain("host-a");
         expect(container.textContent).toContain("slot-owner@example.test (testserver)");
-        const capacity = container.querySelector('dl[aria-label="3 total slots, 1 taken, 2 free"]');
-        expect(capacity?.querySelectorAll("dt")).toHaveLength(3);
-        expect(capacity?.textContent).toBe("Total3Taken1Free2");
+        const capacity = container.querySelector('dl[aria-label="3 total slots, 1 taken, 1 running, 2 free"]');
+        expect(capacity?.querySelectorAll("dt")).toHaveLength(4);
+        expect(capacity?.textContent).toBe("Total3Taken1Running1Free2");
         expect(container.querySelector('[data-label="Capacity"]')?.textContent).not.toMatch(/Admissible|Ready|launch-proven/);
         expect(container.textContent).toContain("2 available");
         expect(container.textContent).not.toContain("UDP 4200");
