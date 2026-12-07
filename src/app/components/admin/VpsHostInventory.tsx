@@ -10,6 +10,7 @@ import { stateExplanation } from "@/app/lib/control-plane/explanations";
 import { classifyRunnerUpdate } from "@/app/lib/control-plane/runner-update-status";
 import { readSlotStorage } from "@/app/lib/control-plane/slot-storage";
 import { vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
+import { vpsCapacityCapLabel, vpsHostSlotCounts } from "@/app/lib/control-plane/vps-inventory-query";
 import type {
     HostingAdminHostResources,
     HostingAdminVpsHost,
@@ -163,11 +164,16 @@ function HostIdentity({ host, regionCatalog }: { host: HostingAdminVpsHost; regi
 }
 
 function CapacitySummary({ host }: { host: HostingAdminVpsHost }) {
-    return <dl aria-label={`${host.totalSlots} total slots, ${host.runningServers} running, ${host.availableServers} free`} className="grid max-w-28 grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-foreground-muted">Slots</dt><dd className="font-semibold text-foreground">{host.totalSlots}</dd>
-        <dt className="text-foreground-muted">Running</dt><dd className="font-semibold text-foreground">{host.runningServers}</dd>
-        <dt className="text-foreground-muted">Free</dt><dd className="font-semibold text-foreground">{host.availableServers}</dd>
-    </dl>;
+    const slots = vpsHostSlotCounts(host);
+    const caps = vpsCapacityCapLabel(slots.capped);
+    return <div className="max-w-32">
+        <dl aria-label={`${slots.totalSlots} total slots, ${slots.takenSlots} taken, ${slots.allocatableSlots} free`} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+            <dt className="text-foreground-muted">Total</dt><dd className="font-semibold text-foreground">{slots.totalSlots}</dd>
+            <dt className="text-foreground-muted">Taken</dt><dd className="font-semibold text-foreground">{slots.takenSlots}</dd>
+            <dt className="text-foreground-muted">Free</dt><dd className="font-semibold text-foreground">{slots.allocatableSlots}</dd>
+        </dl>
+        {caps && <p className="mt-1 text-xs text-foreground-muted">{caps}</p>}
+    </div>;
 }
 
 type OwnerLabels = VpsHostInventoryProps["ownerLabels"];

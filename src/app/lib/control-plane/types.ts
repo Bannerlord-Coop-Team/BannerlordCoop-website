@@ -239,6 +239,8 @@ export type HostingServerResources = {
     memoryLimitBytes: number;
 };
 
+export type VpsCapacityCaps = { ram: number; pressure: number; cpuSteal: number; disk: number; target: number };
+
 export type HostingAdminVpsHost = {
     /** Absent from older control planes and from complete live reads. */
     liveData?: { status: "unavailable"; reason: "timeout" | "unavailable" };
@@ -250,7 +252,10 @@ export type HostingAdminVpsHost = {
     countryCode: string;
     // Legacy region a retained host was registered with; null for hosts registered from provider facts.
     region: string | null;
+    /** Prepared slots, used by physical slot controls. */
     totalSlots: number;
+    /** Present when current sizing excludes vacancies from effective capacity. */
+    slotSizing?: { effectiveSlots: number; capped: VpsCapacityCaps };
     runningServers: number;
     availableServers: number;
     provenServers?: number;
@@ -489,6 +494,7 @@ export type HostingPlacementHost = {
     regionKeys: string[];
     vCpu: number;
     slots: number;
+    effectiveSlots?: number;
     freeSlots: number;
     acceptsRelocations: boolean;
     current: HostingPlacementHostSide;

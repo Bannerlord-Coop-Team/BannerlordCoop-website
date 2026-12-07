@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-11-11T03:32:28.000Z",
+  "request": {
+    "method": "POST",
+    "path": "/v1/admin/control-plane",
+    "operation": "vps-hosts",
+    "input": {
+      "includeLiveData": false,
+      "includeProviderInventory": false
+    }
+  },
+  "captured": {
+    "cappedAndHeld": {
+      "totalSlots": 8,
+      "availableServers": 1,
+      "takenSlots": 3,
+      "slotSizing": {
+        "effectiveSlots": 5,
+        "capped": {
+          "ram": 3,
+          "pressure": 0,
+          "cpuSteal": 0,
+          "disk": 0,
+          "target": 0
+        }
+      }
+    },
+    "stale": {
+      "totalSlots": 8,
+      "availableServers": 0,
+      "takenSlots": 3,
+      "slotSizing": {
+        "effectiveSlots": 5,
+        "capped": {
+          "ram": 3,
+          "pressure": 0,
+          "cpuSteal": 0,
+          "disk": 0,
+          "target": 0
+        }
+      }
+    }
+  }
+}
