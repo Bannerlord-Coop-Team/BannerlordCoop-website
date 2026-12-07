@@ -273,13 +273,15 @@ describe("email verification steps", () => {
 
     it.each([
         { failure: "Supabase's rejection", verify: async () => ({ data: { user: null }, error: { message: "Token has expired or is invalid" } }), shown: "Token has expired or is invalid" },
+        { failure: "an empty Supabase message", verify: async () => ({ data: { user: null }, error: { message: "" } }), shown: login["error.generic"] },
         { failure: "a thrown error", verify: async () => { throw new Error("network down"); }, shown: login["error.generic"] },
-    ])("keeps the code step and shows $failure as $shown without navigating", async ({ verify, shown }) => {
+    ])("keeps the code step open for a retry and shows $failure as $shown without navigating", async ({ verify, shown }) => {
         vi.spyOn(console, "error").mockImplementation(() => {});
         mocks.verifyOtp.mockImplementation(verify);
         const container = await submitCode("/servers");
         expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
         expect(container.querySelector("#email-code")).not.toBeNull();
+        expect(container.querySelector<HTMLInputElement>("#email-code")!.disabled).toBe(false);
         expect(mocks.navigate).not.toHaveBeenCalled();
     });
 

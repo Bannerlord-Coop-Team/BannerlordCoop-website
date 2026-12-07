@@ -39,8 +39,7 @@ function useEmailVerification(verify: EmailVerifier, nextPath?: string) {
             const failure = await verify();
             if (failure) return failureMessage(failure, t);
         } catch (thrown) {
-            console.error("Email sign-in verification failed", thrown);
-            return t("error.generic");
+            return failureMessage({ kind: "unknown", cause: thrown }, t);
         }
         return navigateFullPage(getSafeRelativePath(nextPath ?? null));
     }, "");
