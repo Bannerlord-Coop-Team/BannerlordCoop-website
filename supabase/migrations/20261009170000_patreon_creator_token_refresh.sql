@@ -1,10 +1,8 @@
-begin;
-
 -- Durable Patreon creator token rotation. The access and refresh tokens live in Supabase Vault;
 -- this singleton tracks their generation and expiry. The generation is the only fence: the
 -- patreon-roles worker already serializes runs through its own lease, so a stale generation
 -- means another rotation already landed. Service role only.
-create table patreon_roles.creator_token (
+create table if not exists patreon_roles.creator_token (
     singleton boolean primary key default true check (singleton),
     generation bigint not null default 0 check (generation >= 0),
     access_secret_id uuid,
@@ -19,7 +17,7 @@ create table patreon_roles.creator_token (
 alter table patreon_roles.creator_token enable row level security;
 revoke all on patreon_roles.creator_token from public, anon, authenticated, service_role;
 
-create function public.patreon_creator_token(p_operation text, p_input jsonb)
+create or replace function public.patreon_creator_token(p_operation text, p_input jsonb)
 returns jsonb language plpgsql security definer
 set search_path = ''
 as $function$
@@ -113,5 +111,3 @@ end;
 $function$;
 revoke all on function public.patreon_creator_token(text, jsonb) from public, anon, authenticated;
 grant execute on function public.patreon_creator_token(text, jsonb) to service_role;
-
-commit;
