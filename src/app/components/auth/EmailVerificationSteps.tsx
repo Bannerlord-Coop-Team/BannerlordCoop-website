@@ -2,6 +2,7 @@
 
 import { verifyEmailSignIn } from "@/app/auth/actions";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
+import { CODE_FIELD, EMAIL_FIELD, NEXT_FIELD, TOKEN_HASH_FIELD } from "@/app/lib/auth/email-sign-in-fields";
 import { getLoginUrl } from "@/app/lib/auth/redirect";
 import { useTranslations } from "@/app/lib/localization/client";
 import { KeyRound, MailCheck } from "lucide-react";
@@ -64,15 +65,15 @@ export function EmailCodeStep({ email, nextPath, onUseDifferentEmail }: {
             error={error}
         >
             <form action={action} className="mt-6 text-left">
-                <input type="hidden" name="email" value={email} />
-                <input type="hidden" name="next" value={nextPath ?? ""} />
+                <input type="hidden" name={EMAIL_FIELD} value={email} />
+                <input type="hidden" name={NEXT_FIELD} value={nextPath ?? ""} />
                 <label htmlFor="email-code" className={labelClass}>
                     {t("emailSent.codeLabel")}
                 </label>
                 {/* The OTP length is set in the Supabase dashboard (8 in production), so accept its 6-10 digit range. */}
                 <input
                     id="email-code"
-                    name="code"
+                    name={CODE_FIELD}
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="[0-9]{6,10}"
@@ -109,8 +110,8 @@ export function EmailLinkStep({ tokenHash, nextPath }: { tokenHash: string; next
             error={error}
         >
             <form action={action}>
-                <input type="hidden" name="token_hash" value={tokenHash} />
-                <input type="hidden" name="next" value={nextPath ?? ""} />
+                <input type="hidden" name={TOKEN_HASH_FIELD} value={tokenHash} />
+                <input type="hidden" name={NEXT_FIELD} value={nextPath ?? ""} />
                 <LoadingButton className={primaryButtonClass} pendingText={t("verify.pending")}>
                     {t("emailLink.submit")}
                 </LoadingButton>

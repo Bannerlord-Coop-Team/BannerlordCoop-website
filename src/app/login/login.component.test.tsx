@@ -186,45 +186,6 @@ describe("login localization", () => {
         expect(container.querySelector("h1")!.textContent).toBe(translated["form.heading"]);
     });
 
-    it("signs in with the emailed code in the browser that asked for it and keeps the destination", async () => {
-        mocks.otp.mockResolvedValue({ error: null });
-        const container = await mount(form());
-        await enterText(container, "#email", " commander@example.com ");
-        await submitEmail(container);
-        expect(container.querySelector('label[for="email-code"]')!.textContent).toBe(login["emailSent.codeLabel"]);
-        await enterText(container, "#email-code", "1234 5678");
-        await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.verify).toHaveBeenCalledWith({ email: "commander@example.com", next: "/servers?tab=mine#details", code: "12345678" });
-    });
-
-    it.each([
-        ["Token has expired or is invalid", "Token has expired or is invalid"],
-        ["", login["error.generic"]],
-    ])("keeps the code step and shows the rejection %j as %j", async (rejection, shown) => {
-        mocks.otp.mockResolvedValue({ error: null });
-        mocks.verify.mockReturnValue({ error: rejection });
-        const container = await mount(form());
-        await enterText(container, "#email", "commander@example.com");
-        await submitEmail(container);
-        await enterText(container, "#email-code", "00000000");
-        await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
-        expect(container.querySelector("#email-code")).not.toBeNull();
-    });
-
-    it("spends an email link only when the user presses sign in, and its cancel link drops the token but keeps next", async () => {
-        const page = await LoginPage({ searchParams: Promise.resolve({
-            token_hash: "hash-from-email",
-            redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
-        }) });
-        const container = await mount(page);
-        expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
-        expect(container.querySelector(`a[href="/login?next=%2Faccount%3Ftab%3Dprofile"]`)!.textContent).toBe(login["emailLink.cancel"]);
-        expect(mocks.verify).not.toHaveBeenCalled();
-        await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.verify).toHaveBeenCalledWith({ token_hash: "hash-from-email", next: "/account?tab=profile" });
-    });
-
     it("localizes unknown failures and restores controls for provider and email actions", async () => {
         mocks.oauth.mockRejectedValue({ code: "external_code" });
         mocks.otp.mockResolvedValue({ error: { code: "external_code" } });
@@ -265,5 +226,46 @@ describe("login localization", () => {
         await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
         expect(container.querySelector('[role="alert"]')!.textContent).toBe(diagnostic);
         expect(container.querySelector("script")).toBeNull();
+    });
+});
+
+describe("email verification steps", () => {
+    it("submits the trimmed email, digits-only code and destination from the code step", async () => {
+        mocks.otp.mockResolvedValue({ error: null });
+        const container = await mount(form());
+        await enterText(container, "#email", " commander@example.com ");
+        await submitEmail(container);
+        expect(container.querySelector('label[for="email-code"]')!.textContent).toBe(login["emailSent.codeLabel"]);
+        await enterText(container, "#email-code", "1234 5678");
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(mocks.verify).toHaveBeenCalledWith({ email: "commander@example.com", next: "/servers?tab=mine#details", code: "12345678" });
+    });
+
+    it.each([
+        ["Token has expired or is invalid", "Token has expired or is invalid"],
+        ["", login["error.generic"]],
+    ])("keeps the code step and shows the rejection %j as %j", async (rejection, shown) => {
+        mocks.otp.mockResolvedValue({ error: null });
+        mocks.verify.mockReturnValue({ error: rejection });
+        const container = await mount(form());
+        await enterText(container, "#email", "commander@example.com");
+        await submitEmail(container);
+        await enterText(container, "#email-code", "00000000");
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
+        expect(container.querySelector("#email-code")).not.toBeNull();
+    });
+
+    it("spends an email link only when the user presses sign in, and its cancel link drops the token but keeps next", async () => {
+        const page = await LoginPage({ searchParams: Promise.resolve({
+            token_hash: "hash-from-email",
+            redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
+        }) });
+        const container = await mount(page);
+        expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
+        expect(container.querySelector(`a[href="/login?next=%2Faccount%3Ftab%3Dprofile"]`)!.textContent).toBe(login["emailLink.cancel"]);
+        expect(mocks.verify).not.toHaveBeenCalled();
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(mocks.verify).toHaveBeenCalledWith({ token_hash: "hash-from-email", next: "/account?tab=profile" });
     });
 });
