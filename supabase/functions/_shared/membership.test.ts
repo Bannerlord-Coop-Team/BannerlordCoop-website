@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { currentDiscord, parsePolicy, POLICY_VERSION, parseSnapshot, validUntil, type Policy } from "./membership.ts";
-import { verifyPatreonMembership, verifyPatreonAllocation, PATREON_IDENTITY_URL } from "./patreon-membership.ts";
+import { verifyPatreonMembership, verifyPatreonAllocation, PATREON_IDENTITY_URL, memberVerdict, confirmsLoss, PatreonEvidenceFailure } from "./patreon-membership.ts";
 import { createWebsiteAccountHandler } from "./website-account.ts";
 import { createPatreonHandler } from "./patreon.ts";
 import { createControlPlaneMembershipHandler } from "./control-plane-membership.ts";
@@ -82,8 +82,6 @@ test("wrong campaign/tier, pending, declined, refunded, former, missing, future 
         ["missing patron status", b => { delete (b.included[0].attributes as { patron_status?: string }).patron_status; }, "unknown"],
         ["missing charge status", b => { delete (b.included[0].attributes as { last_charge_status?: string }).last_charge_status; }, "unknown"],
         ["missing trial status", b => { delete (b.included[0].attributes as { is_free_trial?: boolean }).is_free_trial; }, "unknown"],
-        ["gifted free trial", b => { b.included[0].attributes.is_gifted = true; b.included[0].attributes.is_free_trial = true; }, "review_required"],
-        ["gifted with a pending charge", b => { b.included[0].attributes.is_gifted = true; b.included[0].attributes.last_charge_status = "Pending"; }, "review_required"],
         ["wrong member identity", b => { b.included[0].relationships!.user!.data.id = "3"; }, "review_required"],
         ["wrong currency", b => { b.included[1].attributes.currency = "EUR"; }, "review_required"],
         ["free trial", b => { b.included[0].attributes.is_free_trial = true; }, "review_required"],
@@ -360,12 +358,13 @@ test("a complete creator read without an entitled tier listed at $20+, or with a
     }
 });
 
-// Builds an uncharged gifted membership on one tier at the given list price; tierIds empty means the gift ended.
-function gift(patronStatus: string | null, tierCents: number, tierIds: string[] = ["20"]) {
+// Builds an uncharged gifted membership on one tier at the given list price; an ended gift lists no tier.
+function gift(patronStatus: string | null, tierCents: number, ended = false) {
     const body = identity();
     const member = body.included[0];
-    Object.assign(member.attributes, { patron_status: patronStatus, is_gifted: true, last_charge_status: null, last_charge_date: null,
-        currently_entitled_amount_cents: tierIds.length === 0 ? 0 : tierCents });
+    const tierIds = ended ? [] : ["20"];
+    const amount = ended ? 0 : tierCents;
+    Object.assign(member.attributes, { patron_status: patronStatus, is_gifted: true, last_charge_status: null, last_charge_date: null, currently_entitled_amount_cents: amount });
     body.included[2].attributes.amount_cents = tierCents;
     assert.ok(member.relationships?.currently_entitled_tiers);
     member.relationships.currently_entitled_tiers.data = tierIds.map(id => ({ type: "tier", id }));
@@ -388,7 +387,7 @@ test("a gifted membership on a tier below $20 does not qualify for hosting", asy
 test("an ended gift records paid-access loss at the observation time so the hosting grace starts", async () => {
     // Patreon has no gift expiry field; the ended gift is seen as a lost tier entitlement, with or without a patron status.
     for (const status of ["former_patron", "active_patron", null]) {
-        const { oauth, creator } = gift(status, 2000, []);
+        const { oauth, creator } = gift(status, 2000, true);
         const ended = await verifyPatreonAllocation(creator, policy, now);
         assert.deepEqual([ended.verification, ended.tierIds, ended.paidAccessEndedAt, ended.paidThroughAt], ["nonqualifying", [], now, null], String(status));
         assert.equal((await verifyPatreonMembership(oauth, policy, now)).evidence.paidAccessEndedAt, undefined, "OAuth reads never confirm loss");
@@ -396,6 +395,37 @@ test("an ended gift records paid-access loss at the observation time so the host
     // A former gift still listing the $20 tier keeps its benefit until Patreon removes the tier.
     const listed = await verifyPatreonAllocation(gift("former_patron", 2000).creator, policy, now);
     assert.deepEqual([listed.verification, listed.paidAccessEndedAt], ["review_required", undefined]);
+});
+
+// Uncharged gifted billing attributes on an active membership, as Patreon reports them.
+const giftBilling = { patron_status: "active_patron", last_charge_status: null, last_charge_date: null, currently_entitled_amount_cents: 2000, is_free_trial: false, is_gifted: true };
+
+// Runs memberVerdict and names a thrown failure the way verifyPatreonMembership records it.
+function verdictOf(billing: Record<string, unknown>, hasQualifyingTier = true): string {
+    try { return memberVerdict(billing, hasQualifyingTier, now); }
+    catch (error) { return error instanceof PatreonEvidenceFailure ? error.reason : "review_required"; }
+}
+
+test("gifted trials, Pending gifts and statusless or incompletely billed gifts never qualify for hosting", () => {
+    const cases: [string, Record<string, unknown>, string][] = [
+        ["gifted free trial", { ...giftBilling, is_free_trial: true }, "review_required"],
+        ["gift with a pending charge", { ...giftBilling, last_charge_status: "Pending", last_charge_date: "2026-09-01T12:00:00Z" }, "review_required"],
+        ["gift without a patron status", { ...giftBilling, patron_status: null }, "review_required"],
+        ["gift with a malformed charge date", { ...giftBilling, last_charge_date: "invalid" }, "evidence_unavailable"],
+        ["never-charged member without the gift flag", { ...giftBilling, is_gifted: false }, "evidence_unavailable"],
+    ];
+    for (const [name, billing, expected] of cases) assert.equal(verdictOf(billing), expected, name);
+});
+
+test("a missing $20+ tier confirms loss for any gift without a patron status unless a charge is pending", () => {
+    const ended = { ...giftBilling, patron_status: null, currently_entitled_amount_cents: 0 };
+    const cases: [string, Record<string, unknown>, boolean][] = [
+        ["ended uncharged gift", ended, true],
+        ["ended gift after a Paid charge", { ...ended, last_charge_status: "Paid" }, true],
+        ["ended gift with a pending charge", { ...ended, last_charge_status: "Pending" }, false],
+        ["no patron status without the gift flag", { ...ended, is_gifted: false }, false],
+    ];
+    for (const [name, billing, expected] of cases) assert.equal(confirmsLoss(billing, false), expected, name);
 });
 
 test("confirmed former membership with no remaining benefits emits loss, never cancellation or ambiguity alone", async () => {

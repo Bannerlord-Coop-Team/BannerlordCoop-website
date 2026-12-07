@@ -452,24 +452,15 @@ for (const existing of ["review_required", "qualifying"]) {
     });
 }
 
-test("a gifted Patreon membership funds an allocation and its end records loss that starts grace", async () => {
+test("a gifted Patreon membership funds an allocation through the creator worker", async () => {
     await allocationLink();
     const gifted = allocationSnapshot();
     Object.assign(gifted.data.attributes, { is_gifted: true, last_charge_status: null, last_charge_date: null });
     const active = allocationHandler(async () => Response.json(gifted));
     await allocationEvent(active);
     assert.equal((await runWorker(active)).status, 200);
-    const funded = await allocationHead();
-    assert.deepEqual([funded.evidence.verification, funded.evidence.tierIds], ["qualifying", [tier]]);
-    await acknowledgeAllocation(Number(funded.revision));
-
-    Object.assign(gifted.data.attributes, { patron_status: "former_patron", currently_entitled_amount_cents: 0 });
-    gifted.data.relationships.currently_entitled_tiers.data = [];
-    const ended = allocationHandler(async () => Response.json(gifted));
-    await allocationEvent(ended);
-    assert.equal((await runWorker(ended)).status, 200);
-    const { verification, tierIds, paidAccessEndedAt } = (await allocationHead()).evidence;
-    assert.deepEqual([verification, tierIds, typeof paidAccessEndedAt], ["nonqualifying", [], "string"]);
+    const { verification, tierIds } = (await allocationHead()).evidence;
+    assert.deepEqual([verification, tierIds], ["qualifying", [tier]]);
 });
 
 test("a malformed successful Patreon response records an evidence failure", async () => {
