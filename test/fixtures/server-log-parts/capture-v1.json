@@ -160,6 +160,10 @@
     },
     {
       "name": "named",
+      "browserRequest": {
+        "path": "/api/servers/22222222-2222-4222-8222-222222222222/logs/download?filename=Coop_server.log.3",
+        "method": "GET"
+      },
       "websiteRequest": {
         "path": "/functions/v1/my-servers?resource=download-server-log-part&serverId=22222222-2222-4222-8222-222222222222&filename=Coop_server.log.3",
         "method": "GET",
@@ -195,10 +199,21 @@
         "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log.3",
         "contentLength": "3",
         "bodyBase64": "/wAK"
+      },
+      "browserResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log.3",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
       }
     },
     {
       "name": "missing",
+      "browserRequest": {
+        "path": "/api/servers/22222222-2222-4222-8222-222222222222/logs/download?filename=Coop_server.log.2",
+        "method": "GET"
+      },
       "websiteRequest": {
         "path": "/functions/v1/my-servers?resource=download-server-log-part&serverId=22222222-2222-4222-8222-222222222222&filename=Coop_server.log.2",
         "method": "GET",
@@ -248,10 +263,19 @@
             "retryable": false
           }
         }
+      },
+      "browserResponse": {
+        "status": 404,
+        "contentType": "text/plain;charset=UTF-8",
+        "body": "No game log file is available."
       }
     },
     {
       "name": "legacy",
+      "browserRequest": {
+        "path": "/api/servers/22222222-2222-4222-8222-222222222222/logs/download",
+        "method": "GET"
+      },
       "websiteRequest": {
         "path": "/functions/v1/my-servers?resource=download-server-log&serverId=22222222-2222-4222-8222-222222222222",
         "method": "GET",
@@ -276,6 +300,13 @@
         "bodyBase64": "/wAK"
       },
       "websiteResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
+      },
+      "browserResponse": {
         "status": 200,
         "contentType": "application/octet-stream",
         "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log",
