@@ -1,0 +1,310 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.server-log-parts",
+  "rows": [
+    {
+      "name": "empty",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=server-log-parts&serverId=22222222-2222-4222-8222-222222222222",
+        "method": "GET",
+        "accept": "application/json",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/v1/user/control-plane",
+        "method": "POST",
+        "accept": null,
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "operation": "server-log-parts",
+          "input": {
+            "serverId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": []
+          }
+        }
+      },
+      "websiteResponse": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": []
+          }
+        }
+      }
+    },
+    {
+      "name": "single",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=server-log-parts&serverId=22222222-2222-4222-8222-222222222222",
+        "method": "GET",
+        "accept": "application/json",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/v1/user/control-plane",
+        "method": "POST",
+        "accept": null,
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "operation": "server-log-parts",
+          "input": {
+            "serverId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": [
+              "Coop_server.log"
+            ]
+          }
+        }
+      },
+      "websiteResponse": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": [
+              "Coop_server.log"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "gapped",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=server-log-parts&serverId=22222222-2222-4222-8222-222222222222",
+        "method": "GET",
+        "accept": "application/json",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/v1/user/control-plane",
+        "method": "POST",
+        "accept": null,
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "operation": "server-log-parts",
+          "input": {
+            "serverId": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": [
+              "Coop_server.log",
+              "Coop_server.log.1",
+              "Coop_server.log.3"
+            ]
+          }
+        }
+      },
+      "websiteResponse": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": true,
+          "result": {
+            "filenames": [
+              "Coop_server.log",
+              "Coop_server.log.1",
+              "Coop_server.log.3"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "named",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=download-server-log-part&serverId=22222222-2222-4222-8222-222222222222&filename=Coop_server.log.3",
+        "method": "GET",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/v1/user/control-plane",
+        "method": "POST",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "operation": "download-server-log-part",
+          "input": {
+            "serverId": "22222222-2222-4222-8222-222222222222",
+            "filename": "Coop_server.log.3"
+          }
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log.3",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
+      },
+      "websiteResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log.3",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
+      }
+    },
+    {
+      "name": "missing",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=download-server-log-part&serverId=22222222-2222-4222-8222-222222222222&filename=Coop_server.log.2",
+        "method": "GET",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/v1/user/control-plane",
+        "method": "POST",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "operation": "download-server-log-part",
+          "input": {
+            "serverId": "22222222-2222-4222-8222-222222222222",
+            "filename": "Coop_server.log.2"
+          }
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": false,
+          "error": {
+            "code": "log_not_found",
+            "message": "No game log file is available.",
+            "retryable": false
+          }
+        }
+      },
+      "websiteResponse": {
+        "status": 404,
+        "contentType": "application/json",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": false,
+          "error": {
+            "code": "log_not_found",
+            "message": "No game log file is available.",
+            "retryable": false
+          }
+        }
+      }
+    },
+    {
+      "name": "legacy",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=download-server-log&serverId=22222222-2222-4222-8222-222222222222",
+        "method": "GET",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]"
+      },
+      "controlPlaneRequest": {
+        "path": "/api/v1/logs/latest",
+        "method": "POST",
+        "accept": "application/octet-stream",
+        "authorization": "[redacted]",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "body": {
+          "serverId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "controlPlaneResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
+      },
+      "websiteResponse": {
+        "status": 200,
+        "contentType": "application/octet-stream",
+        "contentDisposition": "attachment; filename*=UTF-8''Coop_server.log",
+        "contentLength": "3",
+        "bodyBase64": "/wAK"
+      }
+    },
+    {
+      "name": "unsafe-name",
+      "websiteRequest": {
+        "path": "/functions/v1/my-servers?resource=download-server-log-part&serverId=22222222-2222-4222-8222-222222222222&filename=..%2FCoop_server.log",
+        "method": "GET",
+        "accept": null,
+        "authorization": "[redacted]"
+      },
+      "websiteResponse": {
+        "status": 400,
+        "contentType": "application/json",
+        "body": {
+          "version": 1,
+          "requestId": "11111111-1111-4111-8111-111111111111",
+          "ok": false,
+          "error": {
+            "code": "invalid_request",
+            "message": "The server request is invalid.",
+            "retryable": false
+          }
+        }
+      }
+    }
+  ]
+}

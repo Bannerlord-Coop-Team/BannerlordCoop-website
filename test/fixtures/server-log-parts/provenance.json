@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.server-log-parts",
+  "captureSha256": "1d3d051ef2b98d55f8b9490729f3584dc0ef28d115de9c43c192f05d844977e4",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2023",
+    "captureHead": "dfd9eeadd60d498afda2002545fd523d117888f3",
+    "sourceSha256": {
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "e6a04e95f28f16fef3aeb189bbd7de730e737865dc5729bd4314c6ae32b89d96",
+      "src/hosting/control-plane/web/control-plane-web-user-contract.ts": "939b1d3bd1e998da001a9b86f67754762aa9ea464f32bf7140b1ad28ec50aa96",
+      "src/hosting/lifecycle/application-controller.ts": "3f616f0bd5735bbaceffaf882520b5ee50421b92ce330d76cfc3bc7bd05b5e2f"
+    }
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/529",
+    "captureHead": "7a8f1a8a662e46d024718cb283d0440515658431",
+    "sourceSha256": {
+      "src/app/components/servers/DownloadServerLogButton.tsx": "14258f98cdbeeb4725b52aa5a690f216172bfdacde506075c67b433ff8a09280",
+      "src/app/lib/hosting/server-files.ts": "cfa9b324a8736f9294a69fd637d34a7e39a47aea7074deb93ad8aeedda1f24d8",
+      "supabase/functions/_shared/my-servers.ts": "556cbb8069c505d1bba93ffc062688b818cb9b76223b7d5599e50e2ba6f29cdb",
+      "supabase/functions/_shared/server-log-contract.ts": "5555299031b62db1e417399f0c04ab901ce77c2d3dd84b2d473bd8d7e2b54b09",
+      "scripts/capture-server-log-parts.mjs": "1aa7b50c7aca00e927f58e5f4004e379d757233853b69d0522d09f67d8286d18"
+    }
+  },
+  "capture": {
+    "command": "node --import tsx scripts/capture-server-log-parts.mjs ../controlplane-b6-log-parts ../b6-log-parts-capture-v1.json",
+    "transport": "Website browser client and my-servers Edge handler with real loopback ControlPlane owner HTTP.",
+    "sanitization": "Synthetic identities, UUIDs and log bytes. Authorization values are redacted.",
+    "limits": "Simulated controller, identity and runner data. Not proven: deployed authentication, Unix IPC, Linux filesystem or a game runner."
+  }
+}

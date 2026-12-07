@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import logPartsCapture from "../../../test/fixtures/server-log-parts/capture-v1.json" with { type: "json" };
+import logPartsProvenance from "../../../test/fixtures/server-log-parts/provenance.json" with { type: "json" };
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
@@ -343,6 +345,49 @@ test("log inventory and named parts use the authenticated owner envelope", async
             "content-disposition": 'attachment; filename="' + filename + '"',
         } }));
         assert.equal((await wrong(new Request(endpoint, { headers }))).status, 502);
+    }
+});
+
+test("replays the paired server log exchanges through the Edge handler", async () => {
+    const fixture = readFileSync(new URL("../../../test/fixtures/server-log-parts/capture-v1.json", import.meta.url));
+    assert.equal(createHash("sha256").update(fixture).digest("hex"), logPartsProvenance.captureSha256);
+    for (const row of logPartsCapture.rows) {
+        let forwarded = 0;
+        const run = handler(async (url, init) => {
+            forwarded++;
+            assert.ok(row.controlPlaneRequest && row.controlPlaneResponse, row.name);
+            const requestHeaders = new Headers(init?.headers);
+            assert.equal(new URL(String(url)).pathname, row.controlPlaneRequest.path);
+            assert.equal(init?.method, row.controlPlaneRequest.method);
+            assert.equal(requestHeaders.get("authorization"), "Bearer " + token);
+            assert.equal(requestHeaders.get("accept"), row.controlPlaneRequest.accept);
+            assert.deepEqual(JSON.parse(String(init?.body)), row.controlPlaneRequest.body);
+            const upstream = row.controlPlaneResponse;
+            const headers = { "content-type": upstream.contentType };
+            if (upstream.bodyBase64 !== undefined) {
+                return new Response(new Uint8Array(Buffer.from(upstream.bodyBase64, "base64")), {
+                    status: upstream.status,
+                    headers: { ...headers, "content-disposition": upstream.contentDisposition, "content-length": upstream.contentLength },
+                });
+            }
+            return new Response(JSON.stringify(upstream.body), { status: upstream.status, headers });
+        });
+        const response = await run(new Request(new URL(row.websiteRequest.path, "https://edge.test"), {
+            headers: { authorization: "Bearer " + token, "x-request-id": row.controlPlaneRequest?.requestId ?? requestId },
+        }));
+        const expected = row.websiteResponse;
+        assert.equal(forwarded, row.controlPlaneRequest ? 1 : 0, row.name);
+        assert.equal(response.status, expected.status, row.name);
+        assert.equal(response.headers.get("content-type"), expected.contentType, row.name);
+        if (expected.bodyBase64 !== undefined) {
+            assert.equal(response.headers.get("content-disposition"), expected.contentDisposition, row.name);
+            assert.equal(response.headers.get("content-length"), expected.contentLength, row.name);
+            assert.equal(Buffer.from(await response.arrayBuffer()).toString("base64"), expected.bodyBase64, row.name);
+        } else {
+            // The edge validates the incoming request before there is an upstream request ID.
+            const body = expected.body && { ...expected.body, requestId: row.controlPlaneRequest?.requestId ?? requestId };
+            assert.deepEqual(await response.json(), body, row.name);
+        }
     }
 });
 
