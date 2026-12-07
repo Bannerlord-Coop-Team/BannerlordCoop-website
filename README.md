@@ -96,7 +96,7 @@ The `/login` page uses [Supabase Auth](https://supabase.com/docs/guides/auth) fo
 2. Enable Google and Discord under **Authentication → Providers** and add the OAuth credentials from each provider.
 3. Add `http://localhost:3000/auth/callback` and your production `/auth/callback` URL to the Supabase redirect allow list under **Authentication → URL Configuration**.
 4. Configure the site URL in Supabase for the environment you are running.
-5. Set the **Magic Link** and **Confirm signup** email templates to show the code `{{ .Token }}` and link to `{{ .SiteURL }}/login?token_hash={{ .TokenHash }}&redirect_to={{ .RedirectTo }}`, with `redirect_to` last. `/login` reads `next` from `redirect_to` and signs in only after a button press.
+5. Set the **Magic Link** and **Confirm signup** email templates to show the code `{{ .Token }}` and link to `{{ .SiteURL }}/login?token_hash={{ .TokenHash }}&redirect_to={{ .RedirectTo }}`, with `redirect_to` last: `{{ .RedirectTo }}` is the callback URL with its own `?next=`, so anything after it would be read as part of it. `/login` reads `next` from `redirect_to` and signs in only after a button press.
 
 The OAuth providers also require their Supabase callback URL (shown in the provider settings) to be allow-listed in the Google/Discord developer console.
 

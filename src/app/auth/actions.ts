@@ -35,7 +35,7 @@ export async function verifyEmailSignIn(_previous: EmailSignInState, form: FormD
         console.error("Email sign-in verification failed", error);
         return { error: "" };
     }
-    redirect(getSafeRelativePath(formText(form, "next") || null));
+    redirect(getSafeRelativePath(formText(form, "next")));
 }
 
 export async function signOut() {

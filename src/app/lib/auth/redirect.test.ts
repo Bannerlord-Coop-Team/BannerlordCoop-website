@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getLoginRedirect, getSafeDestination } from "./redirect";
+import { getLoginRedirect, getNextFromEmailRedirect, getSafeDestination } from "./redirect";
 
 const origin = "https://bannerlord-coop.example";
 
@@ -31,6 +31,13 @@ test("rejects control characters before URL parsing can silently remove or norma
         assert.equal(getSafeDestination(value, origin).href, `${origin}/`);
         const login = new URL(getLoginRedirect(value, {}), origin);
         assert.equal(login.searchParams.get("next"), "/");
+    }
+});
+
+test("reads next from a sign-in email's redirect_to and nothing from a missing, malformed or next-less one", () => {
+    assert.equal(getNextFromEmailRedirect("https://bannerlordcoop.com/auth/callback?next=%2Faccount"), "/account");
+    for (const redirectTo of [undefined, "not a url", "https://bannerlordcoop.com/auth/callback"]) {
+        assert.equal(getNextFromEmailRedirect(redirectTo), undefined);
     }
 });
 

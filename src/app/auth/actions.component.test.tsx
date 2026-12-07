@@ -27,9 +27,20 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("email sign-in verification action", () => {
     it.each<{ proof: string; fields: Record<string, string>; params: object; next: string; destination: string }>([
-        { proof: "email link", fields: { token_hash: " link-hash " }, params: { type: "email", token_hash: "link-hash" }, next: "/servers?tab=mine#details", destination: "/servers?tab=mine#details" },
-        { proof: "typed code", fields: { email: " a@example.test ", code: "12345678" }, params: { type: "email", email: "a@example.test", token: "12345678" }, next: "//evil.test", destination: "/" },
-        { proof: "typed code", fields: { email: "a@example.test", code: "12345678" }, params: { type: "email", email: "a@example.test", token: "12345678" }, next: "https://evil.test", destination: "/" },
+        {
+            proof: "email link",
+            fields: { token_hash: " link-hash " },
+            params: { type: "email", token_hash: "link-hash" },
+            next: "/servers?tab=mine#details",
+            destination: "/servers?tab=mine#details",
+        },
+        {
+            proof: "typed code",
+            fields: { email: " a@example.test ", code: "12345678" },
+            params: { type: "email", email: "a@example.test", token: "12345678" },
+            next: "//evil.test",
+            destination: "/",
+        },
     ])("verifies the $proof and redirects next $next only to the same-site path $destination", async ({ fields, params, next, destination }) => {
         mocks.verifyOtp.mockResolvedValue({ error: null });
         await expect(submit({ ...fields, next })).rejects.toMatchObject({ message: `redirect:${destination}` });

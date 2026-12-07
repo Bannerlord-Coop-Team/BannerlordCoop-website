@@ -35,6 +35,12 @@ export function getNextFromEmailRedirect(redirectTo: string | undefined) {
     return new URL(redirectTo).searchParams.get("next") ?? undefined;
 }
 
+/** Builds the /login URL, carrying next when given. */
+export function getLoginUrl(next?: string): string {
+    if (!next) return "/login";
+    return `/login?${new URLSearchParams({ next })}`;
+}
+
 /** Preserves an application destination through login, with query data encoded inside next. */
 export function getLoginRedirect(pathname: string, params: Record<string, string | string[] | undefined>) {
     const query = new URLSearchParams();
@@ -44,5 +50,5 @@ export function getLoginRedirect(pathname: string, params: Record<string, string
         }
     }
     const next = getSafeRelativePath(query.size ? `${pathname}?${query}` : pathname);
-    return `/login?${new URLSearchParams({ next })}`;
+    return getLoginUrl(next);
 }

@@ -2,6 +2,7 @@
 
 import { verifyEmailSignIn } from "@/app/auth/actions";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
+import { getLoginUrl } from "@/app/lib/auth/redirect";
 import { useTranslations } from "@/app/lib/localization/client";
 import { KeyRound, MailCheck } from "lucide-react";
 import Link from "next/link";
@@ -97,7 +98,7 @@ export function EmailCodeStep({ email, nextPath, onUseDifferentEmail }: {
 export function EmailLinkStep({ tokenHash, nextPath }: { tokenHash: string; nextPath?: string }) {
     const { t } = useTranslations("login");
     const { action, pending, error } = useEmailVerification();
-    const loginHref = nextPath ? `/login?${new URLSearchParams({ next: nextPath })}` : "/login";
+    const loginHref = getLoginUrl(nextPath);
 
     return (
         <StepFrame
