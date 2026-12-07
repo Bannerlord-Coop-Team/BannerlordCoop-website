@@ -5,9 +5,9 @@
   "producer": {
     "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
     "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2023",
-    "captureHead": "9172f97504f994ac0b5822112ad9c5f166aff58a",
+    "captureHead": "9b44fd81110580f4dc19032e5aaf8e935d23f5c7",
     "sourceSha256": {
-      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "fc95be9afc6f48ec83a40a640d660504b83ef92a5cb296c9ba93d02eeebc2efc",
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "19abc40c8a13aca5a12187a7abc58caae6cf11285ac42c9d0f115f349d7790a5",
       "src/hosting/control-plane/web/control-plane-web-user-contract.ts": "939b1d3bd1e998da001a9b86f67754762aa9ea464f32bf7140b1ad28ec50aa96",
       "src/hosting/lifecycle/application-controller.ts": "8644cd375ff2a405918ae1dc91dddc9a0c9e7e6086d5cfa89b5c24a5cc761baf",
       "src/hosting/runner/contracts/server-log-parts.ts": "d88d19e671a57918684e09fecd3783ccb7141c4dc13248d33e695e268c01d448"
