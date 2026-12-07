@@ -116,12 +116,13 @@ test("rejects manifests whose Afdian links are expired or outside the Patron buc
     assert.throws(() => parseNightlyRelease(manifest({}, "2026-02-30"), now), /release date/u);
 });
 
-test("posts the bilingual title Bot_UP used, with escaped links and the expiry in UTC and Beijing time", () => {
+test("posts the bilingual title Bot_UP used, as plain text with bare links and the expiry in UTC and Beijing time", () => {
     const post = buildNightlyPost(release());
     assert.equal(post.title, "每日构建 - 2026年12月5日 / Nightly Build - December 5, 2026");
     assert.equal(post.plan_ids, ",64ad88e67d4a11f1aa175254001e7c00");
     assert.equal(post.is_public, 0);
-    assert.ok(post.content.includes(`<a href="${clientUrl.replace("&", "&amp;")}">Client download</a>`));
+    assert.ok(post.content.includes(`Client download\n${clientUrl}\n\nWindows dedicated server download\n${serverUrl}\n`));
+    assert.ok(!post.content.includes("<"), "Afdian shows HTML tags literally");
     assert.ok(post.content.includes("下载链接将于 2026年12月8日 06:24（北京时间）失效。"));
     assert.ok(post.content.includes("These download links expire on December 7, 2026 at 22:24 UTC."));
 });
