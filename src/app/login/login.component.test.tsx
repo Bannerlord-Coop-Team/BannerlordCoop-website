@@ -69,9 +69,9 @@ async function mount(tree: ReactNode) {
     return container;
 }
 
-/** Dispatches real input events so React updates the controlled email field. */
-async function enterEmail(container: HTMLElement, value: string) {
-    const input = container.querySelector("input")!;
+/** Dispatches real input events so React updates the selected controlled field. */
+async function enterText(container: HTMLElement, selector: string, value: string) {
+    const input = container.querySelector<HTMLInputElement>(selector)!;
     await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -161,7 +161,7 @@ describe("login localization", () => {
         const translated = translatedMessages();
         const container = await mount(form(translated));
         const email = "commander+{email}@example.com";
-        await enterEmail(container, email);
+        await enterText(container, "#email", email);
         expect(container.querySelector('label[for="email"]')!.textContent).toBe(translated["form.emailLabel"]);
         expect(container.textContent).toContain(translated["form.security"]);
         await submitEmail(container);
@@ -172,7 +172,7 @@ describe("login localization", () => {
                 shouldCreateUser: true,
             },
         });
-        expect(container.querySelector('button[type="submit"]')!.textContent).toBe(translated["form.sendingLink"]);
+        expect(container.querySelector('button[type="submit"]')!.textContent).toBe(translated["form.sending"]);
         await act(async () => resolveOtp({ error: null }));
         expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
         expect(container.textContent).toContain(translated["emailSent.eyebrow"]);
@@ -189,41 +189,37 @@ describe("login localization", () => {
     it("signs in with the emailed code in the browser that asked for it and keeps the destination", async () => {
         mocks.otp.mockResolvedValue({ error: null });
         const container = await mount(form());
-        await enterEmail(container, " commander@example.com ");
+        await enterText(container, "#email", " commander@example.com ");
         await submitEmail(container);
         expect(container.querySelector('label[for="email-code"]')!.textContent).toBe(login["emailSent.codeLabel"]);
-        await act(async () => {
-            const input = container.querySelector<HTMLInputElement>("#email-code")!;
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1234 5678");
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-        });
+        await enterText(container, "#email-code", "1234 5678");
         await act(async () => container.querySelector("form")!.requestSubmit());
         expect(mocks.verify).toHaveBeenCalledWith({ email: "commander@example.com", next: "/servers?tab=mine#details", code: "12345678" });
     });
 
-    it("keeps the code step and shows Supabase's reason when the code is rejected", async () => {
+    it.each([
+        ["Token has expired or is invalid", "Token has expired or is invalid"],
+        ["", login["error.generic"]],
+    ])("keeps the code step and shows the rejection %j as %j", async (rejection, shown) => {
         mocks.otp.mockResolvedValue({ error: null });
-        mocks.verify.mockReturnValue({ error: "Token has expired or is invalid" });
+        mocks.verify.mockReturnValue({ error: rejection });
         const container = await mount(form());
-        await enterEmail(container, "commander@example.com");
+        await enterText(container, "#email", "commander@example.com");
         await submitEmail(container);
-        await act(async () => {
-            const input = container.querySelector<HTMLInputElement>("#email-code")!;
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "00000000");
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-        });
+        await enterText(container, "#email-code", "00000000");
         await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(container.querySelector('[role="alert"]')!.textContent).toBe("Token has expired or is invalid");
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
         expect(container.querySelector("#email-code")).not.toBeNull();
     });
 
-    it("spends an email link only when the user presses sign in, so link scanners cannot use it up", async () => {
+    it("spends an email link only when the user presses sign in, and its cancel link drops the token but keeps next", async () => {
         const page = await LoginPage({ searchParams: Promise.resolve({
             token_hash: "hash-from-email",
             redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
         }) });
         const container = await mount(page);
         expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
+        expect(container.querySelector(`a[href="/login?next=%2Faccount%3Ftab%3Dprofile"]`)!.textContent).toBe(login["emailLink.cancel"]);
         expect(mocks.verify).not.toHaveBeenCalled();
         await act(async () => container.querySelector("form")!.requestSubmit());
         expect(mocks.verify).toHaveBeenCalledWith({ token_hash: "hash-from-email", next: "/account?tab=profile" });
@@ -237,7 +233,7 @@ describe("login localization", () => {
         await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
         expect(container.querySelector('[role="alert"]')!.textContent).toBe(translated["error.generic"]);
         expect(container.querySelector("button")!.disabled).toBe(false);
-        await enterEmail(container, "commander@example.com");
+        await enterText(container, "#email", "commander@example.com");
         await submitEmail(container);
         expect(container.querySelector('[role="alert"]')!.textContent).toBe(translated["error.generic"]);
         expect(container.querySelector("input")!.disabled).toBe(false);
@@ -248,7 +244,7 @@ describe("login localization", () => {
         const translated = translatedMessages();
         const container = await mount(form(translated));
         if (action === "email") {
-            await enterEmail(container, "commander@example.com");
+            await enterText(container, "#email", "commander@example.com");
             await submitEmail(container);
         } else {
             await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());

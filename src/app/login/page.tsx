@@ -1,3 +1,4 @@
+import { EmailLinkStep } from "@/app/components/auth/EmailVerificationSteps";
 import {LoginForm} from "@/app/components/auth/LoginForm";
 import { getNextFromEmailRedirect } from "@/app/lib/auth/redirect";
 import { LocalizationProvider } from "@/app/lib/localization/client";
@@ -39,6 +40,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     const initialError = firstValue(params.error);
     // Sign-in email links carry the original callback URL, and its next, as redirect_to.
     const nextPath = firstValue(params.next) ?? getNextFromEmailRedirect(firstValue(params.redirect_to));
+    const tokenHash = firstValue(params.token_hash);
 
     return (
         <main className="relative min-h-svh overflow-hidden bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(30rem,0.95fr)]">
@@ -140,11 +142,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 <div className="relative z-10 flex flex-1 items-center px-5 py-8 sm:px-8 lg:px-12 lg:py-12 xl:px-20">
                     <div className="mx-auto w-full max-w-lg rounded-sm border border-white/10 bg-surface/90 p-6 shadow-2xl shadow-black/25 backdrop-blur-xl sm:p-9 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
                         <LocalizationProvider locale={locale} messages={messages}>
-                            <LoginForm
-                                emailLinkToken={firstValue(params.token_hash)}
-                                initialError={initialError}
-                                nextPath={nextPath}
-                            />
+                            {tokenHash ? (
+                                <EmailLinkStep tokenHash={tokenHash} nextPath={nextPath} />
+                            ) : (
+                                <LoginForm
+                                    initialError={initialError}
+                                    nextPath={nextPath}
+                                />
+                            )}
                         </LocalizationProvider>
                     </div>
                 </div>
