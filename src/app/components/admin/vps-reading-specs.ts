@@ -1,5 +1,5 @@
 import { requestControlPlaneAdmin } from "@/app/lib/control-plane/client";
-import { readRegisteredVpsInventory } from "@/app/lib/control-plane/registered-vps-inventory";
+import { requestRegisteredVpsInventory } from "@/app/lib/control-plane/registered-vps-inventory";
 import { liveDataMismatchError, unlistedHostsError } from "@/app/lib/control-plane/vps-readings";
 import type { HostingAdminHostResources, HostingAdminVpsInventory } from "@/app/lib/control-plane/types";
 import { readSupabaseAccessToken, withAccessToken } from "@/app/lib/supabase/access-token";
@@ -10,9 +10,7 @@ import type { SupplementarySpec } from "./use-vps-readings";
 export const RESOURCES_READING: ReadingSpec<HostingAdminVpsInventory> = {
     interval: 15_000,
     read: withAccessToken(readSupabaseAccessToken, async (accessToken, signal) => {
-        const result = await readRegisteredVpsInventory((input, pageSignal) => requestControlPlaneAdmin<HostingAdminVpsInventory>({
-            accessToken, operation: "vps-hosts", input, signal: pageSignal,
-        }), true, signal);
+        const result = await requestRegisteredVpsInventory(accessToken, true, signal);
         const mismatch = liveDataMismatchError(result, true);
         if (mismatch !== null) throw new Error(mismatch);
         return result;

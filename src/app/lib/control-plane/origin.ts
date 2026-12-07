@@ -18,15 +18,23 @@ export class ControlPlaneOriginError extends Error {
  * Loopback HTTP is accepted only under `next dev` (the local hosting sandbox); `nodeEnv` is injectable for tests. */
 export function controlPlaneOrigin(raw: string | undefined = process.env.CONTROL_PLANE_ORIGIN, nodeEnv: string | undefined = process.env.NODE_ENV): string {
     if (raw === undefined || raw === "") return DEFAULT_CONTROL_PLANE_ORIGIN;
+    const origin = parseBareOrigin(raw, nodeEnv);
+    if (origin === null) throw new ControlPlaneOriginError();
+    return origin;
+}
+
+/** The origin of `raw` when it is a bare absolute HTTPS (or `next dev` loopback HTTP) origin without credentials,
+ * path, query or fragment; null otherwise. */
+export function parseBareOrigin(raw: string, nodeEnv: string | undefined): string | null {
     let url: URL;
     try {
         url = new URL(raw);
     } catch {
-        throw new ControlPlaneOriginError();
+        return null;
     }
     if (!isPermittedOriginScheme(url, nodeEnv) || url.username || url.password || url.pathname !== "/" || url.search || url.hash
         || raw.includes("?") || raw.includes("#") || raw !== raw.trim()) {
-        throw new ControlPlaneOriginError();
+        return null;
     }
     return url.origin;
 }

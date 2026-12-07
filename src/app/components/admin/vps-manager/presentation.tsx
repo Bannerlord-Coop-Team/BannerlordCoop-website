@@ -1,0 +1,49 @@
+import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
+import type { BillingCycle, Vps } from "@/app/lib/vps-manager/types";
+
+// Small shared renderers for VPS cards: table heads, amounts, the `manual` price label, regions and billing cycles.
+export const tableClass = "w-full min-w-160 text-left text-sm";
+export const cellClass = "px-3 py-2";
+const UNKNOWN_REGION = "Unknown region";
+
+/** A card table's header row. */
+export function TableHead({ columns }: { columns: readonly string[] }) {
+    return (
+        <thead className="border-b border-white/10 font-label text-[0.62rem] uppercase tracking-[0.12em] text-foreground-muted">
+            <tr>{columns.map((column) => <th key={column} className={cellClass}>{column}</th>)}</tr>
+        </thead>
+    );
+}
+
+/** An amount in USD; `manual` marks prices from the manager's config price table (EXP7). */
+export function Amount({ microcents, manual = false }: { microcents: number; manual?: boolean }) {
+    return (
+        <span className="whitespace-nowrap">
+            {formatUsdMicrocents(microcents)}
+            {manual && <span title="From the VPS Manager price table, not the vendor" className="ml-1 font-label text-[0.58rem] uppercase tracking-[0.1em] text-amber-300">manual</span>}
+        </span>
+    );
+}
+
+/** Notes that a cross-provider total leaves out providers whose expenses have not loaded. */
+export function PartialTotalsNote() {
+    return <p className="mt-2 text-xs text-foreground-muted">Totals exclude providers whose expenses have not loaded.</p>;
+}
+
+/** Names a region id from the manager; null means the vendor or invoice gave none. */
+export function regionLabel(regionId: string | null): string {
+    return regionId ?? UNKNOWN_REGION;
+}
+
+/** Describes a VPS's region with its datacenter and country where the vendor reports them. */
+export function vpsRegionLabel(region: Vps["region"]): string {
+    if (region === null) return UNKNOWN_REGION;
+    const detail = [region.datacenter, region.countryCode].filter(Boolean).join(", ");
+    return detail ? `${region.id} (${detail})` : region.id;
+}
+
+/** Describes a billing cycle such as "month" or "3 months". */
+export function cycleLabel(cycle: BillingCycle | null): string {
+    if (cycle === null) return "";
+    return cycle.count === 1 ? cycle.unit : `${cycle.count} ${cycle.unit}s`;
+}
