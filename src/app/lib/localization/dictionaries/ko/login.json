@@ -15,6 +15,7 @@
   "error.configuration": "인증이 설정되지 않았습니다. Supabase 환경 변수를 추가하고 서버를 다시 시작하세요.",
   "error.wrongAccount": "이 로그인 링크는 다른 계정용입니다. 로그인 페이지에서 새 링크를 요청하세요.",
   "emailSent.eyebrow": "전송 완료",
+  "error.incompleteLink": "이 로그인 링크는 불완전하거나 오래되었습니다. 아래에서 새 코드를 요청하세요.",
   "emailSent.heading": "받은편지함을 확인하세요",
   "emailSent.description": "{email}(으)로 로그인 코드를 보냈습니다. 아래에 입력하거나 이메일의 링크를 여세요.",
   "emailSent.codeLabel": "로그인 코드",

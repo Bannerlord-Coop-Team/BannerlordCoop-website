@@ -38,12 +38,13 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     const { t } = await getTranslations("login", locale);
     const messages = await getMessages(["login"], locale);
     const params = await searchParams;
-    const initialError = firstValue(params.error);
     // Sign-in email links carry the original callback URL, and its next, as redirect_to.
     const nextPath = firstValue(params.next) ?? getNextFromEmailRedirect(firstValue(params.redirect_to));
     const tokenHash = firstValue(params.token_hash);
     // Sign-in email links name their account, so the link step can show it and check it after verifying.
-    const email = firstValue(params.email);
+    const email = firstValue(params.email)?.trim();
+    // A link without its account cannot be checked, so the form refuses it before its token is spent.
+    const initialError = tokenHash && !email ? t("error.incompleteLink") : firstValue(params.error);
 
     return (
         <main className="relative min-h-svh overflow-hidden bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(30rem,0.95fr)]">
@@ -145,7 +146,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 <div className="relative z-10 flex flex-1 items-center px-5 py-8 sm:px-8 lg:px-12 lg:py-12 xl:px-20">
                     <div className="mx-auto w-full max-w-lg rounded-sm border border-white/10 bg-surface/90 p-6 shadow-2xl shadow-black/25 backdrop-blur-xl sm:p-9 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
                         <LocalizationProvider locale={locale} messages={messages}>
-                            {tokenHash ? (
+                            {tokenHash && email ? (
                                 <EmailLinkStep tokenHash={tokenHash} email={email} nextPath={nextPath} />
                             ) : (
                                 <LoginForm

@@ -15,6 +15,7 @@
   "error.configuration": "認証が設定されていません。Supabaseの環境変数を追加して、サーバーを再起動してください。",
   "error.wrongAccount": "このログインリンクは別のアカウント用です。ログインページから新しいリンクをリクエストしてください。",
   "emailSent.eyebrow": "メール送信済み",
+  "error.incompleteLink": "このログインリンクは不完全か、古くなっています。下から新しいコードをリクエストしてください。",
   "emailSent.heading": "受信トレイをご確認ください",
   "emailSent.description": "{email} にログインコードを送信しました。下に入力するか、メール内のリンクを開いてください。",
   "emailSent.codeLabel": "ログインコード",

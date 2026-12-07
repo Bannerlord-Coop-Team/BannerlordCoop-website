@@ -15,6 +15,7 @@
   "error.configuration": "Kimlik doğrulama yapılandırılmamış. Supabase ortam değişkenlerini ekleyip sunucuyu yeniden başlatın.",
   "error.wrongAccount": "Bu giriş bağlantısı farklı bir hesaba ait. Giriş sayfasından yeni bir bağlantı isteyin.",
   "emailSent.eyebrow": "Mesaj gönderildi",
+  "error.incompleteLink": "Bu giriş bağlantısı eksik veya güncel değil. Aşağıdan yeni bir kod isteyin.",
   "emailSent.heading": "Gelen kutunuzu kontrol edin",
   "emailSent.description": "{email} adresine bir giriş kodu gönderdik. Kodu aşağıya girin veya e-postadaki bağlantıyı açın.",
   "emailSent.codeLabel": "Giriş kodu",

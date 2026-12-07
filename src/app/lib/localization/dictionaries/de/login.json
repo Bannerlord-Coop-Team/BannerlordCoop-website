@@ -15,6 +15,7 @@
   "error.configuration": "Die Authentifizierung ist nicht konfiguriert. Füge die Supabase-Umgebungsvariablen hinzu und starte den Server neu.",
   "error.wrongAccount": "Dieser Anmeldelink gehört zu einem anderen Konto. Fordere auf der Anmeldeseite einen neuen an.",
   "emailSent.eyebrow": "Nachricht gesendet",
+  "error.incompleteLink": "Dieser Anmeldelink ist unvollständig oder veraltet. Fordere unten einen neuen Code an.",
   "emailSent.heading": "Sieh in deinem Posteingang nach",
   "emailSent.description": "Wir haben einen Anmeldecode an {email} gesendet. Gib ihn unten ein oder öffne den Link in der E-Mail.",
   "emailSent.codeLabel": "Anmeldecode",

@@ -15,6 +15,7 @@
   "error.configuration": "尚未配置身份验证。请添加 Supabase 环境变量并重启服务器。",
   "error.wrongAccount": "此登录链接属于其他账户。请在登录页面重新获取链接。",
   "emailSent.eyebrow": "信件已发出",
+  "error.incompleteLink": "此登录链接不完整或已过期。请在下方重新获取验证码。",
   "emailSent.heading": "请查看收件箱",
   "emailSent.description": "我们已向 {email} 发送登录验证码。请在下方输入验证码，或打开邮件中的链接。",
   "emailSent.codeLabel": "登录验证码",

@@ -97,7 +97,7 @@ The `/login` page uses [Supabase Auth](https://supabase.com/docs/guides/auth) fo
 3. Add `http://localhost:3000/auth/callback` and your production `/auth/callback` URL to the Supabase redirect allow list under **Authentication → URL Configuration**.
 4. Configure the site URL in Supabase for the environment you are running.
 5. Set the **Magic Link** and **Confirm signup** email templates to show the code `{{ .Token }}` and link to `{{ .SiteURL }}/login?token_hash={{ .TokenHash }}&email={{ .Email }}&redirect_to={{ .RedirectTo }}`. `/login` reads `next` from `redirect_to`, shows the `email` account, and signs in only after a button press. Both steps verify in the browser, so Supabase's verify rate limit applies per user IP, not to the shared Worker address.
-   - `email` lets the page name the account, then sign out and refuse the link if the verified account differs, so nobody can sign a visitor into their own account with a link they sent. Links without `email` are refused.
+   - `email` lets the page name the account. The link is verified on a client that keeps no session, and the browser keeps the session only if the verified account matches, so nobody can sign a visitor into their own account with a link they sent. Links without `email` show the sign-in form with an error and are never spent.
 
 The OAuth providers also require their Supabase callback URL (shown in the provider settings) to be allow-listed in the Google/Discord developer console.
 

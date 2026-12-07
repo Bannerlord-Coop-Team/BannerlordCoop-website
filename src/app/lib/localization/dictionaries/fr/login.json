@@ -15,6 +15,7 @@
   "error.configuration": "L’authentification n’est pas configurée. Ajoutez les variables d’environnement Supabase, puis redémarrez le serveur.",
   "error.wrongAccount": "Ce lien de connexion concerne un autre compte. Demandez-en un nouveau depuis la page de connexion.",
   "emailSent.eyebrow": "Message envoyé",
+  "error.incompleteLink": "Ce lien de connexion est incomplet ou obsolète. Demandez un nouveau code ci-dessous.",
   "emailSent.heading": "Consultez votre boîte de réception",
   "emailSent.description": "Nous avons envoyé un code de connexion à {email}. Saisissez-le ci-dessous ou ouvrez le lien de l'e-mail.",
   "emailSent.codeLabel": "Code de connexion",

@@ -15,6 +15,7 @@
   "error.configuration": "La autenticación no está configurada. Añade las variables de entorno de Supabase y reinicia el servidor.",
   "error.wrongAccount": "Este enlace de inicio de sesión es para otra cuenta. Solicita uno nuevo desde la página de inicio de sesión.",
   "emailSent.eyebrow": "Mensaje enviado",
+  "error.incompleteLink": "Este enlace de inicio de sesión está incompleto o desactualizado. Solicita un código nuevo a continuación.",
   "emailSent.heading": "Revisa tu bandeja de entrada",
   "emailSent.description": "Hemos enviado un código de inicio de sesión a {email}. Introdúcelo abajo o abre el enlace del correo.",
   "emailSent.codeLabel": "Código de inicio de sesión",

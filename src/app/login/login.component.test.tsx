@@ -17,8 +17,10 @@ const mocks = vi.hoisted(() => ({
     configurationFailure: false,
     client: vi.fn(),
     verifyOtp: vi.fn(),
-    signOut: vi.fn(),
+    linkVerifyOtp: vi.fn(),
+    setSession: vi.fn(),
     navigate: vi.fn(),
+    leavePage: [] as Array<() => void>,
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: mocks.cookie }) }) }));
 vi.mock("@/app/lib/supabase/client", () => ({
@@ -26,8 +28,10 @@ vi.mock("@/app/lib/supabase/client", () => ({
     getSupabaseBrowserClient: (configurationError: string) => {
         mocks.client(configurationError);
         if (mocks.configurationFailure) throw new Error(configurationError);
-        return { auth: { signInWithOAuth: mocks.oauth, signInWithOtp: mocks.otp, verifyOtp: mocks.verifyOtp, signOut: mocks.signOut } };
+        return { auth: { signInWithOAuth: mocks.oauth, signInWithOtp: mocks.otp, verifyOtp: mocks.verifyOtp, setSession: mocks.setSession } };
     },
+    // The non-persisting client that checks an email link before the browser keeps its session.
+    createVerificationClient: () => ({ auth: { verifyOtp: mocks.linkVerifyOtp } }),
 }));
 // jsdom cannot spy on window.location, so record the full-page navigation instead.
 vi.mock("@/app/lib/auth/full-page-navigation", () => ({ navigateFullPage: mocks.navigate }));
@@ -36,6 +40,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const originalRussian = localeDefinitions.ru;
 const roots: Root[] = [];
 afterEach(async () => {
+    // React entangles every pending async action, so a navigation left pending would hold the next test's forms.
+    for (const leave of mocks.leavePage.splice(0)) await act(async () => leave());
     for (const root of roots.splice(0)) await act(async () => root.unmount());
     document.body.replaceChildren();
     mocks.cookie = undefined;
@@ -249,15 +255,20 @@ async function mountEmailLink(email?: string) {
     }) }));
 }
 
+const linkSession = { access_token: "access", refresh_token: "refresh" };
+
 describe("email verification steps", () => {
     it.each([
         ["/servers?tab=mine#details", "/servers?tab=mine#details"],
         ["//evil.test", "/"],
-    ])("verifies the typed code in the browser and opens next %j only as the same-site path %j", async (next, destination) => {
+    ])("verifies the typed code in the browser and stays pending while opening next %j only as the same-site path %j", async (next, destination) => {
         mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "commander@example.com" } }, error: null });
-        await submitCode(next);
+        // Like the real navigation, this never settles while the test runs; afterEach releases it.
+        mocks.navigate.mockReturnValue(new Promise<void>((resolve) => { mocks.leavePage.push(resolve); }));
+        const container = await submitCode(next);
         expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "email", email: "commander@example.com", token: "12345678" });
         expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(destination);
+        expect(container.querySelector('button[type="submit"]')!.textContent).toBe(login["verify.pending"]);
     });
 
     it.each([
@@ -272,29 +283,36 @@ describe("email verification steps", () => {
         expect(mocks.navigate).not.toHaveBeenCalled();
     });
 
-    it("names the email link's account, spends its token only on the press, then opens next", async () => {
-        mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "Commander@Example.com" } }, error: null });
+    it("spends an email link's token only on the press, then keeps its session and opens next for the named account", async () => {
+        mocks.linkVerifyOtp.mockResolvedValue({ data: { user: { email: "Commander@Example.com" }, session: linkSession }, error: null });
+        mocks.setSession.mockResolvedValue({ error: null });
         const container = await mountEmailLink(" commander@example.com ");
-        expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
-        expect(container.querySelector("strong")!.textContent).toBe(" commander@example.com ");
+        expect(container.querySelector("strong")!.textContent).toBe("commander@example.com");
         expect(container.querySelector(`a[href="/login?next=%2Faccount%3Ftab%3Dprofile"]`)!.textContent).toBe(login["emailLink.cancel"]);
-        expect(mocks.verifyOtp).not.toHaveBeenCalled();
+        expect(mocks.linkVerifyOtp).not.toHaveBeenCalled();
         await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "email", token_hash: "hash-from-email" });
-        expect(mocks.signOut).not.toHaveBeenCalled();
+        expect(mocks.linkVerifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "email", token_hash: "hash-from-email" });
+        expect(mocks.setSession).toHaveBeenCalledExactlyOnceWith(linkSession);
         expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/account?tab=profile");
     });
 
     it.each([
-        ["a different account", "victim@example.com"],
-        ["no account", undefined],
-    ])("signs out locally and refuses an email link naming %s", async (_case, email) => {
-        mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "attacker@example.com" } }, error: null });
-        const container = await mountEmailLink(email);
+        { refusal: "a link for a different account", verified: { data: { user: { email: "attacker@example.com" }, session: linkSession }, error: null }, shown: login["error.wrongAccount"] },
+        { refusal: "Supabase's link rejection", verified: { data: { user: null, session: null }, error: { message: "Email link is invalid or has expired" } }, shown: "Email link is invalid or has expired" },
+    ])("shows $refusal without keeping a session or navigating", async ({ verified, shown }) => {
+        mocks.linkVerifyOtp.mockResolvedValue(verified);
+        const container = await mountEmailLink("victim@example.com");
         await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
-        expect(container.querySelector('[role="alert"]')!.textContent).toBe(login["error.wrongAccount"]);
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
+        expect(mocks.setSession).not.toHaveBeenCalled();
         expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, "  "])("refuses an email link without its account (%j) on the sign-in form before spending its token", async (email) => {
+        const container = await mountEmailLink(email);
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(login["error.incompleteLink"]);
+        expect(container.querySelector("#email")).not.toBeNull();
+        expect(mocks.linkVerifyOtp).not.toHaveBeenCalled();
     });
 });
 
