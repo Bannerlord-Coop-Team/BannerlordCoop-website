@@ -19,6 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type LoginPageProps = {
     searchParams: Promise<{
+        email?: string | string[];
         error?: string | string[];
         next?: string | string[];
         redirect_to?: string | string[];
@@ -41,6 +42,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     // Sign-in email links carry the original callback URL, and its next, as redirect_to.
     const nextPath = firstValue(params.next) ?? getNextFromEmailRedirect(firstValue(params.redirect_to));
     const tokenHash = firstValue(params.token_hash);
+    // Sign-in email links name their account, so the link step can show it and check it after verifying.
+    const email = firstValue(params.email);
 
     return (
         <main className="relative min-h-svh overflow-hidden bg-background lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(30rem,0.95fr)]">
@@ -143,7 +146,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                     <div className="mx-auto w-full max-w-lg rounded-sm border border-white/10 bg-surface/90 p-6 shadow-2xl shadow-black/25 backdrop-blur-xl sm:p-9 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
                         <LocalizationProvider locale={locale} messages={messages}>
                             {tokenHash ? (
-                                <EmailLinkStep tokenHash={tokenHash} nextPath={nextPath} />
+                                <EmailLinkStep tokenHash={tokenHash} email={email} nextPath={nextPath} />
                             ) : (
                                 <LoginForm
                                     initialError={initialError}

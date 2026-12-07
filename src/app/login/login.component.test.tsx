@@ -16,21 +16,21 @@ const mocks = vi.hoisted(() => ({
     otp: vi.fn(),
     configurationFailure: false,
     client: vi.fn(),
-    verify: vi.fn(),
+    verifyOtp: vi.fn(),
+    signOut: vi.fn(),
+    navigate: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: mocks.cookie }) }) }));
-// Records the submitted fields; the real action redirects on success and returns only failures.
-vi.mock("@/app/auth/actions", () => ({
-    verifyEmailSignIn: async (_previous: unknown, form: FormData) => mocks.verify(Object.fromEntries(form)) ?? { error: null },
-}));
 vi.mock("@/app/lib/supabase/client", () => ({
     // Models the helper's injected diagnostic without making external authentication requests.
     getSupabaseBrowserClient: (configurationError: string) => {
         mocks.client(configurationError);
         if (mocks.configurationFailure) throw new Error(configurationError);
-        return { auth: { signInWithOAuth: mocks.oauth, signInWithOtp: mocks.otp } };
+        return { auth: { signInWithOAuth: mocks.oauth, signInWithOtp: mocks.otp, verifyOtp: mocks.verifyOtp, signOut: mocks.signOut } };
     },
 }));
+// jsdom cannot spy on window.location, so record the full-page navigation instead.
+vi.mock("@/app/lib/auth/full-page-navigation", () => ({ navigateFullPage: mocks.navigate }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const originalRussian = localeDefinitions.ru;
@@ -229,43 +229,72 @@ describe("login localization", () => {
     });
 });
 
+/** Requests a code for a padded email from a form with the given next, then submits a code typed with a space. */
+async function submitCode(nextPath: string) {
+    mocks.otp.mockResolvedValue({ error: null });
+    const container = await mount(<LocalizationProvider locale="en" messages={{ login }}><LoginForm nextPath={nextPath} /></LocalizationProvider>);
+    await enterText(container, "#email", " commander@example.com ");
+    await submitEmail(container);
+    await enterText(container, "#email-code", "1234 5678");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    return container;
+}
+
+/** Mounts the page an email link opens, carrying the given email and a callback next. */
+async function mountEmailLink(email?: string) {
+    return mount(await LoginPage({ searchParams: Promise.resolve({
+        token_hash: "hash-from-email",
+        email,
+        redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
+    }) }));
+}
+
 describe("email verification steps", () => {
-    it("submits the trimmed email, digits-only code and destination from the code step", async () => {
-        mocks.otp.mockResolvedValue({ error: null });
-        const container = await mount(form());
-        await enterText(container, "#email", " commander@example.com ");
-        await submitEmail(container);
-        expect(container.querySelector('label[for="email-code"]')!.textContent).toBe(login["emailSent.codeLabel"]);
-        await enterText(container, "#email-code", "1234 5678");
-        await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.verify).toHaveBeenCalledWith({ email: "commander@example.com", next: "/servers?tab=mine#details", code: "12345678" });
+    it.each([
+        ["/servers?tab=mine#details", "/servers?tab=mine#details"],
+        ["//evil.test", "/"],
+    ])("verifies the typed code in the browser and opens next %j only as the same-site path %j", async (next, destination) => {
+        mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "commander@example.com" } }, error: null });
+        await submitCode(next);
+        expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "email", email: "commander@example.com", token: "12345678" });
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(destination);
     });
 
     it.each([
-        ["Token has expired or is invalid", "Token has expired or is invalid"],
-        ["", login["error.generic"]],
-    ])("keeps the code step and shows the rejection %j as %j", async (rejection, shown) => {
-        mocks.otp.mockResolvedValue({ error: null });
-        mocks.verify.mockReturnValue({ error: rejection });
-        const container = await mount(form());
-        await enterText(container, "#email", "commander@example.com");
-        await submitEmail(container);
-        await enterText(container, "#email-code", "00000000");
-        await act(async () => container.querySelector("form")!.requestSubmit());
+        { failure: "Supabase's rejection", verify: async () => ({ data: { user: null }, error: { message: "Token has expired or is invalid" } }), shown: "Token has expired or is invalid" },
+        { failure: "a thrown error", verify: async () => { throw new Error("network down"); }, shown: login["error.generic"] },
+    ])("keeps the code step and shows $failure as $shown without navigating", async ({ verify, shown }) => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        mocks.verifyOtp.mockImplementation(verify);
+        const container = await submitCode("/servers");
         expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
         expect(container.querySelector("#email-code")).not.toBeNull();
+        expect(mocks.navigate).not.toHaveBeenCalled();
     });
 
-    it("spends an email link only when the user presses sign in, and its cancel link drops the token but keeps next", async () => {
-        const page = await LoginPage({ searchParams: Promise.resolve({
-            token_hash: "hash-from-email",
-            redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
-        }) });
-        const container = await mount(page);
+    it("names the email link's account, spends its token only on the press, then opens next", async () => {
+        mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "Commander@Example.com" } }, error: null });
+        const container = await mountEmailLink(" commander@example.com ");
         expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
+        expect(container.querySelector("strong")!.textContent).toBe(" commander@example.com ");
         expect(container.querySelector(`a[href="/login?next=%2Faccount%3Ftab%3Dprofile"]`)!.textContent).toBe(login["emailLink.cancel"]);
-        expect(mocks.verify).not.toHaveBeenCalled();
+        expect(mocks.verifyOtp).not.toHaveBeenCalled();
         await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(mocks.verify).toHaveBeenCalledWith({ token_hash: "hash-from-email", next: "/account?tab=profile" });
+        expect(mocks.verifyOtp).toHaveBeenCalledExactlyOnceWith({ type: "email", token_hash: "hash-from-email" });
+        expect(mocks.signOut).not.toHaveBeenCalled();
+        expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/account?tab=profile");
+    });
+
+    it.each([
+        ["a different account", "victim@example.com"],
+        ["no account", undefined],
+    ])("signs out locally and refuses an email link naming %s", async (_case, email) => {
+        mocks.verifyOtp.mockResolvedValue({ data: { user: { email: "attacker@example.com" } }, error: null });
+        const container = await mountEmailLink(email);
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(mocks.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(login["error.wrongAccount"]);
+        expect(mocks.navigate).not.toHaveBeenCalled();
     });
 });
+
