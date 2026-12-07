@@ -1,26 +1,54 @@
 "use client";
 
-import { verifyEmailSignIn } from "@/app/auth/actions";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
-import { CODE_FIELD, EMAIL_FIELD, NEXT_FIELD, TOKEN_HASH_FIELD } from "@/app/lib/auth/email-sign-in-fields";
-import { getLoginUrl } from "@/app/lib/auth/redirect";
+import { type VerificationFailure, verifyCodeFor, verifyLinkFor } from "@/app/lib/auth/email-verification";
+import { navigateFullPage } from "@/app/lib/auth/full-page-navigation";
+import { getLoginUrl, getSafeRelativePath } from "@/app/lib/auth/redirect";
 import { useTranslations } from "@/app/lib/localization/client";
+import type { Translator } from "@/app/lib/localization/types";
+import { createVerificationClient, getSupabaseBrowserClient } from "@/app/lib/supabase/client";
 import { KeyRound, MailCheck } from "lucide-react";
 import Link from "next/link";
 import { ReactNode, useActionState, useState } from "react";
 import { alertClass, fieldClass, labelClass, primaryButtonClass, textButtonClass } from "./styles";
 
-/** Localizes the action's failure: nothing before one, Supabase's message, or the generic text for "". */
-function errorMessage(error: string | null, generic: string) {
-    if (error === null) return "";
-    return error || generic;
+/** Starts this browser's session from an emailed proof; resolves to why it failed, or null once signed in. */
+type EmailVerifier = () => Promise<VerificationFailure | null>;
+
+/** Shows Supabase's message or a localized error for a failure, logging an unknown one's cause. */
+function failureMessage(failure: VerificationFailure, t: Translator["t"]): string {
+    switch (failure.kind) {
+        case "rejected":
+            return failure.message;
+        case "wrongAccount":
+            return t("error.wrongAccount");
+        case "unknown":
+            console.error("Email sign-in verification failed", failure.cause);
+            return t("error.generic");
+    }
 }
 
-/** Binds a form to the verification action; on success the action redirects, so only failures return. */
-function useEmailVerification() {
+/**
+ * Binds a form to verify in this browser, so Supabase rate limits each user's own IP, not the server's.
+ * On success it loads next as a full page; otherwise it shows Supabase's message or a localized error.
+ */
+function useEmailVerification(verify: EmailVerifier, nextPath?: string) {
     const { t } = useTranslations("login");
-    const [state, action, pending] = useActionState(verifyEmailSignIn, { error: null });
-    return { action, pending, error: errorMessage(state.error, t("error.generic")) };
+    const [error, action, pending] = useActionState(async () => {
+        try {
+            const failure = await verify();
+            if (failure) return failureMessage(failure, t);
+        } catch (thrown) {
+            return failureMessage({ kind: "unknown", cause: thrown }, t);
+        }
+        return navigateFullPage(getSafeRelativePath(nextPath ?? null));
+    }, "");
+    return { action, pending, error };
+}
+
+/** Emphasizes the account address inside a step's description. */
+function AccountEmail({ email }: { email: string }) {
+    return <strong className="font-medium text-foreground">{email}</strong>;
 }
 
 /** Frames a verification step with its icon, localized headings and any error. */
@@ -53,27 +81,27 @@ export function EmailCodeStep({ email, nextPath, onUseDifferentEmail }: {
     onUseDifferentEmail: () => void;
 }) {
     const { t, rich } = useTranslations("login");
-    const { action, pending, error } = useEmailVerification();
     const [code, setCode] = useState("");
+    const { action, pending, error } = useEmailVerification(
+        () => verifyCodeFor(getSupabaseBrowserClient(), email, code),
+        nextPath,
+    );
 
     return (
         <StepFrame
             icon={<MailCheck aria-hidden="true" className="size-6" />}
             eyebrow={t("emailSent.eyebrow")}
             heading={t("emailSent.heading")}
-            description={rich("emailSent.description", { email: <strong className="font-medium text-foreground">{email}</strong> })}
+            description={rich("emailSent.description", { email: <AccountEmail email={email} /> })}
             error={error}
         >
             <form action={action} className="mt-6 text-left">
-                <input type="hidden" name={EMAIL_FIELD} value={email} />
-                <input type="hidden" name={NEXT_FIELD} value={nextPath ?? ""} />
                 <label htmlFor="email-code" className={labelClass}>
                     {t("emailSent.codeLabel")}
                 </label>
                 {/* The OTP length is set in the Supabase dashboard (8 in production), so accept its 6-10 digit range. */}
                 <input
                     id="email-code"
-                    name={CODE_FIELD}
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="[0-9]{6,10}"
@@ -95,10 +123,16 @@ export function EmailCodeStep({ email, nextPath, onUseDifferentEmail }: {
     );
 }
 
-/** Spends the email link's token only on an explicit press, so mail scanners that open links cannot use it up. */
-export function EmailLinkStep({ tokenHash, nextPath }: { tokenHash: string; nextPath?: string }) {
-    const { t } = useTranslations("login");
-    const { action, pending, error } = useEmailVerification();
+/**
+ * Spends the email link's token only on an explicit press, so mail scanners cannot use it up, and names
+ * the account it signs into, so a link someone else sent cannot silently sign this browser into theirs.
+ */
+export function EmailLinkStep({ tokenHash, email, nextPath }: { tokenHash: string; email: string; nextPath?: string }) {
+    const { t, rich } = useTranslations("login");
+    const { action, pending, error } = useEmailVerification(
+        () => verifyLinkFor(createVerificationClient(), getSupabaseBrowserClient(), tokenHash, email),
+        nextPath,
+    );
     const loginHref = getLoginUrl(nextPath);
 
     return (
@@ -106,12 +140,10 @@ export function EmailLinkStep({ tokenHash, nextPath }: { tokenHash: string; next
             icon={<KeyRound aria-hidden="true" className="size-6" />}
             eyebrow={t("emailLink.eyebrow")}
             heading={t("emailLink.heading")}
-            description={t("emailLink.description")}
+            description={rich("emailLink.description", { email: <AccountEmail email={email} /> })}
             error={error}
         >
             <form action={action}>
-                <input type="hidden" name={TOKEN_HASH_FIELD} value={tokenHash} />
-                <input type="hidden" name={NEXT_FIELD} value={nextPath ?? ""} />
                 <LoadingButton className={primaryButtonClass} pendingText={t("verify.pending")}>
                     {t("emailLink.submit")}
                 </LoadingButton>
