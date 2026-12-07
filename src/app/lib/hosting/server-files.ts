@@ -1,5 +1,5 @@
-import { parseServerLogParts, requireServerLogPartFilename, serverLogDownloadHeaders, type ServerLogPartFilename } from "../../../../supabase/functions/_shared/server-log-contract";
-import { MyServersApiError, requestMyServersApi, myServersEndpoint } from "./my-servers";
+import { parseServerLogParts } from "../../../../supabase/functions/_shared/server-log-contract";
+import { MyServersApiError, requestMyServersApi } from "./my-servers";
 import {
     MAXIMUM_WEB_FILE_RESPONSE_BYTES,
     parseOwnerFileStatus,
@@ -88,24 +88,12 @@ export async function downloadMyServerSave(accessToken: string, serverId: string
     }));
 }
 
-export type ServerLogDownloadMessages = {
-    notFound: string;
-    tooLarge: string;
-    unavailable: string;
-    incomplete: string;
-    invalid: string;
-    endpoint?: Parameters<typeof myServersEndpoint>[0];
-};
-
-const defaultLogMessages: ServerLogDownloadMessages = {
-    notFound: "No .log file was found in this server's logs directory.",
-    tooLarge: "The latest log exceeds the 100 MiB download limit.",
+const defaultLogMessages = {
     unavailable: "The log could not be downloaded. The server may be unavailable; try again.",
-    incomplete: "The log download was incomplete. Try again.",
     invalid: "Invalid log download",
 };
 
-export async function getMyServerLogParts(accessToken: string, serverId: string, messages: ServerLogDownloadMessages = defaultLogMessages) {
+export async function getMyServerLogParts(accessToken: string, serverId: string, messages = defaultLogMessages) {
     let result: unknown;
     try {
         result = await requestMyServersApi(accessToken, {
@@ -119,28 +107,4 @@ export async function getMyServerLogParts(accessToken: string, serverId: string,
     }
     try { return parseServerLogParts(result); }
     catch { throw new Error(messages.invalid); }
-}
-
-// Downloads directly in the browser with injected diagnostics, retaining transport and byte validation.
-export async function downloadMyServerLog(
-    accessToken: string, serverId: string, messages: ServerLogDownloadMessages = defaultLogMessages, part?: ServerLogPartFilename,
-) {
-    const { endpoint, publishableKey } = myServersEndpoint(messages.endpoint);
-    endpoint.searchParams.set("resource", part === undefined ? "download-server-log" : "download-server-log-part");
-    endpoint.searchParams.set("serverId", serverId);
-    if (part !== undefined) endpoint.searchParams.set("filename", requireServerLogPartFilename(part));
-    const response = await fetch(endpoint, {
-        headers: { authorization: `Bearer ${accessToken}`, apikey: publishableKey, accept: "application/octet-stream" },
-        cache: "no-store",
-    });
-    if (!response.ok) {
-        const error = await response.json().catch(() => null);
-        if (error?.error?.code === "log_not_found") throw new Error(messages.notFound);
-        if (error?.error?.code === "log_too_large") throw new Error(messages.tooLarge);
-        throw new Error(messages.unavailable);
-    }
-    const { filename, byteSize } = serverLogDownloadHeaders(response.headers, messages.invalid, part);
-    const blob = await response.blob();
-    if (blob.size !== byteSize) throw new Error(messages.incomplete);
-    return { filename, blob };
 }

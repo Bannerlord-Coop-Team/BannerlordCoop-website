@@ -307,8 +307,9 @@ A missing suffix between available parts is shown without a download button.
 The authenticated my-servers Edge Function forwards the inventory and each
 named download to the control plane's owner endpoint. When a server only has
 the startup file, the list contains one entry. An empty or unsupported inventory
-uses the latest-log route at `POST /api/v1/logs/latest`. The proxy streams each download
-as an attachment with the server's filename and a 100 MiB limit.
+uses the latest-log route at `POST /api/v1/logs/latest`. A same-origin route verifies the website session and streams the attachment to
+the browser's download manager. It preserves the filename and checks the body
+against the declared 100 MiB limit.
 
 The existing binary streaming, original filename, 100 MiB limit, and server-side
 access checks remain in place. No queue, polling, or automatic retry is added.

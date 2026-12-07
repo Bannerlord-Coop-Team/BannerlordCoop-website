@@ -5,7 +5,8 @@ import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createMyServersHandler } from "../supabase/functions/_shared/my-servers.ts";
-import { downloadMyServerLog, getMyServerLogParts } from "../src/app/lib/hosting/server-files.ts";
+import { getMyServerLogParts } from "../src/app/lib/hosting/server-files.ts";
+import { createServerLogDownloadHandler } from "../src/app/lib/hosting/server-log-download.ts";
 
 const [controlPlanePath, output] = process.argv.slice(2);
 if (!controlPlanePath || !output) throw new Error("Usage: node --import tsx scripts/capture-server-log-parts.mjs <ControlPlane checkout> <output file>");
@@ -38,7 +39,7 @@ const server = new HostingControlPlaneWebAdminServer({
         async listServerLogParts(actor, requestedServer) { verifyScope(actor, requestedServer); return filenames; },
         async downloadServerLogPart(actor, requestedServer, filename) {
             verifyScope(actor, requestedServer);
-            return filenames.includes(filename) ? { filename, bytes: Buffer.from(bytes) } : null;
+            return filenames.includes(filename) ? { filename, bytes: Buffer.from(bytes), byteSize: bytes.byteLength, next: null } : null;
         },
         async downloadLatestServerLog(actor, requestedServer) {
             verifyScope(actor, requestedServer);
@@ -61,7 +62,7 @@ async function recordResponse(response) {
             contentDisposition: response.headers.get("content-disposition"),
             contentLength: response.headers.get("content-length"),
             bodyBase64: Buffer.from(await response.arrayBuffer()).toString("base64"),
-        } : { body: await response.json() }),
+        } : { body: type?.startsWith("application/json") ? await response.json() : await response.text() }),
     };
 }
 
@@ -89,6 +90,15 @@ globalThis.fetch = async (url, init) => {
     row.websiteResponse = await recordResponse(response.clone());
     return response;
 };
+const nativeDownload = createServerLogDownloadHandler({ getViewer: async () => ({ user: { id: requestId }, accessToken: token }) });
+async function requestDownload(filename) {
+    const url = new URL("https://website.test/api/servers/" + serverId + "/logs/download");
+    if (filename !== undefined) url.searchParams.set("filename", filename);
+    row.browserRequest = { path: url.pathname + url.search, method: "GET" };
+    const response = await nativeDownload(new Request(url), { params: Promise.resolve({ serverId }) });
+    row.browserResponse = await recordResponse(response);
+    return row.browserResponse;
+}
 const originalUuid = crypto.randomUUID;
 crypto.randomUUID = () => requestId;
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://edge.test";
@@ -107,18 +117,20 @@ try {
         await capture(name, async () => assert.deepEqual(await getMyServerLogParts(token, serverId), parts));
     }
     await capture("named", async () => {
-        const result = await downloadMyServerLog(token, serverId, undefined, third);
-        assert.equal(result.filename, third);
-        assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()), bytes);
+        const result = await requestDownload(third);
+        assert.equal(result.status, 200);
+        assert.deepEqual(Buffer.from(result.bodyBase64, "base64"), bytes);
+        assert.match(result.contentDisposition, /Coop_server\.log\.3$/u);
     });
     await capture("missing", async () => {
-        await assert.rejects(downloadMyServerLog(token, serverId, undefined, "Coop_server.log.2"), /No .log file was found/u);
+        assert.equal((await requestDownload("Coop_server.log.2")).status, 404);
         assert.equal(row.websiteResponse.status, 404);
     });
     await capture("legacy", async () => {
-        const result = await downloadMyServerLog(token, serverId);
-        assert.equal(result.filename, base);
-        assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()), bytes);
+        const result = await requestDownload();
+        assert.equal(result.status, 200);
+        assert.deepEqual(Buffer.from(result.bodyBase64, "base64"), bytes);
+        assert.match(result.contentDisposition, /Coop_server\.log$/u);
     });
     await capture("unsafe-name", async () => {
         const endpoint = new URL("https://edge.test/functions/v1/my-servers");
