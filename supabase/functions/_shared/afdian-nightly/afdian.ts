@@ -32,17 +32,18 @@ const MAXIMUM_RESPONSE_BYTES = 65_536;
 const REQUEST_TIMEOUT_MS = 15_000;
 const BEIJING_OFFSET_MS = 8 * 60 * 60_000;
 
-/** Builds the bilingual sponsor post: title by release date, then client and server links and their expiry. */
+/** Builds the bilingual sponsor post: title by release date, then each label above its bare link, then the expiry.
+ *  Afdian shows `content` as plain text and links bare URLs itself; HTML tags would appear literally. */
 export function buildNightlyPost(release: NightlyRelease) {
     const releaseDate = new Date(`${release.releaseDate}T00:00:00.000Z`);
     const content = [
         "每日构建现已发布。", "",
-        link("客户端下载", release.clientUrl),
-        link("Windows 专用服务器下载", release.serverUrl), "",
+        "客户端下载", release.clientUrl, "",
+        "Windows 专用服务器下载", release.serverUrl, "",
         `下载链接将于 ${chineseDateTime(new Date(release.expiresAt.valueOf() + BEIJING_OFFSET_MS))}（北京时间）失效。`, "",
         "Nightly build is now available.", "",
-        link("Client download", release.clientUrl),
-        link("Windows dedicated server download", release.serverUrl), "",
+        "Client download", release.clientUrl, "",
+        "Windows dedicated server download", release.serverUrl, "",
         `These download links expire on ${englishDateTime(release.expiresAt)} UTC.`,
     ].join("\n");
     return {
@@ -83,11 +84,6 @@ function publishedPostId(status: number, body: unknown): string | null {
     const data = isRecord(body.data) ? body.data : {};
     const id = data.post_id ?? data.id;
     return typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(id) ? id : null;
-}
-
-// Wraps a download in a link; the signed URL's `&` must be escaped inside the attribute.
-function link(label: string, url: string): string {
-    return `<a href="${url.replaceAll("&", "&amp;").replaceAll("\"", "&quot;")}">${label}</a>`;
 }
 
 // Writes a UTC date the way the Chinese title does, such as 2026年12月5日.

@@ -12,7 +12,8 @@ It replaces Bot_UP's Afdian post, which failed silently when its login cookie ex
 3. It reads `server-release.json` from the run's `dedicated-server-release-<sha>` artifact.
 4. It skips the run when that artifact is missing (dry runs) or when Afdian already shows the day's title.
 5. It publishes a bilingual, sponsor-only post to the nightly plan. The post has the 36-hour signed client and
-   server links and their expiry time.
+   server links and their expiry time. The post is plain text, with each label on one line and its bare URL on
+   the next: Afdian shows HTML tags literally and turns bare URLs into links itself.
 
 | Reply | Meaning |
 | --- | --- |
