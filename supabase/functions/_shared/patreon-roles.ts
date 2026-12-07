@@ -114,7 +114,7 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         if (!knownBillingFlags) {
             if (!knownUnpaid) throw new Error("billing_unavailable");
         } else if (trial !== true) {
-            // Roles deliberately accept any gift, Pending charge included; hosting accepts only giftFunded gifts.
+            // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
             else if (!knownUnpaid) throw new Error("billing_unavailable");
         }
