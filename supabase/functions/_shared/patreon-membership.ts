@@ -65,10 +65,17 @@ export function hasExplicitNonpayment(member: Record<string, unknown>): boolean 
         || member.last_charge_status === "Declined" || member.patron_status === "declined_patron";
 }
 
-// A charge reversal is conclusive. A tier downgrade also needs a known patron status and a charge that is not pending.
+// A gift that Patreon never charged for funds hosting the way a Paid charge does. Role sync accepts a wider set of gifts.
+function giftFunded(member: Record<string, unknown>): boolean {
+    return member.is_gifted === true && member.last_charge_status === null;
+}
+
+// A charge reversal is conclusive. A missing $20+ tier also needs a known patron status (or an ended gift) and no pending charge.
 function confirmsLoss(member: Record<string, unknown>, hasQualifyingTier: boolean): boolean {
-    return isReversedCharge(member.last_charge_status)
-        || (!hasQualifyingTier && LOSS_STATUSES.includes(member.patron_status) && member.last_charge_status !== "Pending");
+    if (isReversedCharge(member.last_charge_status)) return true;
+    if (hasQualifyingTier || member.last_charge_status === "Pending") return false;
+    // A gift without a patron status has ended, charged or not: the lost tier, not the charge, shows the end.
+    return LOSS_STATUSES.includes(member.patron_status) || (member.patron_status === null && member.is_gifted === true);
 }
 
 function chargeTimestamp(value: unknown): number | null {
@@ -78,27 +85,43 @@ function chargeTimestamp(value: unknown): number | null {
     return timestamp;
 }
 
+// Throws a fixed per-check message unless the billing attributes can be classified, then returns the parsed charge time.
+// `eligible` relaxes the trial flag (may be null), charge date (Patreon's null "never charged", as for an uncharged gift) and amount checks.
+function requireCompleteBilling(billing: Record<string, unknown>, eligible: boolean): number | null {
+    const { patron_status: patron, last_charge_status: charge, is_free_trial: trial, is_gifted: gifted } = billing;
+    const amount = billing.currently_entitled_amount_cents;
+    const chargedAt = chargeTimestamp(billing.last_charge_date);
+    const neverCharged = billing.last_charge_date == null;
+    const checks: [boolean, string][] = [
+        [patron === null || LOSS_STATUSES.includes(patron), "Unrecognized patron status"],
+        [charge === null || (typeof charge === "string" && charge.length > 0), "Invalid charge status"],
+        [typeof gifted === "boolean", "Invalid gift flag"],
+        [typeof trial === "boolean" || (eligible && trial === null), "Invalid trial flag"],
+        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
+        [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Invalid entitled amount"],
+    ];
+    const failed = checks.find(([complete]) => !complete);
+    if (!failed) return chargedAt;
+    const [, message] = failed;
+    // A gift Patreon charged for does not fund hosting, so its missing billing is a policy case, not a retryable outage.
+    const excluded = trial === true || (gifted === true && !giftFunded(billing));
+    incomplete(message, excluded ? "policy_excluded" : "evidence_unavailable");
+}
+
+// Classifies one member's complete billing state; a trial or future charge conflicts with policy.
+// An active Paid or uncharged gifted member on a $20+ tier qualifies.
 function memberVerdict(billing: Record<string, unknown>, hasQualifyingTier: boolean, now: string): Verification {
     if (hasExplicitNonpayment(billing)) return "nonqualifying";
 
-    const { patron_status: patron, last_charge_status: charge, is_free_trial: trial, is_gifted: gifted } = billing;
-    const chargedAt = chargeTimestamp(billing.last_charge_date);
-    const eligible = patron === "active_patron" && charge === "Paid" && hasQualifyingTier;
-    const amount = billing.currently_entitled_amount_cents;
-    if ((patron !== null && !LOSS_STATUSES.includes(patron))
-        || (charge !== null && (typeof charge !== "string" || charge.length === 0))
-        || typeof gifted !== "boolean"
-        || (typeof trial !== "boolean" && !(eligible && trial === null))
-        || (chargedAt === null && !(eligible && billing.last_charge_date == null))
-        || (!eligible && (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0))) {
-        const excluded = trial === true || gifted === true;
-        incomplete("Missing payment/status evidence", excluded ? "policy_excluded" : "evidence_unavailable");
-    }
-    if ((chargedAt !== null && chargedAt > Date.parse(now)) || trial === true || gifted) {
+    const { patron_status: patron, last_charge_status: charge, is_free_trial: trial } = billing;
+    const paidOrGiftFunded = charge === "Paid" || giftFunded(billing);
+    const eligible = patron === "active_patron" && paidOrGiftFunded && hasQualifyingTier;
+    const chargedAt = requireCompleteBilling(billing, eligible);
+    if ((chargedAt !== null && chargedAt > Date.parse(now)) || trial === true) {
         throw new Error("Payment/status evidence conflicts with policy");
     }
-    // A listed tier after cancellation is insufficient without paid-through evidence.
-    if (patron !== "active_patron" || charge !== "Paid") return "review_required";
+    // A cancelled member, or one whose charge or gift does not fund hosting, needs paid-through evidence before it can qualify.
+    if (patron !== "active_patron" || !paidOrGiftFunded) return "review_required";
     return eligible ? "qualifying" : "nonqualifying";
 }
 

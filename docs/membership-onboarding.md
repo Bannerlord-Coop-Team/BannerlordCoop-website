@@ -40,8 +40,8 @@ The parent explicitly approved **Patreon-reported current entitlement**, not
 proof that the most recent $20 charge settled. Policy v1 requires the exact
 configured campaign and qualifying tier IDs, campaign currency USD, the tier's
 reported amount at least 2000 cents, member currently-entitled amount at least
-2000, `patron_status=active_patron`, `last_charge_status=Paid`, a nonfuture
-last-charge timestamp, and explicitly false free-trial/gift flags. All identity,
+2000, `patron_status=active_patron`, `last_charge_status=Paid` with a nonfuture
+last-charge timestamp or an uncharged gift, and an explicitly false free-trial flag. All identity,
 member/user, member/campaign and entitled-tier/campaign relationships must be
 complete and agree. Marketing names, lifetime contributions, email, and metadata
 are never membership evidence.
@@ -62,7 +62,7 @@ expiry from `next_charge_date`, pledge cadence, lifetime payment or last charge.
 Former/cancelled patrons without independent paid-through evidence are
 `review_required`; declined or reversed charge evidence is nonqualifying
 ([paid-access loss](subscription-expiry-evidence.md)); pending charge status,
-free trials/gifts, future charge dates, non-USD campaigns, tier/policy mapping
+free trials, future charge dates, non-USD campaigns, tier/policy mapping
 disagreements and member identity conflicts require review. An incomplete or
 malformed provider read (missing or duplicate included resources, missing
 relationships or attributes, incomplete pagination) proves nothing either way: it
