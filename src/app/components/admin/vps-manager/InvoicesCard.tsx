@@ -1,24 +1,24 @@
 "use client";
 
+import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import type { MonthRange } from "@/app/lib/vps-manager/months";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { invoicesRead } from "./read-definitions";
-import { Amount, cellClass, tableClass, tableHeadClass } from "./presentation";
-import { useReads, useVpsReadDependencies } from "./use-reads";
+import { Amount, cellClass, TableHead, tableClass } from "./presentation";
+import { useReads } from "./use-reads";
+
+const COLUMNS = ["Number", "Issued", "Due", "Amount", "Amount due", "Status", "VPSs"];
 
 /** One provider's invoices for the picked month range; shown only for providers declaring `invoices` (BIL1, PRV2). */
 export function InvoicesCard({ provider, range }: { provider: ProviderStatus; range: MonthRange }) {
-    const dependencies = useVpsReadDependencies();
-    const { data: [list], sources, refresh } = useReads([invoicesRead(dependencies, provider, range)]);
+    const { data: [list], sources, refresh } = useReads([invoicesRead(provider, range)]);
 
     return (
         <ReadCard title={`${provider.displayName} invoices, ${range.from} to ${range.to}`} sources={sources} onRefresh={refresh}>
             <div className="overflow-x-auto">
                 <table className={tableClass}>
-                    <thead className={tableHeadClass}>
-                        <tr><th className={cellClass}>Number</th><th className={cellClass}>Issued</th><th className={cellClass}>Due</th><th className={cellClass}>Amount</th><th className={cellClass}>Amount due</th><th className={cellClass}>Status</th><th className={cellClass}>VPSs</th></tr>
-                    </thead>
+                    <TableHead columns={COLUMNS} />
                     <tbody className="divide-y divide-white/10">
                         {list?.items.map((invoice) => (
                             <tr key={invoice.id}>
@@ -33,7 +33,7 @@ export function InvoicesCard({ provider, range }: { provider: ProviderStatus; ra
                         ))}
                     </tbody>
                 </table>
-                {list?.items.length === 0 && <p className="py-6 text-center text-sm text-foreground-muted">No invoices in this range.</p>}
+                {list?.items.length === 0 && <Empty>No invoices in this range.</Empty>}
             </div>
         </ReadCard>
     );

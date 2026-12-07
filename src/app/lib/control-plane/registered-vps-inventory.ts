@@ -1,4 +1,4 @@
-import { ControlPlaneAdminError } from "./client";
+import { ControlPlaneAdminError, requestControlPlaneAdmin } from "./client";
 import type { HostingAdminVpsInventory } from "./types";
 
 // Allow a full control-plane quota window per cursor, even across a long scan.
@@ -87,6 +87,13 @@ export async function readRegisteredVpsInventory(
                 && error.code !== "vps_inventory_cursor_invalid")) throw error;
         return await scan();
     }
+}
+
+/** Reads every registered host through the browser's `vps-hosts` admin read with the given access token. */
+export function requestRegisteredVpsInventory(accessToken: string, includeLiveData: boolean, signal: AbortSignal): Promise<HostingAdminVpsInventory> {
+    return readRegisteredVpsInventory((input, pageSignal) => requestControlPlaneAdmin<HostingAdminVpsInventory>({
+        accessToken, operation: "vps-hosts", input, signal: pageSignal,
+    }), includeLiveData, signal);
 }
 
 function waitForThrottle(delay: number, signal: AbortSignal): Promise<void> {

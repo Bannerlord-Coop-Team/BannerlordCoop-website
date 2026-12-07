@@ -14,11 +14,10 @@ function oldestAsOf(sources: readonly SourceState[]): string | null {
 }
 
 /** A card that owns its reads: spinner on first load (UI2), its own errors with retry (UI3), kept data with "as of" while refreshing (UI5). */
-export function ReadCard({ title, sources, onRefresh, controls, children }: {
+export function ReadCard({ title, sources, onRefresh, children }: {
     title: string;
     sources: readonly SourceState[];
     onRefresh: () => void;
-    controls?: ReactNode;
     children: ReactNode;
 }) {
     const hasData = sources.some((source) => source.hasData);
@@ -38,7 +37,6 @@ export function ReadCard({ title, sources, onRefresh, controls, children }: {
                     </button>
                 </div>
             </div>
-            {controls}
             {sources.filter((source) => source.error).map((source) => <SourceError key={source.label} source={source} />)}
             {loading && (
                 <p role="status" className="mt-6 flex items-center gap-2 text-sm text-foreground-muted">

@@ -1,46 +1,37 @@
 "use client";
 
-import { joinRegistration, runRatePerSlot } from "@/app/lib/vps-manager/inventory-join";
-import { sumMicrocents } from "@/app/lib/vps-manager/money";
-import type { MonthRange } from "@/app/lib/vps-manager/months";
-import type { CpHost, ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
+import { runRatePerSlot, totalRunRateMicrocents } from "@/app/lib/vps-manager/expenses";
+import { joinRegistration } from "@/app/lib/vps-manager/inventory-join";
+import type { ControlPlaneHost, ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
-import { cpHostsRead, expensesRead, inventoryRead } from "./read-definitions";
-import { Amount, cellClass, regionLabel, tableClass, tableHeadClass } from "./presentation";
-import { useReads, useVpsReadDependencies } from "./use-reads";
+import { controlPlaneHostsRead, currentExpensesRead, inventoryRead } from "./read-definitions";
+import { Amount, cellClass, PartialTotalsNote, regionLabel, TableHead, tableClass } from "./presentation";
+import { mergeReads, useProviderReads, useReads } from "./use-reads";
+
+const COLUMNS = ["Provider", "Region", "VPSs", "Monthly", "Occupied slots", "Per occupied slot"];
 
 /** Current monthly run-rate by provider and region, with run-rate per occupied CP slot (EXP2, EXP4). */
-export function RunRateCard({ providers, range }: { providers: readonly ProviderStatus[]; range: MonthRange }) {
-    const dependencies = useVpsReadDependencies();
-    const expenses = useReads(providers.map((provider) => expensesRead(dependencies, provider, range)));
-    const inventory = useReads(providers.map((provider) => inventoryRead(dependencies, provider)));
-    const cpHosts = useReads([cpHostsRead(dependencies)]);
-    const refresh = () => {
-        expenses.refresh();
-        inventory.refresh();
-        cpHosts.refresh();
-    };
-    const loaded = expenses.data.filter((summary) => summary !== undefined);
-    const total = sumMicrocents(loaded.flatMap((summary) => summary.runRate.map((row) => row.monthly.amountMicrocents)));
+export function RunRateCard({ providers }: { providers: readonly ProviderStatus[] }) {
+    const expenses = useProviderReads(providers, currentExpensesRead);
+    const inventory = useProviderReads(providers, inventoryRead);
+    const hosts = useReads([controlPlaneHostsRead]);
+    const { sources, refresh } = mergeReads(expenses, inventory, hosts);
+    const loaded = expenses.items.flatMap(({ data }) => (data ? [data] : []));
 
     return (
-        <ReadCard title="Run-rate" sources={[...expenses.sources, ...inventory.sources, ...cpHosts.sources]} onRefresh={refresh}>
+        <ReadCard title="Run-rate" sources={sources} onRefresh={refresh}>
             <div className="overflow-x-auto">
                 <table className={tableClass}>
-                    <thead className={tableHeadClass}>
-                        <tr><th className={cellClass}>Provider</th><th className={cellClass}>Region</th><th className={cellClass}>VPSs</th><th className={cellClass}>Monthly</th><th className={cellClass}>Occupied slots</th><th className={cellClass}>Per occupied slot</th></tr>
-                    </thead>
+                    <TableHead columns={COLUMNS} />
                     <tbody className="divide-y divide-white/10">
-                        {providers.map((provider, index) => (
-                            <ProviderRunRateRows key={provider.id} provider={provider} summary={expenses.data[index]} inventory={inventory.data[index]} hosts={cpHosts.data[0]} />
+                        {expenses.items.map(({ provider, data }) => (
+                            <ProviderRunRateRows key={provider.id} provider={provider} summary={data} inventory={inventory.items.find((item) => item.provider.id === provider.id)?.data} hosts={hosts.data[0]} />
                         ))}
                     </tbody>
                 </table>
             </div>
-            <p className="mt-3 text-sm text-foreground">
-                Total <Amount microcents={total} /> per month
-                {loaded.length < providers.length && <span className="text-foreground-muted"> (excludes providers whose expenses have not loaded)</span>}
-            </p>
+            <p className="mt-3 text-sm text-foreground">Total <Amount microcents={totalRunRateMicrocents(loaded)} /> per month</p>
+            {loaded.length < providers.length && <PartialTotalsNote />}
         </ReadCard>
     );
 }
@@ -50,7 +41,7 @@ function ProviderRunRateRows({ provider, summary, inventory, hosts }: {
     provider: ProviderStatus;
     summary: ExpenseSummary | undefined;
     inventory: VpsList | undefined;
-    hosts: CpHost[] | undefined;
+    hosts: ControlPlaneHost[] | undefined;
 }) {
     if (!summary) return null;
     const registered = inventory && hosts ? joinRegistration(inventory.items, hosts) : null;

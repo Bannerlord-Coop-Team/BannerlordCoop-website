@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ControlPlaneHostReads, ProviderStatus, VpsList, VpsManagerReads } from "@/app/lib/vps-manager/types";
-import { VpsManagerError } from "@/app/lib/vps-manager/types";
+import { VpsManagerError } from "@/app/lib/vps-manager/http-reads";
 import { VpsDashboard } from "./VpsDashboard";
 import { createVpsQueryClient } from "./VpsManagerPage";
 import { VpsReadsContext } from "./use-reads";
@@ -92,7 +92,7 @@ it("UI3: a failed inventory card shows its own error and retry while other cards
     const manager = fakeManager();
     let betaFails = true;
     manager.listVps.mockImplementation(async (providerId: string) => {
-        if (providerId === "beta" && betaFails) throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)", true);
+        if (providerId === "beta" && betaFails) throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
         return inventory(providerId, `${providerId}-1`);
     });
     await render(manager);
@@ -122,6 +122,7 @@ it("UI5: Refresh re-reads with refresh=true and keeps the loaded rows visible wi
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     expect(card("Alpha inventory").textContent).toContain("alpha-1");
     expect(card("Alpha inventory").textContent).toContain("Refreshing");
+    expect(card("Alpha inventory").textContent).toContain("As of");
     await act(async () => finish(inventory("alpha", "alpha-2")));
     await settle();
     expect(card("Alpha inventory").textContent).toContain("alpha-2");
