@@ -5,6 +5,7 @@ import { type VerificationFailure, verifyCodeFor, verifyLinkFor } from "@/app/li
 import { navigateFullPage } from "@/app/lib/auth/full-page-navigation";
 import { getLoginUrl, getSafeRelativePath } from "@/app/lib/auth/redirect";
 import { useTranslations } from "@/app/lib/localization/client";
+import type { Translator } from "@/app/lib/localization/types";
 import { createVerificationClient, getSupabaseBrowserClient } from "@/app/lib/supabase/client";
 import { KeyRound, MailCheck } from "lucide-react";
 import Link from "next/link";
@@ -13,6 +14,19 @@ import { alertClass, fieldClass, labelClass, primaryButtonClass, textButtonClass
 
 /** Starts this browser's session from an emailed proof; resolves to why it failed, or null once signed in. */
 type EmailVerifier = () => Promise<VerificationFailure | null>;
+
+/** Shows Supabase's message or a localized error for a failure, logging an unknown one's cause. */
+function failureMessage(failure: VerificationFailure, t: Translator["t"]): string {
+    switch (failure.kind) {
+        case "rejected":
+            return failure.message;
+        case "wrongAccount":
+            return t("error.wrongAccount");
+        case "unknown":
+            console.error("Email sign-in verification failed", failure.cause);
+            return t("error.generic");
+    }
+}
 
 /**
  * Binds a form to verify in this browser, so Supabase rate limits each user's own IP, not the server's.
@@ -23,9 +37,7 @@ function useEmailVerification(verify: EmailVerifier, nextPath?: string) {
     const [error, action, pending] = useActionState(async () => {
         try {
             const failure = await verify();
-            if (failure?.kind === "rejected") return failure.message;
-            if (failure?.kind === "wrongAccount") return t("error.wrongAccount");
-            if (failure) return t("error.generic");
+            if (failure) return failureMessage(failure, t);
         } catch (thrown) {
             console.error("Email sign-in verification failed", thrown);
             return t("error.generic");

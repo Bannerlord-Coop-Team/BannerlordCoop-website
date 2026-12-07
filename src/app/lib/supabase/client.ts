@@ -25,8 +25,8 @@ export function getSupabaseBrowserClient(configurationError = DEFAULT_CONFIGURAT
  * Creates a client that keeps any session in memory only, so verifying a proof never signs this browser in.
  * Each gets its own storageKey, because auth-js warns about every GoTrueClient that reuses one.
  */
-export function createVerificationClient(configurationError = DEFAULT_CONFIGURATION_ERROR) {
-    const { url, publishableKey } = publicSupabaseConfig(configurationError);
+export function createVerificationClient() {
+    const { url, publishableKey } = publicSupabaseConfig(DEFAULT_CONFIGURATION_ERROR);
     return createClient(url, publishableKey, {
         auth: {
             persistSession: false,

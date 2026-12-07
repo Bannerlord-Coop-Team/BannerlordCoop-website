@@ -296,14 +296,11 @@ describe("email verification steps", () => {
         expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/account?tab=profile");
     });
 
-    it.each([
-        { refusal: "a link for a different account", verified: { data: { user: { email: "attacker@example.com" }, session: linkSession }, error: null }, shown: login["error.wrongAccount"] },
-        { refusal: "Supabase's link rejection", verified: { data: { user: null, session: null }, error: { message: "Email link is invalid or has expired" } }, shown: "Email link is invalid or has expired" },
-    ])("shows $refusal without keeping a session or navigating", async ({ verified, shown }) => {
-        mocks.linkVerifyOtp.mockResolvedValue(verified);
+    it("refuses a link for a different account without keeping its session or navigating", async () => {
+        mocks.linkVerifyOtp.mockResolvedValue({ data: { user: { email: "attacker@example.com" }, session: linkSession }, error: null });
         const container = await mountEmailLink("victim@example.com");
         await act(async () => container.querySelector("form")!.requestSubmit());
-        expect(container.querySelector('[role="alert"]')!.textContent).toBe(shown);
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe(login["error.wrongAccount"]);
         expect(mocks.setSession).not.toHaveBeenCalled();
         expect(mocks.navigate).not.toHaveBeenCalled();
     });

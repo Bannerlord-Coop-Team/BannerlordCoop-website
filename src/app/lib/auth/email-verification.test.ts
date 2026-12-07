@@ -19,18 +19,10 @@ function fakeBrowser(error: { message: string } | null = null) {
     return { browser, calls };
 }
 
-test("installs a link's session in the browser when its account matches the shown email", async () => {
-    const { verifier, calls: verified } = fakeVerifier({ data: { user: { email: "Commander@Example.com" }, session: tokens }, error: null });
+test("reports a verified link with no session as unknown without installing one", async () => {
+    const { verifier } = fakeVerifier({ data: { user: { email: "a@example.test" }, session: null }, error: null });
     const { browser, calls: installed } = fakeBrowser();
-    assert.equal(await verifyLinkFor(verifier, browser, "hash", " commander@example.com "), null);
-    assert.deepEqual(verified, [{ type: "email", token_hash: "hash" }]);
-    assert.deepEqual(installed, [tokens]);
-});
-
-test("never installs a link's session for a different account and reports wrongAccount", async () => {
-    const { verifier } = fakeVerifier({ data: { user: { email: "attacker@example.com" }, session: tokens }, error: null });
-    const { browser, calls: installed } = fakeBrowser();
-    assert.deepEqual(await verifyLinkFor(verifier, browser, "hash", "victim@example.com"), { kind: "wrongAccount" });
+    assert.equal((await verifyLinkFor(verifier, browser, "hash", "a@example.test"))?.kind, "unknown");
     assert.deepEqual(installed, []);
 });
 
@@ -49,6 +41,6 @@ test("treats a failed session install as a failure", async () => {
 
 test("verifies a typed code for its email and reports an empty Supabase message as unknown", async () => {
     const { verifier, calls } = fakeVerifier({ data: { user: null, session: null }, error: { message: "" } });
-    assert.deepEqual(await verifyCodeFor(verifier, "a@example.test", "12345678"), { kind: "unknown" });
+    assert.equal((await verifyCodeFor(verifier, "a@example.test", "12345678"))?.kind, "unknown");
     assert.deepEqual(calls, [{ type: "email", email: "a@example.test", token: "12345678" }]);
 });

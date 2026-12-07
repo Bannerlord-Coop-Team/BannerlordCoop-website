@@ -19,12 +19,15 @@ export type SessionInstaller = {
     auth: { setSession(tokens: SessionTokens): Promise<{ error: AuthError | null }> };
 };
 
-/** Why verification did not sign in: Supabase's non-empty message, a link for another account, or unknown. */
-export type VerificationFailure = { kind: "rejected"; message: string } | { kind: "wrongAccount" } | { kind: "unknown" };
+/** Why verification did not sign in: Supabase's non-empty message, a link for another account, or unknown with its cause to log. */
+export type VerificationFailure =
+    | { kind: "rejected"; message: string }
+    | { kind: "wrongAccount" }
+    | { kind: "unknown"; cause?: unknown };
 
-/** Keeps Supabase's message as the failure, falling back to unknown when it is empty. */
+/** Keeps Supabase's message as the failure, falling back to unknown with the error as its cause when it is empty. */
 function rejection(error: AuthError): VerificationFailure {
-    return error.message ? { kind: "rejected", message: error.message } : { kind: "unknown" };
+    return error.message ? { kind: "rejected", message: error.message } : { kind: "unknown", cause: error };
 }
 
 /** Compares email addresses trimmed and case-insensitively. */
@@ -51,7 +54,7 @@ export async function verifyLinkFor(
     const { data, error } = await verifier.auth.verifyOtp({ type: "email", token_hash: tokenHash });
     if (error) return rejection(error);
     if (!sameEmail(data.user?.email, email)) return { kind: "wrongAccount" };
-    if (!data.session) return { kind: "unknown" };
+    if (!data.session) return { kind: "unknown", cause: data };
     const { access_token, refresh_token } = data.session;
     const installed = await browser.auth.setSession({ access_token, refresh_token });
     return installed.error ? rejection(installed.error) : null;
