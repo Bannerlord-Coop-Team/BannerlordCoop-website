@@ -1,0 +1,1604 @@
+openapi: 3.1.0
+info:
+  title: VPS Manager API
+  version: 1.0.0
+  summary: Vendor VPS inventory, lifecycle, billing and expenses for Bannerlord Coop managed hosting.
+  description: |
+    Source of truth for the VPS Manager HTTP API (API1). Summary: [docs/design/api.md](../docs/design/api.md).
+
+    - Two listeners; every route belongs to exactly one (API3). Website routes are `/health` and `/v1/...`;
+      control-plane routes are `/cp/v1/...` and override `servers` and `security`.
+    - An unknown or wrong-listener path returns `404 not_found`, before auth on the website listener and after the TLS
+      handshake on the CP listener; auth (`401` / `403`) runs before validation (`400`).
+    - Website CORS: website origins only; methods `GET`, `POST`; allows `Authorization`, `Content-Type`,
+      `Idempotency-Key`; exposes `Idempotency-Replayed`, `Content-Disposition`, `Retry-After`; preflight sends
+      `Access-Control-Max-Age: 600` (API6). CORS runs before auth: it answers `OPTIONS` preflight, and every response to an allowed origin, problem
+      responses included, carries the CORS headers; a response to any other origin carries no
+      `Access-Control-Allow-Origin`, and `Access-Control-Allow-Credentials` is never sent. Every website response
+      carries `Vary: Origin`.
+    - Every mutation requires `Idempotency-Key` (API4); reads take none. No response, or a `5xx` that is not
+      `application/problem+json`: run the `outcome_unknown` check, then retry with the same key only if nothing applied.
+      Clients never resend a mutation on their own (UI6); progress polls stop after 30 minutes (UI4).
+    - Errors are RFC 9457 problem details with a closed `code` and `retryable`; they never carry vendor text (PRV4).
+      Clients branch on `code`, never on status alone.
+    - A successful mutation invalidates that provider's read cache; errors are never cached (PRV9).
+    - Money is USD only (EXP3), as integer microcents (1 USD = 100,000,000), matching the control plane.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://vps-manager.bannerlordcoop.com
+    description: Website listener; loopback HTTP behind Caddy, which terminates public TLS (API2).
+security:
+  - supabaseBearer: []
+tags:
+  - name: Health
+    description: Liveness (OPS3).
+  - name: Providers
+    description: Provider status, capabilities and credential health (PRV2, PRV3, PRV5).
+  - name: Inventory
+    description: VPS reads with billing (INV1, INV4, ORD5).
+  - name: Lifecycle
+    description: Term control, reboot, rescue and reinstall (TRM1–TRM5).
+  - name: Orders
+    description: Plans, order creation and orders read from the vendor (ORD1–ORD6).
+  - name: Billing
+    description: Invoices, PDFs, payment and balance (BIL1–BIL4).
+  - name: Expenses
+    description: Run-rate, actual spend and budget (EXP1–EXP3, EXP5, EXP7).
+  - name: Audit
+    description: Audit log reads (AUD1, UI7).
+  - name: Control plane
+    description: mTLS-only reads and term control for the control plane (CP2, CP3).
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Health]
+      summary: Liveness check
+      description: Process liveness only; makes no vendor or database call (OPS3).
+      security: []
+      responses:
+        '200':
+          description: The service is up.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/providers:
+    get:
+      operationId: listProviders
+      tags: [Providers]
+      summary: Provider status
+      description: Every registered provider with its enabled flag, capabilities, allowlisted images and health counters, plus the global read-only switch. Served from memory; no vendor call (PRV2, PRV3, PRV5, TRM5).
+      responses:
+        '200':
+          description: Provider status list.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderStatusList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/providers/{providerId}/health:
+    get:
+      operationId: getProviderHealth
+      tags: [Providers]
+      summary: One provider's credential health
+      description: Health counters plus the credential expiry the vendor reports, read from the vendor and cached (PRV5).
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The provider's health.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderHealthRead' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/vps:
+    get:
+      operationId: listVps
+      tags: [Inventory]
+      summary: List one provider's VPSs with billing
+      description: One card's inventory read (INV1, INV4, API7). Fails as a whole for this provider only; never returns stale rows as fresh.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The provider's VPSs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VpsList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/vps/{vpsId}:
+    get:
+      operationId: getVps
+      tags: [Inventory]
+      summary: Get one VPS with billing
+      description: Single VPS read, used to follow an action or order to ready (INV1, ORD5).
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The VPS.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VpsRead' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/host-keys:
+    get:
+      operationId: getVpsHostKeys
+      tags: [Inventory]
+      summary: SSH host keys for CP onboarding
+      description: Scanned now and marked `first_use`, since no vendor reports host keys (ORD5, TRM5). Never cached.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+      responses:
+        '200':
+          description: The VPS's SSH host keys.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostKeys' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/HostKeyConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/cancel-at-term-end:
+    post:
+      operationId: cancelVpsAtTermEnd
+      tags: [Lifecycle]
+      summary: Cancel at end of term
+      description: Schedules termination at the end of the paid term; idempotent at the vendor. Requires `term_control`. The website refuses CP-registered VPSs before calling (TRM1–TRM3). Audit `vps.cancel_at_term_end`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200': { $ref: '#/components/responses/TermResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/undo-cancel:
+    post:
+      operationId: undoVpsCancel
+      tags: [Lifecycle]
+      summary: Undo a pending cancellation
+      description: Withdraws a pending end-of-term cancellation so the VPS keeps renewing; `changed:false` when none is pending. Requires `undo_cancel` (TRM1). Audit `vps.undo_cancel`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200': { $ref: '#/components/responses/TermResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/reboot:
+    post:
+      operationId: rebootVps
+      tags: [Lifecycle]
+      summary: Reboot
+      description: Requires `reboot` (TRM4); follow per the `202` response. Audit `vps.reboot`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '202': { $ref: '#/components/responses/ActionAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/rescue:
+    post:
+      operationId: rescueVps
+      tags: [Lifecycle]
+      summary: Boot into rescue mode
+      description: Boots the vendor rescue system with the fleet SSH key where supported; a later reboot leaves rescue. Requires `rescue` (TRM4). Returns no credentials. Audit `vps.rescue`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '202': { $ref: '#/components/responses/ActionAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/vps/{vpsId}/reinstall:
+    post:
+      operationId: reinstallVps
+      tags: [Lifecycle]
+      summary: Reinstall from an allowlisted image
+      description: Wipes and reinstalls with the fleet SSH key, and UTC where the vendor supports it; the website refuses CP-registered VPSs before calling. Requires `reinstall`; `imageId` must be in the provider's `imageIds`. Read `getVpsHostKeys` before submitting, then follow per the `202` response; the settled read gives the new keys (TRM5). Audit `vps.reinstall`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReinstallRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/ActionAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/ActionRejected' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/plans:
+    get:
+      operationId: listPlans
+      tags: [Orders]
+      summary: Orderable plans
+      description: Config-allowlisted plan and region pairs that the vendor's catalog returns (others omitted), with vendor specs and stock, price from the vendor else the config price table (`source` `manual`), and their allowlisted `imageIds` (ORD1, ORD2, ORD6). Requires `order`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: Orderable plans.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/orders:
+    get:
+      operationId: listOrders
+      tags: [Orders]
+      summary: Orders the vendor still reports
+      description: Orders the vendor still reports (`awaiting_payment`, `provisioning`, `ready` or `unknown`); nothing is stored, so they survive reloads and restarts (ORD3, ORD4). An order that leaves the list is followed with `getOrder`. Requires `order`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: Orders.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+    post:
+      operationId: createOrder
+      tags: [Orders]
+      summary: Order a VPS
+      description: Orders an allowlisted plan, region and image with the fleet SSH key and UTC applied where the vendor supports it (ORD2, ORD3). Inside the provider write lock, an uncached read refuses it with `order_name_in_use` when a listed order or VPS already carries `name` (orders only where the vendor reports names). Requires `order`. Audit `vps.order`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderRequest' }
+      responses:
+        '202':
+          description: The vendor accepted the order; follow it with `getOrder` until `ready` gives the `vpsId`.
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/OrderConflict' }
+        '422': { $ref: '#/components/responses/ActionRejected' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/orders/{orderRef}:
+    get:
+      operationId: getOrder
+      tags: [Orders]
+      summary: One order from the vendor
+      description: Follows one order to `ready` and its `vpsId`; a failed or cancelled order gives `not_found` (ORD4, ORD5). Requires `order`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/OrderRef'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderRead' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`not_found`: the order failed, was cancelled or is unknown (or the provider is unknown). Not retryable; stop polling and check `listVps`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [not_found] } } }] }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/invoices:
+    get:
+      operationId: listInvoices
+      tags: [Billing]
+      summary: Invoices in a month range
+      description: Invoices read from the vendor for the requested months (BIL1). Requires `invoices`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/FromMonth'
+        - $ref: '#/components/parameters/ToMonth'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: Invoices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoiceList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/invoices/{invoiceId}:
+    get:
+      operationId: getInvoice
+      tags: [Billing]
+      summary: One invoice
+      description: One invoice read from the vendor, e.g. an order's `invoiceId` before paying it (BIL1, BIL3). Requires `invoices`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/InvoiceId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The invoice.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoiceRead' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/invoices/{invoiceId}/pdf:
+    get:
+      operationId: getInvoicePdf
+      tags: [Billing]
+      summary: Download an invoice PDF
+      description: Streamed from the vendor; never cached, stored or logged (BIL2). Requires `invoice_pdf`. A failure before the first byte is a problem response; after it, the connection is aborted, so the client sees a failed download, never a truncated success.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: The invoice PDF.
+          headers:
+            Content-Disposition:
+              description: '`attachment; filename="<invoice number>.pdf"`, with characters outside `[A-Za-z0-9._-]` replaced by `_`.'
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/invoices/{invoiceId}/pay:
+    post:
+      operationId: payInvoice
+      tags: [Billing]
+      summary: Pay an unpaid invoice
+      description: Pays from account credit or the vendor's registered payment method, whichever the vendor API allows. Refused with `invoice_amount_mismatch` unless `expectedAmount` equals the invoice's current `amountDue` (BIL3, BIL5). Requires `pay`. Audit `invoice.pay`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/InvoiceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayInvoiceRequest' }
+      responses:
+        '200':
+          description: The vendor accepted the payment.
+          headers:
+            Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/PayConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/OutcomeUnknown' }
+
+  /v1/providers/{providerId}/balance:
+    get:
+      operationId: getBalance
+      tags: [Billing]
+      summary: Account credit
+      description: Account credit as the vendor reports it (BIL4). Requires `account_balance`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The account balance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountBalance' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ReadConflict' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/providers/{providerId}/expenses:
+    get:
+      operationId: getExpenses
+      tags: [Expenses]
+      summary: One provider's run-rate and actual spend
+      description: Run-rate computed live from inventory and actual spend by month and region from invoices, or from the config price table labelled `manual` for vendors without invoices (actual) or billing (run-rate) (EXP1–EXP3, EXP7). Invoice shares of VPSs the vendor no longer lists, and invoices with no linked VPS, have a null `regionId`.
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/FromMonth'
+        - $ref: '#/components/parameters/ToMonth'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: Expense summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /v1/budget:
+    get:
+      operationId: getBudget
+      tags: [Expenses]
+      summary: Monthly budget
+      description: The monthly budget from config; the website compares it with the summed per-provider expenses and warns (EXP5).
+      responses:
+        '200':
+          description: The budget.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Budget' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/audit-events:
+    get:
+      operationId: listAuditEvents
+      tags: [Audit]
+      summary: Audit log
+      description: Newest first, filtered by user and action type, cursor-paginated (AUD1, UI7).
+      parameters:
+        - name: user
+          in: query
+          description: Admin Supabase user uuid, or `control-plane`.
+          schema: { $ref: '#/components/schemas/AuditUser' }
+        - name: actionType
+          in: query
+          schema: { $ref: '#/components/schemas/ActionType' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque `nextCursor` from the previous page.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+      responses:
+        '200':
+          description: One page of audit events.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /cp/v1/providers/{providerId}/vps:
+    servers: &cpServers
+      - url: https://127.0.0.1:{port}
+        description: Control-plane listener. HTTPS terminated by the manager; CP client certificate required (API3). Not routed through Caddy.
+        variables:
+          port:
+            default: '8443'
+            description: Loopback port of the CP listener, set at deploy.
+    get:
+      operationId: cpListVps
+      tags: [Control plane]
+      summary: Inventory for lost-host evidence
+      description: The provider's full VPS listing with `complete` and `listedCount` (CP2).
+      security: &cpSecurity
+        - cpMutualTls: []
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The provider's VPSs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VpsList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /cp/v1/providers/{providerId}/vps/{vpsId}:
+    servers: *cpServers
+    get:
+      operationId: cpGetVps
+      tags: [Control plane]
+      summary: Host read
+      description: One VPS with region, address and specs for host registration (CP2).
+      security: *cpSecurity
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The VPS.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VpsRead' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /cp/v1/providers/{providerId}/account:
+    servers: *cpServers
+    get:
+      operationId: cpGetAccount
+      tags: [Control plane]
+      summary: Account read with billing
+      description: Every VPS id the account lists with `complete` and `listedCount`, billing for the requested ids it lists, and the requested ids it no longer lists. A missing id never fails the read (CP2).
+      security: *cpSecurity
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - name: vpsId
+          in: query
+          required: true
+          description: Registered VPS ids to bill; repeat the parameter per id.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 64
+            uniqueItems: true
+            items: { $ref: '#/components/schemas/VpsId' }
+        - $ref: '#/components/parameters/Refresh'
+      responses:
+        '200':
+          description: The account view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CpAccount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+
+  /cp/v1/providers/{providerId}/vps/{vpsId}/retirement:
+    servers: *cpServers
+    get:
+      operationId: cpGetRetirementObservation
+      tags: [Control plane]
+      summary: Fresh retirement observation
+      description: Uncached `getVps` for offline finalization; a vendor failure is a `200` with state `unknown`, never an error (CP2).
+      security: *cpSecurity
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+      responses:
+        '200':
+          description: The observation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RetirementObservation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404':
+          description: '`not_found`: unknown provider. A VPS the vendor does not list is state `gone`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [not_found] } } }] }
+        '409': { $ref: '#/components/responses/ProviderDisabled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /cp/v1/providers/{providerId}/vps/{vpsId}/cancel-at-term-end:
+    servers: *cpServers
+    post:
+      operationId: cpCancelVpsAtTermEnd
+      tags: [Control plane]
+      summary: Cancel at end of term (CP)
+      description: Same vendor semantics and result as `cancelVpsAtTermEnd`, for the CP's host-termination policy after offboarding (CP3, TRM1). Audited as `control-plane`.
+      security: *cpSecurity
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200': { $ref: '#/components/responses/TermResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/CpOutcomeUnknown' }
+
+  /cp/v1/providers/{providerId}/vps/{vpsId}/undo-cancel:
+    servers: *cpServers
+    post:
+      operationId: cpUndoVpsCancel
+      tags: [Control plane]
+      summary: Keep renewing (CP)
+      description: Same vendor semantics and result as `undoVpsCancel` (CP3, TRM1). Audited as `control-plane`.
+      security: *cpSecurity
+      parameters:
+        - $ref: '#/components/parameters/ProviderId'
+        - $ref: '#/components/parameters/VpsId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/Reason'
+      responses:
+        '200': { $ref: '#/components/responses/TermResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ActionConflict' }
+        '422': { $ref: '#/components/responses/KeyReused' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/CpOutcomeUnknown' }
+
+components:
+  securitySchemes:
+    supabaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase access token, verified locally against the Supabase project's JWT keys (signature, `exp`, `iss`, `aud`) and carrying `app_metadata.role` `Admin`, else `401` / `403`; the browser and `vps-renewal-alert`, signed in as a dedicated Supabase user with `Admin`, both send one (API2, TRM6). Its `sub` is the audit user.
+    cpMutualTls:
+      type: mutualTLS
+      description: The control plane's client certificate, required and verified in the TLS handshake; a missing or invalid certificate fails the handshake, so CP routes return no `401` (API3). Both certificates chain to a private CA dedicated to this listener, which each side pins; the server certificate carries IP SAN `127.0.0.1`.
+
+  parameters:
+    ProviderId:
+      name: providerId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ProviderId' }
+    VpsId:
+      name: vpsId
+      in: path
+      required: true
+      description: The VPS id as the CP registers it (INV2); per vendor in docs/design/provider-adapter.md.
+      schema: { $ref: '#/components/schemas/VpsId' }
+    InvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      description: The vendor's invoice id.
+      schema: { $ref: '#/components/schemas/VendorId' }
+    OrderRef:
+      name: orderRef
+      in: path
+      required: true
+      description: The vendor's order reference.
+      schema: { $ref: '#/components/schemas/VendorId' }
+    Refresh:
+      name: refresh
+      in: query
+      description: '`true` bypasses the provider read cache (PRV9, UI5); the fresh result refills it. Progress polls (`getOrder`, `getVps` while an action settles) send `true` (UI4).'
+      schema: { type: boolean, default: false }
+    FromMonth:
+      name: from
+      in: query
+      description: First month, inclusive. Defaults to 11 months before `to`.
+      schema: { $ref: '#/components/schemas/Month' }
+    ToMonth:
+      name: to
+      in: query
+      description: Last month, inclusive. Defaults to the current UTC month. The range spans at most 24 months inclusive; `from` after `to` or a longer range is `invalid_request` (EXP2).
+      schema: { $ref: '#/components/schemas/Month' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        One key per intent, reused on retry; scoped to user and action type, bound to the path parameters and the parsed,
+        validated body (absent body = `{}`), held in memory 24 h and forgotten on restart (API4).
+        A completed repeat replays the stored result with `Idempotency-Replayed: true`; different path parameters or body
+        give `422 idempotency_key_reused`, checked before replay and `409 idempotency_in_flight`; `outcome_unknown` is stored and
+        replayed; any other problem response releases this request's reservation, as nothing was applied.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+
+  headers:
+    IdempotencyReplayed:
+      description: '`true` when this response is the stored result of an earlier request with the same key.'
+      schema: { type: boolean }
+    RetryAfter:
+      description: Seconds to wait before retrying; sent with `idempotency_in_flight`, always its `x-problem-codes` `retryAfter` (1).
+      schema: { type: integer, const: 1 }
+
+  requestBodies:
+    Reason:
+      required: false
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ReasonRequest' }
+
+  responses:
+    ActionAccepted:
+      description: >-
+        The vendor accepted the action. Follow with `getVps`: a reboot from `rescue` until `status` is `running` (any
+        other reboot has nothing to follow); rescue until `rescue`; reinstall until `running` with a set of
+        `getVpsHostKeys` `sha256` values that differs from the set read before submitting (on a `running` VPS, retry
+        that read until it succeeds), or, for a VPS not `running` before submitting, until `running` and
+        `getVpsHostKeys` succeeds.
+      headers:
+        Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/VpsActionResult' }
+    TermResult:
+      description: The requested term is in place at the vendor.
+      headers:
+        Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/TermResult' }
+    BadRequest:
+      description: '`invalid_request`: the request failed schema validation, had a reversed or over-24-month range (EXP2), or had an unsupported method, oversized body or wrong `Content-Type`.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [invalid_request] } } }] }
+    Unauthenticated:
+      description: '`unauthenticated`: missing or invalid token.'
+      headers:
+        WWW-Authenticate:
+          description: '`Bearer` for a missing token; `Bearer error="invalid_token"` for an invalid or expired one.'
+          schema: { type: string }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [unauthenticated] } } }] }
+    Forbidden:
+      description: '`forbidden`: the token lacks the `Admin` role.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [forbidden] } } }] }
+    NotFound:
+      description: '`not_found`: unknown route, provider, VPS, order or invoice.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [not_found] } } }] }
+    ProviderDisabled:
+      description: '`provider_disabled`.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled] } } }] }
+    HostKeyConflict:
+      description: '`provider_disabled` or `host_key_unavailable` (no IPv4 yet, not running, or the scan failed).'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled, host_key_unavailable] } } }] }
+    ReadConflict:
+      description: '`provider_disabled` or `capability_unsupported`.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled, capability_unsupported] } } }] }
+    ActionConflict:
+      description: '`provider_disabled`, `capability_unsupported`, `read_only_mode`, `idempotency_in_flight` or `vendor_conflict`.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled, capability_unsupported, read_only_mode, idempotency_in_flight, vendor_conflict] } } }] }
+    OrderConflict:
+      description: '`provider_disabled`, `capability_unsupported`, `read_only_mode`, `idempotency_in_flight`, `order_name_in_use` or `vendor_conflict`.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled, capability_unsupported, read_only_mode, idempotency_in_flight, order_name_in_use, vendor_conflict] } } }] }
+    PayConflict:
+      description: '`provider_disabled`, `capability_unsupported`, `read_only_mode`, `idempotency_in_flight`, `invoice_amount_mismatch` or `vendor_conflict`.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [provider_disabled, capability_unsupported, read_only_mode, idempotency_in_flight, invoice_amount_mismatch, vendor_conflict] } } }] }
+    KeyReused:
+      description: '`idempotency_key_reused`: same key, different path parameters or body.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [idempotency_key_reused] } } }] }
+    ActionRejected:
+      description: '`idempotency_key_reused` or `not_allowlisted`.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [idempotency_key_reused, not_allowlisted] } } }] }
+    InternalError:
+      description: '`internal_error`.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [internal_error] } } }] }
+    ServerError:
+      description: '`internal_error` or `provider_misconfigured` (provider configuration, a listing over its cap, or a vendor refusal of a read or write precheck).'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [internal_error, provider_misconfigured] } } }] }
+    BadGateway:
+      description: '`vendor_unavailable` or `vendor_auth_failed`; scoped to this provider.'
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [vendor_unavailable, vendor_auth_failed] } } }] }
+    OutcomeUnknown:
+      description: >-
+        `outcome_unknown`: the vendor may have applied the write; once the committing vendor request is sent, only a
+        definite vendor refusal keeps its own code. Check, reading with `refresh=true`, then use a new key.
+        Order: `listOrders` and `listVps`, matching `name`; a retry gets `order_name_in_use` once the vendor lists the name.
+        Where the vendor reports no order name, `order_name_in_use` cannot see its orders: any listed order with a null
+        `name`, `planId` and `regionId` matching or null, and `createdAt` null or at most 10 minutes before the attempt
+        counts as this order; if one matches, do not reorder.
+        Pay: `getInvoice`, then compare `amountDue`; a retry after payment gets `invoice_amount_mismatch`, as `amountDue`
+        is then zero.
+        Cancel, undo: `getVps` `billing.cancellationPending` is `true` after cancel, `false` after undo; where null
+        (the vendor reports no pending cancel), retry with a new key (idempotent at the vendor).
+        Rescue, reinstall: follow as the `202` response describes (`rescue` and `reinstalling` show only where the
+        vendor reports them); if it has not settled within 30 minutes (UI4), treat it as not applied and retry with a
+        new key.
+        Reboot: no check; retry with a new key (harmless).
+      headers:
+        Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [outcome_unknown] } } }] }
+    CpOutcomeUnknown:
+      description: >-
+        `outcome_unknown`: the vendor may have applied the write. Read `cpGetVps` with `refresh=true`:
+        `billing.cancellationPending` is `true` after cancel, `false` after undo; where null, retry with a new key
+        (idempotent at the vendor).
+      headers:
+        Idempotency-Replayed: { $ref: '#/components/headers/IdempotencyReplayed' }
+      content:
+        application/problem+json:
+          schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { code: { enum: [outcome_unknown] } } }] }
+  schemas:
+    ProviderId:
+      type: string
+      description: Registry id of a provider; the API never branches on its value (PRV7).
+      pattern: '^[a-z][a-z0-9-]{1,31}$'
+      examples: [ovhcloud-vps, contabo-vps, hosthatch-vps, vpstc-vps]
+    VendorId:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+    VpsId:
+      $ref: '#/components/schemas/VendorId'
+    ImageId:
+      type: string
+      description: Allowlisted image, e.g. `debian-12`, `debian-13`.
+      pattern: '^[a-z0-9][a-z0-9.-]{0,63}$'
+    Month:
+      type: string
+      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      examples: ['2026-12']
+    AsOf:
+      type: string
+      format: date-time
+      description: When the data was produced (read from the vendor, or from memory); a cached response keeps its original `asOf` (INV4, UI5).
+    Reason:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: Free-text reason for structured logs and, for term control, the vendor; never stored in the audit table.
+
+    Money:
+      type: object
+      additionalProperties: false
+      required: [amountMicrocents, currency]
+      properties:
+        amountMicrocents:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 1 USD = 100,000,000 microcents.
+        currency:
+          type: string
+          const: USD
+          description: A non-USD vendor amount fails that read with `vendor_unavailable` (EXP3).
+    BillingCycle:
+      type: object
+      additionalProperties: false
+      required: [unit, count]
+      properties:
+        unit: { type: string, enum: [day, month, year] }
+        count: { type: integer, minimum: 1, maximum: 36 }
+    PriceSource:
+      type: string
+      enum: [vendor, manual]
+      description: '`manual` means the config price table (EXP7).'
+    Capability:
+      type: string
+      enum: [billing, invoices, invoice_pdf, account_balance, order, term_control, undo_cancel, reboot, rescue, reinstall, pay]
+    ActionType:
+      type: string
+      description: Closed audit action types (AUD2).
+      enum: [vps.order, vps.cancel_at_term_end, vps.undo_cancel, vps.reboot, vps.rescue, vps.reinstall, invoice.pay]
+    AuditUser:
+      type: string
+      description: Admin Supabase user uuid, or `control-plane`.
+      pattern: '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|control-plane)$'
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+
+    ProviderStatus:
+      type: object
+      required: [id, displayName, enabled, capabilities, imageIds, health]
+      properties:
+        id: { $ref: '#/components/schemas/ProviderId' }
+        displayName: { type: string, maxLength: 64 }
+        enabled: { type: boolean }
+        capabilities:
+          type: array
+          uniqueItems: true
+          description: Empty when `enabled` is false.
+          items: { $ref: '#/components/schemas/Capability' }
+        imageIds:
+          type: array
+          description: Config-allowlisted images (ORD2); `reinstallVps` accepts only these (TRM5). Empty when `capabilities` has neither `order` nor `reinstall`.
+          items: { $ref: '#/components/schemas/ImageId' }
+        health: { $ref: '#/components/schemas/ProviderHealth' }
+    ProviderHealth:
+      type: object
+      description: In-memory counters since start (PRV5).
+      required: [state, lastSuccessAt, lastFailureAt, lastFailureCode, lastAuthFailureAt, failureCount]
+      properties:
+        state: { type: string, enum: [ok, failing, auth_failed, unknown] }
+        lastSuccessAt: { type: [string, 'null'], format: date-time }
+        lastFailureAt: { type: [string, 'null'], format: date-time }
+        lastFailureCode:
+          oneOf:
+            - { $ref: '#/components/schemas/ErrorCode' }
+            - { type: 'null' }
+        lastAuthFailureAt: { type: [string, 'null'], format: date-time }
+        failureCount: { type: integer, minimum: 0 }
+    ProviderHealthRead:
+      type: object
+      required: [providerId, asOf, health, credentialExpiresAt]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        health: { $ref: '#/components/schemas/ProviderHealth' }
+        credentialExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Null when the vendor credential does not expire or the expiry is unknown.
+    ProviderStatusList:
+      type: object
+      required: [asOf, readOnly, items]
+      properties:
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        readOnly:
+          type: boolean
+          description: Global switch; when true every vendor write is refused with `read_only_mode` (PRV3).
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ProviderStatus' }
+
+    Region:
+      type: object
+      required: [id, countryCode, datacenter]
+      properties:
+        id: { $ref: '#/components/schemas/VendorId' }
+        countryCode: { type: [string, 'null'], pattern: '^[A-Z]{2}$', description: ISO 3166-1 alpha-2. }
+        datacenter: { type: [string, 'null'], maxLength: 64 }
+    VpsBilling:
+      type: object
+      required: [source, price, cycle, nextRenewalAt, autoRenew, cancellationPending]
+      properties:
+        source:
+          description: Null when billing is unknown.
+          oneOf:
+            - { $ref: '#/components/schemas/PriceSource' }
+            - { type: 'null' }
+        price:
+          oneOf:
+            - { $ref: '#/components/schemas/Money' }
+            - { type: 'null' }
+        cycle:
+          oneOf:
+            - { $ref: '#/components/schemas/BillingCycle' }
+            - { type: 'null' }
+        nextRenewalAt:
+          type: [string, 'null']
+          format: date-time
+          description: End of the current paid term.
+        autoRenew: { type: [boolean, 'null'] }
+        cancellationPending:
+          type: [boolean, 'null']
+          description: True when the VPS is set to cancel at term end.
+    Vps:
+      type: object
+      required: [providerId, id, name, region, ipv4, hostname, vCpu, ramMiB, diskGiB, planId, createdAt, status, billing]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        id: { $ref: '#/components/schemas/VpsId' }
+        name: { type: string, maxLength: 253 }
+        region:
+          oneOf:
+            - { $ref: '#/components/schemas/Region' }
+            - { type: 'null' }
+        ipv4: { type: [string, 'null'], format: ipv4 }
+        hostname:
+          type: [string, 'null']
+          maxLength: 253
+          description: Vendor-assigned DNS name players may connect to.
+        vCpu: { type: [integer, 'null'], minimum: 1 }
+        ramMiB: { type: [integer, 'null'], minimum: 1 }
+        diskGiB: { type: [integer, 'null'], minimum: 1 }
+        planId:
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        createdAt: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [provisioning, running, stopped, rescue, reinstalling, suspended, unknown] }
+        billing: { $ref: '#/components/schemas/VpsBilling' }
+    VpsList:
+      type: object
+      required: [providerId, asOf, complete, listedCount, items]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        complete:
+          type: boolean
+          description: False when the vendor listed servers whose id was unusable or ambiguous; those are omitted.
+        listedCount:
+          type: integer
+          minimum: 0
+          description: Servers the vendor listed, including omitted ones.
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Vps' }
+    VpsRead:
+      type: object
+      required: [asOf, vps]
+      properties:
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        vps: { $ref: '#/components/schemas/Vps' }
+    HostKeys:
+      type: object
+      required: [providerId, vpsId, ipv4, asOf, trust, keys]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        vpsId: { $ref: '#/components/schemas/VpsId' }
+        ipv4: { type: string, format: ipv4, description: The scanned address (ORD5). }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        trust:
+          type: string
+          enum: [vendor, first_use]
+          description: '`first_use`: scanned over SSH, the only source today. `vendor` is reserved for a vendor that reports host keys (ORD5).'
+        keys:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/HostKey' }
+    HostKey:
+      type: object
+      required: [publicKey, sha256]
+      properties:
+        publicKey: { type: string, pattern: '^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+$', maxLength: 1024 }
+        sha256: { type: string, pattern: '^SHA256:[A-Za-z0-9+/]{43}$' }
+
+    Plan:
+      type: object
+      required: [planId, regionId, name, vCpu, ramMiB, diskGiB, price, cycle, source, stock, imageIds]
+      properties:
+        planId: { $ref: '#/components/schemas/VendorId' }
+        regionId: { $ref: '#/components/schemas/VendorId' }
+        name: { type: string, maxLength: 128 }
+        vCpu: { type: integer, minimum: 1 }
+        ramMiB: { type: integer, minimum: 1 }
+        diskGiB: { type: integer, minimum: 1 }
+        price:
+          description: First-term price (ORD6).
+          oneOf:
+            - { $ref: '#/components/schemas/Money' }
+            - { type: 'null' }
+        cycle: { $ref: '#/components/schemas/BillingCycle' }
+        source:
+          description: Null when `price` is null.
+          oneOf:
+            - { $ref: '#/components/schemas/PriceSource' }
+            - { type: 'null' }
+        stock: { type: string, enum: [in_stock, out_of_stock, unknown] }
+        imageIds:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ImageId' }
+    PlanList:
+      type: object
+      required: [providerId, asOf, items]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Plan' }
+    OrderRequest:
+      type: object
+      additionalProperties: false
+      required: [planId, regionId, imageId, name]
+      properties:
+        planId: { $ref: '#/components/schemas/VendorId' }
+        regionId: { $ref: '#/components/schemas/VendorId' }
+        imageId: { $ref: '#/components/schemas/ImageId' }
+        name:
+          type: string
+          description: VPS name at the vendor, a hostname label; matches the VPS after `outcome_unknown`.
+          pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+        reason: { $ref: '#/components/schemas/Reason' }
+    Order:
+      type: object
+      required: [providerId, orderRef, name, planId, regionId, status, createdAt, vpsId, invoiceId, sshKeyApplied]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        orderRef: { $ref: '#/components/schemas/VendorId' }
+        name:
+          type: [string, 'null']
+          maxLength: 253
+          description: The `OrderRequest.name`, where the vendor reports it.
+        planId:
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        regionId:
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        status:
+          type: string
+          enum: [awaiting_payment, provisioning, ready, unknown]
+          description: '`ready`: the vendor reports the order complete and the VPS has an IPv4 (ORD5); `vpsId` is then non-null.'
+        createdAt: { type: [string, 'null'], format: date-time }
+        vpsId:
+          description: Set once the vendor assigns the VPS.
+          oneOf:
+            - { $ref: '#/components/schemas/VpsId' }
+            - { type: 'null' }
+        invoiceId:
+          description: The invoice to pay while `awaiting_payment`, where the vendor links one.
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        sshKeyApplied:
+          type: boolean
+          description: False when the vendor could not apply the fleet SSH key; the UI offers a reinstall (ORD2).
+    OrderRead:
+      type: object
+      required: [asOf, order]
+      properties:
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        order: { $ref: '#/components/schemas/Order' }
+    OrderList:
+      type: object
+      required: [providerId, asOf, items]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Order' }
+
+    Invoice:
+      type: object
+      required: [providerId, id, number, issuedOn, dueOn, amount, amountDue, status, vpsIds]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        id: { $ref: '#/components/schemas/VendorId' }
+        number: { type: string, maxLength: 64 }
+        issuedOn: { type: string, format: date }
+        dueOn: { type: [string, 'null'], format: date }
+        amount:
+          $ref: '#/components/schemas/Money'
+          description: Invoice total.
+        amountDue:
+          $ref: '#/components/schemas/Money'
+          description: What is still owed; `payInvoice` requires `expectedAmount` to equal it. Zero once paid.
+        status: { $ref: '#/components/schemas/InvoiceStatus' }
+        vpsIds:
+          type: array
+          items: { $ref: '#/components/schemas/VpsId' }
+    InvoiceList:
+      type: object
+      required: [providerId, asOf, from, to, items]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        from: { $ref: '#/components/schemas/Month' }
+        to: { $ref: '#/components/schemas/Month' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Invoice' }
+    InvoiceRead:
+      type: object
+      required: [asOf, invoice]
+      properties:
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        invoice: { $ref: '#/components/schemas/Invoice' }
+    InvoiceStatus:
+      type: string
+      enum: [unpaid, overdue, paid, cancelled]
+    PayInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedAmount]
+      properties:
+        expectedAmount:
+          description: Positive; must equal the invoice's current `amountDue`.
+          allOf:
+            - $ref: '#/components/schemas/Money'
+            - properties: { amountMicrocents: { minimum: 1 } }
+        reason: { $ref: '#/components/schemas/Reason' }
+    AccountBalance:
+      type: object
+      required: [providerId, asOf, credit]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        credit: { $ref: '#/components/schemas/Money' }
+
+    ExpenseSummary:
+      type: object
+      required: [providerId, asOf, from, to, runRate, actual]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        from: { $ref: '#/components/schemas/Month' }
+        to: { $ref: '#/components/schemas/Month' }
+        runRate:
+          type: array
+          description: Current monthly run-rate per region, from inventory.
+          items: { $ref: '#/components/schemas/RunRateRow' }
+        actual:
+          type: array
+          description: Spend per month and region; months and regions with no spend are omitted; `regionId` null when unknown (EXP1).
+          items: { $ref: '#/components/schemas/ActualSpendRow' }
+    RunRateRow:
+      type: object
+      description: One row per (`regionId`, `source`); a region can mix vendor and manual prices.
+      required: [regionId, vpsCount, monthly, source]
+      properties:
+        regionId:
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        vpsCount: { type: integer, minimum: 0 }
+        monthly: { $ref: '#/components/schemas/Money' }
+        source: { $ref: '#/components/schemas/PriceSource' }
+    ActualSpendRow:
+      type: object
+      required: [month, regionId, amount, source]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        regionId:
+          oneOf:
+            - { $ref: '#/components/schemas/VendorId' }
+            - { type: 'null' }
+        amount: { $ref: '#/components/schemas/Money' }
+        source: { $ref: '#/components/schemas/PriceSource' }
+    Budget:
+      type: object
+      required: [monthly]
+      properties:
+        monthly: { $ref: '#/components/schemas/Money' }
+
+    ActionResult:
+      type: object
+      required: [actionType, auditEventId, acceptedAt, providerId]
+      properties:
+        actionType: { $ref: '#/components/schemas/ActionType' }
+        auditEventId: { type: [string, 'null'], format: uuid, description: Null when the audit write failed. }
+        acceptedAt: { type: string, format: date-time, description: When the vendor accepted the action. }
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+    VpsActionResult:
+      allOf:
+        - $ref: '#/components/schemas/ActionResult'
+        - type: object
+          required: [vpsId]
+          properties:
+            vpsId: { $ref: '#/components/schemas/VpsId' }
+    TermResult:
+      allOf:
+        - $ref: '#/components/schemas/VpsActionResult'
+        - type: object
+          required: [changed, termEndsAt]
+          properties:
+            changed:
+              type: [boolean, 'null']
+              description: False when already settled; null when the vendor cannot tell.
+            termEndsAt: { type: [string, 'null'], format: date-time }
+    OrderResult:
+      allOf:
+        - $ref: '#/components/schemas/ActionResult'
+        - type: object
+          required: [order]
+          properties:
+            order: { $ref: '#/components/schemas/Order' }
+    PaymentResult:
+      allOf:
+        - $ref: '#/components/schemas/ActionResult'
+        - type: object
+          required: [invoiceId, changed, invoiceStatus, paidFrom]
+          properties:
+            invoiceId: { $ref: '#/components/schemas/VendorId' }
+            changed:
+              type: boolean
+              description: False when the invoice was already paid.
+            invoiceStatus: { $ref: '#/components/schemas/InvoiceStatus' }
+            paidFrom:
+              type: [string, 'null']
+              enum: [credit, payment_method, null]
+              description: Null when `changed` is false.
+    ReasonRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { $ref: '#/components/schemas/Reason' }
+    ReinstallRequest:
+      type: object
+      additionalProperties: false
+      required: [imageId]
+      properties:
+        imageId: { $ref: '#/components/schemas/ImageId' }
+        reason: { $ref: '#/components/schemas/Reason' }
+
+    AuditEvent:
+      type: object
+      required: [id, user, actionType, timestamp]
+      properties:
+        id: { type: string, format: uuid, description: The row's `guid`. }
+        user: { $ref: '#/components/schemas/AuditUser' }
+        actionType: { $ref: '#/components/schemas/ActionType' }
+        timestamp: { type: string, format: date-time }
+    AuditEventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        nextCursor: { type: [string, 'null'], maxLength: 512 }
+
+    CpAccount:
+      type: object
+      required: [providerId, asOf, complete, listedCount, vpsIds, billing, missingVpsIds]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        asOf: { $ref: '#/components/schemas/AsOf' }
+        complete: { type: boolean, description: As in `VpsList`. }
+        listedCount: { type: integer, minimum: 0, description: As in `VpsList`. }
+        vpsIds:
+          type: array
+          description: Every VPS id the account lists, sorted.
+          items: { $ref: '#/components/schemas/VpsId' }
+        billing:
+          type: array
+          description: Billing for exactly the requested ids the account lists.
+          items: { $ref: '#/components/schemas/CpVpsBilling' }
+        missingVpsIds:
+          type: array
+          description: Requested ids the account no longer lists, sorted; never billed. Proof of absence only when `complete` is true.
+          items: { $ref: '#/components/schemas/VpsId' }
+    CpVpsBilling:
+      type: object
+      required: [vpsId, billing]
+      properties:
+        vpsId: { $ref: '#/components/schemas/VpsId' }
+        billing: { $ref: '#/components/schemas/VpsBilling' }
+    RetirementObservation:
+      type: object
+      required: [providerId, vpsId, observedAt, state]
+      properties:
+        providerId: { $ref: '#/components/schemas/ProviderId' }
+        vpsId: { $ref: '#/components/schemas/VpsId' }
+        observedAt: { type: string, format: date-time }
+        state:
+          type: string
+          enum: [active, gone, unknown]
+          description: '`active`: the vendor lists the VPS. `gone`: the vendor answers `not_found`. `unknown`: any other vendor error.'
+
+    ErrorCode:
+      type: string
+      description: >-
+        Closed list (API9). `x-problem-codes` gives each code's status, `retryable`, any `retryAfter` seconds and the adapter `ProviderErrorCode`s
+        it maps from per phase (`read` includes write prechecks; `write` is the commit).
+      x-problem-codes:
+        invalid_request: { status: 400, retryable: false }
+        unauthenticated: { status: 401, retryable: false }
+        forbidden: { status: 403, retryable: false }
+        not_found: { status: 404, retryable: false, fromAdapter: { read: [not_found], write: [not_found] } }
+        provider_disabled: { status: 409, retryable: false }
+        capability_unsupported: { status: 409, retryable: false }
+        read_only_mode: { status: 409, retryable: false }
+        idempotency_in_flight: { status: 409, retryable: true, retryAfter: 1 }
+        invoice_amount_mismatch: { status: 409, retryable: false }
+        order_name_in_use: { status: 409, retryable: false }
+        vendor_conflict: { status: 409, retryable: false, fromAdapter: { write: [conflict] } }
+        host_key_unavailable: { status: 409, retryable: true }
+        idempotency_key_reused: { status: 422, retryable: false }
+        not_allowlisted: { status: 422, retryable: false }
+        internal_error: { status: 500, retryable: true }
+        provider_misconfigured: { status: 500, retryable: false, fromAdapter: { read: [configuration, limit_exceeded, conflict], write: [configuration, limit_exceeded] } }
+        vendor_auth_failed: { status: 502, retryable: false, fromAdapter: { read: [authorization], write: [authorization] } }
+        vendor_unavailable: { status: 502, retryable: true, fromAdapter: { read: [transport, response], write: [transport, response] } }
+        outcome_unknown: { status: 504, retryable: false, fromAdapter: { write: [outcome_unknown] } }
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - provider_disabled
+        - capability_unsupported
+        - read_only_mode
+        - idempotency_in_flight
+        - idempotency_key_reused
+        - not_allowlisted
+        - invoice_amount_mismatch
+        - order_name_in_use
+        - vendor_conflict
+        - host_key_unavailable
+        - vendor_auth_failed
+        - vendor_unavailable
+        - outcome_unknown
+        - internal_error
+        - provider_misconfigured
+    Problem:
+      type: object
+      additionalProperties: false
+      description: RFC 9457 problem details with closed extensions; never carries vendor text (PRV4).
+      required: [type, title, status, code, retryable, requestId, providerId]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: '`tag:bannerlordcoop.com,2026:vps-manager/problem/<code>`.'
+        title: { type: string, maxLength: 200, description: Short fixed summary of the code; never vendor text. }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string, maxLength: 500, description: Service-written text; never vendor text. }
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        retryable: { type: boolean, description: True when the same request may succeed later unchanged. }
+        requestId: { type: string, format: uuid, description: Correlates with structured logs. }
+        providerId:
+          description: The path's `providerId` when it names a registered provider; null otherwise.
+          oneOf:
+            - { $ref: '#/components/schemas/ProviderId' }
+            - { type: 'null' }
