@@ -86,21 +86,25 @@ function chargeTimestamp(value: unknown): number | null {
     return timestamp;
 }
 
-// Throws unless the billing attributes are complete enough to classify; an incomplete trial or non-funding gift is policy-excluded.
+// Throws a fixed per-check message unless the billing attributes can be classified, then returns the parsed charge time.
 // Patreon documents a null last charge date as "never charged", which is complete for an eligible member or an uncharged gift.
-function requireCompleteBilling(billing: Record<string, unknown>, chargedAt: number | null, eligible: boolean): void {
+function requireCompleteBilling(billing: Record<string, unknown>, eligible: boolean): number | null {
     const { patron_status: patron, last_charge_status: charge, is_free_trial: trial, is_gifted: gifted } = billing;
-    const giftFunds = giftFunded(billing);
     const amount = billing.currently_entitled_amount_cents;
+    const chargedAt = chargeTimestamp(billing.last_charge_date);
     const neverCharged = billing.last_charge_date == null;
-    const patronKnown = patron === null || LOSS_STATUSES.includes(patron);
-    const chargeKnown = charge === null || (typeof charge === "string" && charge.length > 0);
-    const trialKnown = typeof trial === "boolean" || (eligible && trial === null);
-    const chargeDateValid = chargedAt !== null || ((eligible || giftFunds) && neverCharged);
-    const amountKnown = eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0);
-    if (patronKnown && chargeKnown && typeof gifted === "boolean" && trialKnown && chargeDateValid && amountKnown) return;
-    const excluded = trial === true || (gifted === true && !giftFunds);
-    incomplete("Missing payment/status evidence", excluded ? "policy_excluded" : "evidence_unavailable");
+    const checks: [boolean, string][] = [
+        [patron === null || LOSS_STATUSES.includes(patron), "Missing patron status"],
+        [charge === null || (typeof charge === "string" && charge.length > 0), "Missing charge status"],
+        [typeof gifted === "boolean", "Missing gift flag"],
+        [typeof trial === "boolean" || (eligible && trial === null), "Missing trial flag"],
+        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Invalid charge date"],
+        [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Missing entitled amount"],
+    ];
+    const failed = checks.find(([complete]) => !complete);
+    if (!failed) return chargedAt;
+    const excluded = trial === true || (gifted === true && !giftFunded(billing));
+    incomplete(failed[1], excluded ? "policy_excluded" : "evidence_unavailable");
 }
 
 // Classifies one member's complete billing state; a trial or future charge conflicts with policy.
@@ -109,15 +113,14 @@ function memberVerdict(billing: Record<string, unknown>, hasQualifyingTier: bool
     if (hasExplicitNonpayment(billing)) return "nonqualifying";
 
     const { patron_status: patron, last_charge_status: charge, is_free_trial: trial } = billing;
-    const chargedAt = chargeTimestamp(billing.last_charge_date);
-    const funded = charge === "Paid" || giftFunded(billing);
-    const eligible = patron === "active_patron" && funded && hasQualifyingTier;
-    requireCompleteBilling(billing, chargedAt, eligible);
+    const paidOrGiftFunded = charge === "Paid" || giftFunded(billing);
+    const eligible = patron === "active_patron" && paidOrGiftFunded && hasQualifyingTier;
+    const chargedAt = requireCompleteBilling(billing, eligible);
     if ((chargedAt !== null && chargedAt > Date.parse(now)) || trial === true) {
         throw new Error("Payment/status evidence conflicts with policy");
     }
-    // A listed tier after cancellation is insufficient without paid-through evidence.
-    if (patron !== "active_patron" || !funded) return "review_required";
+    // A cancelled member, or one whose charge or gift does not fund hosting, needs paid-through evidence before it can qualify.
+    if (patron !== "active_patron" || !paidOrGiftFunded) return "review_required";
     return eligible ? "qualifying" : "nonqualifying";
 }
 

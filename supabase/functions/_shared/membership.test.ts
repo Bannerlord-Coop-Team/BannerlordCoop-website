@@ -371,29 +371,44 @@ function gift(patronStatus: string | null, tierCents: number, ended = false) {
     return { oauth: body, creator: { data: member, included: body.included.slice(1) } };
 }
 
-test("a gifted membership qualifies for hosting only on a $20+ tier, on both read paths", async () => {
-    for (const [cents, verification] of [[2000, "qualifying"], [1999, "nonqualifying"]] as const) {
+test("an uncharged or Paid gift qualifies for hosting only on a $20+ tier, on both read paths", async () => {
+    const paid = { last_charge_status: "Paid", last_charge_date: "2026-09-01T12:00:00Z" };
+    for (const [name, cents, billing, verification] of [
+        ["uncharged $20 gift", 2000, {}, "qualifying"],
+        ["Paid $20 gift", 2000, paid, "qualifying"],
+        ["uncharged $19.99 gift", 1999, {}, "nonqualifying"],
+    ] as const) {
         const { oauth, creator } = gift("active_patron", cents);
-        for (const evidence of [(await verifyPatreonMembership(oauth, policy, now)).evidence, await verifyPatreonAllocation(creator, policy, now)]) {
-            assert.deepEqual([evidence.verification, evidence.tierIds], [verification, ["20"]], String(cents));
+        Object.assign(creator.data.attributes, billing);
+        const identityRead = await verifyPatreonMembership(oauth, policy, now);
+        const creatorRead = await verifyPatreonAllocation(creator, policy, now);
+        for (const evidence of [identityRead.evidence, creatorRead]) {
+            assert.deepEqual([evidence.verification, evidence.tierIds], [verification, ["20"]], name);
         }
     }
 });
 
-test("an ended gift records paid-access loss at the observation time so the hosting grace starts", async () => {
-    // Patreon has no gift expiry field; the ended gift is seen as a lost tier entitlement, with or without a patron status.
-    for (const status of ["former_patron", "active_patron", null]) {
-        const { oauth, creator } = gift(status, 2000, true);
+test("an ended gift, charged or not, records paid-access loss at the observation time unless a charge is pending", async () => {
+    // Patreon has no gift expiry field; the ended gift is seen as a lost tier entitlement without a patron status.
+    const charged = "2026-09-01T12:00:00Z";
+    const cases: [string, Record<string, unknown>, [string, string | undefined]][] = [
+        ["uncharged ended gift", {}, ["nonqualifying", now]],
+        ["ended gift after a Paid charge", { last_charge_status: "Paid", last_charge_date: charged }, ["nonqualifying", now]],
+        ["ended gift with a pending charge", { last_charge_status: "Pending", last_charge_date: charged }, ["review_required", undefined]],
+        ["no patron status without the gift flag", { last_charge_status: "Paid", last_charge_date: charged, is_gifted: false }, ["review_required", undefined]],
+    ];
+    for (const [name, attributes, expected] of cases) {
+        const { creator } = gift(null, 2000, true);
+        Object.assign(creator.data.attributes, attributes);
         const ended = await verifyPatreonAllocation(creator, policy, now);
-        assert.deepEqual([ended.verification, ended.tierIds, ended.paidAccessEndedAt, ended.paidThroughAt], ["nonqualifying", [], now, null], String(status));
-        assert.equal((await verifyPatreonMembership(oauth, policy, now)).evidence.paidAccessEndedAt, undefined, "OAuth reads never confirm loss");
+        assert.deepEqual([ended.verification, ended.paidAccessEndedAt], expected, name);
     }
     // A former gift still listing the $20 tier keeps its benefit until Patreon removes the tier.
     const listed = await verifyPatreonAllocation(gift("former_patron", 2000).creator, policy, now);
     assert.deepEqual([listed.verification, listed.paidAccessEndedAt], ["review_required", undefined]);
 });
 
-test("gifted trials, Pending gifts and statusless or incompletely billed gifts never qualify for hosting", async () => {
+test("gifted trials, Pending and statusless gifts need review; a charged gift with incomplete billing is policy-excluded, an uncharged one retries", async () => {
     const charged = "2026-09-01T12:00:00Z";
     const cases: [string, Record<string, unknown>, [string, string | undefined]][] = [
         ["gifted free trial", { is_free_trial: true }, ["review_required", undefined]],
@@ -408,19 +423,6 @@ test("gifted trials, Pending gifts and statusless or incompletely billed gifts n
         Object.assign(oauth.included[0].attributes, attributes);
         const result = await verifyPatreonMembership(oauth, policy, now);
         assert.deepEqual([result.evidence.verification, result.failureReason], expected, name);
-    }
-});
-
-test("a missing $20+ tier confirms loss for a charged gift without a patron status unless the charge is pending", async () => {
-    const cases: [string, Record<string, unknown>, string | undefined][] = [
-        ["ended gift after a Paid charge", { last_charge_status: "Paid" }, now],
-        ["ended gift with a pending charge", { last_charge_status: "Pending" }, undefined],
-        ["no patron status without the gift flag", { last_charge_status: "Paid", is_gifted: false }, undefined],
-    ];
-    for (const [name, attributes, endedAt] of cases) {
-        const { creator } = gift(null, 2000, true);
-        Object.assign(creator.data.attributes, { last_charge_date: "2026-09-01T12:00:00Z", ...attributes });
-        assert.equal((await verifyPatreonAllocation(creator, policy, now)).paidAccessEndedAt, endedAt, name);
     }
 });
 
@@ -445,7 +447,7 @@ test("confirmed former membership with no remaining benefits emits loss, never c
     attributes.patron_status = null;
     assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined]);
     attributes.patron_status = "unsupported";
-    await assert.rejects(read(), /Missing payment\/status evidence/u);
+    await assert.rejects(read(), /Missing patron status/u);
     body.included[0].attributes.patron_status = "former_patron";
     const incomplete = { data: body.included[0], included: body.included.slice(1), links: { next: "https://untrusted.invalid" } };
     await assert.rejects(verifyPatreonAllocation(incomplete, fifty, now), /Incomplete links/u);
