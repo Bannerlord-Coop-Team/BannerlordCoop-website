@@ -298,6 +298,54 @@ test("latest log download forwards server and bearer and preserves file bytes", 
     assert.throws(() => serverLogDownloadHeaders(atLimit));
 });
 
+test("log inventory and named parts use the authenticated owner envelope", async () => {
+    const bytes = Uint8Array.of(0, 10, 255);
+    const run = handler(async (url, init) => {
+        assert.equal(String(url), "https://cp.test/v1/user/control-plane");
+        const headers = new Headers(init?.headers);
+        const upstream = JSON.parse(String(init?.body));
+        assert.equal(headers.get("authorization"), "Bearer " + token);
+        assert.equal(upstream.version, 1);
+        assert.equal(upstream.requestId, requestId);
+        if (upstream.operation === "server-log-parts") {
+            assert.deepEqual(upstream.input, { serverId: requestId });
+            return Response.json({ version: 1, requestId, ok: true, result: { filenames: ["Coop_server.log", "Coop_server.log.3"] } });
+        }
+        assert.equal(upstream.operation, "download-server-log-part");
+        assert.deepEqual(upstream.input, { serverId: requestId, filename: "Coop_server.log.3" });
+        assert.equal(headers.get("accept"), "application/octet-stream");
+        return new Response(bytes, { headers: {
+            "content-type": "application/octet-stream", "content-length": "3",
+            "content-disposition": 'attachment; filename="Coop_server.log.3"',
+        } });
+    });
+    const endpoint = new URL("https://edge.test/my-servers");
+    endpoint.search = new URLSearchParams({ resource: "server-log-parts", serverId: requestId }).toString();
+    const headers = { authorization: "Bearer " + token, "x-request-id": requestId };
+    const listed = await run(new Request(endpoint, { headers }));
+    assert.deepEqual(await listed.json(), {
+        version: 1, requestId, ok: true, result: { filenames: ["Coop_server.log", "Coop_server.log.3"] },
+    });
+
+    endpoint.searchParams.set("resource", "download-server-log-part");
+    for (const filename of ["../Coop_server.log", "Coop_server.log.8", "Coop_server.log.01", "Coop_server.log.3\n"]) {
+        endpoint.searchParams.set("filename", filename);
+        assert.equal((await run(new Request(endpoint, { headers }))).status, 400);
+    }
+    endpoint.searchParams.set("filename", "Coop_server.log.3");
+    const part = await run(new Request(endpoint, { headers }));
+    assert.equal(part.status, 200);
+    assert.deepEqual(new Uint8Array(await part.arrayBuffer()), bytes);
+
+    for (const filename of ["Coop_server.log.1", "Coop_server.log.8"]) {
+        const wrong = handler(async () => new Response(bytes, { headers: {
+            "content-type": "application/octet-stream", "content-length": "3",
+            "content-disposition": 'attachment; filename="' + filename + '"',
+        } }));
+        assert.equal((await wrong(new Request(endpoint, { headers }))).status, 502);
+    }
+});
+
 test("latest log rejects path input and reports an empty directory", async () => {
     const run = handler(async (_url, init) => {
         return Response.json({ version: 1, requestId: new Headers(init?.headers).get("x-request-id"), ok: false,

@@ -2,7 +2,7 @@ import { MAXIMUM_CONSOLE_RESPONSE_BYTES, parseConsoleSubmission, parseConsoleRef
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "./server-release-contract.ts";
 import { parseBuildStatus } from "./server-build-contract.ts";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "./server-settings-contract.ts";
-import { serverLogDownloadHeaders } from "./server-log-contract.ts";
+import { parseServerLogParts, requireServerLogPartFilename, serverLogDownloadHeaders, type ServerLogPartFilename } from "./server-log-contract.ts";
 import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, SaveImportSizeError, type OwnerFileMutation } from "./server-file-contract.ts";
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
@@ -56,7 +56,8 @@ type UpstreamRequest =
     | { operation: "set-release-channel"; input: Omit<ReleaseMutation, "action"> }
     | { operation: "server-update-status"; input: { serverId: string } }
     | { operation: "server-build-status"; input: { serverId: string } }
-    | { operation: "server-files" | "my-server-latest-log"; input: { serverId: string } }
+    | { operation: "server-files" | "my-server-latest-log" | "server-log-parts"; input: { serverId: string } }
+    | { operation: "download-server-log-part"; input: { serverId: string; filename: ServerLogPartFilename } }
     | { operation: "file-transfer-status" | "download-save-export"; input: { serverId: string; transferRequestId: string } }
     | { operation: "file-transfer"; input: OwnerFileMutation }
     | { operation: "configuration-file"; input: { serverId: string; configPart: RunnerConfigurationPart } }
@@ -228,13 +229,15 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             endpoint = new URL("/api/v1/logs/latest", controlPlaneEndpoint);
             upstreamBody = JSON.stringify({ serverId: upstreamRequest.input.serverId });
         }
+        const partFilename = upstreamRequest.operation === "download-server-log-part" ? upstreamRequest.input.filename : undefined;
+        const isLogDownload = upstreamRequest.operation === "my-server-latest-log" || partFilename !== undefined;
         let upstream: Response;
         try {
             // The log download streams under the caller's own signal; every other request uses the upstream timeout.
             upstream = await sendUpstream(endpoint, token, requestId, {
                 method: upstreamMethod,
                 body: upstreamBody,
-                ...(upstreamRequest.operation === "my-server-latest-log" ? { accept: "application/octet-stream", signal: request.signal } : {}),
+                ...(isLogDownload ? { accept: "application/octet-stream", signal: request.signal } : {}),
             });
         } catch {
             return errorResponse(
@@ -247,9 +250,9 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             );
         }
 
-        if (upstreamRequest.operation === "my-server-latest-log" && upstream.ok
+        if (isLogDownload && upstream.ok
             && upstream.headers.get("content-type") === "application/octet-stream") {
-            try { serverLogDownloadHeaders(upstream.headers); }
+            try { serverLogDownloadHeaders(upstream.headers, undefined, partFilename); }
             catch {
                 await upstream.body?.cancel();
                 return errorResponse(502, requestId, "invalid_response", "The control plane returned an invalid log download.", false, cors);
@@ -292,9 +295,8 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                     const result = parseStartCancellationResult(envelope.result);
                     if (result.serverId !== upstreamRequest.input.serverId || result.jobId !== upstreamRequest.input.jobId) throw new Error("Mismatched Start cancellation");
                 }
-                if (upstreamRequest.operation === "my-server-latest-log") {
-                    throw new Error("Expected a binary log response");
-                }
+                if (isLogDownload) throw new Error("Expected a binary log response");
+                if (upstreamRequest.operation === "server-log-parts") parseServerLogParts(envelope.result);
                 if (upstreamRequest.operation === "console-command") parseConsoleReceipt(envelope.result);
                 if (upstreamRequest.operation === "console-command-result") parseConsoleResult(envelope.result);
                 if (upstreamRequest.operation === "acknowledge-console-command") parseConsoleAcknowledgement(envelope.result);
@@ -342,7 +344,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                     }
                 }
             } else if ((upstreamRequest.operation === "file-transfer" || upstreamRequest.operation === "download-save-export"
-                || upstreamRequest.operation === "my-server-latest-log")
+                || isLogDownload)
                 && ((upstream.status === 429 && envelope.error.code === "rate_limited")
                     || (upstream.status === 503 && envelope.error.code === "busy"))) {
                 retryAfter = upstream.headers.get("retry-after");
@@ -403,6 +405,16 @@ function listRequest(request: Request): UpstreamRequest {
     if (resource === "download-server-log") {
         assertQueryParameters(url, ["resource", "serverId"]);
         return { operation: "my-server-latest-log", input: { serverId: readServerId(url) } };
+    }
+    if (resource === "server-log-parts") {
+        assertQueryParameters(url, ["resource", "serverId"]);
+        return { operation: resource, input: { serverId: readServerId(url) } };
+    }
+    if (resource === "download-server-log-part") {
+        assertQueryParameters(url, ["resource", "serverId", "filename"]);
+        return { operation: resource, input: {
+            serverId: readServerId(url), filename: requireServerLogPartFilename(url.searchParams.get("filename")),
+        } };
     }
     if (resource === "files") {
         assertQueryParameters(url, ["resource", "serverId"]);

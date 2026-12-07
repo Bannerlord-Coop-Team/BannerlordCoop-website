@@ -484,6 +484,7 @@
   "page.loadingSavesConfigsAndBackups": "Loading saves, configs and backups",
   "page.loadingServerManagement": "Loading server management",
   "page.loadingServerManagement2": "Loading server management…",
+  "log.partMissing": "Missing",
   "log.notFound": "No .log file was found in this server's logs directory.",
   "log.tooLarge": "The latest log exceeds the 100 MiB download limit.",
   "log.unavailable": "The log could not be downloaded. The server may be unavailable; try again.",

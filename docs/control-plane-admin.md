@@ -300,12 +300,15 @@ field is omitted but clears it on null, so Update follows the channel in either
 order. Until #1125 deploys, the older control plane still pins a Reinstall
 previous build, and Update server clears that pin.
 
-## Latest game log download
+## Game log downloads
 
-The existing **Download logs** button uses the authenticated `my-servers` Edge
-Function (`GET ?resource=download-server-log&serverId=<UUID>`). The function now
-forwards `POST /api/v1/logs/latest` with only `{serverId}`, the user's bearer token,
-and `Accept: application/octet-stream`, as introduced in ControlPlane #157.
+**Download logs** lists each available Coop log part for the selected server.
+A missing suffix between available parts is shown without a download button.
+The authenticated my-servers Edge Function forwards the inventory and each
+named download to the control plane's owner endpoint. When a server only has
+the startup file, the list contains one entry. An empty or unsupported inventory
+uses the latest-log route at `POST /api/v1/logs/latest`. The proxy streams each download
+as an attachment with the server's filename and a 100 MiB limit.
 
 The existing binary streaming, original filename, 100 MiB limit, and server-side
 access checks remain in place. No queue, polling, or automatic retry is added.

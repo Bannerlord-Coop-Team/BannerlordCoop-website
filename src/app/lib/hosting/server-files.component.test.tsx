@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MyServersApiError, requestMyServersApi } from "./my-servers";
-import { downloadMyServerLog, submitMyServerFile, type ServerLogDownloadMessages } from "./server-files";
+import { downloadMyServerLog, getMyServerLogParts, submitMyServerFile, type ServerLogDownloadMessages } from "./server-files";
 
 vi.mock("./my-servers", async (importOriginal) => ({
     ...await importOriginal<typeof import("./my-servers")>(),
@@ -90,6 +90,18 @@ it.each([
     await vi.runAllTimersAsync();
     await outcome;
     expect(request).toHaveBeenCalledTimes(attempts);
+});
+
+it("falls back only for unsupported log inventory responses and validates the inventory", async () => {
+    const request = vi.mocked(requestMyServersApi);
+    request.mockRejectedValueOnce(new MyServersApiError("invalid_request", "Operation unsupported", false, undefined, true, null, 400))
+        .mockRejectedValueOnce(new MyServersApiError("server_not_found", "Denied", false, undefined, true, null, 404))
+        .mockResolvedValueOnce({ filenames: ["Coop_server.log.8"] })
+        .mockResolvedValueOnce({ filenames: ["Coop_server.log.3", "Coop_server.log"] });
+    await expect(getMyServerLogParts("token", requestId, messages)).resolves.toEqual([]);
+    await expect(getMyServerLogParts("token", requestId, messages)).rejects.toThrow(messages.unavailable);
+    await expect(getMyServerLogParts("token", requestId, messages)).rejects.toThrow(messages.invalid);
+    await expect(getMyServerLogParts("token", requestId, messages)).resolves.toEqual(["Coop_server.log", "Coop_server.log.3"]);
 });
 
 // Matrix: each response failure preserves its detailed default and accepts injected diagnostics.
