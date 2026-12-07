@@ -15,8 +15,16 @@
   "error.configuration": "A autenticação não está configurada. Adicione as variáveis de ambiente do Supabase e reinicie o servidor.",
   "emailSent.eyebrow": "Mensagem enviada",
   "emailSent.heading": "Confira sua caixa de entrada",
-  "emailSent.description": "Enviamos para {email} um link seguro de acesso. O link só pode ser usado uma vez.",
+  "emailSent.description": "Enviamos um código de acesso para {email}. Digite-o abaixo ou abra o link do e-mail.",
+  "emailSent.codeLabel": "Código de acesso",
+  "emailSent.submitCode": "Entrar",
+  "emailSent.verifying": "Entrando",
   "emailSent.useDifferentEmail": "Usar outro e-mail",
+  "emailLink.eyebrow": "Só mais um passo",
+  "emailLink.heading": "Conclua o login",
+  "emailLink.description": "Toque no botão abaixo para entrar neste dispositivo.",
+  "emailLink.submit": "Entrar",
+  "emailLink.cancel": "Voltar ao login",
   "form.eyebrow": "Acesso do jogador",
   "form.heading": "Volte à campanha.",
   "form.description": "Entre para gerenciar seu perfil e manter contato com sua tropa.",
@@ -25,5 +33,5 @@
   "form.emailPlaceholder": "commander@example.com",
   "form.sendingLink": "Enviando link",
   "form.continueWithEmail": "Continuar com e-mail",
-  "form.security": "Enviaremos por e-mail um link de acesso de uso único. Você não precisa lembrar nenhuma senha, e nunca publicamos nada nas suas contas conectadas."
+  "form.security": "Enviaremos por e-mail um código de acesso de uso único. Sem senha para lembrar, e nunca publicamos nas suas contas conectadas."
 }

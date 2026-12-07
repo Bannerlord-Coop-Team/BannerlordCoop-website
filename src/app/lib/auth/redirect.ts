@@ -15,6 +15,15 @@ export function getSafeDestination(value: string | null, origin: string) {
     }
 }
 
+/** Reads `next` from the callback URL a sign-in email carries as redirect_to; callers still validate it. */
+export function getNextFromEmailRedirect(redirectTo: string | undefined) {
+    try {
+        return new URL(redirectTo ?? "").searchParams.get("next") ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 /** Preserves an application destination through login, with query data encoded inside next. */
 export function getLoginRedirect(pathname: string, params: Record<string, string | string[] | undefined>) {
     // This origin is used only to validate relative paths; the returned URL is always relative.

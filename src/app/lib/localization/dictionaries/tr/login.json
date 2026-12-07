@@ -15,8 +15,16 @@
   "error.configuration": "Kimlik doğrulama yapılandırılmamış. Supabase ortam değişkenlerini ekleyip sunucuyu yeniden başlatın.",
   "emailSent.eyebrow": "Mesaj gönderildi",
   "emailSent.heading": "Gelen kutunuzu kontrol edin",
-  "emailSent.description": "Güvenli bir oturum açma bağlantısı gönderdik: {email}. Bağlantı yalnızca bir kez kullanılabilir.",
+  "emailSent.description": "{email} adresine bir giriş kodu gönderdik. Kodu aşağıya girin veya e-postadaki bağlantıyı açın.",
+  "emailSent.codeLabel": "Giriş kodu",
+  "emailSent.submitCode": "Giriş yap",
+  "emailSent.verifying": "Giriş yapılıyor",
   "emailSent.useDifferentEmail": "Farklı bir e-posta kullan",
+  "emailLink.eyebrow": "Bir adım kaldı",
+  "emailLink.heading": "Girişi tamamla",
+  "emailLink.description": "Bu cihazda giriş yapmak için aşağıdaki düğmeye basın.",
+  "emailLink.submit": "Giriş yap",
+  "emailLink.cancel": "Girişe dön",
   "form.eyebrow": "Oyuncu erişimi",
   "form.heading": "Sefere geri dönün.",
   "form.description": "Profilinizi yönetmek ve savaş grubunuzla bağlantıda kalmak için oturum açın.",
@@ -25,5 +33,5 @@
   "form.emailPlaceholder": "commander@example.com",
   "form.sendingLink": "Bağlantı gönderiliyor",
   "form.continueWithEmail": "E-posta ile devam et",
-  "form.security": "Size tek kullanımlık bir sihirli bağlantı e-postayla göndereceğiz. Hatırlanacak parola yok ve bağlı hesaplarınızda asla paylaşım yapmayız."
+  "form.security": "Size e-postayla tek kullanımlık bir giriş kodu göndereceğiz. Hatırlanacak şifre yok ve bağlı hesaplarınızda asla paylaşım yapmayız."
 }

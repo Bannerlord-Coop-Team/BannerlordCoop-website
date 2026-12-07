@@ -2,8 +2,9 @@
 
 import { useTranslations } from "@/app/lib/localization/client";
 import { getSupabaseBrowserClient } from "@/app/lib/supabase/client";
-import { ArrowRight, LoaderCircle, LockKeyhole, Mail, MailCheck } from "lucide-react";
+import { ArrowRight, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import { FormEvent, ReactNode, useState } from "react";
+import { EmailCodeStep, EmailLinkStep } from "./EmailVerificationSteps";
 
 type OAuthProvider = "google" | "discord";
 type PendingAction = OAuthProvider | "email" | null;
@@ -73,17 +74,20 @@ function ProviderButton({
 
 /** Localizes sign-in presentation while preserving provider and email authentication requests. */
 export function LoginForm({
+    emailLinkToken,
     initialError,
     nextPath,
 }: {
+    emailLinkToken?: string;
     initialError?: string;
     nextPath?: string;
 }) {
-    const { t, rich } = useTranslations("login");
+    const { t } = useTranslations("login");
     const [email, setEmail] = useState("");
     const [pending, setPending] = useState<PendingAction>(null);
     const [error, setError] = useState(initialError ?? "");
     const [emailSent, setEmailSent] = useState(false);
+    const [linkToken, setLinkToken] = useState(emailLinkToken ?? "");
 
     function callbackUrl() {
         const callback = new URL("/auth/callback", window.location.origin);
@@ -117,7 +121,7 @@ export function LoginForm({
         }
     }
 
-    /** Sends the magic link with localized configuration errors and unchanged email auth options. */
+    /** Emails a sign-in code and link with localized configuration errors and unchanged email auth options. */
     async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setError("");
@@ -142,34 +146,20 @@ export function LoginForm({
         }
     }
 
+    if (linkToken) {
+        return <EmailLinkStep tokenHash={linkToken} nextPath={nextPath} onCancel={() => setLinkToken("")} />;
+    }
+
     if (emailSent) {
         return (
-            <div className="py-4 text-center" aria-live="polite">
-                <div className="mx-auto flex size-14 items-center justify-center rounded-full border border-gold/30 bg-gold/10 text-gold">
-                    <MailCheck aria-hidden="true" className="size-6" />
-                </div>
-                <p className="mt-6 font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">
-                    {t("emailSent.eyebrow")}
-                </p>
-                <h1 className="mt-3 font-display text-4xl font-semibold text-foreground">
-                    {t("emailSent.heading")}
-                </h1>
-                <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-foreground-muted">
-                    {rich("emailSent.description", {
-                        email: <strong className="font-medium text-foreground">{email}</strong>,
-                    })}
-                </p>
-                <button
-                    type="button"
-                    onClick={() => {
-                        setEmailSent(false);
-                        setEmail("");
-                    }}
-                    className="mt-8 font-label text-xs font-semibold uppercase tracking-[0.16em] text-gold underline decoration-gold/40 underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                >
-                    {t("emailSent.useDifferentEmail")}
-                </button>
-            </div>
+            <EmailCodeStep
+                email={email.trim()}
+                nextPath={nextPath}
+                onUseDifferentEmail={() => {
+                    setEmailSent(false);
+                    setEmail("");
+                }}
+            />
         );
     }
 

@@ -16,8 +16,13 @@ const mocks = vi.hoisted(() => ({
     otp: vi.fn(),
     configurationFailure: false,
     client: vi.fn(),
+    verify: vi.fn(),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: mocks.cookie }) }) }));
+// Records the submitted fields; the real action redirects on success and returns only failures.
+vi.mock("@/app/auth/actions", () => ({
+    verifyEmailSignIn: async (_previous: unknown, form: FormData) => mocks.verify(Object.fromEntries(form)) ?? { error: null },
+}));
 vi.mock("@/app/lib/supabase/client", () => ({
     // Models the helper's injected diagnostic without making external authentication requests.
     getSupabaseBrowserClient: (configurationError: string) => {
@@ -174,10 +179,54 @@ describe("login localization", () => {
         expect(container.querySelector("h1")!.textContent).toBe(translated["emailSent.heading"]);
         expect(container.querySelector("strong")!.textContent).toBe(email);
         expect(container.querySelector("strong")!.parentElement!.textContent).toBe(`${email} — ссылка отправлена. Используйте её один раз.`);
-        expect(container.querySelector("button")!.textContent).toBe(translated["emailSent.useDifferentEmail"]);
-        await act(async () => container.querySelector("button")!.click());
+        const differentEmail = container.querySelector<HTMLButtonElement>('button[type="button"]')!;
+        expect(differentEmail.textContent).toBe(translated["emailSent.useDifferentEmail"]);
+        await act(async () => differentEmail.click());
         expect(container.querySelector("input")!.value).toBe("");
         expect(container.querySelector("h1")!.textContent).toBe(translated["form.heading"]);
+    });
+
+    it("signs in with the emailed code in the browser that asked for it and keeps the destination", async () => {
+        mocks.otp.mockResolvedValue({ error: null });
+        const container = await mount(form());
+        await enterEmail(container, " commander@example.com ");
+        await submitEmail(container);
+        expect(container.querySelector('label[for="email-code"]')!.textContent).toBe(login["emailSent.codeLabel"]);
+        await act(async () => {
+            const input = container.querySelector<HTMLInputElement>("#email-code")!;
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1234 5678");
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(mocks.verify).toHaveBeenCalledWith({ email: "commander@example.com", next: "/servers?tab=mine#details", code: "12345678" });
+    });
+
+    it("keeps the code step and shows Supabase's reason when the code is rejected", async () => {
+        mocks.otp.mockResolvedValue({ error: null });
+        mocks.verify.mockReturnValue({ error: "Token has expired or is invalid" });
+        const container = await mount(form());
+        await enterEmail(container, "commander@example.com");
+        await submitEmail(container);
+        await act(async () => {
+            const input = container.querySelector<HTMLInputElement>("#email-code")!;
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "00000000");
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(container.querySelector('[role="alert"]')!.textContent).toBe("Token has expired or is invalid");
+        expect(container.querySelector("#email-code")).not.toBeNull();
+    });
+
+    it("spends an email link only when the user presses sign in, so link scanners cannot use it up", async () => {
+        const page = await LoginPage({ searchParams: Promise.resolve({
+            token_hash: "hash-from-email",
+            redirect_to: "https://bannerlordcoop.com/auth/callback?next=%2Faccount%3Ftab%3Dprofile",
+        }) });
+        const container = await mount(page);
+        expect(container.querySelector("h1")!.textContent).toBe(login["emailLink.heading"]);
+        expect(mocks.verify).not.toHaveBeenCalled();
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(mocks.verify).toHaveBeenCalledWith({ token_hash: "hash-from-email", next: "/account?tab=profile" });
     });
 
     it("localizes unknown failures and restores controls for provider and email actions", async () => {

@@ -15,8 +15,16 @@
   "error.configuration": "L’authentification n’est pas configurée. Ajoutez les variables d’environnement Supabase, puis redémarrez le serveur.",
   "emailSent.eyebrow": "Message envoyé",
   "emailSent.heading": "Consultez votre boîte de réception",
-  "emailSent.description": "Nous avons envoyé un lien de connexion sécurisé à {email}. Ce lien ne peut être utilisé qu’une seule fois.",
+  "emailSent.description": "Nous avons envoyé un code de connexion à {email}. Saisissez-le ci-dessous ou ouvrez le lien de l'e-mail.",
+  "emailSent.codeLabel": "Code de connexion",
+  "emailSent.submitCode": "Se connecter",
+  "emailSent.verifying": "Connexion en cours",
   "emailSent.useDifferentEmail": "Utiliser une autre adresse e-mail",
+  "emailLink.eyebrow": "Encore une étape",
+  "emailLink.heading": "Finaliser la connexion",
+  "emailLink.description": "Appuyez sur le bouton ci-dessous pour vous connecter sur cet appareil.",
+  "emailLink.submit": "Se connecter",
+  "emailLink.cancel": "Retour à la connexion",
   "form.eyebrow": "Accès joueur",
   "form.heading": "Retournez à la campagne.",
   "form.description": "Connectez-vous pour gérer votre profil et rester en lien avec votre bande de guerre.",
@@ -25,5 +33,5 @@
   "form.emailPlaceholder": "commander@example.com",
   "form.sendingLink": "Envoi du lien",
   "form.continueWithEmail": "Continuer avec l’adresse e-mail",
-  "form.security": "Nous vous enverrons par e-mail un lien magique à usage unique. Aucun mot de passe à retenir, et nous ne publions jamais rien sur vos comptes connectés."
+  "form.security": "Nous vous enverrons par e-mail un code de connexion à usage unique. Aucun mot de passe à retenir, et nous ne publions jamais sur vos comptes connectés."
 }
