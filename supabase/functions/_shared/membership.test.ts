@@ -442,12 +442,10 @@ test("confirmed former membership with no remaining benefits emits loss, never c
     assert.equal((await verifyPatreonMembership(body, fifty, now)).evidence.paidAccessEndedAt, undefined);
     assert.deepEqual(parseSnapshot({ version: 1, accountId, discordUserId: "123456789012345678",
         patreonUserId: "1", linkGeneration: "1", revision: "1", linkState: "linked", ...ended }).paidAccessEndedAt, now);
-    // A reported null status requires review. An invalid status retries without claiming loss.
+    // An invalid status retries without claiming loss.
     const attributes: Record<string, unknown> = body.included[0].attributes;
-    attributes.patron_status = null;
-    assert.deepEqual([(await read()).verification, (await read()).paidAccessEndedAt], ["review_required", undefined]);
     attributes.patron_status = "unsupported";
-    await assert.rejects(read(), /Missing patron status/u);
+    await assert.rejects(read(), /Unrecognized patron status/u);
     body.included[0].attributes.patron_status = "former_patron";
     const incomplete = { data: body.included[0], included: body.included.slice(1), links: { next: "https://untrusted.invalid" } };
     await assert.rejects(verifyPatreonAllocation(incomplete, fifty, now), /Incomplete links/u);

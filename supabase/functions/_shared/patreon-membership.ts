@@ -74,8 +74,7 @@ function giftFunded(member: Record<string, unknown>): boolean {
 function confirmsLoss(member: Record<string, unknown>, hasQualifyingTier: boolean): boolean {
     if (isReversedCharge(member.last_charge_status)) return true;
     if (hasQualifyingTier || member.last_charge_status === "Pending") return false;
-    // With no $20+ tier and no Pending charge, a gift without a patron status has ended.
-    // Any gift counts here, not only an uncharged one: the lost tier, not the charge, shows the end.
+    // A gift without a patron status has ended, charged or not: the lost tier, not the charge, shows the end.
     return LOSS_STATUSES.includes(member.patron_status) || (member.patron_status === null && member.is_gifted === true);
 }
 
@@ -87,24 +86,26 @@ function chargeTimestamp(value: unknown): number | null {
 }
 
 // Throws a fixed per-check message unless the billing attributes can be classified, then returns the parsed charge time.
-// Patreon documents a null last charge date as "never charged", which is complete for an eligible member or an uncharged gift.
+// `eligible` relaxes the trial flag (may be null), charge date (Patreon's null "never charged", as for an uncharged gift) and amount checks.
 function requireCompleteBilling(billing: Record<string, unknown>, eligible: boolean): number | null {
     const { patron_status: patron, last_charge_status: charge, is_free_trial: trial, is_gifted: gifted } = billing;
     const amount = billing.currently_entitled_amount_cents;
     const chargedAt = chargeTimestamp(billing.last_charge_date);
     const neverCharged = billing.last_charge_date == null;
     const checks: [boolean, string][] = [
-        [patron === null || LOSS_STATUSES.includes(patron), "Missing patron status"],
-        [charge === null || (typeof charge === "string" && charge.length > 0), "Missing charge status"],
-        [typeof gifted === "boolean", "Missing gift flag"],
-        [typeof trial === "boolean" || (eligible && trial === null), "Missing trial flag"],
-        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Invalid charge date"],
-        [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Missing entitled amount"],
+        [patron === null || LOSS_STATUSES.includes(patron), "Unrecognized patron status"],
+        [charge === null || (typeof charge === "string" && charge.length > 0), "Invalid charge status"],
+        [typeof gifted === "boolean", "Invalid gift flag"],
+        [typeof trial === "boolean" || (eligible && trial === null), "Invalid trial flag"],
+        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
+        [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Invalid entitled amount"],
     ];
     const failed = checks.find(([complete]) => !complete);
     if (!failed) return chargedAt;
+    const [, message] = failed;
+    // A gift Patreon charged for does not fund hosting, so its missing billing is a policy case, not a retryable outage.
     const excluded = trial === true || (gifted === true && !giftFunded(billing));
-    incomplete(failed[1], excluded ? "policy_excluded" : "evidence_unavailable");
+    incomplete(message, excluded ? "policy_excluded" : "evidence_unavailable");
 }
 
 // Classifies one member's complete billing state; a trial or future charge conflicts with policy.
