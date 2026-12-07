@@ -1,6 +1,5 @@
 import { defaultMonthRange, type MonthRange } from "@/app/lib/vps-manager/months";
 import type {
-    Budget,
     ControlPlaneHost,
     ExpenseSummary,
     InvoiceList,
@@ -45,11 +44,6 @@ export function currentExpensesRead(provider: ProviderStatus): ReadFactory<Expen
 export function invoicesRead(provider: ProviderStatus, range: MonthRange): ReadFactory<InvoiceList> {
     return ({ manager }) => ({ queryKey: ["vps-manager", "invoices", provider.id, range.from, range.to], label: `${provider.displayName} invoices`, read: (refresh, signal) => manager.listInvoices(provider.id, range, refresh, signal), asOf });
 }
-
-/** The monthly budget from the manager's config (EXP5). */
-export const budgetRead: ReadFactory<Budget> = ({ manager }) => ({
-    queryKey: ["vps-manager", "budget"], label: "Budget", read: (_refresh, signal) => manager.getBudget(signal),
-});
 
 /** The CP's registered hosts with occupied slots, joined in the browser (INV2, EXP4, CP1). */
 export const controlPlaneHostsRead: ReadFactory<ControlPlaneHost[]> = ({ controlPlane }) => ({

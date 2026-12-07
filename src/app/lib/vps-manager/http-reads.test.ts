@@ -48,6 +48,6 @@ test("API2: the manager URL must be a bare HTTPS origin; an invalid one fails ea
     assert.equal(vpsManagerBaseUrl("http://localhost:8080", "development"), "http://localhost:8080");
 
     const { reads, requests } = readsAnswering(() => Response.json({}), "not a url");
-    await assert.rejects(reads.getBudget(new AbortController().signal), { code: "not_configured" });
+    await assert.rejects(reads.listProviders(new AbortController().signal), { code: "not_configured" });
     assert.equal(requests.length, 0);
 });

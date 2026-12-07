@@ -18,9 +18,6 @@ export type SpendRow = { providerName: string; regionId: string | null; amountMi
 /** One month's spend rows and their total. */
 export type MonthSpend = { month: string; rows: SpendRow[]; totalMicrocents: number };
 
-/** Budget figures across loaded providers; `over` is true when run-rate or the month's spend exceeds a known budget (EXP5). */
-export type BudgetStatus = { runRateMicrocents: number; monthSpendMicrocents: number; over: boolean };
-
 /** Merges a provider's run-rate rows per region and divides each by the region's occupied CP slots (EXP4). */
 export function runRatePerSlot(rows: readonly RunRateRow[], registered: readonly RegisteredVps[] | null): RegionRunRate[] {
     const regionIds = [...new Set(rows.map((row) => row.regionId))];
@@ -50,15 +47,6 @@ function occupiedSlotsIn(regionId: string | null, registered: readonly Registere
 /** Sums the monthly run-rate of every given provider (EXP2). */
 export function totalRunRateMicrocents(summaries: readonly ExpenseSummary[]): number {
     return sumMicrocents(summaries.flatMap((summary) => summary.runRate.map((row) => row.monthly.amountMicrocents)));
-}
-
-/** Compares total run-rate and one month's total spend with the budget; an unknown budget never warns (EXP5). */
-export function budgetStatus(budgetMicrocents: number | null, summaries: readonly ExpenseSummary[], month: string): BudgetStatus {
-    const runRateMicrocents = totalRunRateMicrocents(summaries);
-    const monthSpendMicrocents = sumMicrocents(summaries.flatMap((summary) => summary.actual
-        .filter((row) => row.month === month).map((row) => row.amount.amountMicrocents)));
-    const over = budgetMicrocents !== null && (runRateMicrocents > budgetMicrocents || monthSpendMicrocents > budgetMicrocents);
-    return { runRateMicrocents, monthSpendMicrocents, over };
 }
 
 /** Groups each provider's actual spend rows by month, newest month first, with a total per month (EXP2). */

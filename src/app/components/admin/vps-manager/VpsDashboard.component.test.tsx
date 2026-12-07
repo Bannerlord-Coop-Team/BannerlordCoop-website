@@ -40,7 +40,6 @@ function fakeManager(): VpsManagerReads & { listVps: ReturnType<typeof vi.fn> } 
         listVps: vi.fn(async (providerId: string) => inventory(providerId, `${providerId}-1`)),
         getExpenses: async (providerId, range) => ({ providerId, asOf: AS_OF, ...range, runRate: [], actual: [] }),
         listInvoices: async (providerId, range) => ({ providerId, asOf: AS_OF, ...range, items: [] }),
-        getBudget: async () => ({ monthly: { amountMicrocents: 0, currency: "USD" } }),
     };
 }
 

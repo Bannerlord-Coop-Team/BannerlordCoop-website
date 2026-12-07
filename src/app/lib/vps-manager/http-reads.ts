@@ -53,7 +53,6 @@ export function createHttpVpsManagerReads(options: { configuredUrl: string | und
         listInvoices: (providerId, range, refresh, signal) => send(client.GET("/v1/providers/{providerId}/invoices", {
             params: { path: { providerId }, query: { ...range, ...query(refresh) } }, signal: bounded(signal),
         })),
-        getBudget: (signal) => send(client.GET("/v1/budget", { signal: bounded(signal) })),
     };
 }
 

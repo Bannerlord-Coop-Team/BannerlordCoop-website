@@ -185,26 +185,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/budget": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Monthly budget
-         * @description The monthly budget from config; the website compares it with the summed per-provider expenses and warns (EXP5).
-         */
-        get: operations["getBudget"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -502,9 +482,6 @@ export interface components {
             regionId: components["schemas"]["VendorId"] | null;
             amount: components["schemas"]["Money"];
             source: components["schemas"]["PriceSource"];
-        };
-        Budget: {
-            monthly: components["schemas"]["Money"];
         };
         ActionResult: {
             actionType: components["schemas"]["ActionType"];
@@ -1157,30 +1134,6 @@ export interface operations {
             409: components["responses"]["ProviderDisabled"];
             500: components["responses"]["ServerError"];
             502: components["responses"]["BadGateway"];
-        };
-    };
-    getBudget: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The budget. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Budget"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            500: components["responses"]["InternalError"];
         };
     };
 }

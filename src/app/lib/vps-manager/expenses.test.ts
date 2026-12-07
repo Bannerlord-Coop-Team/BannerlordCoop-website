@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { budgetStatus, runRatePerSlot, spendByMonth } from "./expenses";
+import { runRatePerSlot, spendByMonth } from "./expenses";
 import { joinRegistration } from "./inventory-join";
 import { expenseSummary, listedVps, runRate, spend, USD } from "./test-fixtures";
 
@@ -26,17 +26,6 @@ test("EXP4: without the inventory or CP join the run-rate still shows but its sl
     assert.deepEqual(runRatePerSlot([runRate(null, 3 * USD, 1)], null), [
         { regionId: null, vpsCount: 1, monthlyMicrocents: 3 * USD, manual: false, occupiedSlots: null, perSlotMicrocents: null },
     ]);
-});
-
-test("EXP5: the budget warns when total run-rate or the month's spend across providers exceeds it, and never when it is unknown", () => {
-    const providers = [
-        expenseSummary([runRate("r1", 30 * USD, 1)], [spend("2026-12", "r1", 40 * USD), spend("2026-11", "r1", 90 * USD)]),
-        expenseSummary([runRate("r2", 20 * USD, 1)], [spend("2026-12", null, 25 * USD)]),
-    ];
-
-    assert.deepEqual(budgetStatus(60 * USD, providers, "2026-12"), { runRateMicrocents: 50 * USD, monthSpendMicrocents: 65 * USD, over: true });
-    assert.equal(budgetStatus(70 * USD, providers, "2026-12").over, false, "an earlier month's spend does not count");
-    assert.equal(budgetStatus(null, providers, "2026-12").over, false);
 });
 
 test("EXP2: actual spend is grouped by month, newest first, with each month's total across providers and regions", () => {

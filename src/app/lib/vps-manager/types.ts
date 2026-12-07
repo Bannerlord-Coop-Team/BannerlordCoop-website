@@ -11,7 +11,6 @@ export type VpsList = Schemas["VpsList"];
 export type ExpenseSummary = Schemas["ExpenseSummary"];
 export type RunRateRow = Schemas["RunRateRow"];
 export type InvoiceList = Schemas["InvoiceList"];
-export type Budget = Schemas["Budget"];
 export type BillingCycle = Schemas["BillingCycle"];
 
 /** The VPS Manager reads the website pages use; the HTTP client implements it and tests substitute a fake. */
@@ -21,7 +20,6 @@ export type VpsManagerReads = {
     listVps(providerId: string, refresh: boolean, signal: AbortSignal): Promise<VpsList>;
     getExpenses(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<ExpenseSummary>;
     listInvoices(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<InvoiceList>;
-    getBudget(signal: AbortSignal): Promise<Budget>;
 };
 
 /** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */

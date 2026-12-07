@@ -4,7 +4,6 @@ import { LoaderCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { defaultMonthRange } from "@/app/lib/vps-manager/months";
 import { ActualSpendCard } from "./ActualSpendCard";
-import { BudgetCard } from "./BudgetCard";
 import { InventoryCard } from "./InventoryCard";
 import { InvoicesCard } from "./InvoicesCard";
 import { MonthRangePicker } from "./MonthRangePicker";
@@ -23,10 +22,7 @@ export function VpsDashboard() {
         <div className="mt-8 grid gap-6">
             <ProviderStatusCard />
             <Section title="Costs" providers={providers}>
-                <div className="grid gap-6 lg:grid-cols-2">
-                    <BudgetCard providers={enabled} />
-                    <RunRateCard providers={enabled} />
-                </div>
+                <RunRateCard providers={enabled} />
                 <MonthRangePicker range={spendRange} onChange={setSpendRange} />
                 <ActualSpendCard providers={enabled} range={spendRange} />
                 {enabled.filter((provider) => provider.capabilities.includes("invoices"))

@@ -6,10 +6,10 @@
 
 | Data | Source | Code |
 | --- | --- | --- |
-| Providers, inventory, expenses, invoices, budget | VPS Manager, called from the browser with the admin's Supabase access token as bearer (API2) | `src/app/lib/vps-manager/http-reads.ts` |
+| Providers, inventory, expenses, invoices | VPS Manager, called from the browser with the admin's Supabase access token as bearer (API2) | `src/app/lib/vps-manager/http-reads.ts` |
 | CP hosts and occupied slots | The existing browser `vps-hosts` control-plane admin read, without live data | `src/app/lib/vps-manager/control-plane-hosts.ts` |
 | Registration (INV2) | Joined in the browser by provider id + vendor id (case-insensitive) | `src/app/lib/vps-manager/inventory-join.ts` |
-| Run-rate per occupied slot (EXP4), budget warning (EXP5), spend by month (EXP2) | Computed in the browser from the reads above | `src/app/lib/vps-manager/expenses.ts` |
+| Run-rate per occupied slot (EXP4), spend by month (EXP2) | Computed in the browser from the reads above | `src/app/lib/vps-manager/expenses.ts` |
 
 - Access: the page requires the `Admin` role (UI1); the manager re-checks the token.
 - Base URL: `NEXT_PUBLIC_VPS_MANAGER_URL`, default `https://vps-manager.bannerlordcoop.com`; an invalid value fails each card's read, not the page. Reads time out after 60 s.
