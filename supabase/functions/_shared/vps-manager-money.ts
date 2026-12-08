@@ -3,7 +3,7 @@ const MICROCENTS_PER_CENT = 1_000_000;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 /** Rounds microcents half up to whole cents. */
-export function roundedCents(amountMicrocents: number): number {
+function roundedCents(amountMicrocents: number): number {
     return Math.floor((amountMicrocents + MICROCENTS_PER_CENT / 2) / MICROCENTS_PER_CENT);
 }
 
