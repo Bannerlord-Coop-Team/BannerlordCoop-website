@@ -6,7 +6,7 @@ import { createControlPlaneHostReads } from "@/app/lib/vps-manager/control-plane
 import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { createHttpVpsManagerReads } from "@/app/lib/vps-manager/http-reads";
 import { createHttpVpsManagerWrites } from "@/app/lib/vps-manager/http-writes";
-import { saveFile } from "@/app/lib/save-file";
+import { saveFile } from "@/app/lib/vps-manager/save-file";
 import { readSupabaseAccessToken } from "@/app/lib/supabase/access-token";
 import { VpsPortsContext, type VpsPorts } from "./ports";
 import { VpsDashboard } from "./VpsDashboard";

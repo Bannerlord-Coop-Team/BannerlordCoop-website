@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
+import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
 import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
-import { actionButtonClass, Amount, cycleLabel, enumLabel, fieldClass } from "./presentation";
+import { actionButtonClass, Amount, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
 import { useVpsAction } from "./use-action";
@@ -109,7 +110,7 @@ function OrderChoice({ plans, plan, choice, onChange, pending, onReview }: {
 function OrderSummary({ plan, choice }: { plan: Plan; choice: Choice }) {
     return (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-foreground-muted">Plan</dt><dd>{plan.name} ({plan.planId}), {specs(plan)}</dd>
+            <dt className="text-foreground-muted">Plan</dt><dd>{plan.name} ({plan.planId}), {specsText(plan)}</dd>
             <dt className="text-foreground-muted">Region</dt><dd>{plan.regionId}</dd>
             <dt className="text-foreground-muted">Image</dt><dd>{choice.imageId}</dd>
             <dt className="text-foreground-muted">Name</dt><dd className="font-mono">{choice.name}</dd>
@@ -119,14 +120,10 @@ function OrderSummary({ plan, choice }: { plan: Plan; choice: Choice }) {
     );
 }
 
-/** One picker option: plan, region, specs and stock. */
+/** One picker option: plan, region, specs, first-term price and cycle (ORD1), and stock. */
 function offerLabel(plan: Plan): string {
-    return `${plan.name} — ${plan.regionId} — ${specs(plan)} — ${enumLabel(plan.stock)}`;
-}
-
-/** A plan's vCPU, RAM and disk. */
-function specs(plan: Plan): string {
-    return `${plan.vCpu} vCPU · ${Math.round(plan.ramMiB / 1024)} GiB RAM · ${plan.diskGiB} GiB disk`;
+    const price = plan.price === null ? "Price unknown" : formatUsdMicrocents(plan.price.amountMicrocents);
+    return `${plan.name} — ${plan.regionId} — ${specsText(plan)} — ${price} per ${cycleLabel(plan.cycle)} — ${enumLabel(plan.stock)}`;
 }
 
 /** Describes an accepted order, flagging a fleet SSH key the vendor could not apply (ORD2). */

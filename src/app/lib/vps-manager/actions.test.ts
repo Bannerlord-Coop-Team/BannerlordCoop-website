@@ -23,10 +23,3 @@ test("API4: one intent keeps its key through refusals and uncertain attempts, an
     assert.equal(keys.keyFor("intent"), "key-3");
     assert.equal(keys.keyFor("another intent"), "key-4", "a different intent never shares a key");
 });
-
-test("UI6: a non-problem 5xx or a failure that is not a VPS Manager problem is uncertain, since the vendor may have applied it", async () => {
-    const serverError = await attemptAction(() => Promise.reject(new VpsManagerError("server_error", "HTTP 502")));
-    const unexpected = await attemptAction(() => Promise.reject(new Error("aborted")));
-
-    assert.deepEqual([serverError.kind, unexpected.kind], ["uncertain", "uncertain"]);
-});

@@ -1,15 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { MonthRange } from "@/app/lib/vps-manager/months";
+import { declares } from "@/app/lib/vps-manager/capabilities";
 import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
 import type { Invoice, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass } from "./presentation";
-import { balanceRead, invoicesRead } from "./read-definitions";
+import { balanceRead } from "./read-definitions";
 import { useVpsAction } from "./use-action";
-import { useRefreshReads, type ReadFactory } from "./use-reads";
+import { useRefreshReads } from "./use-reads";
 
 type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: string };
 
@@ -17,22 +17,17 @@ type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: 
 const PAID_FROM: Record<NonNullable<PaymentResult["paidFrom"]>, string> = { credit: "account credit", payment_method: "the registered payment method" };
 
 /** Whether an invoice still owes money, so it can be paid. */
-export function isPayable(invoice: Invoice): boolean {
+function isPayable(invoice: Invoice): boolean {
     return (invoice.status === "unpaid" || invoice.status === "overdue") && invoice.amountDue.amountMicrocents > 0;
 }
 
-/** The reads a payment changes: the invoices, and the account credit it may be paid from (UI6, BIL4). */
-function affectedByPayment(provider: ProviderStatus, range: MonthRange): ReadFactory<unknown>[] {
-    const invoices = invoicesRead(provider, range);
-    if (!provider.capabilities.includes("account_balance")) return [invoices];
-    return [invoices, balanceRead(provider)];
-}
-
-/** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads what it changed (UI6). */
-export function PayInvoice({ provider, range, invoice }: { provider: ProviderStatus; range: MonthRange; invoice: Invoice }) {
+/** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads what it changed (UI6):
+ * its card's invoices, and the account credit it may be paid from where the provider declares one (BIL4). */
+export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: ProviderStatus; invoice: Invoice; refreshInvoices: () => Promise<boolean> }) {
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState(false);
-    const refreshAffected = useRefreshReads(affectedByPayment(provider, range));
+    const refreshBalance = useRefreshReads(declares(provider, "account_balance") ? [balanceRead(provider)] : []);
+    const refreshAffected = async () => (await Promise.all([refreshInvoices(), refreshBalance()])).every(Boolean);
     const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId: provider.id, ...intent }, key), refreshAffected);
     const amount = invoice.amountDue.amountMicrocents;
 

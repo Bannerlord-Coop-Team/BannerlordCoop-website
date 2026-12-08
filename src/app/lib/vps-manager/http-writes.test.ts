@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { attemptAction } from "./actions";
 import { createHttpVpsManagerWrites } from "./http-writes";
 
 const KEY = "intent-key-0123456789";
 const ACCEPTED = { actionType: "vps.reboot", auditEventId: null, acceptedAt: "2026-12-01T00:00:00.000Z", providerId: "provider-a", vpsId: "vps-1" };
 
-/** Builds writes over a fake fetch that records each request and accepts it. */
-function recordingWrites() {
+/** Builds writes over a fake fetch that records each request and answers it with `respond`, by default accepting it. */
+function recordingWrites(respond: () => Response = () => Response.json(ACCEPTED, { status: 202 })) {
     const requests: Request[] = [];
     const writes = createHttpVpsManagerWrites({
         configuredUrl: "https://vps-manager.example.com",
         accessToken: async () => "admin-access-token",
         fetch: async (input) => {
             requests.push(input as Request);
-            return Response.json(ACCEPTED, { status: 202 });
+            return respond();
         },
     });
     return { writes, requests };
@@ -36,4 +37,14 @@ test("API4, API8: each write sends the caller's Idempotency-Key and its body, le
         { imageId: "debian-12", reason: "Fresh key" },
         { expectedAmount: { amountMicrocents: 1_234_000_000, currency: "USD" } },
     ]);
+});
+
+test("UI6: a write that got no response or a non-problem 5xx is uncertain, since the vendor may have applied it", async () => {
+    const unreachable = recordingWrites(() => { throw new TypeError("fetch failed"); }).writes;
+    const badGateway = recordingWrites(() => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } })).writes;
+    const target = { providerId: "provider-a", vpsId: "vps-1" };
+
+    const outcomes = await Promise.all([unreachable, badGateway].map((writes) => attemptAction(() => writes.reboot(target, KEY))));
+
+    assert.deepEqual(outcomes.map((outcome) => outcome.kind), ["uncertain", "uncertain"]);
 });

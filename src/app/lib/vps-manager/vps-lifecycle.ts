@@ -1,16 +1,19 @@
+import { declares } from "./capabilities";
 import type { Registration } from "./inventory-join";
-import type { ActionType, Capability, HostKeys, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsTarget } from "./types";
+import type { Capability, ProviderStatus, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsTarget } from "./types";
 
-// Which lifecycle actions a VPS row offers, which the website refuses (TRM2), and when a followed action has settled (UI4).
+// Which lifecycle actions a VPS row offers and which the website refuses (TRM2).
 
-type VpsSuffix<T> = T extends `vps.${infer Name}` ? Name : never;
 /** A lifecycle action, named by its audit action type's `vps.` suffix, so its audit label and its button label are one. */
-export type VpsActionName = Exclude<VpsSuffix<ActionType>, "order">;
+export type VpsActionName = "cancel_at_term_end" | "undo_cancel" | "reboot" | "rescue" | "reinstall";
 
 /** One confirmed action on a VPS; only a reinstall carries its image (TRM5). */
-export type VpsActionIntent<N extends VpsActionName = VpsActionName> = {
-    [K in N]: { action: K; target: VpsTarget } & (K extends "reinstall" ? { imageId: string } : unknown);
-}[N];
+export type VpsActionIntent =
+    | { action: Exclude<VpsActionName, "reinstall">; target: VpsTarget }
+    | { action: "reinstall"; target: VpsTarget; imageId: string };
+
+/** The intent of the named action. */
+type IntentOf<N extends VpsActionName> = VpsActionIntent & { action: N };
 
 /** What one action is: the capability a provider must declare (TRM1, TRM4, TRM5), its label, what to check in the re-read
  * row after an unknown outcome (the spec's OutcomeUnknown checks, UI6), and its write. */
@@ -18,7 +21,7 @@ type VpsActionSpec<N extends VpsActionName> = {
     capability: Capability;
     label: string;
     check: string;
-    send(writes: VpsManagerWrites, intent: VpsActionIntent<N>, key: string): Promise<TermResult | VpsActionResult>;
+    send(writes: VpsManagerWrites, intent: IntentOf<N>, key: string): Promise<TermResult | VpsActionResult>;
 };
 
 // Every lifecycle action keyed by its name: the one place its capability, label, check and write live.
@@ -46,15 +49,15 @@ export const VPS_ACTIONS: { [N in VpsActionName]: VpsActionSpec<N> } = {
 };
 
 /** Sends one confirmed action through its write. */
-export function sendVpsAction<N extends VpsActionName>(writes: VpsManagerWrites, intent: VpsActionIntent<N>, key: string) {
+export function sendVpsAction<N extends VpsActionName>(writes: VpsManagerWrites, intent: IntentOf<N>, key: string) {
     const spec: VpsActionSpec<N> = VPS_ACTIONS[intent.action];
     return spec.send(writes, intent, key);
 }
 
 /** The actions this provider declares, leaving out those whose term state is already in place. */
-export function offeredVpsActions(capabilities: readonly Capability[], vps: Vps): VpsActionName[] {
+export function offeredVpsActions(provider: ProviderStatus, vps: Vps): VpsActionName[] {
     return (Object.keys(VPS_ACTIONS) as VpsActionName[])
-        .filter((action) => capabilities.includes(VPS_ACTIONS[action].capability))
+        .filter((action) => declares(provider, VPS_ACTIONS[action].capability))
         .filter((action) => !termAlreadyInPlace(action, vps.billing.cancellationPending));
 }
 
@@ -80,40 +83,4 @@ export function destructiveActionRefusal(action: VpsActionName, registration: Re
 /** Why a reinstall cannot be offered: the provider allowlists no image (TRM5); null when it can. */
 export function reinstallImageRefusal(imageIds: readonly string[]): string | null {
     return imageIds.length === 0 ? "The VPS Manager allowlists no images for this provider." : null;
-}
-
-/** Whether the action must read host keys before submitting so its follow can tell new keys from old (TRM5, UI4). */
-export function needsReinstallBaseline(action: VpsActionName, vps: Vps): boolean {
-    return action === "reinstall" && vps.status === "running";
-}
-
-/** An accepted action still followed to its settled state: rescue, a reboot out of rescue, or a reinstall with the
- * host-key fingerprints read before submitting (null when the VPS was not running then). */
-export type ActionFollow =
-    | { action: "rescue" }
-    | { action: "reboot_from_rescue" }
-    | { action: "reinstall"; baseline: readonly string[] | null };
-
-/** The follow an accepted action needs, or null when there is nothing to follow (a reboot not from rescue, term changes). */
-export function followFor(action: VpsActionName, vps: Vps, baseline: readonly string[] | null): ActionFollow | null {
-    if (action === "rescue") return { action };
-    if (action === "reinstall") return { action, baseline };
-    if (action === "reboot" && vps.status === "rescue") return { action: "reboot_from_rescue" };
-    return null;
-}
-
-/** Whether a followed action has settled (UI4); a reinstall needs `running` and host keys differing from the baseline. */
-export function followSettled(follow: ActionFollow, vps: Vps, hostKeys: HostKeys | null): boolean {
-    if (follow.action === "rescue") return vps.status === "rescue";
-    if (follow.action === "reboot_from_rescue") return vps.status === "running";
-    if (vps.status !== "running" || hostKeys === null) return false;
-    if (follow.baseline === null) return true;
-    const baseline = new Set(follow.baseline);
-    const current = fingerprints(hostKeys);
-    return current.length !== baseline.size || current.some((fingerprint) => !baseline.has(fingerprint));
-}
-
-/** A host-key read's SHA-256 fingerprints. */
-export function fingerprints(hostKeys: HostKeys): string[] {
-    return hostKeys.keys.map((key) => key.sha256);
 }

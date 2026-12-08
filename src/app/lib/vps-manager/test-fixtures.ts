@@ -26,6 +26,12 @@ export function listedVps(providerId: string, id: string, regionId: string | nul
     };
 }
 
+/** A listed VPS in the given status with the given pending-cancel flag. */
+export function vpsIn(status: Vps["status"], cancellationPending: boolean | null = null): Vps {
+    const vps = listedVps("provider-a", "vps-1", null);
+    return { ...vps, status, billing: { ...vps.billing, cancellationPending } };
+}
+
 /** A run-rate row in USD microcents. */
 export function runRate(regionId: string | null, amountMicrocents: number, vpsCount: number, source: RunRateRow["source"] = "vendor"): RunRateRow {
     return { regionId, vpsCount, monthly: { amountMicrocents, currency: "USD" }, source };

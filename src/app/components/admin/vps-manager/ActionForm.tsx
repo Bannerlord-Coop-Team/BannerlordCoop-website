@@ -6,7 +6,8 @@ import { actionButtonClass, fieldClass } from "./presentation";
 import type { LastAction } from "./use-action";
 
 // The confirm step every VPS write shares: optional typed confirmation (TRM3, BIL3), an optional reason (API8), and its outcome (UI6).
-const REASON_MAX_LENGTH = 1000;
+
+const REASON_MAX_LENGTH = 1000; // The longest reason the manager accepts (API8).
 
 /** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, and submit or back. */
 export function ActionForm({ label, children, confirm, submitLabel, pending, blocked, onSubmit, onCancel }: {

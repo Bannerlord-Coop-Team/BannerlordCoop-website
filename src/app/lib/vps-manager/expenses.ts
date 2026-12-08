@@ -1,4 +1,4 @@
-import type { RegisteredVps } from "./inventory-join";
+import { occupiedSlotsOf, type RegisteredVps } from "./inventory-join";
 import { divideMicrocents, sumMicrocents } from "./money";
 import type { ExpenseSummary, RunRateRow } from "./types";
 
@@ -41,7 +41,7 @@ export function runRatePerSlot(rows: readonly RunRateRow[], registered: readonly
 function occupiedSlotsIn(regionId: string | null, registered: readonly RegisteredVps[]): number {
     return registered
         .filter(({ vps }) => (vps.region?.id ?? null) === regionId)
-        .reduce((total, { registration }) => total + (typeof registration === "string" ? 0 : registration.occupiedSlots), 0);
+        .reduce((total, { registration }) => total + occupiedSlotsOf(registration), 0);
 }
 
 /** Sums the monthly run-rate of every given provider (EXP2). */

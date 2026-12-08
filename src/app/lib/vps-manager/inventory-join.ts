@@ -4,6 +4,11 @@ import type { ControlPlaneHost, ProviderStatus, Vps, VpsList } from "./types";
 /** Whether the CP has registered a VPS (INV2): its CP host, "unregistered", or "unknown" while the CP host list is unread. */
 export type Registration = ControlPlaneHost | "unregistered" | "unknown";
 
+/** The CP slots a VPS occupies: its CP host's, else none (unregistered or unknown). */
+export function occupiedSlotsOf(registration: Registration): number {
+    return typeof registration === "string" ? 0 : registration.occupiedSlots;
+}
+
 /** One vendor-listed VPS with its CP registration (INV2). */
 export type RegisteredVps = { vps: Vps; registration: Registration };
 
@@ -33,14 +38,19 @@ export function joinRegistration(vpsList: readonly Vps[], hosts: readonly Contro
 export function findOrphans(providers: readonly ProviderStatus[], reads: readonly InventoryRead[], hosts: readonly ControlPlaneHost[]): Orphans {
     const vendorListed = reads.flatMap((read) => (read.data !== undefined && !read.failed ? read.data.items : []));
     const listedKeys = new Set(vendorListed.map((vps) => vpsJoinKey(vps.providerId, vps.id)));
+    const isMissing = (host: ControlPlaneHost) => !listedKeys.has(vpsJoinKey(host.providerId, host.vendorId));
+    const providerIds = new Set([...reads.map((read) => read.provider.id), ...hosts.map((host) => host.providerId)]);
     const unregistered = joinRegistration(vendorListed, hosts).filter((row) => row.registration === "unregistered").map((row) => row.vps);
     const missing: ControlPlaneHost[] = [];
     const unchecked: Orphans["unchecked"] = [];
-    for (const providerId of new Set([...reads.map((read) => read.provider.id), ...hosts.map((host) => host.providerId)])) {
+    for (const providerId of providerIds) {
         const providerHosts = hosts.filter((host) => host.providerId === providerId);
         const reason = uncheckedReason(providerId, providers, reads);
-        if (reason !== null) unchecked.push({ providerId, reason, hostCount: providerHosts.length });
-        else missing.push(...providerHosts.filter((host) => !listedKeys.has(vpsJoinKey(host.providerId, host.vendorId))));
+        if (reason === null) {
+            missing.push(...providerHosts.filter(isMissing));
+            continue;
+        }
+        unchecked.push({ providerId, reason, hostCount: providerHosts.length });
     }
     return { unregistered, missing, unchecked };
 }
