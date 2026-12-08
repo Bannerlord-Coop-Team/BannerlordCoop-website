@@ -67,6 +67,8 @@ test("TRM6: alerts on each invoice that still owes money after its due date", ()
         invoice("due-today", "2026-10-11"),
         invoice("overdue-status", null, { status: "overdue" }),
         invoice("paid", "2026-09-01", { status: "paid", amountDueMicrocents: 0 }),
+        invoice("unpaid-nothing-due", "2026-10-01", { amountDueMicrocents: 0 }),
+        invoice("cancelled", "2026-10-01", { status: "cancelled" }),
         invoice("no-due-date", null),
     ])], hosts: [] }, now);
 
@@ -105,7 +107,7 @@ test("TRM6: the email leads with warnings, then lists renewing VPSs and overdue 
             { ...vps("vps-1", { name: "Web 1" }), providerName: "Alpha", usage: "idle" },
             { ...vps("vps-2", { nextRenewalAt: null, autoRenew: null }), providerName: "Alpha", usage: "unregistered" },
         ],
-        invoices: [{ ...invoice("INV-7", "2026-10-01", { amountDueMicrocents: 12.345 * USD }), providerName: "Beta" }],
+        invoices: [{ ...invoice("INV-7", "2026-10-01", { amountDueMicrocents: 123_449_500_000 }), providerName: "Beta" }],
     };
     const message = vpsAlertMessage(check, now, envelope);
 
@@ -121,7 +123,7 @@ test("TRM6: the email leads with warnings, then lists renewing VPSs and overdue 
         "",
         "These invoices are unpaid past their due date:",
         "",
-        "- Beta invoice INV-7 | due 2026-10-01 | $12.35 owed",
+        "- Beta invoice INV-7 | due 2026-10-01 | $1,234.50 owed",
         "",
         footer,
     ].join("\n"));
@@ -249,7 +251,7 @@ test("TRM6: a failed provider list leaves the CP host list read and still signs 
 test("TRM6: a refused CP host list leaves the provider list read, still signs out and logs the refusal's code or, without JSON, its status", async () => {
     const refusals: Array<[Response, string]> = [
         [Response.json({ ok: false, error: { code: "control_plane_unavailable", message: "down", retryable: true } }, { status: 503 }), "control_plane_unavailable: down"],
-        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "control-plane-admin answered 502"],
+        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "invalid_response: The control plane response could not be read (HTTP 502)."],
     ];
     for (const [refusal, detail] of refusals) {
         const { inputs, requests, logged } = await loadCapturing({

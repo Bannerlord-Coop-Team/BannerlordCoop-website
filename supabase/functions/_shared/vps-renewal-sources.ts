@@ -1,7 +1,4 @@
-import {
-    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter,
-    decodeControlPlaneAdminEnvelope,
-} from "./control-plane-admin-protocol.ts";
+import { ControlPlaneAdminError, sendControlPlaneAdmin } from "./control-plane-admin-protocol.ts";
 import { isRecord, requireRecord, requireText } from "./dto-validation.ts";
 import { boundedJson, UUID } from "./membership.ts";
 import {
@@ -52,7 +49,7 @@ export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date
             ]);
             return { providers, hosts };
         } finally {
-            await signOut(session).catch((error) => loggedAs(log, null, "sign-out", error));
+            await signOut(session).catch((error) => logFailure(log, "sign-out", error));
         }
     };
 }
@@ -94,6 +91,7 @@ async function readProviders(session: Session, now: Date): Promise<ProviderAlert
 async function readProvider(session: Session, { providerId, displayName, declaresInvoices }: ListedProvider, now: Date): Promise<ProviderAlertRead> {
     if (providerId === null) {
         session.log("vps-renewal-alert provider list failed: provider id is invalid");
+        // The empty id is never read: a failed inventory only names the provider by its display name.
         return { providerId: "", displayName, inventory: "failed", invoices: "not_declared" };
     }
     const path = `/v1/providers/${encodeURIComponent(providerId)}`;
@@ -119,20 +117,13 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
     return inventory.hosts.map(toControlPlaneHost);
 }
 
-/** Sends one `vps-hosts` request to `control-plane-admin` as the browser client does and decodes the reply, so a refusal
- * becomes a `ControlPlaneAdminError` the scan can back off on or restart after; a non-JSON refusal keeps its status. */
-async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
-    const requestId = crypto.randomUUID();
-    const response = await session.fetch(new URL("/functions/v1/control-plane-admin", session.supabaseUrl), {
-        ...controlPlaneAdminRequest({ publishableKey: session.publishableKey, accessToken: session.token, requestId, operation: "vps-hosts", input }),
-        redirect: "error", signal,
+/** Sends one `vps-hosts` request through the shared `control-plane-admin` send, so a refusal becomes a
+ * `ControlPlaneAdminError` the scan can back off on or restart after. */
+function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
+    return sendControlPlaneAdmin<HostPage>({
+        fetch: session.fetch, endpoint: new URL("/functions/v1/control-plane-admin", session.supabaseUrl), publishableKey: session.publishableKey,
+        accessToken: session.token, operation: "vps-hosts", input, timeoutMilliseconds: READ_TIMEOUT_MILLISECONDS, signal,
     });
-    if (!response.ok && !response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
-        void response.body?.cancel().catch(() => undefined);
-        throw new SourceAnswerError(response.status, `control-plane-admin answered ${response.status}`);
-    }
-    const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES);
-    return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
 /** One authenticated manager read. */
@@ -170,8 +161,13 @@ async function problemDetail(response: Response): Promise<string> {
 
 /** Logs a failed read and returns the value standing in for it. */
 function loggedAs<const T>(log: Log, value: T, source: string, error: unknown): T {
-    log(`vps-renewal-alert ${source} failed: ${failureDetail(error)}`);
+    logFailure(log, source, error);
     return value;
+}
+
+/** Logs why one source's read or the sign-out failed. */
+function logFailure(log: Log, source: string, error: unknown): void {
+    log(`vps-renewal-alert ${source} failed: ${failureDetail(error)}`);
 }
 
 /** A CP error's code and message, a source answer's message, or an unexpected error's stack; vendor and token text never reach these errors. */

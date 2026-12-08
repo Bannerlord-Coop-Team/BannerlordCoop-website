@@ -1,4 +1,6 @@
 // Builds `control-plane-admin` requests and decodes their response envelopes for the browser client and Edge Functions that read the CP.
+import { boundedJson, type JsonReadDiagnostics } from "./membership.ts";
+
 type ControlPlaneAdminEnvelope<T> =
     | { version: 1; requestId: string; ok: true; result: T }
     | {
@@ -34,6 +36,32 @@ export class ControlPlaneAdminError extends Error {
 export function controlPlaneAdminRequest({ publishableKey, accessToken, requestId, operation, input }: ControlPlaneAdminCall): RequestInit {
     const headers = { apikey: publishableKey, authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
     return { method: "POST", headers, body: JSON.stringify({ version: 1, requestId, operation, ...(input === undefined ? {} : { input }) }) };
+}
+
+/** One `control-plane-admin` send: the caller's transport, gateway URL and timeout, plus an optional cancel signal. */
+type ControlPlaneAdminSend = Omit<ControlPlaneAdminCall, "requestId"> & {
+    fetch: typeof fetch; endpoint: URL; timeoutMilliseconds: number; signal?: AbortSignal; requestId?: string;
+};
+
+/** Sends one operation to `control-plane-admin` and decodes its bounded JSON reply, or throws a `ControlPlaneAdminError`. */
+export async function sendControlPlaneAdmin<T>({ fetch, endpoint, timeoutMilliseconds, signal, ...call }: ControlPlaneAdminSend): Promise<T> {
+    const requestId = call.requestId ?? crypto.randomUUID();
+    const timeout = AbortSignal.timeout(timeoutMilliseconds);
+    const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let response: Response;
+    try {
+        response = await fetch(endpoint, { ...controlPlaneAdminRequest({ ...call, requestId }), cache: "no-store", redirect: "error", signal: bounded });
+    } catch {
+        throw new ControlPlaneAdminError("control_plane_unavailable", "The control plane could not be reached.", true);
+    }
+    let phase: JsonReadDiagnostics["phase"] | undefined;
+    const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, (failure) => { phase = failure.phase },
+        { bodyTimeoutMilliseconds: timeoutMilliseconds }).catch(() => {
+        if (phase === "body_size") throw new ControlPlaneAdminError("response_too_large", "The control plane response was too large.");
+        throw new ControlPlaneAdminError(bounded.aborted ? "control_plane_unavailable" : "invalid_response",
+            `The control plane response could not be read (HTTP ${response.status}).`, true);
+    });
+    return decodeControlPlaneAdminEnvelope<T>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
 /** The Retry-After header a `rate_limited` refusal carries, read only from a 429 response. */

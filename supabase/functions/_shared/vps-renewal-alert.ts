@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
 import { type ControlPlaneHost, occupiedSlotsOf, type Registration, registrationLookup } from "./registered-vps-inventory.ts";
-import { formatUsdDecimal, owesMoney } from "./vps-manager-money.ts";
+import { formatUsdMicrocents, owesMoney } from "./vps-manager-money.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
 
@@ -180,7 +180,7 @@ function renewalText(alert: RenewalAlert, now: Date): string {
 
 /** Describes one overdue invoice: provider, number, due date and amount still owed. */
 function invoiceLine(alert: InvoiceAlert): string {
-    return [`${alert.providerName} invoice ${alert.number}`, `due ${alert.dueOn ?? "date unknown"}`, `$${formatUsdDecimal(alert.amountDueMicrocents)} owed`].join(" | ");
+    return [`${alert.providerName} invoice ${alert.number}`, `due ${alert.dueOn ?? "date unknown"}`, `${formatUsdMicrocents(alert.amountDueMicrocents)} owed`].join(" | ");
 }
 
 /** Words the time until renewal: passed, within 24 hours, or whole days. */
