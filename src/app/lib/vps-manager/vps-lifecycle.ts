@@ -71,18 +71,11 @@ export function sendVpsAction<N extends VpsActionName>(writes: VpsManagerWrites,
     return spec.send(writes, intent, key);
 }
 
-/** The actions this provider declares, none under the read-only switch (PRV3), leaving out those whose term state is already in place. */
+/** The actions this provider declares, none under the read-only switch (PRV3); undo only while a cancel is pending or unknown (TRM1). */
 export function offeredVpsActions(provider: ProviderStatus, vps: Vps, readOnly: boolean): VpsActionName[] {
     return (Object.keys(VPS_ACTIONS) as VpsActionName[])
         .filter((action) => canWrite(provider, VPS_ACTIONS[action].capability, readOnly))
-        .filter((action) => !termAlreadyInPlace(action, vps.billing.cancellationPending));
-}
-
-/** Whether a term action would change nothing: cancel with a cancel pending, undo with none pending (unknown offers both). */
-function termAlreadyInPlace(action: VpsActionName, cancellationPending: boolean | null): boolean {
-    if (action === "cancel_at_term_end") return cancellationPending === true;
-    if (action === "undo_cancel") return cancellationPending === false;
-    return false;
+        .filter((action) => action !== "undo_cancel" || vps.billing.cancellationPending !== false);
 }
 
 /** Whether the action destroys or ends the VPS, so it needs the typed VPS name (TRM3). */

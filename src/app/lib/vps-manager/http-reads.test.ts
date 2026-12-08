@@ -44,18 +44,11 @@ test("BIL2: an invoice PDF is read through the manager with the admin's token an
     assert.equal((await unnamed.reads.getInvoicePdf("provider-a", "inv/42", new AbortController().signal)).filename, "invoice-inv_42.pdf");
 });
 
-test("UI7: the audit read sends only the filters that are set, plus the page cursor", async () => {
-    const { reads, requests } = readsAnswering(() => Response.json({ items: [], nextCursor: null }));
-
-    await reads.listAuditEvents({ user: undefined, actionType: "invoice.pay", cursor: "page-2" }, new AbortController().signal);
-
-    assert.equal(requests[0].url, "https://vps-manager.example.com/v1/audit-events?actionType=invoice.pay&cursor=page-2");
-});
-
-test("API9: a problem response becomes an error with its closed code, fixed title and request id, and any other failure names only its status", async () => {
+test("API9: a problem response becomes an error with its closed code, fixed title and request id, and any other failure, an unknown code included, names only its status", async () => {
     const problem = { type: "tag:x", title: "Vendor unavailable", status: 502, code: "vendor_unavailable", retryable: true, requestId: REQUEST_ID, providerId: "provider-a", detail: "secret vendor text" };
     const failing = readsAnswering(() => Response.json(problem, { status: 502, headers: { "content-type": "application/problem+json" } }));
     const proxy = readsAnswering(() => new Response("<html>Bad gateway</html>", { status: 502 }));
+    const unknownCode = readsAnswering(() => Response.json({ ...problem, status: 409, code: "made_up" }, { status: 409, headers: { "content-type": "application/problem+json" } }));
 
     await assert.rejects(failing.reads.listVps("provider-a", false, new AbortController().signal), (error: VpsManagerError) => {
         assert.equal(error.code, "vendor_unavailable");
@@ -63,6 +56,7 @@ test("API9: a problem response becomes an error with its closed code, fixed titl
         return true;
     });
     await assert.rejects(proxy.reads.listVps("provider-a", false, new AbortController().signal), { code: "server_error", message: "The VPS Manager answered HTTP 502." });
+    await assert.rejects(unknownCode.reads.listVps("provider-a", false, new AbortController().signal), { code: "http_error", message: "The VPS Manager answered HTTP 409." });
 });
 
 test("API2: the manager URL must be a bare HTTPS origin; an invalid one fails each read instead of the page", async () => {

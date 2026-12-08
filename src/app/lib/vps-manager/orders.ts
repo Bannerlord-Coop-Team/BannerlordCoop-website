@@ -10,7 +10,7 @@ export function isValidVpsName(name: string): boolean {
     return VPS_NAME_PATTERN.test(name);
 }
 
-/** Whether any listed order is still unsettled; an order settles at `ready` or by leaving the list (UI4). */
-export function hasUnsettledOrder(orders: readonly Order[]): boolean {
-    return orders.some((order) => order.status !== "ready");
+/** The refs of the listed orders still unsettled; an order settles at `ready` or by leaving the list (UI4). */
+export function unsettledOrderRefs(orders: readonly Order[]): string[] {
+    return orders.filter((order) => order.status !== "ready").map((order) => order.orderRef);
 }

@@ -4,14 +4,13 @@ import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
-import type { FollowState } from "@/app/lib/vps-manager/vps-action-follow";
 import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
 import { Amount, cellClass, cycleLabel, LivePollingStopped, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
-import { useInventoryFollows, type StartFollow } from "./use-inventory-follows";
+import { useInventoryFollows } from "./use-inventory-follows";
 import { mergeReads, useReads } from "./use-reads";
-import { useVpsRowActions, VpsActionButtons, VpsActionPanelRow } from "./VpsActions";
+import { VpsActionRows } from "./VpsActions";
 
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
@@ -39,7 +38,9 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
                             {joinRegistration(list.items, hostList).map((row) => (
-                                <VpsRow key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} start={start} />
+                                <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
+                                    <VpsCells row={row} />
+                                </VpsActionRows>
                             ))}
                         </tbody>
                     </table>
@@ -50,27 +51,21 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
     );
 }
 
-/** One VPS row, and below it the row's open action form and action progress. */
-function VpsRow({ provider, row, readOnly, follow, start }: { provider: ProviderStatus; row: RegisteredVps; readOnly: boolean; follow: FollowState | undefined; start: StartFollow }) {
-    const { vps } = row;
+/** One VPS's cells before its actions: name and id, CP registration, region, IPv4, specs, status and billing (INV1, INV2). */
+function VpsCells({ row: { vps, registration } }: { row: RegisteredVps }) {
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, readOnly, startFollow: start });
     return (
         <>
-            <tr aria-busy={actions.busy}>
-                <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
-                <td className={cellClass}><RegistrationCell registration={row.registration} /></td>
-                <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
-                <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
-                <td className={`${cellClass} text-xs`}>{[specsText(vps), vps.planId].filter(Boolean).join(" — ")}</td>
-                <td className={cellClass}>{vps.status}</td>
-                <td className={cellClass}><PriceCell billing={billing} /></td>
-                <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
-                <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
-                <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
-                <td className={cellClass}><VpsActionButtons actions={actions} /></td>
-            </tr>
-            <VpsActionPanelRow provider={provider} row={row} actions={actions} follow={follow} colSpan={COLUMNS.length} />
+            <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
+            <td className={cellClass}><RegistrationCell registration={registration} /></td>
+            <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
+            <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
+            <td className={`${cellClass} text-xs`}>{[specsText(vps), vps.planId].filter(Boolean).join(" — ")}</td>
+            <td className={cellClass}>{vps.status}</td>
+            <td className={cellClass}><PriceCell billing={billing} /></td>
+            <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
+            <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
+            <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
         </>
     );
 }

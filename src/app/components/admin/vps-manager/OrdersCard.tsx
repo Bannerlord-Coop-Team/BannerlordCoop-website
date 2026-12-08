@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
-import { hasUnsettledOrder } from "@/app/lib/vps-manager/orders";
+import { unsettledOrderRefs } from "@/app/lib/vps-manager/orders";
 import type { Order, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { hostKeysRead, inventoryRead, ordersRead } from "./read-definitions";
@@ -20,7 +20,9 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const inventory = useReads([inventoryRead(provider)]);
     const { sources, refresh } = mergeReads(orders, inventory);
     const [list] = orders.data;
-    const { expired } = useLivePolling(list !== undefined && hasUnsettledOrder(list.items), orders.refresh);
+    // Any change in the unsettled orders, such as a new order, starts a new 30-minute poll.
+    const unsettled = unsettledOrderRefs(list?.items ?? []).join(" ");
+    const { expired } = useLivePolling(unsettled !== "", orders.refresh, unsettled);
 
     return (
         <ReadCard title={`${provider.displayName} orders`} sources={sources} onRefresh={refresh}>

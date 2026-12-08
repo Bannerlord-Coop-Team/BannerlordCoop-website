@@ -13,6 +13,8 @@ import { VpsDashboard } from "./VpsDashboard";
 
 // Matches the manager's 60 s read cache (PRV9); retries are the admin's choice (UI3), and focus never re-reads vendors.
 const STALE_MILLISECONDS = 60_000;
+// Both manager clients reach the configured manager with the signed-in admin's token (API2).
+const MANAGER_OPTIONS = { configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken };
 
 /** Creates the query cache the VPS cards share. */
 export function createVpsQueryClient(): QueryClient {
@@ -24,8 +26,8 @@ export function createVpsQueryClient(): QueryClient {
 export function VpsManagerPage({ view, admins }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const [client] = useState(createVpsQueryClient);
     const [ports] = useState<VpsPorts>(() => ({
-        reads: createHttpVpsManagerReads({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
-        writes: createHttpVpsManagerWrites({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
+        reads: createHttpVpsManagerReads(MANAGER_OPTIONS),
+        writes: createHttpVpsManagerWrites(MANAGER_OPTIONS),
         controlPlane: createControlPlaneHostReads(readSupabaseAccessToken),
         saveFile,
     }));
