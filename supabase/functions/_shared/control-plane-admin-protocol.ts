@@ -10,6 +10,7 @@ type ControlPlaneAdminEnvelope<T> =
 
 /** The largest `control-plane-admin` response body the browser client and Edge Functions accept. */
 export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;
+const INVALID_RESPONSE_MESSAGE = "The control plane returned an invalid response.";
 
 /** One `control-plane-admin` operation and the caller's credentials. */
 type ControlPlaneAdminCall = { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown };
@@ -46,7 +47,7 @@ export function decodeControlPlaneAdminResponse<T>(text: string, requestId: stri
     try {
         parsed = JSON.parse(text);
     } catch {
-        parsed = undefined;
+        throw new ControlPlaneAdminError("invalid_response", INVALID_RESPONSE_MESSAGE, true);
     }
     return decodeControlPlaneAdminEnvelope<T>(parsed, requestId, responseOk, retryAfter);
 }
@@ -57,7 +58,7 @@ export function decodeControlPlaneAdminEnvelope<T>(parsed: unknown, requestId: s
         const fallback = readError(parsed);
         throw new ControlPlaneAdminError(
             fallback?.code ?? "invalid_response",
-            fallback?.message ?? "The control plane returned an invalid response.",
+            fallback?.message ?? INVALID_RESPONSE_MESSAGE,
             fallback?.retryable ?? true,
             undefined,
             undefined,

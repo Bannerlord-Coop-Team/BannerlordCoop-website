@@ -210,18 +210,23 @@ export function createVpsRenewalAlertHandler(options: {
         }
         const now = clock();
         const inputs = await options.load(now).catch((error: unknown) => {
-            log(`VPS renewal alert sources could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
+            log(`VPS renewal alert sources could not be read: ${errorDetail(error)}`);
             return null;
         });
         const check = inputs === null ? warningOnly(SOURCES_UNREADABLE) : checkVpsAlerts(inputs, now);
         try {
             if (needsAlert(check)) await options.alert(check, now);
         } catch (error) {
-            log(`VPS renewal alert could not be delivered: ${error instanceof Error ? error.message : "unknown error"}`);
+            log(`VPS renewal alert could not be delivered: ${errorDetail(error)}`);
             return Response.json({ code: "alert_failed" }, { status: 503 });
         }
         return Response.json({ code: "checked", renewals: check.renewals.length, invoices: check.invoices.length, verified: check.warnings.length === 0 });
     };
+}
+
+/** An unexpected error's stack (else its message) for the function log. */
+export function errorDetail(error: unknown): string {
+    return error instanceof Error ? error.stack ?? error.message : "unknown error";
 }
 
 /** Compares secrets in constant time regardless of their lengths. */

@@ -5,10 +5,10 @@ import {
 import { isRecord, requireRecord, requireText } from "./dto-validation.ts";
 import { boundedJson, UUID } from "./membership.ts";
 import {
-    type ControlPlaneHost, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
+    type ControlPlaneHost, type ControlPlaneHostRow, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
 import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
-import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
+import { type AlertInvoice, errorDetail, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
 import { type ListedProvider, parseInventory, parseInvoices, parseProviders } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
@@ -28,7 +28,7 @@ export type VpsAlertSourceOptions = {
 /** One signed-in run's reads; only `signIn` sees the credentials. */
 type Session = Omit<VpsAlertSourceOptions, "credentials" | "log"> & { token: string; log: Log };
 /** A `vps-hosts` page as the gateway returns it; the shared scan and host projection validate its rows. */
-type HostPage = RegisteredVpsPage & { hosts: Array<Parameters<typeof toControlPlaneHost>[0]> };
+type HostPage = RegisteredVpsPage & { hosts: ControlPlaneHostRow[] };
 
 const READ_TIMEOUT_MILLISECONDS = 60_000;
 /** The cap on manager and sign-in bodies; CP pages use the shared `control-plane-admin` cap. */
@@ -93,7 +93,8 @@ async function readProviders(session: Session, now: Date): Promise<ProviderAlert
 /** Reads one listed provider; a row without a usable id becomes a failed inventory instead of failing the run. */
 async function readProvider(session: Session, { providerId, displayName, declaresInvoices }: ListedProvider, now: Date): Promise<ProviderAlertRead> {
     if (providerId === null) {
-        return loggedAs(session.log, { providerId: "", displayName, inventory: "failed", invoices: "not_declared" }, "provider list", new Error("provider id is invalid"));
+        session.log("vps-renewal-alert provider list failed: provider id is invalid");
+        return { providerId: "", displayName, inventory: "failed", invoices: "not_declared" };
     }
     const path = `/v1/providers/${encodeURIComponent(providerId)}`;
     const [inventory, invoices] = await Promise.all([
@@ -119,13 +120,17 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
 }
 
 /** Sends one `vps-hosts` request to `control-plane-admin` as the browser client does and decodes the reply, so a refusal
- * becomes a `ControlPlaneAdminError` the scan can back off on or restart after; an unreadable body keeps its own error. */
+ * becomes a `ControlPlaneAdminError` the scan can back off on or restart after; a non-JSON refusal keeps its status. */
 async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     const requestId = crypto.randomUUID();
     const response = await session.fetch(new URL("/functions/v1/control-plane-admin", session.supabaseUrl), {
         ...controlPlaneAdminRequest({ publishableKey: session.publishableKey, accessToken: session.token, requestId, operation: "vps-hosts", input }),
         redirect: "error", signal,
     });
+    if (!response.ok && !response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new SourceAnswerError(response.status, `control-plane-admin answered ${response.status}`);
+    }
     const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES);
     return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
@@ -152,10 +157,9 @@ class SourceAnswerError extends Error {
 }
 
 /** A refusal's problem code (GoTrue's `error_code` when `code` is not one) and `requestId` as ` (code, request id)`, each
- * kept only when well-formed. The body is re-typed as JSON because `boundedJson` refuses `application/problem+json`. */
+ * kept only when well-formed. */
 async function problemDetail(response: Response): Promise<string> {
-    const json = new Response(response.body, { headers: { "content-type": "application/json" } });
-    const body = await boundedJson(json, MAXIMUM_RESPONSE_BYTES).catch(() => null);
+    const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES, undefined, { allowProblemJson: true }).catch(() => null);
     if (!isRecord(body)) return "";
     const fields: string[] = [];
     const code = [body.code, body.error_code].find((value): value is string => typeof value === "string" && PROBLEM_CODE.test(value));
@@ -170,9 +174,9 @@ function loggedAs<const T>(log: Log, value: T, source: string, error: unknown): 
     return value;
 }
 
-/** Our own error message, or a CP error's code and message; vendor and token text never reach these errors. */
+/** A CP error's code and message, a source answer's message, or an unexpected error's stack; vendor and token text never reach these errors. */
 function failureDetail(error: unknown): string {
     if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}`;
-    if (error instanceof Error) return error.message;
-    return "unknown error";
+    if (error instanceof SourceAnswerError) return error.message;
+    return errorDetail(error);
 }

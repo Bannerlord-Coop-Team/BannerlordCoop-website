@@ -33,3 +33,14 @@ export function requireText(value: unknown, what: string): string {
     if (result === null) throw new Error(`${what} is invalid`);
     return result;
 }
+
+/** Null or a non-empty string, or throws naming what was expected. */
+export function requireNullableText(value: unknown, what: string): string | null {
+    return value === null ? null : requireText(value, what);
+}
+
+/** Null or a boolean, or throws naming what was expected. */
+export function requireNullableBoolean(value: unknown, what: string): boolean | null {
+    if (value === null || typeof value === "boolean") return value;
+    throw new Error(`${what} is invalid`);
+}

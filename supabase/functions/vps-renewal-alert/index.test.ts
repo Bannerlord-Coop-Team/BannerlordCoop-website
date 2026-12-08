@@ -181,8 +181,10 @@ async function loadCapturing(routes: Parameters<typeof fakeServices>[0]) {
 }
 
 test("API2: the alert signs in as its admin user, reads the manager and every CP host page with that token, then signs out", async () => {
-    let hostPage = 0;
-    const pages: CpHostRow[][] = [[{ provider: PROVIDER, name: "vps-0", occupiedSlots: [OCCUPIED_SLOT] }], [{ provider: PROVIDER, name: "vps-1", occupiedSlots: [] }]];
+    const pagesByStoredAfter = new Map<string | null, { hosts: CpHostRow[]; nextCursor: string | null }>([
+        [null, { hosts: [{ provider: PROVIDER, name: "vps-0", occupiedSlots: [OCCUPIED_SLOT] }], nextCursor: "page-2" }],
+        ["page-2", { hosts: [{ provider: PROVIDER, name: "vps-1", occupiedSlots: [] }], nextCursor: null }],
+    ]);
     const { fetcher, requests } = fakeServices({
         ...signedInRoutes([]),
         [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [
@@ -194,9 +196,8 @@ test("API2: the alert signs in as its admin user, reads the manager and every CP
         } satisfies Schemas["InvoiceList"]),
         [`${SUPABASE}/functions/v1/control-plane-admin`]: async (request) => {
             const { requestId, operation, input } = await request.json() as { requestId: string; operation: string; input: { storedAfter: string | null } };
-            assert.deepEqual([operation, input.storedAfter], ["vps-hosts", hostPage === 0 ? null : "page-2"]);
-            hostPage += 1;
-            return Response.json({ version: 1, requestId, ok: true, result: { hosts: pages[hostPage - 1], nextCursor: hostPage === 1 ? "page-2" : null, liveDataIncluded: false } });
+            assert.equal(operation, "vps-hosts");
+            return Response.json({ version: 1, requestId, ok: true, result: { ...pagesByStoredAfter.get(input.storedAfter), liveDataIncluded: false } });
         },
     });
 
@@ -245,16 +246,21 @@ test("TRM6: a failed provider list leaves the CP host list read and still signs 
     assert.deepEqual(logged, ["vps-renewal-alert VPS Manager provider list failed: VPS Manager answered 500 (internal)"]);
 });
 
-test("TRM6: a refused CP host list leaves the provider list read and still signs out", async () => {
-    const { inputs, requests, logged } = await loadCapturing({
-        ...signedInRoutes([]),
-        [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [] }),
-        [`${SUPABASE}/functions/v1/control-plane-admin`]: () => Response.json({ ok: false, error: { code: "control_plane_unavailable", message: "down", retryable: true } }, { status: 503 }),
-    });
+test("TRM6: a refused CP host list leaves the provider list read, still signs out and logs the refusal's code or, without JSON, its status", async () => {
+    const refusals: Array<[Response, string]> = [
+        [Response.json({ ok: false, error: { code: "control_plane_unavailable", message: "down", retryable: true } }, { status: 503 }), "control_plane_unavailable: down"],
+        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "control-plane-admin answered 502"],
+    ];
+    for (const [refusal, detail] of refusals) {
+        const { inputs, requests, logged } = await loadCapturing({
+            ...signedInRoutes([]),
+            [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [] }),
+            [`${SUPABASE}/functions/v1/control-plane-admin`]: () => refusal,
+        });
 
-    assert.deepEqual(inputs, { providers: [], hosts: "unreadable" });
-    assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
-    assert.deepEqual(logged, ["vps-renewal-alert control plane host list failed: control_plane_unavailable: down"]);
+        assert.deepEqual([inputs, requests.at(-1)?.url], [{ providers: [], hosts: "unreadable" }, `${SUPABASE}/auth/v1/logout?scope=local`]);
+        assert.deepEqual(logged, [`vps-renewal-alert control plane host list failed: ${detail}`]);
+    }
 });
 
 test("TRM6: the provider list keeps enabled rows, names a row without a usable id or display name, and notes declared invoices", () => {
@@ -277,14 +283,16 @@ test("TRM6: the parsers refuse an unknown invoice status or an unparseable renew
     assert.throws(() => parseInventory({ complete: true, items: [{ ...vpsRow, billing: { ...vpsRow.billing, nextRenewalAt: "soon" } }] }), /VPS renewal time is invalid/u);
 });
 
-test("TRM6: a refused sign-in is reported as such, logged with GoTrue's error code, without reading the manager or the CP", async () => {
-    const { inputs, requests, logged } = await loadCapturing({
-        [`${SUPABASE}/auth/v1/token`]: () => Response.json({ code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }, { status: 400 }),
-    });
+test("TRM6: a sign-in GoTrue refuses (400) or fails (503) is reported as such, logged with GoTrue's error code, without reading the manager or the CP", async () => {
+    const answers = [[400, "invalid_credentials", "sign_in_refused"], [503, "unexpected_failure", "sign_in_failed"]] as const;
+    for (const [status, errorCode, outcome] of answers) {
+        const { inputs, requests, logged } = await loadCapturing({
+            [`${SUPABASE}/auth/v1/token`]: () => Response.json({ code: status, error_code: errorCode, msg: "Synthetic" }, { status }),
+        });
 
-    assert.deepEqual(inputs, "sign_in_refused");
-    assert.equal(requests.length, 1);
-    assert.deepEqual(logged, ["vps-renewal-alert sign-in failed: Supabase sign-in answered 400 (invalid_credentials)"]);
+        assert.deepEqual([inputs, requests.length], [outcome, 1]);
+        assert.deepEqual(logged, [`vps-renewal-alert sign-in failed: Supabase sign-in answered ${status} (${errorCode})`]);
+    }
 });
 
 test("the handler rejects a missing, short or oversized scheduler secret at creation", () => {
@@ -315,7 +323,7 @@ test("TRM6: the handler authenticates the scheduler, reads with its own time, em
         syncSecret, now: () => now, load: async () => inputs, alert: async () => { throw new Error("smtp unavailable"); }, log: (line) => logged.push(line),
     });
     assert.equal((await failing(scheduled())).status, 503);
-    assert.deepEqual(logged, ["VPS renewal alert could not be delivered: smtp unavailable"]);
+    assert.match(logged.join(), /^VPS renewal alert could not be delivered: Error: smtp unavailable\n\s+at /u);
 });
 
 test("TRM6: a loader that throws is logged and still emails a warning instead of failing silently", async () => {
@@ -331,5 +339,5 @@ test("TRM6: a loader that throws is logged and still emails a warning instead of
     assert.deepEqual(sent.map((check) => check.warnings), [[
         "The alert could not read its sources, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.",
     ]]);
-    assert.deepEqual(logged, ["VPS renewal alert sources could not be read: loader bug"]);
+    assert.match(logged.join(), /^VPS renewal alert sources could not be read: Error: loader bug\n\s+at /u);
 });

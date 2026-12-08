@@ -11,8 +11,11 @@ const MAXIMUM_THROTTLE_WAIT_MILLISECONDS = 120_000;
 /** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */
 export type ControlPlaneHost = { providerId: string; vendorId: string; occupiedSlots: number };
 
+/** The `vps-hosts` row fields the INV2 projection reads, before it validates them. */
+export type ControlPlaneHostRow = { provider: unknown; name: string; occupiedSlots: unknown };
+
 /** Keeps the join key (provider id, vendor service name) and occupied slot count of one `vps-hosts` row, or throws on a malformed row. */
-export function toControlPlaneHost(host: { provider: unknown; name: string; occupiedSlots: unknown }): ControlPlaneHost {
+export function toControlPlaneHost(host: ControlPlaneHostRow): ControlPlaneHost {
     if (typeof host.provider !== "string" || !Array.isArray(host.occupiedSlots)) throw new Error("CP host is invalid");
     return { providerId: host.provider, vendorId: host.name, occupiedSlots: host.occupiedSlots.length };
 }
