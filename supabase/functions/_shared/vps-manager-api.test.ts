@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultMonthRange, monthRangeError } from "../../../../supabase/functions/_shared/vps-manager-api";
+import { defaultMonthRange, monthRangeError } from "./vps-manager-api.ts";
 
 test("EXP2: the default range is the 12 months ending with the current UTC month, across a year boundary", () => {
     assert.deepEqual(defaultMonthRange(new Date("2026-01-15T00:00:00Z")), { from: "2025-02", to: "2026-01" });

@@ -1,9 +1,25 @@
-import { isRecord } from "./dto-validation.ts";
+import { optionalText, requireRecord, requireRecords, requireText } from "./dto-validation.ts";
 import { type AlertInvoice, type AlertVps, INVOICE_STATUSES } from "./vps-renewal-alert.ts";
 
-// TRM6 parsers: what the alert keeps from the VPS Manager's bodies, and the field validators its sources share.
+// TRM6 parsers: what the alert keeps from the VPS Manager's bodies.
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
+
+/** One enabled manager provider: its id (null when unusable), the name to show and whether it declares invoices. */
+export type ListedProvider = { providerId: string | null; displayName: string; declaresInvoices: boolean };
+
+/** Keeps the enabled rows of a manager `ProviderStatusList`; a row without a usable id stays so it can be reported failed. */
+export function parseProviders(body: unknown): ListedProvider[] {
+    const providers = requireRecords(requireRecord(body, "provider list").items, "providers").filter((provider) => provider.enabled === true);
+    return providers.map((provider) => {
+        const providerId = optionalText(provider.id);
+        return {
+            providerId,
+            displayName: optionalText(provider.displayName) ?? providerId ?? "A provider without a usable id",
+            declaresInvoices: Array.isArray(provider.capabilities) && provider.capabilities.includes("invoices"),
+        };
+    });
+}
 
 /** Keeps the renewal facts of a manager `VpsList`; a malformed row fails the whole read instead of hiding a VPS. */
 export function parseInventory(body: unknown): { complete: boolean; items: AlertVps[] } {
@@ -40,30 +56,6 @@ function parseInvoice(invoice: Record<string, unknown>): AlertInvoice {
     const status = INVOICE_STATUSES.find((candidate) => candidate === invoice.status);
     if (status === undefined) throw new Error("invoice status is invalid");
     return { number: requireText(invoice.number, "invoice number"), dueOn, status, amountDueMicrocents: amountDue };
-}
-
-/** A JSON object, or throws naming what was expected. */
-export function requireRecord(value: unknown, what: string): Record<string, unknown> {
-    if (!isRecord(value)) throw new Error(`${what} is invalid`);
-    return value;
-}
-
-/** An array of JSON objects, or throws naming what was expected. */
-export function requireRecords(value: unknown, what: string): Record<string, unknown>[] {
-    if (!Array.isArray(value)) throw new Error(`${what} is invalid`);
-    return value.map((item) => requireRecord(item, what));
-}
-
-/** A non-empty string, or null. */
-export function optionalText(value: unknown): string | null {
-    return typeof value === "string" && value !== "" ? value : null;
-}
-
-/** A non-empty string, or throws naming what was expected. */
-export function requireText(value: unknown, what: string): string {
-    const result = optionalText(value);
-    if (result === null) throw new Error(`${what} is invalid`);
-    return result;
 }
 
 /** Null or a non-empty string, or throws naming what was expected. */

@@ -4,7 +4,7 @@ import {
     checkVpsAlerts, createVpsRenewalAlertHandler, vpsAlertMessage,
     type AlertInvoice, type AlertVps, type ProviderAlertRead, type VpsAlertCheck, type VpsAlertInputs,
 } from "../_shared/vps-renewal-alert.ts";
-import { parseInventory, parseInvoices } from "../_shared/vps-renewal-parse.ts";
+import { parseInventory, parseInvoices, parseProviders } from "../_shared/vps-renewal-parse.ts";
 import { createVpsAlertLoader } from "../_shared/vps-renewal-sources.ts";
 import type { HostingAdminVpsHost } from "../../../src/app/lib/control-plane/types.ts";
 import type { components } from "../../../src/app/lib/vps-manager/api/schema";
@@ -92,8 +92,9 @@ test("TRM6: failed, incomplete or empty reads become warnings, and an unreadable
         "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.",
     ] });
     assert.deepEqual(noProviders.warnings, ["The VPS Manager lists no enabled provider, so no VPS or invoice was checked."]);
-    assert.deepEqual(checkVpsAlerts("sign_in_failed", now).warnings, [
-        "The alert administrator could not sign in, so no VPS or invoice was checked. Check VPS_RENEWAL_ALERT_EMAIL and VPS_RENEWAL_ALERT_PASSWORD.",
+    assert.deepEqual([...checkVpsAlerts("sign_in_refused", now).warnings, ...checkVpsAlerts("sign_in_failed", now).warnings], [
+        "Supabase refused the alert administrator's sign-in, so no VPS or invoice was checked. Check VPS_RENEWAL_ALERT_EMAIL and VPS_RENEWAL_ALERT_PASSWORD.",
+        "The alert administrator could not sign in, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.",
     ]);
 });
 
@@ -185,7 +186,7 @@ test("API2: the alert signs in as its admin user, reads the manager and every CP
     const { fetcher, requests } = fakeServices({
         ...signedInRoutes([]),
         [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [
-            providerStatus(PROVIDER, ["billing", "invoices"]), providerStatus("off", [], false),
+            providerStatus(PROVIDER, ["billing", "invoices"]),
         ] } satisfies Schemas["ProviderStatusList"]),
         [`${MANAGER}/v1/providers/${PROVIDER}/vps`]: () => Response.json(vpsList(PROVIDER, ["vps-1"]) satisfies Schemas["VpsList"]),
         [`${MANAGER}/v1/providers/${PROVIDER}/invoices`]: () => Response.json({
@@ -201,7 +202,7 @@ test("API2: the alert signs in as its admin user, reads the manager and every CP
 
     const inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher })(now);
 
-    assert.ok(inputs !== "sign_in_failed");
+    assert.ok(typeof inputs === "object");
     assert.deepEqual(inputs.hosts, [{ providerId: PROVIDER, vendorId: "vps-0", occupiedSlots: 1 }, { providerId: PROVIDER, vendorId: "vps-1", occupiedSlots: 0 }]);
     assert.deepEqual(inputs.providers, [{ providerId: PROVIDER, displayName: PROVIDER,
         inventory: { complete: true, items: [{ id: "vps-1", name: "vps-1", nextRenewalAt: null, autoRenew: null, cancellationPending: null }] },
@@ -209,15 +210,14 @@ test("API2: the alert signs in as its admin user, reads the manager and every CP
     assert.deepEqual(await requests[0].json(), { email: "alerts@example.com", password: "synthetic-password" });
     assert.ok(requests.slice(1).every((request) => request.headers.get("authorization") === "Bearer alert-token"));
     assert.ok(requests.some((request) => request.url === `${MANAGER}/v1/providers/${PROVIDER}/invoices?from=2024-11&to=2026-10`));
-    assert.ok(!requests.some((request) => request.url.includes("/providers/off/")), "a disabled provider is not read");
     assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
 });
 
-test("TRM6: a provider whose read fails (logged with the manager's problem code and request id), or a provider row without a usable id, is marked failed while other providers and the CP hosts are still read", async () => {
+test("TRM6: a provider whose read fails is marked failed and logged with the manager's problem code and request id, while other providers and the CP hosts are still read", async () => {
     const { inputs, logged } = await loadCapturing({
         ...signedInRoutes([{ provider: PROVIDER, name: "gamma-1", occupiedSlots: [] }]),
         [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [
-            providerStatus("alpha", ["billing", "invoices"]), { ...providerStatus("gamma"), id: "", displayName: "" }, providerStatus("gamma"),
+            providerStatus("alpha", ["billing", "invoices"]), providerStatus("gamma"),
         ] }),
         [`${MANAGER}/v1/providers/alpha/vps`]: () => Response.json({ code: "vendor_unavailable", requestId: REQUEST_ID, title: "Vendor said no" }, {
             status: 502, headers: { "content-type": "application/problem+json" },
@@ -226,15 +226,12 @@ test("TRM6: a provider whose read fails (logged with the manager's problem code 
         [`${MANAGER}/v1/providers/gamma/vps`]: () => Response.json(vpsList("gamma", ["gamma-1"])),
     });
 
-    assert.ok(inputs !== "sign_in_failed");
+    assert.ok(typeof inputs === "object");
     assert.deepEqual((inputs.providers as ProviderAlertRead[]).map((provider) => [provider.displayName, provider.inventory === "failed", provider.invoices]), [
-        ["alpha", true, []], ["A provider without a usable id", true, "not_declared"], ["gamma", false, "not_declared"],
+        ["alpha", true, []], ["gamma", false, "not_declared"],
     ]);
     assert.deepEqual(inputs.hosts, [{ providerId: PROVIDER, vendorId: "gamma-1", occupiedSlots: 0 }]);
-    assert.deepEqual(logged.sort(), [
-        `vps-renewal-alert alpha inventory failed: VPS Manager answered 502 (vendor_unavailable, request ${REQUEST_ID})`,
-        "vps-renewal-alert provider list failed: provider id is invalid",
-    ]);
+    assert.deepEqual(logged, [`vps-renewal-alert alpha inventory failed: VPS Manager answered 502 (vendor_unavailable, request ${REQUEST_ID})`]);
 });
 
 test("TRM6: a failed provider list leaves the CP host list read and still signs out", async () => {
@@ -260,6 +257,17 @@ test("TRM6: a refused CP host list leaves the provider list read and still signs
     assert.deepEqual(logged, ["vps-renewal-alert control plane host list failed: control_plane_unavailable: down"]);
 });
 
+test("TRM6: the provider list keeps enabled rows, names a row without a usable id or display name, and notes declared invoices", () => {
+    assert.deepEqual(parseProviders({ items: [
+        { ...providerStatus("alpha", ["invoices"]), displayName: "Alpha" }, { ...providerStatus("gamma"), id: "", displayName: "" },
+        { ...providerStatus("beta"), displayName: "" }, providerStatus("off", ["invoices"], false),
+    ] }), [
+        { providerId: "alpha", displayName: "Alpha", declaresInvoices: true },
+        { providerId: null, displayName: "A provider without a usable id", declaresInvoices: false },
+        { providerId: "beta", displayName: "beta", declaresInvoices: false },
+    ]);
+});
+
 test("TRM6: the parsers refuse an unknown invoice status or an unparseable renewal time instead of hiding the row", () => {
     // Fails typecheck when the alert's hand-kept `INVOICE_STATUSES` drift from the generated `InvoiceStatus` (BIL1).
     const statusesMatch: [Schemas["InvoiceStatus"], AlertInvoice["status"]] extends [AlertInvoice["status"], Schemas["InvoiceStatus"]] ? true : never = true;
@@ -269,12 +277,14 @@ test("TRM6: the parsers refuse an unknown invoice status or an unparseable renew
     assert.throws(() => parseInventory({ complete: true, items: [{ ...vpsRow, billing: { ...vpsRow.billing, nextRenewalAt: "soon" } }] }), /VPS renewal time is invalid/u);
 });
 
-test("TRM6: a failed sign-in is reported as such without reading the manager or the CP", async () => {
-    const { inputs, requests, logged } = await loadCapturing({ [`${SUPABASE}/auth/v1/token`]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) });
+test("TRM6: a refused sign-in is reported as such, logged with GoTrue's error code, without reading the manager or the CP", async () => {
+    const { inputs, requests, logged } = await loadCapturing({
+        [`${SUPABASE}/auth/v1/token`]: () => Response.json({ code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }, { status: 400 }),
+    });
 
-    assert.deepEqual(inputs, "sign_in_failed");
+    assert.deepEqual(inputs, "sign_in_refused");
     assert.equal(requests.length, 1);
-    assert.deepEqual(logged, ["vps-renewal-alert sign-in failed: Supabase sign-in answered 400"]);
+    assert.deepEqual(logged, ["vps-renewal-alert sign-in failed: Supabase sign-in answered 400 (invalid_credentials)"]);
 });
 
 test("the handler rejects a missing, short or oversized scheduler secret at creation", () => {

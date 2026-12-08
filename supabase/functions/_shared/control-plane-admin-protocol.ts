@@ -8,6 +8,9 @@ type ControlPlaneAdminEnvelope<T> =
         error: { code: string; message: string; retryable: boolean; operationId?: string };
     };
 
+/** The largest `control-plane-admin` response body the browser client and Edge Functions accept. */
+export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;
+
 /** One `control-plane-admin` operation and the caller's credentials. */
 type ControlPlaneAdminCall = { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown };
 

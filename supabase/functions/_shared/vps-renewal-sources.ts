@@ -1,14 +1,15 @@
 import {
-    ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminEnvelope,
+    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter,
+    decodeControlPlaneAdminEnvelope,
 } from "./control-plane-admin-protocol.ts";
-import { isRecord } from "./dto-validation.ts";
+import { isRecord, requireRecord, requireText } from "./dto-validation.ts";
 import { boundedJson, UUID } from "./membership.ts";
 import {
     type ControlPlaneHost, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
 import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
 import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
-import { optionalText, parseInventory, parseInvoices, requireRecord, requireRecords, requireText } from "./vps-renewal-parse.ts";
+import { type ListedProvider, parseInventory, parseInvoices, parseProviders } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
 // inventory and invoices with that token, and reads the CP's occupied slots through the same `control-plane-admin`
@@ -30,6 +31,7 @@ type Session = Omit<VpsAlertSourceOptions, "credentials" | "log"> & { token: str
 type HostPage = RegisteredVpsPage & { hosts: Array<Parameters<typeof toControlPlaneHost>[0]> };
 
 const READ_TIMEOUT_MILLISECONDS = 60_000;
+/** The cap on manager and sign-in bodies; CP pages use the shared `control-plane-admin` cap. */
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
 const PROBLEM_CODE = /^[a-z][a-z_]{0,63}$/u;
 
@@ -41,7 +43,7 @@ export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date
         try {
             session = await signIn(options, log);
         } catch (error) {
-            return loggedAs(log, "sign_in_failed", "sign-in", error);
+            return loggedAs(log, signInFailure(error), "sign-in", error);
         }
         try {
             const [providers, hosts] = await Promise.all([
@@ -66,6 +68,12 @@ async function signIn({ credentials, ...service }: VpsAlertSourceOptions, log: L
     return { ...service, token: requireText(body.access_token, "Supabase access token"), log };
 }
 
+/** "sign_in_refused" when GoTrue refused the credentials with a 400 or 401, else "sign_in_failed". */
+function signInFailure(error: unknown): "sign_in_refused" | "sign_in_failed" {
+    const refused = error instanceof SourceAnswerError && (error.status === 400 || error.status === 401);
+    return refused ? "sign_in_refused" : "sign_in_failed";
+}
+
 /** Revokes this run's session so daily runs leave no live refresh tokens. */
 async function signOut(session: Session): Promise<void> {
     const response = await session.fetch(new URL("/auth/v1/logout?scope=local", session.supabaseUrl), {
@@ -78,20 +86,16 @@ async function signOut(session: Session): Promise<void> {
 
 /** Reads each enabled provider's inventory and, where declared, its invoices; one provider's failure fails only its own reads (INV1, BIL1, PRV3). */
 async function readProviders(session: Session, now: Date): Promise<ProviderAlertRead[]> {
-    const list = await managerRead(session, "/v1/providers");
-    const providers = requireRecords(list.items, "providers").filter((provider) => provider.enabled === true);
+    const providers = parseProviders(await managerRead(session, "/v1/providers"));
     return Promise.all(providers.map((provider) => readProvider(session, provider, now)));
 }
 
 /** Reads one listed provider; a row without a usable id becomes a failed inventory instead of failing the run. */
-async function readProvider(session: Session, provider: Record<string, unknown>, now: Date): Promise<ProviderAlertRead> {
-    const providerId = optionalText(provider.id);
-    const displayName = optionalText(provider.displayName) ?? providerId ?? "A provider without a usable id";
+async function readProvider(session: Session, { providerId, displayName, declaresInvoices }: ListedProvider, now: Date): Promise<ProviderAlertRead> {
     if (providerId === null) {
         return loggedAs(session.log, { providerId: "", displayName, inventory: "failed", invoices: "not_declared" }, "provider list", new Error("provider id is invalid"));
     }
     const path = `/v1/providers/${encodeURIComponent(providerId)}`;
-    const declaresInvoices = Array.isArray(provider.capabilities) && provider.capabilities.includes("invoices");
     const [inventory, invoices] = await Promise.all([
         managerRead(session, `${path}/vps`).then(parseInventory).catch((error) => loggedAs(session.log, "failed", `${providerId} inventory`, error)),
         readInvoices(session, path, declaresInvoices, now).catch((error) => loggedAs(session.log, "failed", `${providerId} invoices`, error)),
@@ -122,7 +126,7 @@ async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortS
         ...controlPlaneAdminRequest({ publishableKey: session.publishableKey, accessToken: session.token, requestId, operation: "vps-hosts", input }),
         redirect: "error", signal,
     });
-    const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES);
+    const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES);
     return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
@@ -136,18 +140,27 @@ async function managerRead(session: Session, path: string): Promise<Record<strin
 
 /** A successful bounded JSON object body; any other answer throws, naming only the source, status and closed problem fields. */
 async function jsonRecord(response: Response, source: string): Promise<Record<string, unknown>> {
-    if (!response.ok) throw new Error(`${source} answered ${response.status}${await problemDetail(response)}`);
+    if (!response.ok) throw new SourceAnswerError(response.status, `${source} answered ${response.status}${await problemDetail(response)}`);
     return requireRecord(await boundedJson(response, MAXIMUM_RESPONSE_BYTES), `${source} body`);
 }
 
-/** A refusal's problem `code` and `requestId` as ` (code, request id)`, each kept only when well-formed; empty without either. */
+/** A non-2xx answer from a source; its status tells a refused sign-in from an outage. */
+class SourceAnswerError extends Error {
+    constructor(readonly status: number, message: string) {
+        super(message);
+    }
+}
+
+/** A refusal's problem code (GoTrue's `error_code` when `code` is not one) and `requestId` as ` (code, request id)`, each
+ * kept only when well-formed. The body is re-typed as JSON because `boundedJson` refuses `application/problem+json`. */
 async function problemDetail(response: Response): Promise<string> {
     const json = new Response(response.body, { headers: { "content-type": "application/json" } });
     const body = await boundedJson(json, MAXIMUM_RESPONSE_BYTES).catch(() => null);
     if (!isRecord(body)) return "";
-    const code = typeof body.code === "string" && PROBLEM_CODE.test(body.code) ? [body.code] : [];
-    const request = typeof body.requestId === "string" && UUID.test(body.requestId) ? [`request ${body.requestId}`] : [];
-    const fields = [...code, ...request];
+    const fields: string[] = [];
+    const code = [body.code, body.error_code].find((value): value is string => typeof value === "string" && PROBLEM_CODE.test(value));
+    if (code !== undefined) fields.push(code);
+    if (typeof body.requestId === "string" && UUID.test(body.requestId)) fields.push(`request ${body.requestId}`);
     return fields.length === 0 ? "" : ` (${fields.join(", ")})`;
 }
 

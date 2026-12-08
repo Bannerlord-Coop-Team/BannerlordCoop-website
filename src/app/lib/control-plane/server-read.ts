@@ -1,7 +1,7 @@
 import "server-only";
+import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 import {
     CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS,
-    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES,
     ControlPlaneAdminError,
     decodeControlPlaneAdminResponse,
 } from "./client";

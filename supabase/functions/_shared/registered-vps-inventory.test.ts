@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ControlPlaneAdminError, decodeControlPlaneAdminResponse } from "./client";
-import { readRegisteredVpsInventory } from "../../../../supabase/functions/_shared/registered-vps-inventory";
-import type { HostingAdminVpsInventory } from "./types";
+import type { HostingAdminVpsInventory } from "../../../src/app/lib/control-plane/types.ts";
+import { ControlPlaneAdminError, decodeControlPlaneAdminResponse } from "./control-plane-admin-protocol.ts";
+import { readRegisteredVpsInventory } from "./registered-vps-inventory.ts";
 
 function page(names: string[], nextCursor: string | null, liveDataIncluded = false): HostingAdminVpsInventory {
     return { hosts: names.map(name => ({ name }) as HostingAdminVpsInventory["hosts"][number]),

@@ -24,8 +24,9 @@ export type ProviderAlertRead = {
     inventory: { complete: boolean; items: AlertVps[] } | "failed";
     invoices: AlertInvoice[] | "failed" | "not_declared";
 };
-/** Everything one run read; an unreadable source is "unreadable" so the administrators are warned instead of left in silence. */
-export type VpsAlertInputs = { providers: ProviderAlertRead[] | "unreadable"; hosts: ControlPlaneHost[] | "unreadable" } | "sign_in_failed";
+/** Everything one run read; an unreadable source is "unreadable" so the administrators are warned instead of left in silence,
+ * and a sign-in is "sign_in_refused" when Supabase refused the credentials or "sign_in_failed" for any other failure. */
+export type VpsAlertInputs = { providers: ProviderAlertRead[] | "unreadable"; hosts: ControlPlaneHost[] | "unreadable" } | "sign_in_refused" | "sign_in_failed";
 
 /** Why a renewing VPS is unused: not registered in the CP, or registered with no occupied slot. */
 type Usage = "unregistered" | "idle";
@@ -33,12 +34,14 @@ export type RenewalAlert = AlertVps & { providerName: string; usage: Usage };
 export type InvoiceAlert = AlertInvoice & { providerName: string };
 export type VpsAlertCheck = { renewals: RenewalAlert[]; invoices: InvoiceAlert[]; warnings: string[] };
 type AlertEnvelope = { from: string; fromName?: string; recipients: readonly string[] };
+type RegistrationLookup = ReturnType<typeof registrationLookup>;
 
 const DAY_MILLISECONDS = 24 * 60 * 60_000;
 const RENEWAL_WINDOW_DAYS = 5;
 const MINIMUM_SECRET_LENGTH = 16;
 const MAXIMUM_SECRET_LENGTH = 4096;
-const SIGN_IN_FAILED = "The alert administrator could not sign in, so no VPS or invoice was checked. Check VPS_RENEWAL_ALERT_EMAIL and VPS_RENEWAL_ALERT_PASSWORD.";
+const SIGN_IN_REFUSED = "Supabase refused the alert administrator's sign-in, so no VPS or invoice was checked. Check VPS_RENEWAL_ALERT_EMAIL and VPS_RENEWAL_ALERT_PASSWORD.";
+const SIGN_IN_FAILED = "The alert administrator could not sign in, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
 const MANAGER_UNREADABLE = "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
 const NO_PROVIDERS = "The VPS Manager lists no enabled provider, so no VPS or invoice was checked.";
 const HOSTS_UNREADABLE = "The control plane host list could not be read, so no VPS renewal was checked.";
@@ -57,6 +60,7 @@ const FOOTER = "No action was taken automatically. Cancel or renew a VPS, or pay
 /** Finds unused VPSs that renew within five days (auto-renew not off) or have an unknown renewal date, and invoices
  * unpaid past their due date; every unread or partial source becomes a warning (TRM6, INV2). */
 export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck {
+    if (inputs === "sign_in_refused") return warningOnly(SIGN_IN_REFUSED);
     if (inputs === "sign_in_failed") return warningOnly(SIGN_IN_FAILED);
     if (inputs.providers === "unreadable") return warningOnly(MANAGER_UNREADABLE);
     if (inputs.providers.length === 0) return warningOnly(NO_PROVIDERS);
@@ -66,17 +70,26 @@ export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck
     const invoices: InvoiceAlert[] = [];
     for (const provider of inputs.providers) {
         warnings.push(...providerWarnings(provider));
-        if (provider.inventory !== "failed" && registrationOf !== null) {
-            const registrationIn = (vps: AlertVps) => registrationOf(provider.providerId, vps.id);
-            const renewing = provider.inventory.items.filter((vps) => isUnusedAndRenewingSoon(vps, registrationIn(vps), now));
-            renewals.push(...renewing.map((vps) => renewalAlert(provider, vps, registrationIn(vps))));
-        }
-        if (Array.isArray(provider.invoices)) {
-            const overdue = provider.invoices.filter((invoice) => isOverdue(invoice, now));
-            invoices.push(...overdue.map((invoice) => ({ ...invoice, providerName: provider.displayName })));
-        }
+        renewals.push(...renewalsOf(provider, registrationOf, now));
+        invoices.push(...overdueInvoicesOf(provider, now));
     }
     return { renewals, invoices, warnings };
+}
+
+/** A provider's unused VPSs renewing soon, each looked up once in the CP; none when its inventory or the CP list is unread. */
+function renewalsOf(provider: ProviderAlertRead, registrationOf: RegistrationLookup | null, now: Date): RenewalAlert[] {
+    if (provider.inventory === "failed" || registrationOf === null) return [];
+    return provider.inventory.items.flatMap((vps) => {
+        const registration = registrationOf(provider.providerId, vps.id);
+        return isUnusedAndRenewingSoon(vps, registration, now) ? [renewalAlert(provider, vps, registration)] : [];
+    });
+}
+
+/** A provider's invoices still owing money past their due date; none when its invoices are unread or undeclared. */
+function overdueInvoicesOf(provider: ProviderAlertRead, now: Date): InvoiceAlert[] {
+    if (!Array.isArray(provider.invoices)) return [];
+    const overdue = provider.invoices.filter((invoice) => isOverdue(invoice, now));
+    return overdue.map((invoice) => ({ ...invoice, providerName: provider.displayName }));
 }
 
 /** A check that found nothing because it could not run, carrying why. */
@@ -196,13 +209,11 @@ export function createVpsRenewalAlertHandler(options: {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
         const now = clock();
-        let check: VpsAlertCheck;
-        try {
-            check = checkVpsAlerts(await options.load(now), now);
-        } catch (error) {
+        const inputs = await options.load(now).catch((error: unknown) => {
             log(`VPS renewal alert sources could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
-            check = warningOnly(SOURCES_UNREADABLE);
-        }
+            return null;
+        });
+        const check = inputs === null ? warningOnly(SOURCES_UNREADABLE) : checkVpsAlerts(inputs, now);
         try {
             if (needsAlert(check)) await options.alert(check, now);
         } catch (error) {

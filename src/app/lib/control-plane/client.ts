@@ -1,9 +1,9 @@
 import {
-    ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminResponse,
+    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter,
+    decodeControlPlaneAdminResponse,
 } from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 
 export { ControlPlaneAdminError, decodeControlPlaneAdminResponse };
-export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;
 export const CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS = 90_000;
 
 /** Sends one operation to `control-plane-admin` from the browser and decodes its result, or throws a `ControlPlaneAdminError`. */
