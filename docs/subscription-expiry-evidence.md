@@ -13,10 +13,15 @@ or `former_patron` whose last charge is not `Pending` adds `nonqualifying` evide
 
 `tierIds` keeps the remaining paid tiers, for example a $5 tier, and drops $0 tiers.
 
+**Gifts.** An uncharged gift (`is_gifted: true`, `last_charge_status: null`) counts as paid.
+Patreon has no gift expiry field, so a gift ends when its $20+ tier is no longer entitled.
+That read records loss at the observation time, including with `patron_status: null`.
+Ended gifts fire no `members:pledge:delete` webhook, so the six-hour refresh finds them.
+
 - **Never loss:** a still-entitled $20+ tier with an unreversed charge, a pending charge,
-  incomplete or conflicting data, free trials, gifts, outages, OAuth reads (a reversed
-  charge there is `nonqualifying` without `paidAccessEndedAt`), and `patron_status: null`
-  (free, never paid; stays `review_required`).
+  incomplete or conflicting data, free trials, a gift still listing the tier, outages, OAuth reads (a reversed
+  charge there is `nonqualifying` without `paidAccessEndedAt`), and an ungifted
+  `patron_status: null` (free, never paid; stays `review_required`).
 
 Boosty's rules are in [Boosty membership adapter](boosty-membership.md#evidence).
 `20261123000000_membership_price_and_loss_breaker.sql` lets the Patreon and Boosty

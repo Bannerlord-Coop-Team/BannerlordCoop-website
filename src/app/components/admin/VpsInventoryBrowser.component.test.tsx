@@ -63,6 +63,9 @@ describe("VPS region cards", () => {
             { ...host("open", "poland", 2, ADA), totalSlots: 4, occupiedSlots: occupied(1) },
         ];
         await act(async () => root.render(<VpsSlotSummary hosts={hosts} />));
+        expect(container.textContent).toContain("Unavailable now1");
+        expect(regionCard("Poland").textContent).toContain("1 unavailable");
+        expect(regionCard("US-West").textContent).not.toContain("unavailable");
         expect(regionCard("US-West").className).toContain("border-crimson");
         expect(regionCard("France").className).toContain("border-yellow-400");
         expect(regionCard("Poland").className).toContain("border-white/10");

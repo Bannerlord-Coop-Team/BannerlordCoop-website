@@ -1,6 +1,6 @@
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), ownerLabels: vi.fn(), tables: vi.fn(), vps: vi.fn(), observations: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), ownerLabels: vi.fn(), picker: vi.fn(), tables: vi.fn(), vps: vi.fn(), observations: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: mocks.session, getSupabaseServerViewer: mocks.auth }));
 vi.mock("@/app/lib/supabase/users", async importOriginal => ({
     ...await importOriginal<typeof import("@/app/lib/supabase/users")>(),
@@ -16,6 +16,13 @@ vi.mock("@/app/components/admin/VpsView", async importOriginal => {
     return { VpsView: (props: Parameters<typeof VpsView>[0]) => {
         mocks.vps(props);
         return <VpsView {...props} />;
+    } };
+});
+vi.mock("@/app/components/admin/SearchableCombobox", async importOriginal => {
+    const { SearchableCombobox } = await importOriginal<typeof import("@/app/components/admin/SearchableCombobox")>();
+    return { SearchableCombobox: (props: Parameters<typeof SearchableCombobox>[0]) => {
+        mocks.picker(props);
+        return <SearchableCombobox {...props} />;
     } };
 });
 vi.mock("@/app/components/admin/RefreshReleaseCatalog", () => ({ RefreshReleaseCatalog: () => null }));
@@ -179,8 +186,8 @@ it("renders Operations with create-server capacity choices and no provider-accou
     expect(html).not.toContain("Hosting regions");
     expect(html).not.toContain("Publish website regions");
     const createCard = cardHtml(html, "create-server");
-    expect(createCard.match(/<option value="us-east">US-East<\/option>/gu) ?? []).toHaveLength(1);
-    expect(createCard).not.toContain('value="us-west"');
+    expect(mocks.picker.mock.calls.filter(([picker]) => picker.name === "friendlyRegion").map(([picker]) => picker.options))
+        .toEqual([[{ value: "us-east", label: "US-East" }]]);
     // Only providers holding a registered VPS can be pinned, named, in catalog order, after the empty "any" choice.
     expect(createCard).toContain('<option value="" selected="">Any provider</option><option value="ovhcloud-vps">OVHcloud</option><option value="vpstc-vps">VPS.TC</option></select>');
     expect(html).not.toContain("The control plane view could not be loaded");

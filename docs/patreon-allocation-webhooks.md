@@ -13,8 +13,8 @@ minute). Website roles and manual allocation grants remain independent.
 
 A qualifying member needs an entitled tier of the configured campaign listed at
 2,000 USD cents or more (any tier id; a discounted pledge still counts), `active_patron`,
-a `Paid` charge status, and complete valid billing evidence. Free trials and gifts
-are excluded, matching the existing allocation policy. This is current benefit
+a `Paid` charge status or an uncharged gift (`is_gifted: true`, no charge status), and
+complete valid billing evidence. Free trials are excluded. This is current benefit
 eligibility, not proof that a specific payment settled. Downgrades, loss of
 qualification and cancellation/expiry updates withdraw the membership allowance.
 A cancellation event is only a refresh signal; the current API evidence decides

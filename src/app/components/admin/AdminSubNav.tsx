@@ -1,6 +1,6 @@
 "use client";
 
-import { CloudCog, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { CloudCog, Server, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -10,6 +10,7 @@ type AdminLink = { href: string; label: string; icon: LucideIcon; exact: boolean
 const ADMIN_LINKS: readonly AdminLink[] = [
     { href: "/admin", label: "Members", icon: Users, exact: true },
     { href: "/admin/control-plane", label: "Control Plane", icon: CloudCog, exact: false },
+    { href: "/admin/vps", label: "VPS", icon: Server, exact: false },
 ];
 
 const linkClassName = "inline-flex min-h-10 items-center gap-2 whitespace-nowrap border px-3 py-2 font-label text-[0.65rem] font-semibold uppercase tracking-[0.12em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold";

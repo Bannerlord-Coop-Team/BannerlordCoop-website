@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { BOOSTY_ADAPTER_STAND_IN } from "../../../tests/boosty-adapter-stand-in.ts";
 import { sqlLossBreaker } from "../../../tests/loss-breaker-database.ts";
 import { readFile } from "node:fs/promises";
@@ -36,7 +36,9 @@ before(async () => {
     }
     // This suite does not install the Boosty adapter; tests/boosty-membership.test.ts covers the real one.
     await db.exec(BOOSTY_ADAPTER_STAND_IN);
-    await db.exec(await readFile(new URL("../../migrations/20261123000000_membership_price_and_loss_breaker.sql", import.meta.url), "utf8"));
+    for (const name of ["20261123000000_membership_price_and_loss_breaker", "20261207002000_patreon_role_failure_reasons"]) {
+        await db.exec(await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8"));
+    }
 });
 after(async () => { await db?.close(); });
 beforeEach(async () => {
@@ -351,13 +353,16 @@ function allocationSnapshot(amount = 5000) {
         ],
     };
 }
-function allocationHandler(fetchImplementation: typeof fetch = async () => Response.json(allocationSnapshot())) {
+function allocationHandler(fetchImplementation: typeof fetch = async () => Response.json(allocationSnapshot()), roleRpc = rpc) {
     return createPatreonRoleHandler({ campaignId: campaign, tierId: tier, allocationPolicy,
-        creatorToken: staticCreatorToken("fixture-creator-token"), syncSecret, webhookSecret, rpc, fetchImplementation, lossBreaker: sqlLossBreaker(db, "patreon") });
+        creatorToken: staticCreatorToken("fixture-creator-token"), syncSecret, webhookSecret, rpc: roleRpc, fetchImplementation, lossBreaker: sqlLossBreaker(db, "patreon") });
 }
 async function allocationLink() {
     await known(); await link();
     await db.query("insert into public.membership_heads(account_id,discord_user_id,patreon_user_id,link_state,link_generation,revision) values($1,'123456789012345678',$2,'linked',1,1)", [user, patreonUser]);
+}
+async function roleReadFailure() {
+    return (await db.query<{ last_error: string | null }>("select last_error from patreon_roles.memberships where member_id=$1", [member])).rows[0].last_error;
 }
 async function allocationHead() {
     return (await db.query<{ revision: number; evidence: { verification: string; policyVersion: string; tierIds?: string[]; paidAccessEndedAt?: string }; link_state: string }>("select revision,evidence,link_state from public.membership_heads where account_id=$1", [user])).rows[0];
@@ -367,6 +372,135 @@ async function allocationEvent(worker = allocationHandler()) {
     assert.equal((await worker(new Request(endpoint, { method: "POST", body, headers: {
         "x-patreon-event": "members:update", "x-patreon-signature": createHmac("md5", webhookSecret).update(body).digest("hex"),
     } }))).status, 202);
+}
+
+async function acknowledgeAllocation(revision: number) {
+    const claim = randomUUID();
+    const { events } = (await db.query<{ result: { events: { eventId: string; accountId: string }[] } }>(
+        "select public.membership_claim($1,10) as result", [claim])).rows[0].result;
+    assert.equal(events.length, 1);
+    const [{ eventId, accountId }] = events;
+    assert.equal(accountId, user);
+    const rows = (await db.query<{ revision: number }>("select revision from public.membership_outbox where event_id=$1", [eventId])).rows;
+    assert.equal(Number(rows[0].revision), revision);
+    const result = await db.query<{ ack: { acknowledged: boolean } }>(
+        "select public.membership_ack_claim($1,$2,$3) as ack", [eventId, randomUUID(), claim]);
+    assert.equal(result.rows[0].ack.acknowledged, true);
+    assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+}
+
+test("a paid active Patreon read replaces acknowledged review-required evidence", async () => {
+    await allocationLink();
+    const former = allocationSnapshot();
+    former.data.attributes.patron_status = "former_patron";
+    const reviewWorker = allocationHandler(async () => Response.json(former));
+    assert.equal((await runWorker(reviewWorker)).status, 200);
+    const review = await allocationHead();
+    assert.equal(review.evidence.verification, "review_required");
+    await acknowledgeAllocation(Number(review.revision));
+
+    const paid = allocationSnapshot();
+    const billing: Record<string, unknown> = paid.data.attributes;
+    billing.is_free_trial = null;
+    delete billing.last_charge_date;
+    delete billing.currently_entitled_amount_cents;
+    const worker = allocationHandler(async () => Response.json(paid));
+    await allocationEvent(worker);
+    assert.equal((await runWorker(worker)).status, 200);
+    const recovered = await allocationHead();
+    assert.equal(recovered.evidence.verification, "qualifying");
+    assert.equal(Number(recovered.revision), Number(review.revision) + 1);
+    await acknowledgeAllocation(Number(recovered.revision));
+});
+
+test("an incomplete creator read preserves the acknowledged qualifying revision and outbox", async () => {
+    await allocationLink();
+    assert.equal((await runWorker(allocationHandler())).status, 200);
+    const current = await allocationHead();
+    assert.equal(current.evidence.verification, "qualifying");
+    await acknowledgeAllocation(Number(current.revision));
+
+    const incomplete = allocationSnapshot();
+    delete (incomplete.data.attributes as { patron_status?: string }).patron_status;
+    const retrying = allocationHandler(async () => Response.json(incomplete));
+    await allocationEvent(retrying);
+    assert.equal((await runWorker(retrying)).status, 503);
+    assert.deepEqual(await allocationHead(), current);
+    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+});
+
+for (const existing of ["review_required", "qualifying"]) {
+    test(`a free-trial Patreon membership records policy exclusion and preserves an existing ${existing} revision`, async () => {
+        await allocationLink();
+        const initial = allocationSnapshot();
+        if (existing === "review_required") initial.data.attributes.patron_status = "former_patron";
+        assert.equal((await runWorker(allocationHandler(async () => Response.json(initial)))).status, 200);
+        const before = await allocationHead();
+        assert.equal(before.evidence.verification, existing);
+        await acknowledgeAllocation(Number(before.revision));
+
+        const fixture = allocationSnapshot();
+        const trial = { ...fixture, data: { ...fixture.data, attributes: { ...fixture.data.attributes,
+            is_free_trial: true, last_charge_status: null, last_charge_date: null } } };
+        const worker = allocationHandler(async () => Response.json(trial));
+        await allocationEvent(worker);
+        assert.equal((await runWorker(worker)).status, 503);
+        assert.equal(await roleReadFailure(), "policy_excluded");
+        assert.deepEqual(await allocationHead(), before);
+        assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+    });
+}
+
+test("a gifted Patreon membership funds an allocation through the creator worker", async () => {
+    await allocationLink();
+    const gifted = allocationSnapshot();
+    Object.assign(gifted.data.attributes, { is_gifted: true, last_charge_status: null, last_charge_date: null });
+    const active = allocationHandler(async () => Response.json(gifted));
+    await allocationEvent(active);
+    assert.equal((await runWorker(active)).status, 200);
+    const { verification, tierIds } = (await allocationHead()).evidence;
+    assert.deepEqual([verification, tierIds], ["qualifying", [tier]]);
+});
+
+test("a malformed successful Patreon response records an evidence failure", async () => {
+    await allocationLink();
+    const before = await allocationHead();
+    const worker = allocationHandler(async () => new Response("{", { status: 200 }));
+    assert.equal((await runWorker(worker)).status, 503);
+    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    assert.deepEqual(await allocationHead(), before);
+});
+
+test("a rejected reconciliation write is reported separately from a Patreon request failure", async () => {
+    await allocationLink();
+    const before = await allocationHead();
+    const worker = allocationHandler(undefined, async (operation, input) => {
+        if (operation === "complete") throw new Error("fixture database failure");
+        return rpc(operation, input);
+    });
+    assert.equal((await runWorker(worker)).status, 503);
+    assert.equal(await roleReadFailure(), "reconciliation_failed");
+    assert.deepEqual(await allocationHead(), before);
+});
+
+for (const charge of ["Refunded", "Declined"]) {
+    test(`an explicit ${charge} charge withdraws the allowance even without secondary billing fields`, async () => {
+        await allocationLink();
+        assert.equal((await runWorker(allocationHandler())).status, 200);
+        const current = await allocationHead();
+        assert.equal(current.evidence.verification, "qualifying");
+
+        const settled = allocationSnapshot();
+        const payment = { ...settled, data: { ...settled.data, attributes: { last_charge_status: charge } } };
+        const worker = allocationHandler(async () => Response.json(payment));
+        await allocationEvent(worker);
+        assert.equal((await runWorker(worker)).status, 200);
+        const revoked = await allocationHead();
+        assert.equal(revoked.evidence.verification, "nonqualifying");
+        assert.equal(Number(revoked.revision), Number(current.revision) + 1);
+        assert.equal(await role(), "User");
+    });
 }
 
 test("signed events grant one allocation evidence source and remove it after a downgrade without changing manual roles", async () => {
@@ -394,6 +528,7 @@ test("cancelled or expired members lose allocation evidence; transport failures 
     const unavailable = allocationHandler(async () => new Response("", { status: 503 }));
     await allocationEvent(unavailable); await runWorker(unavailable);
     assert.deepEqual(await allocationHead(), before);
+    assert.equal(await roleReadFailure(), "upstream_unavailable");
     const cancelled = allocationSnapshot();
     cancelled.data.attributes.patron_status = "former_patron";
     cancelled.data.relationships.currently_entitled_tiers.data = [];

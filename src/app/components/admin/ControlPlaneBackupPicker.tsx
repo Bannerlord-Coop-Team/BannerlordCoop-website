@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { SearchableCombobox } from "./SearchableCombobox";
 import { requestControlPlaneAdmin } from "@/app/lib/control-plane/client";
 import { backupDescription, restorableBackups } from "@/app/lib/control-plane/backups";
 import { getSupabaseBrowserClient } from "@/app/lib/supabase/client";
@@ -12,6 +13,7 @@ export function ControlPlaneBackupPicker({ serverId, onReady }: {
     serverId: string | null;
     onReady: (ready: boolean) => void;
 }) {
+    const id = useId();
     const [loadedAt, setLoadedAt] = useState(0);
     const [page, setPage] = useState<HostingPage<Backup> | null>(null);
     const [cursor, setCursor] = useState<string | null>(null);
@@ -58,17 +60,21 @@ export function ControlPlaneBackupPicker({ serverId, onReady }: {
     const backups = restorableBackups(page?.items ?? [], serverId, loadedAt);
     const selected = backups.find((backup) => backup.backupId === selectedId);
     return <div className="space-y-3 text-xs text-foreground-muted">
-        <label className="block">Backup
-            <select name="backupId" required value={selectedId} disabled={loading || error !== null}
-                onChange={(event) => {
-                    setSelectedId(event.target.value);
-                    onReady(backups.some((backup) => backup.backupId === event.target.value));
-                }}
-                className="mt-1.5 min-h-10 w-full border border-white/15 bg-background px-3 text-xs text-foreground">
-                <option value="" disabled>{loading ? "Loading backups…" : "Choose a backup"}</option>
-                {backups.map((backup) => <option key={backup.backupId} value={backup.backupId}>{backupDescription(backup)}</option>)}
-            </select>
-        </label>
+        <div>
+            <label htmlFor={id} id={`${id}-label`} className="block">Backup</label>
+            <SearchableCombobox
+                id={id}
+                name="backupId"
+                options={backups.map((backup) => ({ value: backup.backupId, label: backupDescription(backup) }))}
+                value={selectedId}
+                required
+                disabled={loading || error !== null}
+                onChange={(id) => { setSelectedId(id); onReady(id !== ""); }}
+                placeholder={loading ? "Loading backups…" : "Search backups…"}
+                noMatches="No matching backups."
+                className="mt-1.5 min-h-10 w-full border border-white/15 bg-background px-3 text-base text-foreground outline-none focus:border-gold sm:text-xs"
+            />
+        </div>
         {error && <p role="alert">{error} <button type="button" className="underline" onClick={() => loadPage(cursor)}>Retry</button></p>}
         {!loading && !error && backups.length === 0 && <p>No restorable backups on this page.</p>}
         {selected && <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border border-white/10 p-3">

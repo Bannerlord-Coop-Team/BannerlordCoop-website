@@ -70,6 +70,10 @@ verify_jwt = false
 [functions.subscription-grace-alert]
 verify_jwt = false
 
+# GitHub workflow_run webhook; authenticates with its own HMAC secret (x-hub-signature-256).
+[functions.afdian-nightly-post]
+verify_jwt = false
+
 # Installer routes are unauthenticated device-flow calls relayed by the nightly Worker;
 # website routes require the x-nightly-website-key shared secret. No Supabase JWT is involved.
 [functions.nightly-gateway]
