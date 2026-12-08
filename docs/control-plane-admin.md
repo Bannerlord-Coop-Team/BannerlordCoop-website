@@ -561,44 +561,29 @@ refused the request as invalid", as a calm note (the form checks the slots and t
 reason first). A resolution is not gated by the switch. Every other refusal is an
 alert.
 
-### Unused VPS renewal alert
+### VPS renewal and overdue invoice alert (TRM6)
 
-The `vps-renewal-alert` Edge Function emails the administrators about unused
-VPSes. It runs daily at 14:00 UTC from pg_cron and authenticates with the
-Patreon scheduler secret (`x-patreon-sync-key`). It reads the control plane's
-OVHcloud renewal snapshot through the service-role-only
-`vps_renewal_alert_hosts` RPC. That snapshot covers every account VPS,
-registered or not, and is refreshed every six hours. The function then lists
-each VPS whose renewal date is within five days and that has no slot assigned to
-a non-deleted server. A stopped server's slot counts as used.
+The `vps-renewal-alert` Edge Function emails the administrators daily at 14:00
+UTC (pg_cron, authenticated with the Patreon scheduler secret `x-patreon-sync-key`).
 
-- Manual-renewal VPSes are included and labelled; they expire unless renewed in
-  OVHcloud. Dates that have already passed are included.
-- VPSes on the account that are not registered as control-plane hosts are
-  included and labelled.
-- The email repeats daily until the VPS renews, gains a server, or leaves the
-  account.
-- An empty snapshot, one older than 36 hours, or one that cannot be read sends a
-  "could not verify" warning instead of staying silent. A failed RPC call,
-  timeout, oversized response, or malformed row counts as unreadable; the cause
-  is logged, never emailed.
-- Only a failed email delivery returns `503`; it is logged and nothing is
-  retried until the next run.
+| Source | How it is read |
+| --- | --- |
+| Sign-in | A dedicated Supabase user with the `Admin` role (`VPS_RENEWAL_ALERT_EMAIL`, `VPS_RENEWAL_ALERT_PASSWORD`); signed out after each run (API2) |
+| Inventory and invoices | VPS Manager (`VPS_MANAGER_URL`, default `https://vps-manager.bannerlordcoop.com`): every enabled provider's VPSs, and the last 24 months of invoices for providers declaring `invoices` |
+| Occupied slots | The `control-plane-admin` `vps-hosts` read, as the admin pages use it; joined on provider id + vendor id (INV2) |
 
-Recipients are the committed region alert recipients in
-`supabase/functions/my-servers/alerts.ts`. The sender is the shared site mail in
-`_shared/mail.ts`. `SMTP_PASS`, `PATREON_SYNC_SECRET`, `SUPABASE_URL`, and
-`SUPABASE_SERVICE_ROLE_KEY` must be set or the function fails at boot. The RPC and
-cron come from control-plane migration 098
-(`20261011120000_control_plane_ovhcloud_vps_renewals.sql`). Deploy this function
-before that migration is applied, so the first cron run finds it:
+- A VPS is listed when it is not CP-registered or has no occupied slot, has no pending cancellation, and renews within five days with auto-renew not off, or has an unknown renewal date.
+- An invoice is listed when it still owes money and is `overdue`, or `unpaid` past its due date.
+- A failed sign-in, provider list, inventory or invoice read, an incomplete vendor list, a failed CP read, or any other loader failure becomes a "could not be fully verified" warning; causes are logged, never emailed. Without the CP read, no VPS renewal is checked; overdue invoices still are.
+- Only a failed email delivery returns `503`; nothing is retried until the next run.
+- Recipients and sender: the region alert recipients (`supabase/functions/my-servers/alerts.ts`) and the shared site mail (`_shared/mail.ts`).
+- Required at boot: `SMTP_PASS`, `PATREON_SYNC_SECRET`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, `VPS_RENEWAL_ALERT_EMAIL`, `VPS_RENEWAL_ALERT_PASSWORD`.
 
 ```sh
 npx supabase functions deploy vps-renewal-alert --project-ref <project-ref>
 ```
 
-The alert only informs. Cancelling, renewing, or resizing a VPS remains a manual
-OVHcloud operation.
+The alert only informs; it never cancels, renews or pays.
 
 ### Subscription removal warning
 

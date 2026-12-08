@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
-import type { MonthRange } from "./months";
+import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import type { MonthRange } from "../../../../supabase/functions/_shared/vps-manager-api";
 
 type Schemas = components["schemas"];
 export type ProviderStatus = Schemas["ProviderStatus"];
@@ -12,6 +13,27 @@ export type ExpenseSummary = Schemas["ExpenseSummary"];
 export type RunRateRow = Schemas["RunRateRow"];
 export type InvoiceList = Schemas["InvoiceList"];
 export type BillingCycle = Schemas["BillingCycle"];
+export type Capability = Schemas["Capability"];
+export type HostKeys = Schemas["HostKeys"];
+export type Plan = Schemas["Plan"];
+export type PlanList = Schemas["PlanList"];
+export type Order = Schemas["Order"];
+export type OrderList = Schemas["OrderList"];
+export type OrderRequest = Schemas["OrderRequest"];
+export type OrderResult = Schemas["OrderResult"];
+export type Invoice = Schemas["Invoice"];
+export type TermResult = Schemas["TermResult"];
+export type VpsActionResult = Schemas["VpsActionResult"];
+export type PaymentResult = Schemas["PaymentResult"];
+export type AccountBalance = Schemas["AccountBalance"];
+export type ActionType = Schemas["ActionType"];
+export type AuditEventPage = Schemas["AuditEventPage"];
+
+/** The audit log filters and page cursor the manager accepts (UI7); an absent field is not filtered. */
+export type AuditQuery = { user?: string; actionType?: ActionType; cursor?: string };
+
+/** A downloaded invoice PDF with the file name the manager gave it (BIL2). */
+export type InvoicePdf = { blob: Blob; filename: string };
 
 /** The VPS Manager reads the website pages use; the HTTP client implements it and tests substitute a fake. */
 export type VpsManagerReads = {
@@ -20,10 +42,29 @@ export type VpsManagerReads = {
     listVps(providerId: string, refresh: boolean, signal: AbortSignal): Promise<VpsList>;
     getExpenses(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<ExpenseSummary>;
     listInvoices(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<InvoiceList>;
+    getInvoicePdf(providerId: string, invoiceId: string, signal?: AbortSignal): Promise<InvoicePdf>;
+    getBalance(providerId: string, refresh: boolean, signal: AbortSignal): Promise<AccountBalance>;
+    listAuditEvents(query: AuditQuery, signal: AbortSignal): Promise<AuditEventPage>;
+    getVpsHostKeys(providerId: string, vpsId: string, signal: AbortSignal): Promise<HostKeys>;
+    listPlans(providerId: string, refresh: boolean, signal: AbortSignal): Promise<PlanList>;
+    listOrders(providerId: string, refresh: boolean, signal: AbortSignal): Promise<OrderList>;
 };
 
-/** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */
-export type ControlPlaneHost = { providerId: string; vendorId: string; occupiedSlots: number };
+/** One lifecycle action's request: the VPS it targets and the admin's optional reason (API8). */
+export type VpsActionRequest = { providerId: string; vpsId: string; reason?: string };
+/** One invoice payment's request: the invoice, the amount due the admin confirmed (BIL3) and the optional reason (API8). */
+export type PayInvoiceRequest = { providerId: string; invoiceId: string; expectedAmountMicrocents: number; reason?: string };
+
+/** The VPS Manager mutations the website sends, each with the caller's per-intent `Idempotency-Key` (API4). */
+export type VpsManagerWrites = {
+    createOrder(providerId: string, order: OrderRequest, key: string): Promise<OrderResult>;
+    cancelAtTermEnd(target: VpsActionRequest, key: string): Promise<TermResult>;
+    undoCancel(target: VpsActionRequest, key: string): Promise<TermResult>;
+    reboot(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
+    rescue(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
+    reinstall(target: VpsActionRequest & { imageId: string }, key: string): Promise<VpsActionResult>;
+    payInvoice(payment: PayInvoiceRequest, key: string): Promise<PaymentResult>;
+};
 
 /** The control-plane host list read, as the VPS pages need it. */
 export type ControlPlaneHostReads = { listHosts(signal: AbortSignal): Promise<ControlPlaneHost[]> };

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHttpVpsManagerReads, DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl, VpsManagerError } from "./http-reads";
+import { VpsManagerError } from "./errors";
+import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-api";
+import { vpsManagerBaseUrl } from "./http-client";
+import { createHttpVpsManagerReads } from "./http-reads";
 
 const REQUEST_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -27,17 +30,33 @@ test("API2: reads send the admin's token as bearer and refresh=true when asked",
     assert.equal(requests[0].url, "https://vps-manager.example.com/v1/providers/provider-a/vps?refresh=true");
 });
 
-test("API9: a problem response becomes an error with its closed code, fixed title and request id, and any other failure names only its status", async () => {
+test("BIL2: an invoice PDF is read through the manager with the admin's token and keeps the manager's file name", async () => {
+    const pdf = () => new Response("%PDF-1.7", { headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="INV-0042.pdf"' } });
+    const { reads, requests } = readsAnswering(pdf);
+    const unnamed = readsAnswering(() => new Response("%PDF-1.7", { headers: { "content-type": "application/pdf" } }));
+
+    const download = await reads.getInvoicePdf("provider-a", "inv/42", new AbortController().signal);
+
+    assert.equal(download.filename, "INV-0042.pdf");
+    assert.equal(await download.blob.text(), "%PDF-1.7");
+    assert.equal(requests[0].headers.get("authorization"), "Bearer admin-access-token");
+    assert.equal(requests[0].url, "https://vps-manager.example.com/v1/providers/provider-a/invoices/inv%2F42/pdf");
+    assert.equal((await unnamed.reads.getInvoicePdf("provider-a", "inv/42", new AbortController().signal)).filename, "invoice-inv_42.pdf");
+});
+
+test("API9: a problem response becomes an error with its closed code, fixed title and request id, and any other failure is named by its status, an unknown code keeping its code and request id", async () => {
     const problem = { type: "tag:x", title: "Vendor unavailable", status: 502, code: "vendor_unavailable", retryable: true, requestId: REQUEST_ID, providerId: "provider-a", detail: "secret vendor text" };
     const failing = readsAnswering(() => Response.json(problem, { status: 502, headers: { "content-type": "application/problem+json" } }));
     const proxy = readsAnswering(() => new Response("<html>Bad gateway</html>", { status: 502 }));
+    const unknownCode = readsAnswering(() => Response.json({ ...problem, status: 409, code: "made_up" }, { status: 409, headers: { "content-type": "application/problem+json" } }));
 
     await assert.rejects(failing.reads.listVps("provider-a", false, new AbortController().signal), (error: VpsManagerError) => {
         assert.equal(error.code, "vendor_unavailable");
         assert.equal(error.message, `Vendor unavailable (vendor_unavailable, request ${REQUEST_ID})`);
         return true;
     });
-    await assert.rejects(proxy.reads.listVps("provider-a", false, new AbortController().signal), { code: "http_error", message: "The VPS Manager answered HTTP 502." });
+    await assert.rejects(proxy.reads.listVps("provider-a", false, new AbortController().signal), { code: "server_error", message: "The VPS Manager answered HTTP 502." });
+    await assert.rejects(unknownCode.reads.listVps("provider-a", false, new AbortController().signal), { code: "http_error", message: `The VPS Manager answered HTTP 409 (made_up, request ${REQUEST_ID}).` });
 });
 
 test("API2: the manager URL must be a bare HTTPS origin; an invalid one fails each read instead of the page", async () => {

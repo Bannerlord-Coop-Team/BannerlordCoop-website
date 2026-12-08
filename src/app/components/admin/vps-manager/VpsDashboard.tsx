@@ -1,13 +1,22 @@
 "use client";
 
-import { Activity, CircleDollarSign, LoaderCircle, Server } from "lucide-react";
+import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server, ShoppingCart } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
-import { defaultMonthRange } from "@/app/lib/vps-manager/months";
+import type { AdminName } from "@/app/lib/supabase/users";
+import { AUDIT_VIEW } from "@/app/lib/vps-manager/audit";
+import { canWrite, declaring } from "@/app/lib/vps-manager/capabilities";
+import { defaultMonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
+import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActualSpendCard } from "./ActualSpendCard";
+import { AuditCard } from "./AuditCard";
+import { BalanceCard } from "./BalanceCard";
 import { InventoryCard } from "./InventoryCard";
 import { InvoicesCard } from "./InvoicesCard";
 import { MonthRangePicker } from "./MonthRangePicker";
+import { NewOrderCard } from "./NewOrderCard";
+import { OrdersCard } from "./OrdersCard";
+import { OrphansCard } from "./OrphansCard";
 import { ProviderStatusCard } from "./ProviderStatusCard";
 import { RunRateCard } from "./RunRateCard";
 import { providersRead } from "./read-definitions";
@@ -18,14 +27,21 @@ const TABS = [
     { view: "status", label: "Status", icon: Activity },
     { view: "costs", label: "Costs", icon: CircleDollarSign },
     { view: "inventory", label: "Inventory", icon: Server },
+    { view: "orders", label: "Orders", icon: ShoppingCart },
+    { view: AUDIT_VIEW, label: "Audit", icon: ScrollText },
 ] as const satisfies readonly AdminViewTab<string>[];
 
-/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
-export function VpsDashboard({ view }: { view?: string | string[] }) {
+/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, only enabled providers
+ * get them, and the read-only switch it reports hides every write control (PRV3). `admins` names the audit log's users, loaded only for the Audit tab (UI7). */
+export function VpsDashboard({ view, admins = null }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const active = TABS.find((tab) => tab.view === view)?.view ?? TABS[0].view;
     const { data: [list], sources: [providers] } = useReads([providersRead]);
     const [spendRange, setSpendRange] = useState(() => defaultMonthRange());
     const enabled = list?.items.filter((provider) => provider.enabled) ?? [];
+    // Cards mount only once the list has loaded, so the fallback is never shown.
+    const readOnly = list?.readOnly ?? true;
+    const ordering = declaring(enabled, "order");
+    const withBalance = declaring(enabled, "account_balance");
 
     return (
         <>
@@ -34,17 +50,28 @@ export function VpsDashboard({ view }: { view?: string | string[] }) {
                 {active === "status" && <ProviderStatusCard />}
                 {active === "costs" && <Section title="Costs" providers={providers}>
                     <RunRateCard providers={enabled} />
+                    {withBalance.length > 0 && <BalanceCard providers={withBalance} />}
                     <MonthRangePicker range={spendRange} onChange={setSpendRange} />
                     <ActualSpendCard providers={enabled} range={spendRange} />
-                    {enabled.filter((provider) => provider.capabilities.includes("invoices"))
-                        .map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
+                    {declaring(enabled, "invoices").map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} readOnly={readOnly} />)}
                 </Section>}
                 {active === "inventory" && <Section title="Inventory" providers={providers}>
-                    {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
+                    <OrphansCard providers={list?.items ?? []} />
+                    {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} readOnly={readOnly} />)}
                 </Section>}
+                {active === "orders" && <Section title="Orders" providers={providers}>
+                    {ordering.length === 0 && <p className="text-sm text-foreground-muted">No enabled provider supports ordering.</p>}
+                    {ordering.map((provider) => <ProviderOrders key={provider.id} provider={provider} readOnly={readOnly} />)}
+                </Section>}
+                {active === AUDIT_VIEW && <AuditCard admins={admins} />}
             </div>
         </>
     );
+}
+
+/** One ordering provider's new-order form, none under read-only (PRV3), above its open orders (ORD1–ORD5). */
+function ProviderOrders({ provider, readOnly }: { provider: ProviderStatus; readOnly: boolean }) {
+    return <>{canWrite(provider, "order", readOnly) && <NewOrderCard provider={provider} />}<OrdersCard provider={provider} /></>;
 }
 
 /** A titled group of provider-dependent cards: a spinner until the provider list loads, its error and retry if it fails. */

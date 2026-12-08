@@ -2,10 +2,11 @@
 
 import { runRatePerSlot, totalRunRateMicrocents } from "@/app/lib/vps-manager/expenses";
 import { joinRegistration } from "@/app/lib/vps-manager/inventory-join";
-import type { ControlPlaneHost, ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
+import type { ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
+import type { ControlPlaneHost } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
 import { controlPlaneHostsRead, currentExpensesRead, inventoryRead } from "./read-definitions";
-import { Amount, cellClass, PartialTotalsNote, regionLabel, TableHead, tableClass } from "./presentation";
+import { Amount, CardTable, cellClass, PartialTotalsNote, regionLabel } from "./presentation";
 import { mergeReads, useProviderReads, useReads } from "./use-reads";
 
 const COLUMNS = ["Provider", "Region", "VPSs", "Monthly", "Occupied slots", "Per occupied slot"];
@@ -20,16 +21,11 @@ export function RunRateCard({ providers }: { providers: readonly ProviderStatus[
 
     return (
         <ReadCard title="Run-rate" sources={sources} onRefresh={refresh}>
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={COLUMNS} />
-                    <tbody className="divide-y divide-white/10">
-                        {expenses.items.map(({ provider, data }) => (
-                            <ProviderRunRateRows key={provider.id} provider={provider} summary={data} inventory={inventory.items.find((item) => item.provider.id === provider.id)?.data} hosts={hosts.data[0]} />
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <CardTable columns={COLUMNS}>
+                {expenses.items.map(({ provider, data }) => (
+                    <ProviderRunRateRows key={provider.id} provider={provider} summary={data} inventory={inventory.items.find((item) => item.provider.id === provider.id)?.data} hosts={hosts.data[0]} />
+                ))}
+            </CardTable>
             <p className="mt-3 text-sm text-foreground">Total <Amount microcents={totalRunRateMicrocents(loaded)} /> per month</p>
             {loaded.length < providers.length && <PartialTotalsNote />}
         </ReadCard>
