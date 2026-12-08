@@ -8,10 +8,11 @@ import { ReadCard } from "./ReadCard";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
 import { Amount, cellClass, cycleLabel, TableHead, tableClass, vpsRegionLabel } from "./presentation";
 import { mergeReads, useReads } from "./use-reads";
+import { actionPanelVisible, useVpsRowActions, VpsActionButtons, VpsActionPanel } from "./VpsActions";
 
-const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation"];
+const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
-/** One provider's VPSs with billing and whether the CP has registered each (INV1, INV2). */
+/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5). */
 export function InventoryCard({ provider }: { provider: ProviderStatus }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);
@@ -31,7 +32,9 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
                     <table className={tableClass}>
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
-                            {registrationRows(list.items, hostList).map((row) => <VpsRow key={row.vps.id} row={row} hostsKnown={hostList !== undefined} />)}
+                            {registrationRows(list.items, hostList).map((row) => (
+                                <VpsRow key={row.vps.id} provider={provider} row={row} hostsKnown={hostList !== undefined} asOf={list.asOf} refreshInventory={inventory.refresh} />
+                            ))}
                         </tbody>
                     </table>
                     {list.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
@@ -47,12 +50,20 @@ function registrationRows(items: readonly Vps[], hosts: readonly ControlPlaneHos
     return joinRegistration(items, hosts);
 }
 
-/** One VPS row. */
-function VpsRow({ row, hostsKnown }: { row: RegisteredVps; hostsKnown: boolean }) {
+/** One VPS row, and below it the row's open action form and action progress. */
+function VpsRow({ provider, row, hostsKnown, asOf, refreshInventory }: {
+    provider: ProviderStatus;
+    row: RegisteredVps;
+    hostsKnown: boolean;
+    asOf: string;
+    refreshInventory: () => Promise<void>;
+}) {
     const { vps } = row;
     const { billing } = vps;
+    const actions = useVpsRowActions({ provider, row, hostsKnown, asOf, refreshInventory });
     return (
-        <tr>
+        <>
+        <tr aria-busy={actions.action.pending}>
             <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
             <td className={cellClass}><RegistrationCell host={row.controlPlaneHost} hostsKnown={hostsKnown} /></td>
             <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
@@ -63,7 +74,10 @@ function VpsRow({ row, hostsKnown }: { row: RegisteredVps; hostsKnown: boolean }
             <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
             <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
             <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
+            <td className={cellClass}><VpsActionButtons actions={actions} /></td>
         </tr>
+        {actionPanelVisible(actions) && <tr><td colSpan={COLUMNS.length} className={cellClass}><VpsActionPanel provider={provider} row={row} actions={actions} /></td></tr>}
+        </>
     );
 }
 

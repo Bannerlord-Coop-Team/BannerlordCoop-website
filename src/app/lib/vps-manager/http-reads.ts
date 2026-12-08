@@ -23,21 +23,31 @@ export function vpsManagerBaseUrl(configured: string | undefined, nodeEnv: strin
 }
 
 type ReadResult<T> = { data?: T; error?: unknown; response: Response };
+type VpsManagerClientOptions = { configuredUrl: string | undefined; accessToken: AccessTokenLookup; fetch?: typeof fetch };
 
-/** Implements the website's VPS Manager reads over HTTP with the signed-in admin's Supabase token as bearer (API2);
- * an invalid configured URL fails each read instead of the page. */
-export function createHttpVpsManagerReads(options: { configuredUrl: string | undefined; accessToken: AccessTokenLookup; fetch?: typeof fetch }): VpsManagerReads {
+/** The typed manager client with the admin's bearer token (API2), and a signal bound by the read timeout;
+ * an invalid configured URL fails each request instead of the page. */
+export function createVpsManagerClient(options: VpsManagerClientOptions) {
     const baseUrl = vpsManagerBaseUrl(options.configuredUrl);
     const client = createClient<paths>({ baseUrl: baseUrl ?? DEFAULT_VPS_MANAGER_URL, cache: "no-store", credentials: "omit", fetch: options.fetch });
     client.use({ async onRequest({ request }) {
         if (baseUrl === null) throw new VpsManagerError("not_configured", "NEXT_PUBLIC_VPS_MANAGER_URL must be a bare https:// origin.");
         const token = await options.accessToken();
-        if (!token) throw new VpsManagerError("unauthenticated", "Sign in again to read the VPS Manager.");
+        if (!token) throw new VpsManagerError("unauthenticated", "Sign in again to use the VPS Manager.");
         request.headers.set("Authorization", `Bearer ${token}`);
         return request;
     } });
+    const bounded = (signal?: AbortSignal) => {
+        const timeout = AbortSignal.timeout(VPS_MANAGER_TIMEOUT_MILLISECONDS);
+        return signal ? AbortSignal.any([signal, timeout]) : timeout;
+    };
+    return { client, bounded };
+}
+
+/** Implements the website's VPS Manager reads over HTTP (API2). */
+export function createHttpVpsManagerReads(options: VpsManagerClientOptions): VpsManagerReads {
+    const { client, bounded } = createVpsManagerClient(options);
     const query = (refresh: boolean) => (refresh ? { refresh: true } : {});
-    const bounded = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(VPS_MANAGER_TIMEOUT_MILLISECONDS)]);
 
     return {
         listProviders: (signal) => send(client.GET("/v1/providers", { signal: bounded(signal) })),
@@ -53,11 +63,23 @@ export function createHttpVpsManagerReads(options: { configuredUrl: string | und
         listInvoices: (providerId, range, refresh, signal) => send(client.GET("/v1/providers/{providerId}/invoices", {
             params: { path: { providerId }, query: { ...range, ...query(refresh) } }, signal: bounded(signal),
         })),
+        getVps: (providerId, vpsId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/vps/{vpsId}", {
+            params: { path: { providerId, vpsId }, query: query(refresh) }, signal: bounded(signal),
+        })),
+        getVpsHostKeys: (providerId, vpsId, signal) => send(client.GET("/v1/providers/{providerId}/vps/{vpsId}/host-keys", {
+            params: { path: { providerId, vpsId } }, signal: bounded(signal),
+        })),
+        listPlans: (providerId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/plans", {
+            params: { path: { providerId }, query: query(refresh) }, signal: bounded(signal),
+        })),
+        listOrders: (providerId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/orders", {
+            params: { path: { providerId }, query: query(refresh) }, signal: bounded(signal),
+        })),
     };
 }
 
-/** Awaits one read and returns its body, or throws a `VpsManagerError` for a problem, timeout, network or parse failure. */
-async function send<T>(request: Promise<ReadResult<T>>): Promise<T> {
+/** Awaits one request and returns its body, or throws a `VpsManagerError` for a problem, timeout, network or parse failure. */
+export async function send<T>(request: Promise<ReadResult<T>>): Promise<T> {
     let result: ReadResult<T>;
     try {
         result = await request;
@@ -76,10 +98,13 @@ function transportError(cause: unknown): unknown {
     return cause;
 }
 
-/** Maps a problem body to its closed code, fixed title and request id; anything else is reported by HTTP status. */
+/** Maps a problem body to its closed code, fixed title and request id; anything else is reported by HTTP status,
+ * a 5xx as `server_error` since a write's outcome is then unknown (UI6). */
 function problemError(body: unknown, status: number): VpsManagerError {
     const { code, title, requestId } = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-    if (typeof code !== "string" || typeof title !== "string") return new VpsManagerError("http_error", `The VPS Manager answered HTTP ${status}.`);
+    if (typeof code !== "string" || typeof title !== "string") {
+        return new VpsManagerError(status >= 500 ? "server_error" : "http_error", `The VPS Manager answered HTTP ${status}.`);
+    }
     const request = typeof requestId === "string" ? `, request ${requestId}` : "";
     return new VpsManagerError(code, `${title} (${code}${request})`);
 }
