@@ -5,7 +5,7 @@ import {
     type ControlPlaneHost, type ControlPlaneHostRow, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
 import { defaultMonthRange, MAXIMUM_RANGE_MONTHS, problemReference } from "./vps-manager-api.ts";
-import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
+import { type AlertInvoice, errorDetail, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
 import { type ListedProvider, parseInventory, parseInvoices, parseProviders } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
@@ -164,14 +164,9 @@ function logFailure(log: Log, source: string, error: unknown): void {
     log(`vps-renewal-alert ${source} failed: ${failureDetail(error)}`);
 }
 
-/** A CP error's code and message, a source answer's message, or an unexpected error's stack; vendor and token text never reach these errors. */
+/** A CP error's code, message and cause's message, a source answer's message, or an unexpected error's stack; vendor and token text never reach these errors. */
 function failureDetail(error: unknown): string {
-    if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}`;
+    if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}${error.cause instanceof Error ? ` (${error.cause.message})` : ""}`;
     if (error instanceof SourceAnswerError) return error.message;
     return errorDetail(error);
-}
-
-/** An unexpected error's stack (else its message) for the function log. */
-export function errorDetail(error: unknown): string {
-    return error instanceof Error ? error.stack ?? error.message : "unknown error";
 }

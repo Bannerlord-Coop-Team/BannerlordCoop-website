@@ -17,7 +17,8 @@ const INVALID_RESPONSE_MESSAGE = "The control plane returned an invalid response
 /** One `control-plane-admin` operation and the caller's credentials. */
 type ControlPlaneAdminCall = { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown };
 
-/** A refused or failed `control-plane-admin` request, shared by the browser client and Edge Functions that read the CP. */
+/** A refused or failed `control-plane-admin` request, shared by the browser client and Edge Functions that read the CP;
+ * a transport failure keeps the caught error as its `cause`. */
 export class ControlPlaneAdminError extends Error {
     constructor(
         readonly code: string,
@@ -26,8 +27,9 @@ export class ControlPlaneAdminError extends Error {
         readonly requestId?: string,
         readonly operationId?: string,
         readonly retryAfterMilliseconds?: number,
+        cause?: unknown,
     ) {
-        super(message);
+        super(message, cause === undefined ? undefined : { cause });
         this.name = "ControlPlaneAdminError";
     }
 }
@@ -49,14 +51,23 @@ export async function sendControlPlaneAdmin<T>({ fetch, endpoint, timeoutMillise
     const timeout = AbortSignal.timeout(timeoutMilliseconds);
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const init: RequestInit = { ...controlPlaneAdminRequest({ ...call, requestId }), cache: "no-store", redirect: "error", signal: bounded };
-    const response = await fetch(endpoint, init).catch(() => {
-        const unanswered = timeout.aborted ? `did not answer within ${timeoutMilliseconds / 1_000} s` : "could not be reached";
-        throw new ControlPlaneAdminError("control_plane_unavailable", `The control plane ${unanswered}.`, true);
+    const response = await fetch(endpoint, init).catch((error: unknown) => {
+        const message = `The control plane ${unansweredText(bounded, timeout, timeoutMilliseconds)}.`;
+        throw new ControlPlaneAdminError("control_plane_unavailable", message, true, undefined, undefined, undefined, error);
     });
     let phase: JsonReadDiagnostics["phase"] = "body_read";
-    const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, (failure) => { phase = failure.phase },
-        { bodyTimeoutMilliseconds: timeoutMilliseconds }).catch(() => { throw unreadBodyError(phase, bounded.aborted, response.status); });
+    // Records the failed read phase, so the error can name it.
+    const recordPhase = (failure: JsonReadDiagnostics) => { phase = failure.phase; };
+    const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, recordPhase, { bodyTimeoutMilliseconds: timeoutMilliseconds })
+        .catch(() => { throw unreadBodyError(phase, bounded.aborted, response.status); });
     return decodeControlPlaneAdminEnvelope<T>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
+}
+
+/** Why a send got no reply: its own timeout, the caller's deadline (a timeout signal), else a transport failure or the caller's cancel. */
+function unansweredText(bounded: AbortSignal, timeout: AbortSignal, timeoutMilliseconds: number): string {
+    if (timeout.aborted) return `did not answer within ${timeoutMilliseconds / 1_000} s`;
+    if (bounded.reason instanceof DOMException && bounded.reason.name === "TimeoutError") return "did not answer before the caller's deadline";
+    return "could not be reached";
 }
 
 /** The error for a reply body that could not be read, naming the failed read phase; a cut-off read is unavailable, not invalid. */
