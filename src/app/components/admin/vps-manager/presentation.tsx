@@ -7,7 +7,7 @@ export const cellClass = "px-3 py-2";
 export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
 export const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
 export const actionButtonClass = "inline-flex min-h-8 items-center gap-1.5 border border-white/15 px-2.5 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
-export const selectClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
+export const compactFieldClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
 const UNKNOWN_REGION = "Unknown region";
 
 /** A card table's header row. */

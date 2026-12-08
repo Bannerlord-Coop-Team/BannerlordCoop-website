@@ -1,6 +1,6 @@
-import { declares } from "./capabilities";
+import { canWrite, type WriteCapability } from "./capabilities";
 import type { Registration } from "./inventory-join";
-import type { Capability, ProviderStatus, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsTarget } from "./types";
+import type { ProviderStatus, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsTarget } from "./types";
 
 // Which lifecycle actions a VPS row offers and which the website refuses (TRM2).
 
@@ -16,23 +16,27 @@ export type VpsActionIntent =
 type IntentOf<N extends VpsActionName> = VpsActionIntent & { action: N };
 
 /** What one action is: the capability a provider must declare (TRM1, TRM4, TRM5), its label, what to check in the re-read
- * row after an unknown outcome (the spec's OutcomeUnknown checks, UI6), and its write. */
+ * row after an unknown outcome (the spec's OutcomeUnknown checks, UI6), whether it is destructive or needs an image, and its write. */
 type VpsActionSpec<N extends VpsActionName> = {
-    capability: Capability;
+    capability: WriteCapability;
     label: string;
     check: string;
+    // Destroys or ends the VPS: typed VPS name (TRM3), refused for CP hosts (TRM2).
+    destructive?: true;
+    // Takes an allowlisted image (TRM5).
+    needsImage?: true;
     send(writes: VpsManagerWrites, intent: IntentOf<N>, key: string): Promise<TermResult | VpsActionResult>;
 };
 
-// Every lifecycle action keyed by its name: the one place its capability, label, check and write live.
+// Every lifecycle action keyed by its name: the one place its capability, label, check, guards and write live.
 export const VPS_ACTIONS: { [N in VpsActionName]: VpsActionSpec<N> } = {
     cancel_at_term_end: {
-        capability: "term_control", label: "Cancel at term end", send: (writes, { target }, key) => writes.cancelAtTermEnd(target, key),
-        check: "Cancellation shows Pending once it applied; if it shows Unknown, cancelling again is safe.",
+        capability: "term_control", label: "Cancel at term end", destructive: true, send: (writes, { target }, key) => writes.cancelAtTermEnd(target, key),
+        check: "cancellation shows Pending once it applied; if it shows Unknown, cancelling again is safe.",
     },
     undo_cancel: {
         capability: "undo_cancel", label: "Undo cancel", send: (writes, { target }, key) => writes.undoCancel(target, key),
-        check: "Cancellation shows None once undone; if it shows Unknown, undoing again is safe.",
+        check: "cancellation shows None once undone; if it shows Unknown, undoing again is safe.",
     },
     reboot: {
         capability: "reboot", label: "Reboot", send: (writes, { target }, key) => writes.reboot(target, key),
@@ -43,7 +47,7 @@ export const VPS_ACTIONS: { [N in VpsActionName]: VpsActionSpec<N> } = {
         check: "the status reaches rescue once it applied; this row keeps checking.",
     },
     reinstall: {
-        capability: "reinstall", label: "Reinstall", send: (writes, { target, imageId }, key) => writes.reinstall({ ...target, imageId }, key),
+        capability: "reinstall", label: "Reinstall", destructive: true, needsImage: true, send: (writes, { target, imageId }, key) => writes.reinstall({ ...target, imageId }, key),
         check: "the status reaches running with new host keys once it applied; this row keeps checking.",
     },
 };
@@ -54,10 +58,10 @@ export function sendVpsAction<N extends VpsActionName>(writes: VpsManagerWrites,
     return spec.send(writes, intent, key);
 }
 
-/** The actions this provider declares, leaving out those whose term state is already in place. */
-export function offeredVpsActions(provider: ProviderStatus, vps: Vps): VpsActionName[] {
+/** The actions this provider declares, none under the read-only switch (PRV3), leaving out those whose term state is already in place. */
+export function offeredVpsActions(provider: ProviderStatus, vps: Vps, readOnly: boolean): VpsActionName[] {
     return (Object.keys(VPS_ACTIONS) as VpsActionName[])
-        .filter((action) => declares(provider, VPS_ACTIONS[action].capability))
+        .filter((action) => canWrite(provider, VPS_ACTIONS[action].capability, readOnly))
         .filter((action) => !termAlreadyInPlace(action, vps.billing.cancellationPending));
 }
 
@@ -68,19 +72,16 @@ function termAlreadyInPlace(action: VpsActionName, cancellationPending: boolean 
     return false;
 }
 
-/** Whether the action destroys or ends the VPS, so it needs the typed VPS name (TRM3) and is refused for CP hosts (TRM2). */
+/** Whether the action destroys or ends the VPS, so it needs the typed VPS name (TRM3). */
 export function isDestructive(action: VpsActionName): boolean {
-    return action === "cancel_at_term_end" || action === "reinstall";
+    return VPS_ACTIONS[action].destructive === true;
 }
 
-/** Why cancel or reinstall is refused for this VPS (TRM2): it is CP-registered, or the CP host list is unreadable; null when allowed. */
-export function destructiveActionRefusal(action: VpsActionName, registration: Registration): string | null {
-    if (!isDestructive(action) || registration === "unregistered") return null;
-    if (registration === "unknown") return "The control plane host list has not loaded, so it is unknown whether the control plane uses this VPS.";
-    return "The control plane has registered this VPS; retire it there first.";
-}
-
-/** Why a reinstall cannot be offered: the provider allowlists no image (TRM5); null when it can. */
-export function reinstallImageRefusal(imageIds: readonly string[]): string | null {
-    return imageIds.length === 0 ? "The VPS Manager allowlists no images for this provider." : null;
+/** Why the website refuses the action on this VPS: CP-registered or an unread CP host list (TRM2), or no allowlisted image (TRM5); null when allowed. */
+export function vpsActionRefusal(action: VpsActionName, registration: Registration, imageIds: readonly string[]): string | null {
+    const { destructive, needsImage } = VPS_ACTIONS[action];
+    if (destructive && registration === "unknown") return "The control plane host list has not loaded, so it is unknown whether the control plane uses this VPS.";
+    if (destructive && registration !== "unregistered") return "The control plane has registered this VPS; retire it there first.";
+    if (needsImage && imageIds.length === 0) return "The VPS Manager allowlists no images for this provider.";
+    return null;
 }

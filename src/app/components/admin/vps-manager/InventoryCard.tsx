@@ -4,29 +4,29 @@ import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { joinRegistration, type RegisteredVps, type Registration } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
-import { useInventoryLive, type FollowReport } from "./ActionFollow";
 import { ReadCard } from "./ReadCard";
 import { Amount, cellClass, cycleLabel, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
-import { LIVE_POLL_TEXT } from "./use-live-polling";
+import { useInventoryFollows, type FollowState, type StartFollow } from "./use-inventory-follows";
+import { LivePollingStopped } from "./use-live-polling";
 import { mergeReads, useReads } from "./use-reads";
-import { actionPanelVisible, useVpsRowActions, VpsActionButtons, VpsActionPanel } from "./VpsActions";
+import { useVpsRowActions, VpsActionButtons, VpsActionPanelRow } from "./VpsActions";
 
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
-/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5);
- * re-read every 30 s while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
-export function InventoryCard({ provider }: { provider: ProviderStatus }) {
+/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5, none under
+ * read-only, PRV3); re-read every 30 s while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
+export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus; readOnly: boolean }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [list] = inventory.data;
     const [hostList] = hosts.data;
-    const { expired, report } = useInventoryLive(provider, list?.items, inventory.refresh);
+    const { expired, follows, start } = useInventoryFollows(provider, list?.items, inventory.refresh);
 
     return (
         <ReadCard title={`${provider.displayName} inventory`} sources={sources} onRefresh={refresh}>
-            {expired && <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {LIVE_POLL_TEXT.limit}; the VPSs show their last state.</p>}
+            {expired && <LivePollingStopped subject="the VPSs" />}
             {list && !list.complete && (
                 <p className="mb-3 text-sm text-amber-300">
                     The vendor listed {list.listedCount} VPSs; {list.listedCount - list.items.length} without a usable id are not shown.
@@ -38,7 +38,7 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
                             {joinRegistration(list.items, hostList).map((row) => (
-                                <VpsRow key={row.vps.id} provider={provider} row={row} refreshInventory={inventory.refresh} report={report} />
+                                <VpsRow key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} start={start} />
                             ))}
                         </tbody>
                     </table>
@@ -50,10 +50,10 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
 }
 
 /** One VPS row, and below it the row's open action form and action progress. */
-function VpsRow({ provider, row, refreshInventory, report }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean>; report: FollowReport }) {
+function VpsRow({ provider, row, readOnly, follow, start }: { provider: ProviderStatus; row: RegisteredVps; readOnly: boolean; follow: FollowState | undefined; start: StartFollow }) {
     const { vps } = row;
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, refreshInventory, report });
+    const actions = useVpsRowActions({ provider, row, readOnly, follow, startFollow: start });
     return (
         <>
             <tr aria-busy={actions.busy}>
@@ -69,7 +69,7 @@ function VpsRow({ provider, row, refreshInventory, report }: { provider: Provide
                 <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
                 <td className={cellClass}><VpsActionButtons actions={actions} /></td>
             </tr>
-            {actionPanelVisible(actions) && <tr><td colSpan={COLUMNS.length} className={cellClass}><VpsActionPanel provider={provider} row={row} actions={actions} /></td></tr>}
+            <VpsActionPanelRow provider={provider} row={row} actions={actions} colSpan={COLUMNS.length} />
         </>
     );
 }

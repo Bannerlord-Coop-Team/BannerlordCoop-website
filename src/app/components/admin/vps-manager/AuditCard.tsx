@@ -7,7 +7,7 @@ import { actionTypeLabel, AUDIT_ACTION_TYPES, auditUserLabel, CONTROL_PLANE_USER
 import type { ActionType, AuditQuery } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { auditPageRead } from "./read-definitions";
-import { buttonClass, cellClass, selectClass, TableHead, tableClass } from "./presentation";
+import { buttonClass, cellClass, compactFieldClass, TableHead, tableClass } from "./presentation";
 import { useReads } from "./use-reads";
 
 const COLUMNS = ["Time", "User", "Action"];
@@ -69,14 +69,14 @@ function AuditFilterForm({ admins, filters, onChange }: { admins: readonly Admin
     return (
         <div className="mb-4 flex flex-wrap items-end gap-3 text-xs text-foreground-muted">
             <label className="flex flex-col gap-1">User
-                <select className={selectClass} value={filters.user ?? ""} onChange={(event) => pickUser(event.target.value)}>
+                <select className={compactFieldClass} value={filters.user ?? ""} onChange={(event) => pickUser(event.target.value)}>
                     <option value="">All users</option>
                     <option value={CONTROL_PLANE_USER}>Control plane</option>
                     {users.map((admin) => <option key={admin.id} value={admin.id}>{admin.name}</option>)}
                 </select>
             </label>
             <label className="flex flex-col gap-1">Action
-                <select className={selectClass} value={filters.actionType ?? ""} onChange={(event) => pickAction(event.target.value)}>
+                <select className={compactFieldClass} value={filters.actionType ?? ""} onChange={(event) => pickAction(event.target.value)}>
                     <option value="">All actions</option>
                     {AUDIT_ACTION_TYPES.map((actionType) => <option key={actionType} value={actionType}>{actionTypeLabel(actionType)}</option>)}
                 </select>

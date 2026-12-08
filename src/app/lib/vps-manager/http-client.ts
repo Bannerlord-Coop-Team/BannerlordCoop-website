@@ -38,7 +38,7 @@ export async function send<T>(request: Promise<ReadResult<T>>): Promise<T> {
     return (await sendForResponse(request)).data;
 }
 
-/** Like `send`, but also returns the response so a caller can read its headers. */
+/** Like `send`, but also returns the response so a caller can read its headers; a 2xx without a body is `invalid_response`. */
 export async function sendForResponse<T>(request: Promise<ReadResult<T>>): Promise<{ data: T; response: Response }> {
     let result: ReadResult<T>;
     try {
@@ -47,6 +47,8 @@ export async function sendForResponse<T>(request: Promise<ReadResult<T>>): Promi
         throw transportError(cause);
     }
     if (result.data !== undefined) return { data: result.data, response: result.response };
+    // A success without a body gives no clear answer, so a write's outcome is unknown (UI6).
+    if (result.response.ok) throw new VpsManagerError("invalid_response", "The VPS Manager returned an empty response.");
     throw problemError(result.error, result.response.status);
 }
 

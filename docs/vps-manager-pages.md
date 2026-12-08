@@ -31,11 +31,13 @@
 | Reinstall (TRM5) | Inventory row | `reinstall` | As cancel, plus an allowlisted image |
 | Pay (BIL3) | Costs tab invoice row, unpaid with an amount due | `pay` | Typed amount due |
 
+- Read-only (PRV3): while the provider status read reports `readOnly`, none of these controls show (`canWrite` in `capabilities.ts`); the orders list and invoice PDFs stay.
+
 - Ports: `VpsManagerWrites` (`src/app/lib/vps-manager/types.ts`), implemented by `http-writes.ts` over the transport in `http-client.ts` that reads share; every write takes an optional reason (API8). Cards get the read, write, CP host and file-save ports from `VpsPortsContext` (`ports.ts`); failures are `VpsManagerError` (`errors.ts`).
 - Lifecycle actions: `VPS_ACTIONS` (`vps-lifecycle.ts`), keyed by the audit `vps.<name>` suffix, holds each action's capability, label, outcome check and write; the audit log shows the same label.
 - Keys (API4): one `Idempotency-Key` per intent (same action, target and body), reused on retry; a new one after the write applied or ended `outcome_unknown` (`actions.ts`).
 - Outcome (UI6): the card shows the write in progress, then re-reads the cards it affects with `refresh=true` (a payment also the account credit) after every response, a refusal included. After `outcome_unknown`, no response or a non-problem `5xx`, it says what to check in the re-read state; it never resends on its own.
-- Live state (UI4): one poller per card re-reads with `refresh=true` every 30 s, for at most 30 minutes (`use-live-polling.ts`): the orders card while any order is not `ready`; the inventory card while any VPS is `reinstalling` (also after a reload) or a row follows its rescue, reboot from rescue or reinstall until settled, re-reading a followed reinstall's host keys too (`ActionFollow.tsx`; settle rules in `vps-action-follow.ts` and `orders.ts`). A followed action lives in the open page only.
+- Live state (UI4): one poller per card re-reads with `refresh=true` every 30 s, for at most 30 minutes (`use-live-polling.ts`): the orders card while any order is not `ready`; the inventory card while any VPS is `reinstalling` (also after a reload) or a row follows its rescue, reboot from rescue or reinstall until settled, re-reading a followed reinstall's host keys too (the card owns its follows in `use-inventory-follows.ts`; settle rules in `vps-action-follow.ts` and `orders.ts`). A followed action lives in the open page only.
 - Ready orders show VPS id, IPv4 (from the inventory) and, on request, the scanned host key marked unverified (ORD5).
 
 ## Refreshing the API contract
