@@ -15,7 +15,7 @@ import { VpsActionRows } from "./VpsActions";
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
 /** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5, none under
- * read-only, PRV3); re-read every 30 s while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
+ * read-only, PRV3); re-read by the live poll while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
 export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus; readOnly: boolean }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);

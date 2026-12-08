@@ -5,6 +5,8 @@ import { formatUsdDecimal } from "../../../../supabase/functions/_shared/vps-man
 const EMPTY_CELL = "";
 // A leading = + - @ or control character would make a spreadsheet run the cell as a formula.
 const FORMULA_START = /^[=+\-@\t\r]/u;
+// A separator, quote or line break makes a cell need RFC 4180 quoting.
+const NEEDS_QUOTES = /[",\r\n]/u;
 
 /** The actual spend card's rows as CSV: one line per month, provider and region (EXP2, EXP6). */
 export function actualSpendCsv(months: readonly MonthSpend[]): string {
@@ -31,5 +33,6 @@ function csvText(header: readonly string[], rows: readonly (readonly string[])[]
 /** Quotes a cell when it holds a separator, quote or line break, and defuses spreadsheet formulas. */
 function csvCell(value: string): string {
     const safe = FORMULA_START.test(value) ? `'${value}` : value;
-    return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+    if (!NEEDS_QUOTES.test(safe)) return safe;
+    return `"${safe.replaceAll('"', '""')}"`;
 }

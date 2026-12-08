@@ -9,7 +9,7 @@ import { useVpsPorts } from "./ports";
 import { actionButtonClass, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
-import { useVpsAction } from "./use-action";
+import { useManagerWrite } from "./use-manager-write";
 import { useReads, useRefreshReads } from "./use-reads";
 
 // The picker's value before a plan is picked; offers are keyed by plan and region, never by list position.
@@ -31,7 +31,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     const { data: [list], sources, refresh } = useReads([plansRead(provider)]);
     // An order changes both the orders list and, once provisioned, the inventory (UI6).
     const refreshAffected = useRefreshReads([ordersRead(provider), inventoryRead(provider)]);
-    const order = useVpsAction((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
+    const order = useManagerWrite((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
     const [choice, setChoice] = useState(NO_CHOICE);
     const [reviewing, setReviewing] = useState(false);
     const plans = list?.items ?? [];

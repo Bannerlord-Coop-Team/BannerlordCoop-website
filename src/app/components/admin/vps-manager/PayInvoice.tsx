@@ -9,7 +9,7 @@ import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass } from "./presentation";
 import { balanceRead } from "./read-definitions";
-import { useVpsAction } from "./use-action";
+import { useManagerWrite } from "./use-manager-write";
 import { useRefreshReads } from "./use-reads";
 
 type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: string };
@@ -29,7 +29,7 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
     const [open, setOpen] = useState(false);
     const refreshBalance = useRefreshReads(declares(provider, "account_balance") ? [balanceRead(provider)] : []);
     const refreshAffected = async () => (await Promise.all([refreshInvoices(), refreshBalance()])).every(Boolean);
-    const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId: provider.id, ...intent }, key), refreshAffected);
+    const pay = useManagerWrite((intent: PayIntent, key) => writes.payInvoice({ providerId: provider.id, ...intent }, key), refreshAffected);
     const amount = invoice.amountDue.amountMicrocents;
 
     /** Pays exactly the amount shown (refused if the vendor's amount due changed); the form stays open until it applied (UI6). */

@@ -11,20 +11,20 @@ import { FollowStatus } from "./FollowStatus";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass, cellClass, fieldClass } from "./presentation";
 import { inventoryRead } from "./read-definitions";
-import { useVpsAction } from "./use-action";
-import { useHostKeyBaseline, type StartFollow } from "./use-inventory-follows";
+import { useManagerWrite } from "./use-manager-write";
+import { useHostKeyBaseline, type PrepareBaseline, type StartFollow } from "./use-inventory-follows";
 import { useRefreshReads } from "./use-reads";
 
 /** One inventory row's lifecycle actions (none under read-only, PRV3): which form is open, the action in flight (UI6), and starting its follow (UI4).
  * `prepare` reads the reinstall baseline before sending (TRM5). */
 function useVpsRowActions({ provider, vps, readOnly, prepare, startFollow }: {
-    provider: ProviderStatus; vps: Vps; readOnly: boolean; prepare: ReturnType<typeof useHostKeyBaseline>["prepare"]; startFollow: StartFollow;
+    provider: ProviderStatus; vps: Vps; readOnly: boolean; prepare: PrepareBaseline; startFollow: StartFollow;
 }) {
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState<VpsActionName | null>(null);
     const [baselineError, setBaselineError] = useState<string | null>(null);
     const refreshInventory = useRefreshReads([inventoryRead(provider)]);
-    const action = useVpsAction((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
+    const action = useManagerWrite((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
 
     /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused;
      * the form keeps its reason until the action applied, so a retry is the same intent with the same key (UI6). */
