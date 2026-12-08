@@ -3,26 +3,27 @@
 import { useId, useState } from "react";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import type { RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
-import type { ProviderStatus, TermResult, VpsActionResult, VpsTarget } from "@/app/lib/vps-manager/types";
+import type { ProviderStatus, TermResult, VpsActionRequest, VpsActionResult } from "@/app/lib/vps-manager/types";
+import type { FollowState } from "@/app/lib/vps-manager/vps-action-follow";
 import { isDestructive, offeredVpsActions, sendVpsAction, VPS_ACTIONS, vpsActionRefusal, type VpsActionIntent, type VpsActionName } from "@/app/lib/vps-manager/vps-lifecycle";
-import { FollowStatus, useHostKeyBaseline } from "./ActionFollow";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { FollowStatus } from "./FollowStatus";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass, cellClass, fieldClass } from "./presentation";
 import { inventoryRead } from "./read-definitions";
 import { useVpsAction } from "./use-action";
-import type { FollowState, StartFollow } from "./use-inventory-follows";
+import { useHostKeyBaseline, type StartFollow } from "./use-inventory-follows";
 import { useRefreshReads } from "./use-reads";
 
-/** One inventory row's lifecycle actions (none under read-only, PRV3): which form is open, the action in flight (UI6), and its follow (UI4). */
-export function useVpsRowActions({ provider, row, readOnly, follow, startFollow }: { provider: ProviderStatus; row: RegisteredVps; readOnly: boolean; follow: FollowState | undefined; startFollow: StartFollow }) {
+/** One inventory row's lifecycle actions (none under read-only, PRV3): which form is open, the action in flight (UI6), and starting its follow (UI4). */
+export function useVpsRowActions({ provider, row, readOnly, startFollow }: { provider: ProviderStatus; row: RegisteredVps; readOnly: boolean; startFollow: StartFollow }) {
     const { vps } = row;
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState<VpsActionName | null>(null);
     const [baselineError, setBaselineError] = useState<string | null>(null);
     const refreshInventory = useRefreshReads([inventoryRead(provider)]);
     const action = useVpsAction((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
-    const { hostKeys, prepare } = useHostKeyBaseline(provider, vps);
+    const { hostKeys, hostKeysError, prepare } = useHostKeyBaseline(provider, vps);
 
     /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused. */
     async function submit(intent: VpsActionIntent) {
@@ -46,8 +47,8 @@ export function useVpsRowActions({ provider, row, readOnly, follow, startFollow 
         busy: action.pending,
         last: action.last,
         baselineError,
-        follow,
         hostKeys,
+        hostKeysError,
     };
 }
 
@@ -69,8 +70,8 @@ export function VpsActionButtons({ actions }: { actions: RowActions }) {
 }
 
 /** The table row under a VPS with its open confirm form, the action in flight, its outcome and its follow's progress; none when all are empty. */
-export function VpsActionPanelRow({ provider, row, actions, colSpan }: { provider: ProviderStatus; row: RegisteredVps; actions: RowActions; colSpan: number }) {
-    const { open, busy, last, baselineError, follow, hostKeys } = actions;
+export function VpsActionPanelRow({ provider, row, actions, follow, colSpan }: { provider: ProviderStatus; row: RegisteredVps; actions: RowActions; follow: FollowState | undefined; colSpan: number }) {
+    const { open, busy, last, baselineError, hostKeys, hostKeysError } = actions;
     if (open === null && !busy && last === null && baselineError === null && follow === undefined) return null;
     return (
         <tr>
@@ -80,7 +81,7 @@ export function VpsActionPanelRow({ provider, row, actions, colSpan }: { provide
                     {busy && <p role="status" className="text-xs text-foreground-muted">Sending and re-reading the vendor state…</p>}
                     {baselineError && <p role="alert" className="text-xs text-red-200">{baselineError}</p>}
                     <OutcomeNotice last={last} applied={appliedText} check={(intent) => VPS_ACTIONS[intent.action].check} />
-                    <FollowStatus state={follow} hostKeys={hostKeys} status={row.vps.status} />
+                    <FollowStatus state={follow} hostKeys={hostKeys} hostKeysError={hostKeysError} status={row.vps.status} />
                 </div>
             </td>
         </tr>
@@ -115,7 +116,7 @@ function nameConfirmation(action: VpsActionName, name: string) {
 }
 
 /** The intent for an action on a target; only a reinstall carries its image. */
-function actionIntent(action: VpsActionName, target: VpsTarget, imageId: string): VpsActionIntent {
+function actionIntent(action: VpsActionName, target: VpsActionRequest, imageId: string): VpsActionIntent {
     if (action === "reinstall") return { action, target, imageId };
     return { action, target };
 }

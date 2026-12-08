@@ -7,11 +7,11 @@ import { buttonClass } from "./presentation";
 
 /** Downloads one invoice's PDF through the manager with the admin's token and hands it to the browser; nothing is cached or stored (BIL2). */
 export function InvoicePdfButton({ providerId, invoiceId, number }: { providerId: string; invoiceId: string; number: string }) {
-    const { manager, saveFile } = useVpsPorts();
+    const { reads, saveFile } = useVpsPorts();
     const download = useMutation({
         mutationFn: async () => {
             // The download outlives the button on purpose; the client's read timeout is its only bound.
-            const pdf = await manager.getInvoicePdf(providerId, invoiceId, new AbortController().signal);
+            const pdf = await reads.getInvoicePdf(providerId, invoiceId, new AbortController().signal);
             saveFile(pdf.blob, pdf.filename);
         },
     });

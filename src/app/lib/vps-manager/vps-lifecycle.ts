@@ -1,6 +1,6 @@
 import { canWrite, type WriteCapability } from "./capabilities";
-import type { Registration } from "./inventory-join";
-import type { ProviderStatus, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsTarget } from "./types";
+import type { Registration } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import type { ProviderStatus, TermResult, Vps, VpsActionResult, VpsManagerWrites, VpsActionRequest } from "./types";
 
 // Which lifecycle actions a VPS row offers and which the website refuses (TRM2).
 
@@ -9,8 +9,8 @@ export type VpsActionName = "cancel_at_term_end" | "undo_cancel" | "reboot" | "r
 
 /** One confirmed action on a VPS; only a reinstall carries its image (TRM5). */
 export type VpsActionIntent =
-    | { action: Exclude<VpsActionName, "reinstall">; target: VpsTarget }
-    | { action: "reinstall"; target: VpsTarget; imageId: string };
+    | { action: Exclude<VpsActionName, "reinstall">; target: VpsActionRequest }
+    | { action: "reinstall"; target: VpsActionRequest; imageId: string };
 
 /** The intent of the named action. */
 type IntentOf<N extends VpsActionName> = VpsActionIntent & { action: N };
@@ -31,24 +31,37 @@ type VpsActionSpec<N extends VpsActionName> = {
 // Every lifecycle action keyed by its name: the one place its capability, label, check, guards and write live.
 export const VPS_ACTIONS: { [N in VpsActionName]: VpsActionSpec<N> } = {
     cancel_at_term_end: {
-        capability: "term_control", label: "Cancel at term end", destructive: true, send: (writes, { target }, key) => writes.cancelAtTermEnd(target, key),
+        capability: "term_control",
+        label: "Cancel at term end",
         check: "cancellation shows Pending once it applied; if it shows Unknown, cancelling again is safe.",
+        destructive: true,
+        send: (writes, { target }, key) => writes.cancelAtTermEnd(target, key),
     },
     undo_cancel: {
-        capability: "undo_cancel", label: "Undo cancel", send: (writes, { target }, key) => writes.undoCancel(target, key),
+        capability: "undo_cancel",
+        label: "Undo cancel",
         check: "cancellation shows None once undone; if it shows Unknown, undoing again is safe.",
+        send: (writes, { target }, key) => writes.undoCancel(target, key),
     },
     reboot: {
-        capability: "reboot", label: "Reboot", send: (writes, { target }, key) => writes.reboot(target, key),
+        capability: "reboot",
+        label: "Reboot",
         check: "a reboot is harmless to repeat.",
+        send: (writes, { target }, key) => writes.reboot(target, key),
     },
     rescue: {
-        capability: "rescue", label: "Rescue", send: (writes, { target }, key) => writes.rescue(target, key),
+        capability: "rescue",
+        label: "Rescue",
         check: "the status reaches rescue once it applied; this row keeps checking.",
+        send: (writes, { target }, key) => writes.rescue(target, key),
     },
     reinstall: {
-        capability: "reinstall", label: "Reinstall", destructive: true, needsImage: true, send: (writes, { target, imageId }, key) => writes.reinstall({ ...target, imageId }, key),
+        capability: "reinstall",
+        label: "Reinstall",
         check: "the status reaches running with new host keys once it applied; this row keeps checking.",
+        destructive: true,
+        needsImage: true,
+        send: (writes, { target, imageId }, key) => writes.reinstall({ ...target, imageId }, key),
     },
 };
 

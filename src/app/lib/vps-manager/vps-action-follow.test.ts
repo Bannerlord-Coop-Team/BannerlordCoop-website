@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { vpsIn } from "./test-fixtures";
 import type { HostKeys } from "./types";
-import { followFor, followSettled } from "./vps-action-follow";
+import { followFor, followSettled, latchSettled, needsLivePoll, withFollow } from "./vps-action-follow";
 
 const OLD_KEY = `SHA256:${"a".repeat(43)}`;
 const NEW_KEY = `SHA256:${"b".repeat(43)}`;
+const NO_KEYS = new Map<string, HostKeys | null>();
 
 /** A synthetic host-key read with one key. */
 function hostKeys(sha256: string): HostKeys {
@@ -29,6 +30,21 @@ test("UI4: a reboot is followed only out of rescue, until running; rescue until 
     const rescue = followFor("rescue", vpsIn("running"), null);
     assert.ok(fromRescue && rescue);
 
-    assert.deepEqual([followSettled(fromRescue, vpsIn("rescue"), null), followSettled(fromRescue, vpsIn("running"), null)], [false, true]);
-    assert.deepEqual([followSettled(rescue, vpsIn("running"), null), followSettled(rescue, vpsIn("rescue"), null)], [false, true]);
+    assert.equal(followSettled(fromRescue, vpsIn("rescue"), null), false);
+    assert.equal(followSettled(fromRescue, vpsIn("running"), null), true);
+    assert.equal(followSettled(rescue, vpsIn("running"), null), false);
+    assert.equal(followSettled(rescue, vpsIn("rescue"), null), true);
+});
+
+test("UI4: a settled follow stays latched when the VPS changes state later, so the card stops re-reading", () => {
+    const following = withFollow(new Map(), "vps-1", { action: "rescue" });
+    assert.equal(latchSettled(following, [vpsIn("running")], NO_KEYS), following, "nothing settled leaves the follows unchanged");
+    assert.equal(needsLivePoll(following, [vpsIn("running")]), true);
+
+    const settled = latchSettled(following, [vpsIn("rescue")], NO_KEYS);
+    const later = latchSettled(settled, [vpsIn("running")], NO_KEYS);
+
+    assert.equal(later.get("vps-1")?.settled, true);
+    assert.equal(needsLivePoll(later, [vpsIn("running")]), false);
+    assert.equal(needsLivePoll(later, [vpsIn("reinstalling")]), true, "a VPS reinstalling still needs re-reads");
 });

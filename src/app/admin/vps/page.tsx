@@ -2,8 +2,8 @@ import { VpsManagerPage } from "@/app/components/admin/vps-manager/VpsManagerPag
 import { hasAdminAccess } from "@/app/lib/auth/access";
 import { getLoginRedirect } from "@/app/lib/auth/redirect";
 import { getSupabaseServerViewer } from "@/app/lib/supabase/server";
-import { listAdminNames } from "@/app/lib/supabase/users";
-import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
+import { listAdminNames, type AdminName } from "@/app/lib/supabase/users";
+import { AUDIT_VIEW } from "@/app/lib/vps-manager/audit";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 

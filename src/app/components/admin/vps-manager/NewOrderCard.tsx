@@ -6,7 +6,7 @@ import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
-import { actionButtonClass, Amount, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
+import { actionButtonClass, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
 import { useVpsAction } from "./use-action";
@@ -36,6 +36,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     const [reviewing, setReviewing] = useState(false);
     const plans = list?.items ?? [];
     const plan = plans.find((offer) => offerKey(offer) === offerKey(choice));
+    const blocked = plan ? null : "The picked plan is no longer offered; go back and pick another.";
 
     /** Places the reviewed order; after it applied the form resets, so the next order is a new intent. */
     async function place(reason: string) {
@@ -53,7 +54,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
                 <OrderChoice plans={plans} plan={plan} choice={choice} onChange={setChoice} pending={order.pending} onReview={() => setReviewing(true)} />
             )}
             {reviewing && (
-                <ActionForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} blocked={plan ? null : "The picked plan is no longer offered; go back and pick another."}
+                <ActionForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} blocked={blocked}
                     onSubmit={(reason) => void place(reason)} onCancel={() => setReviewing(false)}>
                     {plan && <OrderSummary plan={plan} choice={choice} />}
                 </ActionForm>
@@ -114,16 +115,21 @@ function OrderSummary({ plan, choice }: { plan: Plan; choice: Choice }) {
             <dt className="text-foreground-muted">Region</dt><dd>{plan.regionId}</dd>
             <dt className="text-foreground-muted">Image</dt><dd>{choice.imageId}</dd>
             <dt className="text-foreground-muted">Name</dt><dd className="font-mono">{choice.name}</dd>
-            <dt className="text-foreground-muted">First term</dt>
-            <dd>{plan.price === null ? "Price unknown" : <Amount microcents={plan.price.amountMicrocents} manual={plan.source === "manual"} />} per {cycleLabel(plan.cycle)}</dd>
+            <dt className="text-foreground-muted">First term</dt><dd>{firstTermText(plan)}</dd>
         </dl>
     );
 }
 
 /** One picker option: plan, region, specs, first-term price and cycle (ORD1), and stock. */
 function offerLabel(plan: Plan): string {
-    const price = plan.price === null ? "Price unknown" : formatUsdMicrocents(plan.price.amountMicrocents);
-    return `${plan.name} — ${plan.regionId} — ${specsText(plan)} — ${price} per ${cycleLabel(plan.cycle)} — ${enumLabel(plan.stock)}`;
+    return `${plan.name} — ${plan.regionId} — ${specsText(plan)} — ${firstTermText(plan)} — ${enumLabel(plan.stock)}`;
+}
+
+/** The first-term price per billing cycle, marking a price from the manager's price table as manual (ORD6, EXP7). */
+function firstTermText(plan: Plan): string {
+    if (plan.price === null) return `Price unknown per ${cycleLabel(plan.cycle)}`;
+    const manual = plan.source === "manual" ? " (manual)" : "";
+    return `${formatUsdMicrocents(plan.price.amountMicrocents)}${manual} per ${cycleLabel(plan.cycle)}`;
 }
 
 /** Describes an accepted order, flagging a fleet SSH key the vendor could not apply (ORD2). */

@@ -14,7 +14,9 @@ export async function attemptAction<R>(send: () => Promise<R>): Promise<ActionOu
     try {
         return { kind: "applied", result: await send() };
     } catch (cause) {
-        const error = cause instanceof Error ? cause : new Error("The action failed.");
+        // Anything but a manager problem is unexpected here (a bug or a non-Error throw); it stays uncertain, since it may have applied.
+        if (!(cause instanceof VpsManagerError)) console.error("VPS Manager write failed unexpectedly", cause);
+        const error = cause instanceof Error ? cause : new Error("The action failed.", { cause });
         if (mayHaveApplied(cause)) return { kind: "uncertain", error };
         if (cause instanceof VpsManagerError && cause.code === "outcome_unknown") return { kind: "unknown", error };
         return { kind: "refused", error };

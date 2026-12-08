@@ -1,4 +1,5 @@
-import { occupiedSlotsOf, type RegisteredVps } from "./inventory-join";
+import { occupiedSlotsOf } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import type { RegisteredVps } from "./inventory-join";
 import { divideMicrocents, sumMicrocents } from "./money";
 import type { ExpenseSummary, RunRateRow } from "./types";
 

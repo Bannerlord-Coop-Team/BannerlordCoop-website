@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
-import { actionTypeLabel, AUDIT_ACTION_TYPES, auditUserLabel, CONTROL_PLANE_USER, type AdminName } from "@/app/lib/vps-manager/audit";
+import type { AdminName } from "@/app/lib/supabase/users";
+import { actionTypeLabel, AUDIT_ACTION_TYPES, auditUserLabel, CONTROL_PLANE_USER } from "@/app/lib/vps-manager/audit";
 import type { ActionType, AuditQuery } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { auditPageRead } from "./read-definitions";

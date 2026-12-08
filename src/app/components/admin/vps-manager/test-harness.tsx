@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
-import type { AdminName } from "@/app/lib/vps-manager/audit";
+import type { AdminName } from "@/app/lib/supabase/users";
 import { listedVps, providerStatus, USD, vpsList } from "@/app/lib/vps-manager/test-fixtures";
 import type { Capability, ControlPlaneHostReads, ProviderStatus, Vps, VpsList, VpsManagerReads, VpsManagerWrites } from "@/app/lib/vps-manager/types";
 import { VpsPortsContext, type VpsPorts } from "./ports";
@@ -81,11 +81,11 @@ export function mountDashboardRoot() {
 
     return {
         /** Renders the dashboard's `view` tab around the given ports and audit admins, and waits for the first reads to settle. */
-        async render(dependencies: Partial<VpsPorts> & Pick<VpsPorts, "manager">, view?: string, admins: readonly AdminName[] | null = null) {
-            const ports = { writes: fakeWrites(), controlPlane: controlPlaneWith(), saveFile: vi.fn(), ...dependencies };
+        async render(ports: Partial<VpsPorts> & Pick<VpsPorts, "reads">, view?: string, admins: readonly AdminName[] | null = null) {
+            const wired = { writes: fakeWrites(), controlPlane: controlPlaneWith(), saveFile: vi.fn(), ...ports };
             await act(async () => root.render(
                 <QueryClientProvider client={createVpsQueryClient()}>
-                    <VpsPortsContext value={ports}><VpsDashboard view={view} admins={admins} /></VpsPortsContext>
+                    <VpsPortsContext value={wired}><VpsDashboard view={view} admins={admins} /></VpsPortsContext>
                 </QueryClientProvider>,
             ));
             await settle();

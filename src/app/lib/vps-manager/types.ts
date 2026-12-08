@@ -50,17 +50,17 @@ export type VpsManagerReads = {
     listOrders(providerId: string, refresh: boolean, signal: AbortSignal): Promise<OrderList>;
 };
 
-/** Which VPS a lifecycle action targets, with the admin's optional reason (API8). */
-export type VpsTarget = { providerId: string; vpsId: string; reason?: string };
+/** One lifecycle action's request: the VPS it targets and the admin's optional reason (API8). */
+export type VpsActionRequest = { providerId: string; vpsId: string; reason?: string };
 
 /** The VPS Manager mutations the website sends, each with the caller's per-intent `Idempotency-Key` (API4). */
 export type VpsManagerWrites = {
     createOrder(providerId: string, order: OrderRequest, key: string): Promise<OrderResult>;
-    cancelAtTermEnd(target: VpsTarget, key: string): Promise<TermResult>;
-    undoCancel(target: VpsTarget, key: string): Promise<TermResult>;
-    reboot(target: VpsTarget, key: string): Promise<VpsActionResult>;
-    rescue(target: VpsTarget, key: string): Promise<VpsActionResult>;
-    reinstall(target: VpsTarget & { imageId: string }, key: string): Promise<VpsActionResult>;
+    cancelAtTermEnd(target: VpsActionRequest, key: string): Promise<TermResult>;
+    undoCancel(target: VpsActionRequest, key: string): Promise<TermResult>;
+    reboot(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
+    rescue(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
+    reinstall(target: VpsActionRequest & { imageId: string }, key: string): Promise<VpsActionResult>;
     payInvoice(payment: { providerId: string; invoiceId: string; expectedAmountMicrocents: number; reason?: string }, key: string): Promise<PaymentResult>;
 };
 
