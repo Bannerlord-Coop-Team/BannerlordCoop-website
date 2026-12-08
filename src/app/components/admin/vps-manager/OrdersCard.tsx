@@ -12,6 +12,8 @@ import { useLivePolling } from "./use-live-polling";
 import { mergeReads, useOnDemandRead, useReads } from "./use-reads";
 
 const COLUMNS = ["Order", "Name", "Plan", "Region", "Status", "Created", "Invoice", "VPS"];
+// The inventory's IPv4 per VPS id; undefined while the inventory is unread.
+type IPv4s = ReadonlyMap<string, string | null> | undefined;
 
 /** The orders one provider's vendor still reports (ORD4), re-read by the live poll while any is unsettled (UI4),
  * with each ready order's VPS id, IPv4 from the inventory and host key for CP onboarding (ORD5). */
@@ -20,7 +22,8 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const inventory = useReads([inventoryRead(provider)]);
     const { sources, refresh } = mergeReads(orders, inventory);
     const [list] = orders.data;
-    const ipv4Of = new Map<string | null, string | null>(inventory.data[0]?.items.map((vps) => [vps.id, vps.ipv4]));
+    const [vpsList] = inventory.data;
+    const ipv4Of: IPv4s = vpsList && new Map(vpsList.items.map((vps) => [vps.id, vps.ipv4]));
     // Any change in the unsettled orders, such as a new order, starts a new live poll.
     const unsettledRefs = unsettledOrderRefs(list?.items ?? []);
     const { expired } = useLivePolling(unsettledRefs.length > 0, orders.refresh, unsettledRefs.join(" "));
@@ -29,7 +32,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
         <ReadCard title={`${provider.displayName} orders`} sources={sources} onRefresh={refresh}>
             {expired && <LivePollingStopped subject="the orders" />}
             <CardTable columns={COLUMNS}>
-                {list?.items.map((order) => <OrderRow key={order.orderRef} provider={provider} order={order} ipv4={ipv4Of.get(order.vpsId) ?? null} />)}
+                {list?.items.map((order) => <OrderRow key={order.orderRef} provider={provider} order={order} ipv4Of={ipv4Of} />)}
             </CardTable>
             {list?.items.length === 0 && <Empty>The vendor reports no open orders.</Empty>}
         </ReadCard>
@@ -37,7 +40,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
 }
 
 /** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3), and a ready one its VPS (ORD5). */
-function OrderRow({ provider, order, ipv4 }: { provider: ProviderStatus; order: Order; ipv4: string | null }) {
+function OrderRow({ provider, order, ipv4Of }: { provider: ProviderStatus; order: Order; ipv4Of: IPv4s }) {
     return (
         <tr>
             <td className={`${cellClass} font-mono text-xs`}>{order.orderRef}</td>
@@ -47,26 +50,32 @@ function OrderRow({ provider, order, ipv4 }: { provider: ProviderStatus; order: 
             <td className={cellClass}>{enumLabel(order.status)}</td>
             <td className={cellClass}><LocalDateTime value={order.createdAt} empty="Unknown" /></td>
             <td className={`${cellClass} font-mono text-xs`}>{order.invoiceId ?? "—"}</td>
-            <td className={cellClass}><OrderVpsCell provider={provider} order={order} ipv4={ipv4} /></td>
+            <td className={cellClass}><OrderVpsCell provider={provider} order={order} ipv4Of={ipv4Of} /></td>
         </tr>
     );
 }
 
 /** The order's VPS: a ready order's VPS with IPv4 and host key (ORD5), else the VPS id the vendor reports. */
-function OrderVpsCell({ provider, order, ipv4 }: { provider: ProviderStatus; order: Order; ipv4: string | null }) {
+function OrderVpsCell({ provider, order, ipv4Of }: { provider: ProviderStatus; order: Order; ipv4Of: IPv4s }) {
     if (order.status !== "ready" || order.vpsId === null) return <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>;
-    return <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4} sshKeyApplied={order.sshKeyApplied} />;
+    return <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4Text(ipv4Of, order.vpsId)} sshKeyApplied={order.sshKeyApplied} />;
+}
+
+/** A ready order's IPv4 as the inventory lists it, not listed yet, or unknown while the inventory is unread (ORD5). */
+function ipv4Text(ipv4Of: IPv4s, vpsId: string): string {
+    if (ipv4Of === undefined) return "IPv4 unknown (inventory not read)";
+    return ipv4Of.get(vpsId) ?? "IPv4 not listed yet";
 }
 
 /** A ready order's VPS: vendor id, IPv4, and the host key scanned on request, marked unverified (ORD5). */
-function OrderVps({ provider, vpsId, ipv4, sshKeyApplied }: { provider: ProviderStatus; vpsId: string; ipv4: string | null; sshKeyApplied: boolean }) {
+function OrderVps({ provider, vpsId, ipv4, sshKeyApplied }: { provider: ProviderStatus; vpsId: string; ipv4: string; sshKeyApplied: boolean }) {
     const [scan, setScan] = useState(false);
     const hostKeys = useOnDemandRead(hostKeysRead(provider, vpsId), scan);
 
     return (
         <div className="grid gap-1 text-xs">
             <span className="font-mono">{vpsId}</span>
-            <span className="font-mono">{ipv4 ?? "IPv4 not listed yet"}</span>
+            <span className="font-mono">{ipv4}</span>
             {!sshKeyApplied && <span className="text-amber-300">Fleet SSH key not applied; reinstall it from the Inventory tab.</span>}
             {!scan && <button type="button" className={actionButtonClass} onClick={() => setScan(true)}>Scan host key</button>}
             {hostKeys.isFetching && <span role="status" className="text-foreground-muted">Scanning…</span>}

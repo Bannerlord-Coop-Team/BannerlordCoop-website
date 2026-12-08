@@ -6,7 +6,7 @@ import type { RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, TermResult, Vps, VpsActionRequest, VpsActionResult } from "@/app/lib/vps-manager/types";
 import type { FollowState } from "@/app/lib/vps-manager/vps-action-follow";
 import { isDestructive, offeredVpsActions, sendVpsAction, VPS_ACTIONS, vpsActionRefusal, type VpsActionIntent, type VpsActionName } from "@/app/lib/vps-manager/vps-lifecycle";
-import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { FollowStatus } from "./FollowStatus";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass, cellClass, fieldClass } from "./presentation";
@@ -16,32 +16,29 @@ import { useHostKeyBaseline, type PrepareBaseline, type StartFollow } from "./us
 import { useRefreshReads } from "./use-reads";
 
 /** One inventory row's lifecycle actions (none under read-only, PRV3): which form is open, the action in flight (UI6), and starting its follow (UI4).
- * `prepare` reads the reinstall baseline before sending (TRM5). */
+ * `prepare` reads the reinstall baseline before sending (TRM5); a failed read is noted, not followed. */
 function useVpsRowActions({ provider, vps, readOnly, prepare, startFollow }: {
     provider: ProviderStatus; vps: Vps; readOnly: boolean; prepare: PrepareBaseline; startFollow: StartFollow;
 }) {
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState<VpsActionName | null>(null);
-    const [baselineError, setBaselineError] = useState<string | null>(null);
+    const [baselineNote, setBaselineNote] = useState<string | null>(null);
     const refreshInventory = useRefreshReads([inventoryRead(provider)]);
     const action = useManagerWrite((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
 
-    /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused;
+    /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused or its baseline is unread;
      * the form keeps its reason until the action applied, so a retry is the same intent with the same key (UI6). */
     async function submit(intent: VpsActionIntent) {
-        setBaselineError(null);
+        setBaselineNote(null);
         const prepared = await prepare(intent.action);
-        if ("error" in prepared) {
-            setBaselineError(`The current host keys could not be read, so the reinstall cannot be followed (${prepared.error}). Try again.`);
-            return;
-        }
         const { outcome } = await action.run(intent);
         if (outcome.kind === "refused") return;
-        startFollow(vps, intent.action, prepared.baseline);
+        startFollow(vps, intent.action, prepared);
+        if ("error" in prepared) setBaselineNote(`The host keys could not be read beforehand (${prepared.error}), so this reinstall is not followed to its new keys.`);
         if (outcome.kind === "applied") setOpen(null);
     }
 
-    return { offered: offeredVpsActions(provider, vps, readOnly), open, setOpen, submit, busy: action.pending, last: action.last, baselineError };
+    return { offered: offeredVpsActions(provider, vps, readOnly), open, setOpen, submit, busy: action.pending, last: action.last, baselineNote };
 }
 
 /** A VPS row of `cells` with its action buttons, and below it the open confirm form, the action in flight, its outcome and its follow's progress. */
@@ -50,8 +47,8 @@ export function VpsActionRows({ provider, row, readOnly, follow, startFollow, co
 }) {
     const { vps } = row;
     const { hostKeys, hostKeysError, prepare } = useHostKeyBaseline(provider, vps);
-    const { offered, open, setOpen, submit, busy, last, baselineError } = useVpsRowActions({ provider, vps, readOnly, prepare, startFollow });
-    const nothingBelowRow = open === null && !busy && last === null && baselineError === null && follow === undefined;
+    const { offered, open, setOpen, submit, busy, last, baselineNote } = useVpsRowActions({ provider, vps, readOnly, prepare, startFollow });
+    const nothingBelowRow = open === null && !busy && last === null && baselineNote === null && follow === undefined;
     return (
         <>
             <tr aria-busy={busy}>
@@ -62,9 +59,9 @@ export function VpsActionRows({ provider, row, readOnly, follow, startFollow, co
                 <tr>
                     <td colSpan={colSpan} className={cellClass}>
                         <div className="grid gap-2 py-1">
-                            {open !== null && <ConfirmVpsAction key={open} name={open} provider={provider} row={row} busy={busy} onSubmit={submit} onCancel={() => setOpen(null)} />}
+                            {open !== null && <ConfirmVpsAction key={open} name={open} provider={provider} row={row} busy={busy} onSubmit={(intent) => void submit(intent)} onCancel={() => setOpen(null)} />}
                             {busy && <p role="status" className="text-xs text-foreground-muted">Sending and re-reading the vendor state…</p>}
-                            {baselineError && <p role="alert" className="text-xs text-red-200">{baselineError}</p>}
+                            {baselineNote && <p role="status" className="text-xs text-foreground-muted">{baselineNote}</p>}
                             <OutcomeNotice last={last} applied={appliedText} check={(intent) => VPS_ACTIONS[intent.action].check} />
                             <FollowStatus state={follow} hostKeys={hostKeys} hostKeysError={hostKeysError} status={vps.status} />
                         </div>
@@ -98,7 +95,7 @@ function ConfirmVpsAction({ name, provider, row, busy, onSubmit, onCancel }: {
     const { vps, registration } = row;
     const { label, needsImage } = VPS_ACTIONS[name];
     return (
-        <ActionForm label={`${label} ${vps.name}`} confirm={nameConfirmation(name, vps.name)} submitLabel={label} pending={busy}
+        <WriteForm label={`${label} ${vps.name}`} confirm={nameConfirmation(name, vps.name)} submitLabel={label} pending={busy}
             blocked={vpsActionRefusal(name, registration, provider.imageIds)} onCancel={onCancel}
             onSubmit={(reason) => onSubmit(actionIntent(name, { providerId: provider.id, vpsId: vps.id, reason }, imageId))}>
             {needsImage && (
@@ -108,7 +105,7 @@ function ConfirmVpsAction({ name, provider, row, busy, onSubmit, onCancel }: {
                     </select>
                 </label>
             )}
-        </ActionForm>
+        </WriteForm>
     );
 }
 

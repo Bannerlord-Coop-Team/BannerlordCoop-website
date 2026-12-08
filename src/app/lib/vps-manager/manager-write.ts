@@ -1,8 +1,8 @@
-import { VpsManagerError, type TransportCode } from "./errors";
+import { VpsManagerError } from "./errors";
 
 // How the website sends a VPS Manager mutation and reads its outcome (API4, UI6): one key per intent, never resent on its own.
 // The codes a transport gives a request that may have reached the manager without a clear answer (UI6).
-const NO_CLEAR_ANSWER_CODES: ReadonlySet<TransportCode> = new Set(["timeout", "unreachable", "invalid_response", "server_error"]);
+const NO_CLEAR_ANSWER_CODES: ReadonlySet<VpsManagerError["code"]> = new Set(["timeout", "unreachable", "invalid_response", "server_error"]);
 
 /** What one mutation attempt ended as: applied, `outcome_unknown`, uncertain (no response or a non-problem 5xx) or refused. */
 export type WriteOutcome<R> =
@@ -11,23 +11,20 @@ export type WriteOutcome<R> =
     | { kind: "uncertain"; error: Error }
     | { kind: "refused"; error: Error };
 
-/** Sends one mutation and classifies its result by what the vendor may have done. */
-export async function attemptWrite<R>(send: () => Promise<R>): Promise<WriteOutcome<R>> {
+/** Sends one mutation and classifies its result by what the vendor may have done; `log` reports a failure that is not a manager problem. */
+export async function attemptWrite<R>(send: () => Promise<R>, log: (message: string, cause: unknown) => void = console.error): Promise<WriteOutcome<R>> {
     try {
         return { kind: "applied", result: await send() };
     } catch (cause) {
         // Anything but a manager problem is unexpected here (a bug or a non-Error throw); it stays uncertain, since it may have applied.
-        if (!(cause instanceof VpsManagerError)) console.error("VPS Manager write failed unexpectedly", cause);
-        const error = cause instanceof Error ? cause : new Error("The action failed.", { cause });
-        if (mayHaveApplied(cause)) return { kind: "uncertain", error };
-        if (cause instanceof VpsManagerError && cause.code === "outcome_unknown") return { kind: "unknown", error };
-        return { kind: "refused", error };
+        if (!(cause instanceof VpsManagerError)) {
+            log("VPS Manager write failed unexpectedly", cause);
+            return { kind: "uncertain", error: cause instanceof Error ? cause : new Error("The action failed.", { cause }) };
+        }
+        if (NO_CLEAR_ANSWER_CODES.has(cause.code)) return { kind: "uncertain", error: cause };
+        if (cause.code === "outcome_unknown") return { kind: "unknown", error: cause };
+        return { kind: "refused", error: cause };
     }
-}
-
-/** Whether a failed write may still have been applied: no clear answer, or anything that is not a VPS Manager problem (UI6). */
-function mayHaveApplied(error: unknown): boolean {
-    return !(error instanceof VpsManagerError) || NO_CLEAR_ANSWER_CODES.has(error.code as TransportCode);
 }
 
 /** Holds one `Idempotency-Key` per intent (API4): reused on retry, replaced once the intent applied or ended `outcome_unknown`.

@@ -8,6 +8,9 @@ export function needsReinstallBaseline(action: VpsActionName, vps: Vps): boolean
     return action === "reinstall" && vps.status === "running";
 }
 
+/** The host keys read before an action is sent (TRM5): the baseline (null when none was needed), or why the read failed. */
+export type PreparedBaseline = { baseline: readonly string[] | null } | { error: string };
+
 /** An accepted action still followed to its settled state: rescue, a reboot out of rescue, or a reinstall with the
  * host-key fingerprints read before submitting (null when the VPS was not running then). */
 export type ActionFollow =
@@ -21,10 +24,11 @@ export type FollowState = { follow: ActionFollow; settled: boolean };
 /** Each row's follow, keyed by VPS id. */
 export type Follows = ReadonlyMap<string, FollowState>;
 
-/** The follow an accepted action needs, or null when there is nothing to follow (a reboot not from rescue, term changes). */
-export function followFor(action: VpsActionName, vps: Vps, baseline: readonly string[] | null): ActionFollow | null {
+/** The follow an accepted action needs, or null when there is nothing to follow (a reboot not from rescue, term changes,
+ * a reinstall whose baseline read failed, since a null baseline on a running VPS would settle on its old keys). */
+export function followFor(action: VpsActionName, vps: Vps, prepared: PreparedBaseline): ActionFollow | null {
     if (action === "rescue") return { action };
-    if (action === "reinstall") return { action, baseline };
+    if (action === "reinstall") return "error" in prepared ? null : { action, baseline: prepared.baseline };
     if (action === "reboot" && vps.status === "rescue") return { action: "reboot_from_rescue" };
     return null;
 }

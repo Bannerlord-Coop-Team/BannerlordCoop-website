@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { declares } from "@/app/lib/vps-manager/capabilities";
 import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
-import type { Invoice, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
+import type { Invoice, PayInvoiceRequest, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { owesMoney } from "../../../../../supabase/functions/_shared/vps-manager-money";
-import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass } from "./presentation";
 import { balanceRead } from "./read-definitions";
 import { useManagerWrite } from "./use-manager-write";
 import { useRefreshReads } from "./use-reads";
 
-type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: string };
+// A payment on this card's provider.
+type PayIntent = Omit<PayInvoiceRequest, "providerId">;
 
 // Where the vendor took the money from (BIL3).
 const PAID_FROM: Record<NonNullable<PaymentResult["paidFrom"]>, string> = { credit: "account credit", payment_method: "the registered payment method" };
@@ -42,7 +43,7 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
         <div className="grid gap-2">
             {isPayable(invoice) && !open && <button type="button" className={actionButtonClass} disabled={pay.pending} onClick={() => setOpen(true)}>Pay</button>}
             {open && (
-                <ActionForm
+                <WriteForm
                     label={`Pay invoice ${invoice.number}`}
                     confirm={{ prompt: `Type ${formatUsdMicrocents(amount)} to pay it`, matches: (typed) => matchesUsdText(typed, amount) }}
                     submitLabel="Pay"

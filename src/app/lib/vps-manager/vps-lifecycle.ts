@@ -75,7 +75,12 @@ export function sendVpsAction<N extends VpsActionName>(writes: VpsManagerWrites,
 export function offeredVpsActions(provider: ProviderStatus, vps: Vps, readOnly: boolean): VpsActionName[] {
     return (Object.keys(VPS_ACTIONS) as VpsActionName[])
         .filter((action) => canWrite(provider, VPS_ACTIONS[action].capability, readOnly))
-        .filter((action) => action !== "undo_cancel" || vps.billing.cancellationPending !== false);
+        .filter((action) => action !== "undo_cancel" || undoApplies(vps));
+}
+
+/** Whether undoing a cancel can apply: a cancel is pending or the vendor cannot tell (TRM1). */
+function undoApplies(vps: Vps): boolean {
+    return vps.billing.cancellationPending !== false;
 }
 
 /** Whether the action destroys or ends the VPS, so it needs the typed VPS name (TRM3). */

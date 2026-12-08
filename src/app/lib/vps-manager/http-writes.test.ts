@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attemptWrite } from "./actions";
+import { attemptWrite } from "./manager-write";
 import { createHttpVpsManagerWrites } from "./http-writes";
 
 const KEY = "intent-key-0123456789";

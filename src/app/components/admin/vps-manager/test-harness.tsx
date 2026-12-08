@@ -79,6 +79,13 @@ export function mountDashboardRoot() {
         vi.unstubAllGlobals();
     });
 
+    /** The first element matching `selector`, or an error naming what is missing. */
+    function found(selector: string, name: string): HTMLElement {
+        const element = container.querySelector<HTMLElement>(selector);
+        if (element === null) throw new Error(`Nothing named ${name}`);
+        return element;
+    }
+
     return {
         /** Renders the dashboard's `view` tab around the given ports and audit admins, and waits for the first reads to settle. */
         async render(ports: Partial<VpsPorts> & Pick<VpsPorts, "reads">, view?: string, admins: readonly AdminName[] | null = null) {
@@ -92,9 +99,11 @@ export function mountDashboardRoot() {
         },
         /** The card or form with this accessible name. */
         region(name: string): HTMLElement {
-            const element = container.querySelector<HTMLElement>(`[aria-label="${name}"]`);
-            if (element === null) throw new Error(`Nothing named ${name}`);
-            return element;
+            return found(`[aria-label="${name}"]`, name);
+        },
+        /** The first card or form whose accessible name starts with `prefix`, such as a card titled with its month range. */
+        regionStartingWith(prefix: string): HTMLElement {
+            return found(`[aria-label^="${prefix}"]`, prefix);
         },
         /** Whether an element with this accessible name is mounted. */
         mounted(name: string): boolean {

@@ -117,8 +117,8 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
     manager.getInvoicePdf.mockResolvedValue({ blob: pdf, filename: "INV-1.pdf" });
     const saveFile = vi.fn();
     await dashboard.render({ reads: manager, controlPlane, saveFile }, "costs");
-    const alphaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
-    const betaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
+    const alphaInvoices = dashboard.regionStartingWith("Alpha invoices");
+    const betaInvoices = dashboard.regionStartingWith("Beta invoices");
 
     expect(betaInvoices.querySelector('button[aria-label^="Download invoice"]')).toBeNull();
     await click(alphaInvoices, "PDF");
@@ -137,7 +137,7 @@ it("EXP6: Export CSV stays disabled while a provider's spend read has failed, an
     });
     const saveFile = vi.fn();
     await dashboard.render({ reads: manager, controlPlane, saveFile }, "costs");
-    const spendCard = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Actual spend"]')!;
+    const spendCard = dashboard.regionStartingWith("Actual spend");
     expect(button(spendCard, "Export CSV").disabled).toBe(true);
 
     betaFails = false;

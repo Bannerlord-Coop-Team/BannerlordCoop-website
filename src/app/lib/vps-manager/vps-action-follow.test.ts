@@ -14,7 +14,7 @@ function hostKeys(sha256: string): HostKeys {
 }
 
 test("UI4: a reinstall settles only at running with host keys that differ from the baseline; reinstalling never counts", () => {
-    const follow = followFor("reinstall", vpsIn("running"), [OLD_KEY]);
+    const follow = followFor("reinstall", vpsIn("running"), { baseline: [OLD_KEY] });
     assert.ok(follow);
 
     assert.equal(followSettled(follow, vpsIn("reinstalling"), hostKeys(NEW_KEY)), false);
@@ -25,9 +25,9 @@ test("UI4: a reinstall settles only at running with host keys that differ from t
 });
 
 test("UI4: a reboot is followed only out of rescue, until running; rescue until rescue", () => {
-    assert.equal(followFor("reboot", vpsIn("running"), null), null);
-    const fromRescue = followFor("reboot", vpsIn("rescue"), null);
-    const rescue = followFor("rescue", vpsIn("running"), null);
+    assert.equal(followFor("reboot", vpsIn("running"), { baseline: null }), null);
+    const fromRescue = followFor("reboot", vpsIn("rescue"), { baseline: null });
+    const rescue = followFor("rescue", vpsIn("running"), { baseline: null });
     assert.ok(fromRescue && rescue);
 
     assert.equal(followSettled(fromRescue, vpsIn("rescue"), null), false);

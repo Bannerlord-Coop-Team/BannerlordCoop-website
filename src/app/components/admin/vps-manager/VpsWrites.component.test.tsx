@@ -122,19 +122,26 @@ it("UI6, API4: a refused action is disabled while in flight, keeps its form open
     expect(secondKey).toBe(firstKey);
 });
 
-it("TRM5: a reinstall of a running VPS is not sent when its current host keys cannot be read", async () => {
+it("TRM5: a reinstall of a running VPS whose host keys cannot be read first is sent anyway, noted, and clears the row's earlier follow", async () => {
     const manager = lifecycleManager();
     manager.getVpsHostKeys.mockRejectedValue(new VpsManagerError("host_key_unavailable", "Host key unavailable (host_key_unavailable)"));
     const writes = fakeWrites();
-    await dashboard.render({ reads: manager, writes, controlPlane: controlPlaneWith() }, "inventory");
+    writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue", vpsId: "alpha-2" });
+    writes.reinstall.mockResolvedValue({ ...ACCEPTED, actionType: "vps.reinstall", vpsId: "alpha-2" });
+    await dashboard.render({ reads: manager, writes }, "inventory");
+    const card = dashboard.region("Alpha inventory");
+    await click(rowOf("alpha-2"), "Rescue");
+    await click(dashboard.region("Rescue alpha-2"), "Rescue");
+    expect(card.textContent).toContain("In progress: the VPS is running");
 
     await click(rowOf("alpha-2"), "Reinstall");
-    const form = dashboard.region("Reinstall alpha-2");
-    await enter(form, "Type", "alpha-2");
-    await click(form, "Reinstall");
+    await enter(dashboard.region("Reinstall alpha-2"), "Type", "alpha-2");
+    await click(dashboard.region("Reinstall alpha-2"), "Reinstall");
 
-    expect(writes.reinstall).not.toHaveBeenCalled();
-    expect(dashboard.region("Alpha inventory").textContent).toContain("The current host keys could not be read");
+    expect(writes.reinstall).toHaveBeenCalledOnce();
+    const note = [...card.querySelectorAll('[role="status"]')].find((element) => element.textContent?.startsWith("The host keys could not be read beforehand"));
+    expect(note?.textContent, "a status, not an alert").toContain("(Host key unavailable (host_key_unavailable)), so this reinstall is not followed");
+    expect(card.textContent, "no follow on the row").not.toContain("In progress");
 });
 
 it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s until the VPS is in rescue, then stops", async () => {
@@ -349,9 +356,7 @@ function withUnpaidInvoice(manager: FakeManager) {
 
 /** The Costs tab's invoices card for Alpha. */
 function alphaInvoices(): HTMLElement {
-    const card = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]');
-    if (!card) throw new Error("No invoices card");
-    return card;
+    return dashboard.regionStartingWith("Alpha invoices");
 }
 
 it("BIL3, UI6: Pay sends the amount due only once it is typed, says the payment came from account credit, and re-reads the credit", async () => {

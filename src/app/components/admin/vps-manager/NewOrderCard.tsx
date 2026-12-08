@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
 import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
-import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
@@ -54,10 +54,10 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
                 <OrderChoice plans={plans} plan={plan} choice={choice} onChange={setChoice} pending={order.pending} onReview={() => setReviewing(true)} />
             )}
             {reviewing && (
-                <ActionForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} blocked={blocked}
+                <WriteForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} blocked={blocked}
                     onSubmit={(reason) => void place(reason)} onCancel={() => setReviewing(false)}>
                     {plan && <OrderSummary plan={plan} choice={choice} />}
-                </ActionForm>
+                </WriteForm>
             )}
             {order.pending && <p role="status" className="mt-2 text-xs text-foreground-muted">Ordering and re-reading the orders…</p>}
             <div className="mt-2">
