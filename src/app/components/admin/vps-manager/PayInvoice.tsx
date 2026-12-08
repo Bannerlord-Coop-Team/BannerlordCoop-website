@@ -34,7 +34,7 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
 
     /** Pays exactly the amount shown; the manager refuses it if the vendor's amount due has changed. */
     async function submit(reason: string) {
-        const outcome = await pay.run({ invoiceId: invoice.id, expectedAmountMicrocents: amount, reason });
+        const { outcome } = await pay.run({ invoiceId: invoice.id, expectedAmountMicrocents: amount, reason });
         if (outcome.kind !== "refused") setOpen(false);
     }
 

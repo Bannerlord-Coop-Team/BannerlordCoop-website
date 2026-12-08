@@ -24,11 +24,13 @@ const CONTROL_PLANE_HOSTS_STALE_MILLISECONDS = 5 * 60_000;
 
 type ManagerRead<T> = (reads: VpsManagerReads, refresh: boolean, signal: AbortSignal) => Promise<T>;
 
-/** One provider's manager read: keyed by `kind`, the provider and any `key` parts, labelled "<provider> <what>", as of its `asOf`. */
-function providerRead<T extends { asOf: string }>(provider: ProviderStatus, kind: string, what: string, read: ManagerRead<T>, key: readonly string[] = []): ReadFactory<T> {
+/** One provider's manager read: keyed by `kind`, the provider and any `key` parts, labelled "<provider> <label>", as of its `asOf`. */
+function providerRead<T extends { asOf: string }>(provider: ProviderStatus, { kind, label, read, key = [] }: {
+    kind: string; label: string; read: ManagerRead<T>; key?: readonly string[];
+}): ReadFactory<T> {
     return ({ reads }) => ({
         queryKey: ["vps-manager", kind, provider.id, ...key],
-        label: `${provider.displayName} ${what}`,
+        label: `${provider.displayName} ${label}`,
         read: (refresh, signal) => read(reads, refresh, signal),
         asOf,
     });
@@ -41,18 +43,19 @@ export const providersRead: ReadFactory<ProviderStatusList> = ({ reads }) => ({
 
 /** One provider's credential health including the vendor-reported credential expiry (PRV5). */
 export function providerHealthRead(provider: ProviderStatus): ReadFactory<ProviderHealthRead> {
-    return providerRead(provider, "health", "credential", (reads, refresh, signal) => reads.getProviderHealth(provider.id, refresh, signal));
+    return providerRead(provider, { kind: "health", label: "credential", read: (reads, refresh, signal) => reads.getProviderHealth(provider.id, refresh, signal) });
 }
 
 /** One provider's VPS inventory (INV1). */
 export function inventoryRead(provider: ProviderStatus): ReadFactory<VpsList> {
-    return providerRead(provider, "vps", "inventory", (reads, refresh, signal) => reads.listVps(provider.id, refresh, signal));
+    return providerRead(provider, { kind: "vps", label: "inventory", read: (reads, refresh, signal) => reads.listVps(provider.id, refresh, signal) });
 }
 
 /** One provider's run-rate and actual spend for a month range (EXP1, EXP2). */
 export function expensesRead(provider: ProviderStatus, range: MonthRange): ReadFactory<ExpenseSummary> {
-    const read: ManagerRead<ExpenseSummary> = (reads, refresh, signal) => reads.getExpenses(provider.id, range, refresh, signal);
-    return providerRead(provider, "expenses", "expenses", read, [range.from, range.to]);
+    return providerRead(provider, {
+        kind: "expenses", label: "expenses", key: [range.from, range.to], read: (reads, refresh, signal) => reads.getExpenses(provider.id, range, refresh, signal),
+    });
 }
 
 /** One provider's expenses for the default range, whose last month is the current UTC month; shares the spend card's default entry. */
@@ -62,23 +65,24 @@ export function currentExpensesRead(provider: ProviderStatus): ReadFactory<Expen
 
 /** One provider's invoices for a month range (BIL1). */
 export function invoicesRead(provider: ProviderStatus, range: MonthRange): ReadFactory<InvoiceList> {
-    const read: ManagerRead<InvoiceList> = (reads, refresh, signal) => reads.listInvoices(provider.id, range, refresh, signal);
-    return providerRead(provider, "invoices", "invoices", read, [range.from, range.to]);
+    return providerRead(provider, {
+        kind: "invoices", label: "invoices", key: [range.from, range.to], read: (reads, refresh, signal) => reads.listInvoices(provider.id, range, refresh, signal),
+    });
 }
 
 /** One provider's allowlisted, orderable plans per region with price, stock and images (ORD1). */
 export function plansRead(provider: ProviderStatus): ReadFactory<PlanList> {
-    return providerRead(provider, "plans", "plans", (reads, refresh, signal) => reads.listPlans(provider.id, refresh, signal));
+    return providerRead(provider, { kind: "plans", label: "plans", read: (reads, refresh, signal) => reads.listPlans(provider.id, refresh, signal) });
 }
 
 /** The orders one provider's vendor still reports (ORD4). */
 export function ordersRead(provider: ProviderStatus): ReadFactory<OrderList> {
-    return providerRead(provider, "orders", "orders", (reads, refresh, signal) => reads.listOrders(provider.id, refresh, signal));
+    return providerRead(provider, { kind: "orders", label: "orders", read: (reads, refresh, signal) => reads.listOrders(provider.id, refresh, signal) });
 }
 
 /** One provider's account credit (BIL4). */
 export function balanceRead(provider: ProviderStatus): ReadFactory<AccountBalance> {
-    return providerRead(provider, "balance", "credit", (reads, refresh, signal) => reads.getBalance(provider.id, refresh, signal));
+    return providerRead(provider, { kind: "balance", label: "credit", read: (reads, refresh, signal) => reads.getBalance(provider.id, refresh, signal) });
 }
 
 /** One VPS's SSH host keys, scanned on each read and marked first-use (ORD5, TRM5); the manager never caches it. */

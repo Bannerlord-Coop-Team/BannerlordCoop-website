@@ -6,8 +6,9 @@ import { useEffect, useEffectEvent, useState } from "react";
 const LIVE_POLL_SECONDS = 30;
 export const LIVE_POLL_LIMIT_MINUTES = 30;
 
-/** Re-reads live state with `poll` every 30 s while `active`, stopping after 30 minutes (UI4); `expired` says it gave up. */
-export function useLivePolling(active: boolean, poll: () => Promise<unknown>): { expired: boolean } {
+/** Re-reads live state with `poll` every 30 s while `active`, giving up after 30 minutes (UI4); `expired` says it gave up.
+ * A new `episode` value (a new follow or unsettled order) starts a new 30-minute poll, also after a give-up. */
+export function useLivePolling(active: boolean, poll: () => Promise<unknown>, episode: unknown): { expired: boolean } {
     const [expired, setExpired] = useState(false);
     const tick = useEffectEvent(() => void poll());
 
@@ -26,7 +27,7 @@ export function useLivePolling(active: boolean, poll: () => Promise<unknown>): {
             clearInterval(timer);
             setExpired(false);
         };
-    }, [active]);
+    }, [active, episode]);
 
     return { expired: active && expired };
 }

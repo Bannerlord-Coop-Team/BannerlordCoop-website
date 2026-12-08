@@ -41,7 +41,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     /** Places the reviewed order; after it applied the form resets, so the next order is a new intent. */
     async function place(reason: string) {
         if (plan === undefined) return;
-        const outcome = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
+        const { outcome } = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
         if (outcome.kind === "refused") return;
         setReviewing(false);
         if (outcome.kind === "applied") setChoice(NO_CHOICE);

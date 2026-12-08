@@ -153,6 +153,27 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
     expect(reads() - afterAction).toBe(1);
 });
 
+it("UI4: an action accepted after the card stopped re-reading starts a new 30-minute poll", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const manager = lifecycleManager();
+    const writes = fakeWrites();
+    writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
+    await dashboard.render({ reads: manager, writes }, "inventory");
+    const card = dashboard.region("Alpha inventory");
+    await click(rowOf("alpha-1"), "Rescue");
+    await click(dashboard.region("Rescue alpha-1"), "Rescue");
+    await nextLivePoll(31 * 60_000);
+    expect(card.textContent).toContain("Stopped re-reading after 30 minutes");
+
+    await click(rowOf("alpha-1"), "Rescue");
+    await click(dashboard.region("Rescue alpha-1"), "Rescue");
+    const afterAction = manager.listVps.mock.calls.length;
+    await nextLivePoll();
+
+    expect(manager.listVps.mock.calls.length - afterAction, "re-read again 30 s later").toBe(1);
+    expect(card.textContent).not.toContain("Stopped re-reading");
+});
+
 it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from those read before it, then shows the new keys", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const [oldKey, newKey] = [`SHA256:${"a".repeat(43)}`, `SHA256:${"b".repeat(43)}`];

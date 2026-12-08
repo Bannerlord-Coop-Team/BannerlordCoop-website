@@ -14,9 +14,11 @@ import { useOnDemandRead, useReads } from "./use-reads";
 export type StartFollow = (vps: Vps, action: VpsActionName, baseline: readonly string[] | null) => void;
 
 /** The inventory card's follows and its one live poller (UI4): while any VPS is reinstalling or any follow is unsettled, re-reads
- * the inventory, then the host keys followed reinstalls await, every 30 s for at most 30 minutes. */
+ * the inventory, then the host keys followed reinstalls await, every 30 s for at most 30 minutes from the last started follow. */
 export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly Vps[] | undefined, refreshInventory: () => Promise<boolean>) {
     const [follows, setFollows] = useState<Follows>(() => new Map());
+    // Counts started follows, so each one starts a new 30-minute poll (UI4).
+    const [episode, setEpisode] = useState(0);
     const rows = vpsList ?? [];
     const awaitingKeys = vpsIdsAwaitingHostKeys(follows, rows);
     // Shares each VPS's cache entry with the row's baseline read.
@@ -30,10 +32,14 @@ export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly 
     const { expired } = useLivePolling(needsLivePoll(latched, rows), async () => {
         await refreshInventory();
         await hostKeys.refresh();
-    });
+    }, episode);
 
     // Sets or clears one row's follow; the row calls it once the vendor accepted its action.
-    const start: StartFollow = (vps, action, baseline) => setFollows((current) => withFollow(current, vps.id, followFor(action, vps, baseline)));
+    const start: StartFollow = (vps, action, baseline) => {
+        const follow = followFor(action, vps, baseline);
+        setFollows((current) => withFollow(current, vps.id, follow));
+        if (follow !== null) setEpisode((count) => count + 1);
+    };
     return { expired, follows: latched, start };
 }
 

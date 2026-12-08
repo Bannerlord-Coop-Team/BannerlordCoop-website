@@ -50,7 +50,8 @@ export function followSettled(follow: ActionFollow, vps: Vps, hostKeys: HostKeys
     if (follow.baseline === null) return true;
     const baseline = new Set(follow.baseline);
     const current = fingerprints(hostKeys);
-    return current.length !== baseline.size || current.some((fingerprint) => !baseline.has(fingerprint));
+    const keysChanged = current.length !== baseline.size || current.some((fingerprint) => !baseline.has(fingerprint));
+    return keysChanged;
 }
 
 /** The VPSs whose unsettled follow now needs their host keys re-read to settle (TRM5). */
@@ -63,12 +64,15 @@ export function vpsIdsAwaitingHostKeys(follows: Follows, vpsList: readonly Vps[]
 
 /** The follows with every newly settled one latched (UI4); the same map when none settled, so the owner updates only on a change. */
 export function latchSettled(follows: Follows, vpsList: readonly Vps[], hostKeysOf: ReadonlyMap<string, HostKeys | null>): Follows {
-    const newlySettled = new Set(vpsList.filter((vps) => {
+    let next: Map<string, FollowState> | undefined;
+    for (const vps of vpsList) {
         const state = follows.get(vps.id);
-        return state !== undefined && !state.settled && followSettled(state.follow, vps, hostKeysOf.get(vps.id) ?? null);
-    }).map((vps) => vps.id));
-    if (newlySettled.size === 0) return follows;
-    return new Map([...follows].map(([vpsId, state]) => [vpsId, newlySettled.has(vpsId) ? { ...state, settled: true } : state]));
+        if (state === undefined || state.settled) continue;
+        if (!followSettled(state.follow, vps, hostKeysOf.get(vps.id) ?? null)) continue;
+        next ??= new Map(follows);
+        next.set(vps.id, { ...state, settled: true });
+    }
+    return next ?? follows;
 }
 
 /** Whether the inventory card keeps re-reading (UI4): any VPS reinstalling, also one this page did not start, or any follow unsettled. */

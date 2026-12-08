@@ -1,31 +1,25 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { attemptAction, IntentKeys, type ActionOutcome } from "@/app/lib/vps-manager/actions";
 
 /** How the last attempt ended: its intent, its outcome, and whether the affected cards were re-read successfully after it. */
 export type LastAction<I, R> = { intent: I; outcome: ActionOutcome<R>; reread: boolean };
 
-/** One card's action: pending until the API responds and the affected cards are re-read, then its outcome (UI6).
+/** One card's action: pending until the API responds and the affected cards are re-read, then its intent, outcome and re-read (UI6).
  * `send` gets the intent's key (API4); the card never resends on its own. */
 export function useVpsAction<I, R>(send: (intent: I, key: string) => Promise<R>, refetchAffected: () => Promise<boolean>) {
     const [keys] = useState(() => new IntentKeys());
-    const [pending, setPending] = useState(false);
-    const [last, setLast] = useState<LastAction<I, R> | null>(null);
-
-    /** Sends the intent once, re-reads the affected cards after any response, refusal included, and returns the outcome. */
-    async function run(intent: I): Promise<ActionOutcome<R>> {
-        const signature = JSON.stringify(intent);
-        setPending(true);
-        setLast(null);
-        const outcome = await attemptAction(() => send(intent, keys.keyFor(signature)));
-        keys.settle(signature, outcome.kind);
-        // After an unknown or uncertain outcome this shows the vendor state before a new attempt is possible (UI6).
-        const reread = await refetchAffected();
-        setLast({ intent, outcome, reread });
-        setPending(false);
-        return outcome;
-    }
-
-    return { run, pending, last };
+    const mutation = useMutation({
+        // Sends the intent once and re-reads the affected cards after any response, refusal included.
+        mutationFn: async (intent: I): Promise<LastAction<I, R>> => {
+            const signature = JSON.stringify(intent);
+            const outcome = await attemptAction(() => send(intent, keys.keyFor(signature)));
+            keys.settle(signature, outcome.kind);
+            // After an unknown or uncertain outcome this shows the vendor state before a new attempt is possible (UI6).
+            return { intent, outcome, reread: await refetchAffected() };
+        },
+    });
+    return { run: mutation.mutateAsync, pending: mutation.isPending, last: mutation.data ?? null };
 }
