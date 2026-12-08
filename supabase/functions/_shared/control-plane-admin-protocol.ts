@@ -1,4 +1,5 @@
 // Builds `control-plane-admin` requests and decodes their response envelopes for the browser client and Edge Functions that read the CP.
+import { isRecord } from "./dto-validation.ts";
 import { boundedJson, type JsonReadDiagnostics } from "./membership.ts";
 
 type ControlPlaneAdminEnvelope<T> =
@@ -78,7 +79,7 @@ function unreadBodyError(phase: JsonReadDiagnostics["phase"], aborted: boolean, 
 
 /** A retryable failure to get or read a reply, keeping the caught error as its `cause`. */
 function transportFailure(code: string, message: string, cause: unknown): ControlPlaneAdminError {
-    return new ControlPlaneAdminError(code, message, true, undefined, undefined, undefined, cause);
+    return new ControlPlaneAdminError(code, message, true, /* requestId */ undefined, /* operationId */ undefined, /* retryAfterMilliseconds */ undefined, cause);
 }
 
 /** The Retry-After header a `rate_limited` refusal carries, read only from a 429 response. */
@@ -172,20 +173,16 @@ function parseHttpDate(value: string, now: number): number | undefined {
 
 /** Whether a parsed body is this request's well-formed envelope. */
 function isEnvelope(value: unknown, requestId: string): value is ControlPlaneAdminEnvelope<unknown> {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-    const record = value as Record<string, unknown>;
-    if (record.version !== 1 || record.requestId !== requestId || typeof record.ok !== "boolean") return false;
-    if (record.ok) return Object.hasOwn(record, "result");
+    if (!isRecord(value) || value.version !== 1 || value.requestId !== requestId || typeof value.ok !== "boolean") return false;
+    if (value.ok) return Object.hasOwn(value, "result");
     const error = readError(value);
     return error !== null;
 }
 
 /** The body's well-formed `error` object, or null. */
 function readError(value: unknown): { code: string; message: string; retryable: boolean; operationId?: string } | null {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    const candidate = (value as Record<string, unknown>).error;
-    if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return null;
-    const error = candidate as Record<string, unknown>;
+    const error = isRecord(value) ? value.error : undefined;
+    if (!isRecord(error)) return null;
     if (error.operationId !== undefined && typeof error.operationId !== "string") return null;
     return typeof error.code === "string" && typeof error.message === "string"
         ? { code: error.code, message: error.message, retryable: error.retryable === true,
