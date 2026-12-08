@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { sendControlPlaneAdmin } from "./control-plane-admin-protocol.ts";
 
-// A fetch that never answers and rejects with the abort reason once its signal fires.
+// A fetch that never answers and rejects with the abort reason once its signal fires; its own timer keeps the event loop
+// alive until then, because Node does not let AbortSignal.timeout's timer do so.
 const neverAnswers: typeof fetch = (_input, init) => new Promise<Response>((_resolve, reject) => {
-    init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    const keepAlive = setTimeout(() => undefined, 60_000);
+    init?.signal?.addEventListener("abort", () => { clearTimeout(keepAlive); reject(init.signal?.reason); }, { once: true });
 });
 const CALL = { fetch: neverAnswers, supabaseUrl: "https://project.supabase.co", publishableKey: "publishable-key", accessToken: "test-token", operation: "vps-hosts" };
 
