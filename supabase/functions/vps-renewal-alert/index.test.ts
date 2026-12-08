@@ -145,7 +145,8 @@ type CpHostRow = Pick<HostingAdminVpsHost, "provider" | "name" | "occupiedSlots"
 const SUPABASE = "https://project.example.com";
 const MANAGER = "https://vps-manager.example.com";
 const PROVIDER = "ovhcloud-vps";
-const sourceOptions = { supabaseUrl: SUPABASE, publishableKey: "publishable-key", managerUrl: MANAGER, email: "alerts@example.com", password: "synthetic-password" };
+const REQUEST_ID = "3f2c8a8e-4b1d-4c3e-9a7f-2d5e6b7c8d9e";
+const sourceOptions = { supabaseUrl: SUPABASE, publishableKey: "publishable-key", managerUrl: MANAGER, credentials: { email: "alerts@example.com", password: "synthetic-password" } };
 const OCCUPIED_SLOT: CpHostRow["occupiedSlots"][number] = {
     slotIndex: 0, gamePort: 7210, serverId: "server-1", displayName: "Server", ownerDiscordUserId: "0", operationState: "running",
 };
@@ -212,13 +213,15 @@ test("API2: the alert signs in as its admin user, reads the manager and every CP
     assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
 });
 
-test("TRM6: a provider whose read fails, or a provider row without a usable id, is marked failed while other providers and the CP hosts are still read", async () => {
+test("TRM6: a provider whose read fails (logged with the manager's problem code and request id), or a provider row without a usable id, is marked failed while other providers and the CP hosts are still read", async () => {
     const { inputs, logged } = await loadCapturing({
         ...signedInRoutes([{ provider: PROVIDER, name: "gamma-1", occupiedSlots: [] }]),
         [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [
             providerStatus("alpha", ["billing", "invoices"]), { ...providerStatus("gamma"), id: "", displayName: "" }, providerStatus("gamma"),
         ] }),
-        [`${MANAGER}/v1/providers/alpha/vps`]: () => Response.json({ code: "vendor_unavailable" }, { status: 502 }),
+        [`${MANAGER}/v1/providers/alpha/vps`]: () => Response.json({ code: "vendor_unavailable", requestId: REQUEST_ID, title: "Vendor said no" }, {
+            status: 502, headers: { "content-type": "application/problem+json" },
+        }),
         [`${MANAGER}/v1/providers/alpha/invoices`]: () => Response.json({ items: [] }),
         [`${MANAGER}/v1/providers/gamma/vps`]: () => Response.json(vpsList("gamma", ["gamma-1"])),
     });
@@ -229,7 +232,7 @@ test("TRM6: a provider whose read fails, or a provider row without a usable id, 
     ]);
     assert.deepEqual(inputs.hosts, [{ providerId: PROVIDER, vendorId: "gamma-1", occupiedSlots: 0 }]);
     assert.deepEqual(logged.sort(), [
-        "vps-renewal-alert alpha inventory failed: VPS Manager answered 502",
+        `vps-renewal-alert alpha inventory failed: VPS Manager answered 502 (vendor_unavailable, request ${REQUEST_ID})`,
         "vps-renewal-alert provider list failed: provider id is invalid",
     ]);
 });
@@ -242,7 +245,7 @@ test("TRM6: a failed provider list leaves the CP host list read and still signs 
 
     assert.deepEqual(inputs, { providers: "unreadable", hosts: [{ providerId: PROVIDER, vendorId: "vps-1", occupiedSlots: 0 }] });
     assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
-    assert.deepEqual(logged, ["vps-renewal-alert VPS Manager provider list failed: VPS Manager answered 500"]);
+    assert.deepEqual(logged, ["vps-renewal-alert VPS Manager provider list failed: VPS Manager answered 500 (internal)"]);
 });
 
 test("TRM6: a refused CP host list leaves the provider list read and still signs out", async () => {

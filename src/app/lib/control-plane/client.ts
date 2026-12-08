@@ -1,6 +1,6 @@
 import {
     ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminResponse,
-} from "../../../../supabase/functions/_shared/control-plane-admin-response";
+} from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 
 export { ControlPlaneAdminError, decodeControlPlaneAdminResponse };
 export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;

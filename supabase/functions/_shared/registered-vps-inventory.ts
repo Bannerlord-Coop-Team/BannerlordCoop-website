@@ -1,4 +1,4 @@
-import { ControlPlaneAdminError } from "./control-plane-admin-response.ts";
+import { ControlPlaneAdminError } from "./control-plane-admin-protocol.ts";
 
 // The one `vps-hosts` paging scan and its INV2 host projection, shared by the admin pages and the vps-renewal-alert function.
 // Allow a full control-plane quota window per cursor, even across a long scan.

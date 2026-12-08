@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
-import { type ControlPlaneHost, occupiedSlotsOf, registrationLookup } from "./registered-vps-inventory.ts";
+import { type ControlPlaneHost, occupiedSlotsOf, type Registration, registrationLookup } from "./registered-vps-inventory.ts";
 import { formatUsdDecimal, owesMoney } from "./vps-manager-money.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
@@ -67,7 +67,9 @@ export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck
     for (const provider of inputs.providers) {
         warnings.push(...providerWarnings(provider));
         if (provider.inventory !== "failed" && registrationOf !== null) {
-            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, registrationOf, now)));
+            const registrationIn = (vps: AlertVps) => registrationOf(provider.providerId, vps.id);
+            const renewing = provider.inventory.items.filter((vps) => isUnusedAndRenewingSoon(vps, registrationIn(vps), now));
+            renewals.push(...renewing.map((vps) => renewalAlert(provider, vps, registrationIn(vps))));
         }
         if (Array.isArray(provider.invoices)) {
             const overdue = provider.invoices.filter((invoice) => isOverdue(invoice, now));
@@ -91,18 +93,19 @@ function providerWarnings(provider: ProviderAlertRead): string[] {
     return warnings;
 }
 
-/** The alert for one unused VPS (INV2) with an unknown renewal date or one within the window; none when it is in use,
+/** Whether a VPS is unused (INV2) and has an unknown renewal date or renews within the window; false when it is in use,
  * cancelling, set not to auto-renew, or renews later. */
-function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, registrationOf: ReturnType<typeof registrationLookup>, now: Date): RenewalAlert[] {
-    if (vps.cancellationPending === true) return [];
-    const registration = registrationOf(provider.providerId, vps.id);
-    if (occupiedSlotsOf(registration) > 0) return [];
-    const usage: Usage = registration === "unregistered" ? "unregistered" : "idle";
-    const alert = [{ ...vps, providerName: provider.displayName, usage }];
-    if (vps.nextRenewalAt === null) return alert;
-    if (vps.autoRenew === false) return [];
-    const windowEnd = now.valueOf() + RENEWAL_WINDOW_DAYS * DAY_MILLISECONDS;
-    return Date.parse(vps.nextRenewalAt) <= windowEnd ? alert : [];
+function isUnusedAndRenewingSoon(vps: AlertVps, registration: Registration, now: Date): boolean {
+    if (vps.cancellationPending === true) return false;
+    if (occupiedSlotsOf(registration) > 0) return false;
+    if (vps.nextRenewalAt === null) return true;
+    if (vps.autoRenew === false) return false;
+    return Date.parse(vps.nextRenewalAt) <= now.valueOf() + RENEWAL_WINDOW_DAYS * DAY_MILLISECONDS;
+}
+
+/** The alert for one unused renewing VPS, naming why it is unused. */
+function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, registration: Registration): RenewalAlert {
+    return { ...vps, providerName: provider.displayName, usage: registration === "unregistered" ? "unregistered" : "idle" };
 }
 
 /** Whether an invoice still owes money after its due date (UTC). */
@@ -119,9 +122,6 @@ export function needsAlert(check: VpsAlertCheck): boolean {
 
 /** Builds the administrator email: warnings, renewing VPSs, overdue invoices, then the footer. */
 export function vpsAlertMessage(check: VpsAlertCheck, now: Date, envelope: AlertEnvelope): SmtpMessage {
-    const subject = check.warnings.length > 0
-        ? "VPS renewals and invoices could not be fully verified"
-        : `${check.renewals.length} unused VPS(es) renewing, ${check.invoices.length} overdue invoice(s)`;
     const renewalSection = section(
         `These VPSs have no occupied control-plane slot and renew within ${RENEWAL_WINDOW_DAYS} days or have an unknown renewal date:`,
         check.renewals.map((alert) => renewalLine(alert, now)),
@@ -131,9 +131,15 @@ export function vpsAlertMessage(check: VpsAlertCheck, now: Date, envelope: Alert
         from: envelope.from,
         ...(envelope.fromName === undefined ? {} : { fromName: envelope.fromName }),
         to: envelope.recipients,
-        subject: `[BannerlordCoop] ${subject}`,
+        subject: `[BannerlordCoop] ${alertSubject(check)}`,
         text: [...warningLines(check.warnings), ...renewalSection, ...invoiceSection, FOOTER].join("\n"),
     };
+}
+
+/** The subject: unverified when any source failed, else the renewal and invoice counts. */
+function alertSubject(check: VpsAlertCheck): string {
+    if (check.warnings.length > 0) return "VPS renewals and invoices could not be fully verified";
+    return `${check.renewals.length} unused VPS(es) renewing, ${check.invoices.length} overdue invoice(s)`;
 }
 
 /** The warnings, each marked, followed by a blank line; nothing when there are none. */
@@ -150,10 +156,13 @@ function section(title: string, lines: string[]): string[] {
 
 /** Describes one renewing VPS: provider, id and name, renewal, renewal mode and CP usage. */
 function renewalLine(alert: RenewalAlert, now: Date): string {
-    const renewal = alert.nextRenewalAt === null
-        ? "renewal unknown"
-        : `renews ${alert.nextRenewalAt} (${timeLeft(Date.parse(alert.nextRenewalAt) - now.valueOf())})`;
-    return [`${alert.providerName} ${alert.id} (${alert.name})`, renewal, RENEWAL_MODES[`${alert.autoRenew}`], USAGE_TEXT[alert.usage]].join(" | ");
+    return [`${alert.providerName} ${alert.id} (${alert.name})`, renewalText(alert, now), RENEWAL_MODES[`${alert.autoRenew}`], USAGE_TEXT[alert.usage]].join(" | ");
+}
+
+/** The renewal date and time left, or that it is unknown. */
+function renewalText(alert: RenewalAlert, now: Date): string {
+    if (alert.nextRenewalAt === null) return "renewal unknown";
+    return `renews ${alert.nextRenewalAt} (${timeLeft(Date.parse(alert.nextRenewalAt) - now.valueOf())})`;
 }
 
 /** Describes one overdue invoice: provider, number, due date and amount still owed. */

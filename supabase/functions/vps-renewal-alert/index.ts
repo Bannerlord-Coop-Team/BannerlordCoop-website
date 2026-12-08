@@ -25,8 +25,7 @@ Deno.serve(createVpsRenewalAlertHandler({
         supabaseUrl: required("SUPABASE_URL"),
         publishableKey,
         managerUrl: Deno.env.get("VPS_MANAGER_URL")?.trim() || DEFAULT_VPS_MANAGER_URL,
-        email: required("VPS_RENEWAL_ALERT_EMAIL"),
-        password: required("VPS_RENEWAL_ALERT_PASSWORD"),
+        credentials: { email: required("VPS_RENEWAL_ALERT_EMAIL"), password: required("VPS_RENEWAL_ALERT_PASSWORD") },
     }),
     alert: (check, now) => sendSmtpMail(denoSmtpTransport, alertConfig.smtp, vpsAlertMessage(check, now, alertConfig)),
 }));

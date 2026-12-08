@@ -1,13 +1,14 @@
 import {
     ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminEnvelope,
-} from "./control-plane-admin-response.ts";
-import { boundedJson } from "./membership.ts";
+} from "./control-plane-admin-protocol.ts";
+import { isRecord } from "./dto-validation.ts";
+import { boundedJson, UUID } from "./membership.ts";
 import {
     type ControlPlaneHost, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
 import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
 import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
-import { optionalText, parseInventory, parseInvoices, record, records, text } from "./vps-renewal-parse.ts";
+import { optionalText, parseInventory, parseInvoices, requireRecord, requireRecords, requireText } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
 // inventory and invoices with that token, and reads the CP's occupied slots through the same `control-plane-admin`
@@ -20,28 +21,28 @@ export type VpsAlertSourceOptions = {
     supabaseUrl: string;
     publishableKey: string;
     managerUrl: string;
-    email: string;
-    password: string;
+    credentials: { email: string; password: string };
     log?: Log;
 };
-type Session = VpsAlertSourceOptions & { token: string; log: Log };
+/** One signed-in run's reads; only `signIn` sees the credentials. */
+type Session = Omit<VpsAlertSourceOptions, "credentials" | "log"> & { token: string; log: Log };
 /** A `vps-hosts` page as the gateway returns it; the shared scan and host projection validate its rows. */
-type HostPage = RegisteredVpsPage & { hosts: Array<{ name: string; provider: unknown; occupiedSlots: unknown }> };
+type HostPage = RegisteredVpsPage & { hosts: Array<Parameters<typeof toControlPlaneHost>[0]> };
 
 const READ_TIMEOUT_MILLISECONDS = 60_000;
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
+const PROBLEM_CODE = /^[a-z][a-z_]{0,63}$/u;
 
 /** Reads every TRM6 source as the alert administrator and signs out after; an unreadable source becomes "unreadable". */
 export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date) => Promise<VpsAlertInputs> {
     const log = options.log ?? console.error;
     return async (now) => {
-        let token: string;
+        let session: Session;
         try {
-            token = await signIn(options);
+            session = await signIn(options, log);
         } catch (error) {
             return loggedAs(log, "sign_in_failed", "sign-in", error);
         }
-        const session: Session = { ...options, token, log };
         try {
             const [providers, hosts] = await Promise.all([
                 readProviders(session, now).catch((error) => loggedAs(log, "unreadable", "VPS Manager provider list", error)),
@@ -54,15 +55,15 @@ export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date
     };
 }
 
-/** Signs in with the alert administrator's password and returns the access token (API2). */
-async function signIn(options: VpsAlertSourceOptions): Promise<string> {
-    const response = await options.fetch(new URL("/auth/v1/token?grant_type=password", options.supabaseUrl), {
+/** Signs in with the alert administrator's password (API2) and returns the run's session, which keeps no credentials. */
+async function signIn({ credentials, ...service }: VpsAlertSourceOptions, log: Log): Promise<Session> {
+    const response = await service.fetch(new URL("/auth/v1/token?grant_type=password", service.supabaseUrl), {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS),
-        headers: { apikey: options.publishableKey, "content-type": "application/json" },
-        body: JSON.stringify({ email: options.email, password: options.password }),
+        headers: { apikey: service.publishableKey, "content-type": "application/json" },
+        body: JSON.stringify(credentials),
     });
     const body = await jsonRecord(response, "Supabase sign-in");
-    return text(body.access_token, "Supabase access token");
+    return { ...service, token: requireText(body.access_token, "Supabase access token"), log };
 }
 
 /** Revokes this run's session so daily runs leave no live refresh tokens. */
@@ -78,7 +79,7 @@ async function signOut(session: Session): Promise<void> {
 /** Reads each enabled provider's inventory and, where declared, its invoices; one provider's failure fails only its own reads (INV1, BIL1, PRV3). */
 async function readProviders(session: Session, now: Date): Promise<ProviderAlertRead[]> {
     const list = await managerRead(session, "/v1/providers");
-    const providers = records(list.items, "providers").filter((provider) => provider.enabled === true);
+    const providers = requireRecords(list.items, "providers").filter((provider) => provider.enabled === true);
     return Promise.all(providers.map((provider) => readProvider(session, provider, now)));
 }
 
@@ -133,13 +134,21 @@ async function managerRead(session: Session, path: string): Promise<Record<strin
     return jsonRecord(response, "VPS Manager");
 }
 
-/** A successful bounded JSON object body; any other answer throws, naming only the source and status. */
+/** A successful bounded JSON object body; any other answer throws, naming only the source, status and closed problem fields. */
 async function jsonRecord(response: Response, source: string): Promise<Record<string, unknown>> {
-    if (!response.ok) {
-        void response.body?.cancel().catch(() => undefined);
-        throw new Error(`${source} answered ${response.status}`);
-    }
-    return record(await boundedJson(response, MAXIMUM_RESPONSE_BYTES), `${source} body`);
+    if (!response.ok) throw new Error(`${source} answered ${response.status}${await problemDetail(response)}`);
+    return requireRecord(await boundedJson(response, MAXIMUM_RESPONSE_BYTES), `${source} body`);
+}
+
+/** A refusal's problem `code` and `requestId` as ` (code, request id)`, each kept only when well-formed; empty without either. */
+async function problemDetail(response: Response): Promise<string> {
+    const json = new Response(response.body, { headers: { "content-type": "application/json" } });
+    const body = await boundedJson(json, MAXIMUM_RESPONSE_BYTES).catch(() => null);
+    if (!isRecord(body)) return "";
+    const code = typeof body.code === "string" && PROBLEM_CODE.test(body.code) ? [body.code] : [];
+    const request = typeof body.requestId === "string" && UUID.test(body.requestId) ? [`request ${body.requestId}`] : [];
+    const fields = [...code, ...request];
+    return fields.length === 0 ? "" : ` (${fields.join(", ")})`;
 }
 
 /** Logs a failed read and returns the value standing in for it. */
