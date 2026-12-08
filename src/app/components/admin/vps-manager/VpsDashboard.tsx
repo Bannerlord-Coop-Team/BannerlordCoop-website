@@ -1,7 +1,8 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
+import { Activity, CircleDollarSign, LoaderCircle, Server } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import { defaultMonthRange } from "@/app/lib/vps-manager/months";
 import { ActualSpendCard } from "./ActualSpendCard";
 import { InventoryCard } from "./InventoryCard";
@@ -12,26 +13,37 @@ import { RunRateCard } from "./RunRateCard";
 import { providersRead } from "./read-definitions";
 import { useReads, type SourceState } from "./use-reads";
 
-/** Lays out the VPS cards; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
-export function VpsDashboard() {
+// The page's tabs; the first is shown for a missing or unknown `?view=`.
+const TABS = [
+    { view: "status", label: "Status", icon: Activity },
+    { view: "costs", label: "Costs", icon: CircleDollarSign },
+    { view: "inventory", label: "Inventory", icon: Server },
+] as const satisfies readonly AdminViewTab<string>[];
+
+/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
+export function VpsDashboard({ view }: { view?: string | string[] }) {
+    const active = TABS.find((tab) => tab.view === view)?.view ?? TABS[0].view;
     const { data: [list], sources: [providers] } = useReads([providersRead]);
     const [spendRange, setSpendRange] = useState(() => defaultMonthRange());
     const enabled = list?.items.filter((provider) => provider.enabled) ?? [];
 
     return (
-        <div className="mt-8 grid gap-6">
-            <ProviderStatusCard />
-            <Section title="Costs" providers={providers}>
-                <RunRateCard providers={enabled} />
-                <MonthRangePicker range={spendRange} onChange={setSpendRange} />
-                <ActualSpendCard providers={enabled} range={spendRange} />
-                {enabled.filter((provider) => provider.capabilities.includes("invoices"))
-                    .map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
-            </Section>
-            <Section title="Inventory" providers={providers}>
-                {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
-            </Section>
-        </div>
+        <>
+            <AdminViewTabs baseHref="/admin/vps" label="VPS Manager" tabs={TABS} active={active} />
+            <div className="mt-8 grid gap-6">
+                {active === "status" && <ProviderStatusCard />}
+                {active === "costs" && <Section title="Costs" providers={providers}>
+                    <RunRateCard providers={enabled} />
+                    <MonthRangePicker range={spendRange} onChange={setSpendRange} />
+                    <ActualSpendCard providers={enabled} range={spendRange} />
+                    {enabled.filter((provider) => provider.capabilities.includes("invoices"))
+                        .map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
+                </Section>}
+                {active === "inventory" && <Section title="Inventory" providers={providers}>
+                    {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
+                </Section>}
+            </div>
+        </>
     );
 }
 

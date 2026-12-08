@@ -32,13 +32,15 @@ function inventory(providerId: string, name: string): VpsList {
     };
 }
 
-/** A fake manager whose every read succeeds; tests override `listVps`. */
-function fakeManager(): VpsManagerReads & { listVps: ReturnType<typeof vi.fn> } {
+type Spy = ReturnType<typeof vi.fn>;
+
+/** A fake manager whose every read succeeds; tests override `listVps` and count the per-tab vendor reads. */
+function fakeManager(): VpsManagerReads & { listVps: Spy; getExpenses: Spy; getProviderHealth: Spy } {
     return {
         listProviders: async () => ({ asOf: AS_OF, readOnly: false, items: [provider("alpha", "Alpha"), provider("beta", "Beta")] }),
-        getProviderHealth: async (providerId) => ({ providerId, asOf: AS_OF, health: provider(providerId, providerId).health, credentialExpiresAt: null }),
+        getProviderHealth: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, health: provider(providerId, providerId).health, credentialExpiresAt: null })),
         listVps: vi.fn(async (providerId: string) => inventory(providerId, `${providerId}-1`)),
-        getExpenses: async (providerId, range) => ({ providerId, asOf: AS_OF, ...range, runRate: [], actual: [] }),
+        getExpenses: vi.fn(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, runRate: [], actual: [] })),
         listInvoices: async (providerId, range) => ({ providerId, asOf: AS_OF, ...range, items: [] }),
     };
 }
@@ -58,11 +60,11 @@ afterEach(() => {
     container.remove();
 });
 
-/** Renders the dashboard around the given manager and waits for the first reads to settle. */
-async function render(manager: VpsManagerReads) {
+/** Renders the dashboard's `view` tab around the given manager and waits for the first reads to settle. */
+async function render(manager: VpsManagerReads, view?: string) {
     await act(async () => root.render(
         <QueryClientProvider client={createVpsQueryClient()}>
-            <VpsReadsContext value={{ manager, controlPlane }}><VpsDashboard /></VpsReadsContext>
+            <VpsReadsContext value={{ manager, controlPlane }}><VpsDashboard view={view} /></VpsReadsContext>
         </QueryClientProvider>,
     ));
     await settle();
@@ -80,6 +82,16 @@ function card(name: string): HTMLElement {
     return section;
 }
 
+/** Whether a card or section with this accessible name is mounted. */
+function mounted(name: string): boolean {
+    return container.querySelector(`section[aria-label="${name}"]`) !== null;
+}
+
+/** The labels of the tabs marked as the current page. */
+function activeTabs(): string[] {
+    return [...container.querySelectorAll('nav[aria-label="VPS Manager"] a[aria-current="page"]')].map((link) => link.textContent?.trim() ?? "");
+}
+
 /** Clicks the first button in an element whose text matches. */
 async function click(scope: HTMLElement, text: string) {
     const button = [...scope.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes(text));
@@ -94,7 +106,7 @@ it("UI3: a failed inventory card shows its own error and retry while other cards
         if (providerId === "beta" && betaFails) throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
         return inventory(providerId, `${providerId}-1`);
     });
-    await render(manager);
+    await render(manager, "inventory");
     betaFails = false;
 
     expect(card("Alpha inventory").textContent).toContain("alpha-1");
@@ -111,7 +123,7 @@ it("UI3: a failed inventory card shows its own error and retry while other cards
 
 it("UI5: Refresh re-reads with refresh=true and keeps the loaded rows visible with a refresh indicator", async () => {
     const manager = fakeManager();
-    await render(manager);
+    await render(manager, "inventory");
     let finish: (list: VpsList) => void = () => undefined;
     manager.listVps.mockImplementationOnce(() => new Promise<VpsList>((resolve) => { finish = resolve; }));
 
@@ -125,4 +137,27 @@ it("UI5: Refresh re-reads with refresh=true and keeps the loaded rows visible wi
     await act(async () => finish(inventory("alpha", "alpha-2")));
     await settle();
     expect(card("Alpha inventory").textContent).toContain("alpha-2");
+});
+
+it.each([undefined, "unknown"])("a missing or unknown view (%s) opens the Status tab and reads no costs or inventory", async (view) => {
+    const manager = fakeManager();
+    await render(manager, view);
+
+    expect(activeTabs()).toEqual(["Status"]);
+    expect(mounted("Provider status")).toBe(true);
+    expect([mounted("Costs"), mounted("Inventory")]).toEqual([false, false]);
+    expect([manager.getExpenses, manager.listVps].map((read) => read.mock.calls.length)).toEqual([0, 0]);
+});
+
+// Providers read per tab: [health, expenses, inventory]; run-rate needs each provider's inventory.
+it.each([
+    { view: "costs", tab: "Costs", reads: [0, 2, 2] },
+    { view: "inventory", tab: "Inventory", reads: [0, 0, 2] },
+])("?view=$view selects the $tab tab and mounts only its cards, so other tabs make no vendor reads", async ({ view, tab, reads }) => {
+    const manager = fakeManager();
+    await render(manager, view);
+
+    expect(activeTabs()).toEqual([tab]);
+    expect(["Provider status", "Costs", "Inventory"].filter(mounted)).toEqual([tab]);
+    expect([manager.getProviderHealth, manager.getExpenses, manager.listVps].map((read) => new Set(read.mock.calls.map(([id]) => id)).size)).toEqual(reads);
 });
