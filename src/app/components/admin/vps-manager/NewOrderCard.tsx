@@ -62,7 +62,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
             {order.pending && <p role="status" className="mt-2 text-xs text-foreground-muted">Ordering and re-reading the orders…</p>}
             <div className="mt-2">
                 <OutcomeNotice last={order.last} applied={orderText}
-                    check={(intent) => `look for an order or VPS named ${intent.name} before ordering again; a retry is refused with order_name_in_use once the vendor lists it.`} />
+                    check={(intent) => `Look for an order or VPS named ${intent.name} before ordering again; a retry is refused with order_name_in_use once the vendor lists it.`} />
             </div>
         </ReadCard>
     );

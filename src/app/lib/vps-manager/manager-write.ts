@@ -27,24 +27,25 @@ export async function attemptWrite<R>(send: () => Promise<R>, log: (message: str
     }
 }
 
-/** Holds one `Idempotency-Key` per intent (API4): reused on retry, replaced once the intent applied or ended `outcome_unknown`.
- * A refusal released the key's reservation and an uncertain attempt may replay, so both keep it. */
+/** Holds one `Idempotency-Key` per intent, told apart by its JSON (API4): reused on retry, replaced once the intent applied or
+ * ended `outcome_unknown`. A refusal released the key's reservation and an uncertain attempt may replay, so both keep it. */
 export class IntentKeys {
     private readonly keys = new Map<string, string>();
 
     constructor(private readonly newKey: () => string = () => crypto.randomUUID()) {}
 
     /** The key for this intent, created on first use. */
-    keyFor(intent: string): string {
-        const existing = this.keys.get(intent);
+    keyFor(intent: unknown): string {
+        const signature = JSON.stringify(intent);
+        const existing = this.keys.get(signature);
         if (existing !== undefined) return existing;
         const key = this.newKey();
-        this.keys.set(intent, key);
+        this.keys.set(signature, key);
         return key;
     }
 
     /** Forgets the intent's key when its outcome means the next attempt is a new intent. */
-    settle(intent: string, outcome: WriteOutcome<unknown>["kind"]): void {
-        if (outcome === "applied" || outcome === "unknown") this.keys.delete(intent);
+    settle(intent: unknown, outcome: WriteOutcome<unknown>["kind"]): void {
+        if (outcome === "applied" || outcome === "unknown") this.keys.delete(JSON.stringify(intent));
     }
 }

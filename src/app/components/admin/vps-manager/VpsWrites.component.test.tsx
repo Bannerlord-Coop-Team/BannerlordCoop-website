@@ -81,8 +81,8 @@ it("TRM3, API8: cancel is sent only once the VPS name is typed, with the reason 
 });
 
 it.each([
-    { reread: "succeeds", listVps: async () => inventory("alpha", [runningVps("alpha", "alpha-1")]), state: "The vendor state shown was re-read just now: a reboot" },
-    { reread: "fails", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, state: "Re-reading the vendor state failed; use Refresh, then: a reboot" },
+    { reread: "succeeds", listVps: async () => inventory("alpha", [runningVps("alpha", "alpha-1")]), state: "The vendor state shown was re-read just now. A reboot" },
+    { reread: "fails", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, state: "Re-reading the vendor state failed; use Refresh before checking it. A reboot" },
 ])("UI6: after outcome_unknown the inventory is re-read with refresh=true and says what to check when it $reread; a new attempt uses a new key", async ({ listVps, state }) => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
@@ -225,10 +225,11 @@ function orderingManager(orders: Order[] = []) {
     return manager;
 }
 
-it("ORD1, ORD6, ORD2: the picker and review show plan, region, first-term price and cycle, and Place order sends the picked plan, image and name with a key", async () => {
+it("ORD1, ORD6, ORD2, UI6: the picker and review show plan, region, first-term price and cycle, Place order sends the picked plan, image and name with a key, and the orders are re-read", async () => {
     const writes = fakeWrites();
     writes.createOrder.mockResolvedValue({ ...ACCEPTED, actionType: "vps.order", order: ORDER });
-    await dashboard.render({ reads: orderingManager(), writes }, "orders");
+    const manager = orderingManager();
+    await dashboard.render({ reads: manager, writes }, "orders");
     const card = dashboard.region("Alpha new order");
     expect(card.querySelector('option[value="plan-s:us-west"]')?.textContent).toContain("Small — us-west — 4 vCPU · 8 GiB RAM · 80 GiB disk — $12.00 per month");
 
@@ -244,6 +245,7 @@ it("ORD1, ORD6, ORD2: the picker and review show plan, region, first-term price 
 
     expect(writes.createOrder).toHaveBeenCalledExactlyOnceWith("alpha", { planId: "plan-s", regionId: "us-west", imageId: "debian-13", name: "us-west-7", reason: "" }, expect.any(String));
     expect(card.textContent).toContain("Order order-1 accepted (provisioning)");
+    expect(manager.listOrders).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
 });
 
 it("ORD2: Review stays disabled until the VPS name is a hostname label, and an order without the fleet SSH key says to reinstall", async () => {
@@ -312,17 +314,21 @@ it.each([
     expect(manager[read].mock.calls.length).toBe(calls);
 });
 
-it("UI4: the orders card stops re-reading once every order is ready", async () => {
+it("UI4, ORD5: the orders card's poll that sees an order ready re-reads the inventory too, showing its VPS and IPv4, then stops re-reading", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = orderingManager([ORDER]);
     await dashboard.render({ reads: manager }, "orders");
 
     manager.listOrders.mockResolvedValue({ providerId: "alpha", asOf: AS_OF, items: [{ ...ORDER, status: "ready", vpsId: "vps-9" }] });
+    manager.listVps.mockResolvedValue(inventory("alpha", [runningVps("alpha", "vps-9", { ipv4: "192.0.2.9" })]));
     await nextLivePoll();
-    const calls = manager.listOrders.mock.calls.length;
+    expect(manager.listOrders).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
+    expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
+    expect(dashboard.region("Alpha orders").textContent).toContain("vps-9192.0.2.9");
+    const calls = [manager.listOrders.mock.calls.length, manager.listVps.mock.calls.length];
     await nextLivePoll(90_000);
 
-    expect(manager.listOrders.mock.calls.length).toBe(calls);
+    expect([manager.listOrders.mock.calls.length, manager.listVps.mock.calls.length]).toEqual(calls);
 });
 
 it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked unverified", async () => {

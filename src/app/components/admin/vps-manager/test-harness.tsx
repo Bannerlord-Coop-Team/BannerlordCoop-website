@@ -75,8 +75,6 @@ export function mountDashboardRoot() {
     afterEach(() => {
         act(() => root.unmount());
         container.remove();
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
     });
 
     /** The first element matching `selector`, or an error naming what is missing. */

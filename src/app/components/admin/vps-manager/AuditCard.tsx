@@ -14,7 +14,7 @@ import { useReads } from "./use-reads";
 const COLUMNS = ["Time", "User", "Action"];
 
 /** The audit filters the admin picked; an absent field shows everything. */
-type AuditFilters = { user?: string; actionType?: ActionType };
+type AuditFilters = Omit<AuditQuery, "cursor">;
 
 /** A select's value as a filter: the blank "All" option clears it. */
 const optional = (value: string) => value || undefined;
@@ -67,7 +67,7 @@ function AuditFilterForm({ admins, filters, onChange }: { admins: readonly Admin
             <label className="flex flex-col gap-1">User
                 <select className={compactFieldClass} value={filters.user ?? ""} onChange={(event) => pickUser(event.target.value)}>
                     <option value="">All users</option>
-                    <option value={CONTROL_PLANE_USER}>Control plane</option>
+                    <option value={CONTROL_PLANE_USER}>{auditUserLabel(CONTROL_PLANE_USER, admins)}</option>
                     {users.map((admin) => <option key={admin.id} value={admin.id}>{admin.name}</option>)}
                 </select>
             </label>
