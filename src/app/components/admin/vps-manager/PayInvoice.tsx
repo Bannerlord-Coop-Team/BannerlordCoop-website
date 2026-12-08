@@ -18,11 +18,6 @@ type PayIntent = Omit<PayInvoiceRequest, "providerId">;
 // Where the vendor took the money from (BIL3).
 const PAID_FROM: Record<NonNullable<PaymentResult["paidFrom"]>, string> = { credit: "account credit", payment_method: "the registered payment method" };
 
-/** Whether an invoice still owes money, so it can be paid. */
-function isPayable(invoice: Invoice): boolean {
-    return owesMoney(invoice.status, invoice.amountDue.amountMicrocents);
-}
-
 /** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads what it changed (UI6):
  * its card's invoices, and the account credit it may be paid from where the provider declares one (BIL4). */
 export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: ProviderStatus; invoice: Invoice; refreshInvoices: () => Promise<boolean> }) {
@@ -41,13 +36,14 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
 
     return (
         <div className="grid gap-2">
-            {isPayable(invoice) && !open && <button type="button" className={actionButtonClass} disabled={pay.pending} onClick={() => setOpen(true)}>Pay</button>}
+            {owesMoney(invoice.status, amount) && !open && <button type="button" className={actionButtonClass} disabled={pay.pending} onClick={() => setOpen(true)}>Pay</button>}
             {open && (
                 <WriteForm
                     label={`Pay invoice ${invoice.number}`}
                     confirm={{ prompt: `Type ${formatUsdMicrocents(amount)} to pay it`, matches: (typed) => matchesUsdText(typed, amount) }}
                     submitLabel="Pay"
                     pending={pay.pending}
+                    pendingText="Paying and re-reading the invoices…"
                     onSubmit={(reason) => void submit(reason)}
                     onCancel={() => setOpen(false)}
                 />

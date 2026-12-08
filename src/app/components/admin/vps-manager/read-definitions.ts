@@ -87,11 +87,8 @@ export function balanceRead(provider: ProviderStatus): ReadFactory<AccountBalanc
 
 /** One VPS's SSH host keys, scanned on each read and marked first-use (ORD5, TRM5); the manager never caches it. */
 export function hostKeysRead(provider: ProviderStatus, vpsId: string): ReadFactory<HostKeys> {
-    return ({ reads }) => ({
-        queryKey: ["vps-manager", "host-keys", provider.id, vpsId],
-        label: `${vpsId} host keys`,
-        read: (_refresh, signal) => reads.getVpsHostKeys(provider.id, vpsId, signal),
-        asOf,
+    return providerRead(provider, {
+        kind: "host-keys", label: `${vpsId} host keys`, key: [vpsId], read: (reads, _refresh, signal) => reads.getVpsHostKeys(provider.id, vpsId, signal),
     });
 }
 

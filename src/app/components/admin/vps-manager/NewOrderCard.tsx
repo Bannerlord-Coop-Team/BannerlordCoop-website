@@ -6,7 +6,7 @@ import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { useVpsPorts } from "./ports";
-import { actionButtonClass, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
+import { actionButtonClass, cycleLabel, enumLabel, fieldClass, ImageSelect, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
 import { useManagerWrite } from "./use-manager-write";
@@ -16,7 +16,7 @@ import { useReads, useRefreshReads } from "./use-reads";
 const NO_OFFER = "";
 
 /** What the admin picked: an offer's plan and region, an image and the VPS name. */
-type Choice = { planId: string; regionId: string; imageId: string; name: string };
+type Choice = Omit<OrderRequest, "reason">;
 const NO_CHOICE: Choice = { planId: "", regionId: "", imageId: "", name: "" };
 
 /** The picker key of one offer. */
@@ -54,12 +54,11 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
                 <OrderChoice plans={plans} plan={plan} choice={choice} onChange={setChoice} pending={order.pending} onReview={() => setReviewing(true)} />
             )}
             {reviewing && (
-                <WriteForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} blocked={blocked}
-                    onSubmit={(reason) => void place(reason)} onCancel={() => setReviewing(false)}>
+                <WriteForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} pendingText="Ordering and re-reading the orders…"
+                    blocked={blocked} onSubmit={(reason) => void place(reason)} onCancel={() => setReviewing(false)}>
                     {plan && <OrderSummary plan={plan} choice={choice} />}
                 </WriteForm>
             )}
-            {order.pending && <p role="status" className="mt-2 text-xs text-foreground-muted">Ordering and re-reading the orders…</p>}
             <div className="mt-2">
                 <OutcomeNotice last={order.last} applied={orderText}
                     check={(intent) => `Look for an order or VPS named ${intent.name} before ordering again; a retry is refused with order_name_in_use once the vendor lists it.`} />
@@ -94,11 +93,7 @@ function OrderChoice({ plans, plan, choice, onChange, pending, onReview }: {
                     {plans.map((offer) => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)}</option>)}
                 </select>
             </label>
-            <label htmlFor={`${id}-image`} className="text-foreground-muted">Image
-                <select id={`${id}-image`} className={fieldClass} value={choice.imageId} disabled={!plan} onChange={(event) => onChange({ ...choice, imageId: event.target.value })}>
-                    {plan?.imageIds.map((image) => <option key={image} value={image}>{image}</option>)}
-                </select>
-            </label>
+            <ImageSelect label="Image" imageIds={plan?.imageIds ?? []} value={choice.imageId} disabled={!plan} onChange={(imageId) => onChange({ ...choice, imageId })} />
             <label htmlFor={`${id}-name`} className="text-foreground-muted">VPS name (lowercase hostname label)
                 <input id={`${id}-name`} className={fieldClass} value={choice.name} autoComplete="off" onChange={(event) => onChange({ ...choice, name: event.target.value })} />
             </label>

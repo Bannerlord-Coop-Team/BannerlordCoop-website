@@ -11,14 +11,15 @@ const REASON_MAX_LENGTH = 1000; // The longest reason the manager accepts (API8)
 // What an unclear outcome means (UI6).
 const UNCLEAR_TEXT = { unknown: "The vendor may have applied it", uncertain: "The VPS Manager gave no clear answer" } as const;
 
-/** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, and submit or back. */
-export function WriteForm({ label, children, confirm, submitLabel, pending, blocked, onSubmit, onCancel }: {
+/** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, submit or back, and `pendingText` while in flight (UI6). */
+export function WriteForm({ label, children, confirm, submitLabel, pending, pendingText, blocked, onSubmit, onCancel }: {
     label: string;
     children?: ReactNode;
     // What the admin must type, how to say it, and whether the typed text matches.
     confirm?: { prompt: string; matches: (typed: string) => boolean };
     submitLabel: string;
     pending: boolean;
+    pendingText: string;
     blocked?: string | null;
     onSubmit: (reason: string) => void;
     onCancel: () => void;
@@ -54,6 +55,7 @@ export function WriteForm({ label, children, confirm, submitLabel, pending, bloc
                 </button>
                 <button type="button" className={actionButtonClass} onClick={onCancel} disabled={pending}>Back</button>
             </div>
+            {pending && <p role="status" className="text-foreground-muted">{pendingText}</p>}
         </form>
     );
 }

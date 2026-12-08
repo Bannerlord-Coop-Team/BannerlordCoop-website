@@ -15,8 +15,8 @@ export type StartFollow = (vps: Vps, action: VpsActionName, prepared: PreparedBa
 /** Reads the host keys a reinstall is followed from before it is sent (TRM5). */
 export type PrepareBaseline = (action: VpsActionName) => Promise<PreparedBaseline>;
 
-/** The inventory card's follows and its one live poller (UI4): while any VPS is reinstalling or any follow is unsettled, re-reads
- * the inventory, then the host keys followed reinstalls await, on the live poll, restarted by each started follow. */
+/** The inventory card's follows and its one live poller (UI4), which each started follow restarts. While any VPS is reinstalling
+ * or any follow is unsettled, the poll re-reads the inventory, then the host keys that followed reinstalls await. */
 export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly Vps[] | undefined, refreshInventory: () => Promise<boolean>) {
     const [follows, setFollows] = useState<Follows>(() => new Map());
     // Counts started follows, so each one starts a new live poll (UI4).

@@ -46,6 +46,19 @@ export function HostKeyList({ hostKeys }: { hostKeys: HostKeys }) {
     );
 }
 
+/** A labelled picker of allowlisted image ids, for an order (ORD1) or a reinstall (TRM5). */
+export function ImageSelect({ label, imageIds, value, onChange, disabled = false }: {
+    label: string; imageIds: readonly string[]; value: string; onChange: (imageId: string) => void; disabled?: boolean;
+}) {
+    return (
+        <label className="text-foreground-muted">{label}
+            <select className={fieldClass} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+                {imageIds.map((image) => <option key={image} value={image}>{image}</option>)}
+            </select>
+        </label>
+    );
+}
+
 /** Says the card gave up re-reading its live state after `limitMinutes` (UI4); `subject` names what shows its last state. */
 export function LivePollingStopped({ subject, limitMinutes }: { subject: string; limitMinutes: number }) {
     return <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {limitMinutes} minutes; {subject} show their last state.</p>;
