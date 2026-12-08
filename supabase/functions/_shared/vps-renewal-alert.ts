@@ -1,149 +1,157 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { boundedJson } from "./membership.ts";
 import type { SmtpMessage } from "./smtp.ts";
 
-// One recorded OVHcloud account VPS with its renewal facts and the slots its non-deleted servers use.
-export type VpsRenewalHost = {
-    serviceName: string;
-    expirationDate: string | null;
+// TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
+
+/** One vendor VPS with the renewal facts the alert reads. */
+export type AlertVps = {
+    id: string;
+    name: string;
+    nextRenewalAt: string | null;
     autoRenew: boolean | null;
-    observedAt: string;
-    registered: boolean;
-    usedSlots: number;
+    cancellationPending: boolean | null;
 };
-type IdleVpsRenewal = VpsRenewalHost & { expirationDate: string };
-// Whether the renewal snapshot can be trusted: only "fresh" is verified data.
-type SnapshotState = "fresh" | "empty" | "stale" | "unreadable";
-export type VpsRenewalCheck = {
-    idle: IdleVpsRenewal[];
-    snapshot: SnapshotState;
-    newestObservedAt: string | null;
+/** One vendor invoice with what is still owed. */
+export type AlertInvoice = { number: string; dueOn: string | null; status: string; amountDueMicrocents: number };
+/** One enabled provider's reads; a failed read is "failed", and invoices a provider does not declare are "not_declared". */
+export type ProviderAlertRead = {
+    providerId: string;
+    displayName: string;
+    inventory: { complete: boolean; items: AlertVps[] } | "failed";
+    invoices: AlertInvoice[] | "failed" | "not_declared";
 };
+/** One CP-registered VPS keyed as the manager keys it (INV2), with its occupied slots. */
+export type HostSlots = { providerId: string; vendorId: string; occupiedSlots: number };
+/** Everything one run read; an unreadable source is "unreadable" so the administrators are warned instead of left in silence. */
+export type VpsAlertInputs = { providers: ProviderAlertRead[] | "unreadable"; hosts: HostSlots[] | "unreadable" };
+
+/** Why a renewing VPS is unused: not registered in the CP, registered with no occupied slot, or unknown when the CP read failed. */
+type Usage = "unregistered" | "idle" | "unknown";
+export type RenewalAlert = AlertVps & { providerName: string; usage: Usage };
+export type InvoiceAlert = AlertInvoice & { providerName: string };
+export type VpsAlertCheck = { renewals: RenewalAlert[]; invoices: InvoiceAlert[]; warnings: string[] };
 type AlertEnvelope = { from: string; fromName?: string; recipients: readonly string[] };
 
-const HOUR_MILLISECONDS = 60 * 60_000;
-const DAY_MILLISECONDS = 24 * HOUR_MILLISECONDS;
-const RENEWAL_WINDOW_MILLISECONDS = 5 * DAY_MILLISECONDS;
-const MAXIMUM_SNAPSHOT_AGE_MILLISECONDS = 36 * HOUR_MILLISECONDS;
-const RENEWAL_WINDOW_DAYS = RENEWAL_WINDOW_MILLISECONDS / DAY_MILLISECONDS;
-const MAXIMUM_SNAPSHOT_AGE_HOURS = MAXIMUM_SNAPSHOT_AGE_MILLISECONDS / HOUR_MILLISECONDS;
-const MAXIMUM_HOSTS = 256;
-// 256 rows of at most ~450 bytes each (a 253-character service name plus fixed fields) fit in 128 KiB.
-const MAXIMUM_RESPONSE_BYTES = 131_072;
+const DAY_MILLISECONDS = 24 * 60 * 60_000;
+const RENEWAL_WINDOW_DAYS = 5;
 const MINIMUM_SECRET_LENGTH = 16;
 const MAXIMUM_SECRET_LENGTH = 4096;
-const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
-const SERVICE_NAME = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/u;
-// Fixed warning sentences for each unverified snapshot state; the stale one names the newest observation.
-const SNAPSHOT_WARNINGS: Record<Exclude<SnapshotState, "fresh">, (newestObservedAt: string | null) => string> = {
-    empty: () => "No VPS renewal data has been recorded by the control plane."
-        + " The control plane may be unable to read the OVHcloud account.",
-    stale: (newestObservedAt) => `The newest VPS renewal data was recorded at ${newestObservedAt},`
-        + ` more than ${MAXIMUM_SNAPSHOT_AGE_HOURS} hours ago. The control plane may be unable to read the OVHcloud account.`,
-    unreadable: () => "The VPS renewal data could not be read from the control plane."
-        + " Check the vps-renewal-alert function logs.",
+const MICROCENTS_PER_CENT = 1_000_000;
+const MANAGER_UNREADABLE = "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
+const HOSTS_UNREADABLE = "The control plane host list could not be read, so every renewing VPS below is listed whatever its slots.";
+const USAGE_TEXT: Record<Usage, string> = {
+    unregistered: "not registered in the control plane",
+    idle: "registered, no occupied slot",
+    unknown: "control-plane slots unknown",
 };
-// Renewal-mode label for each OVHcloud auto-renew value; manual renewal tells the administrator to act.
-const RENEWAL_MODES: Record<`${boolean | null}`, string> = {
-    true: "auto-renews",
-    false: "manual renewal: renew it in OVHcloud to keep it, otherwise it expires",
-    null: "renewal mode unknown",
-};
-const FOOTER = "No action was taken automatically. Cancelling, renewing or resizing a VPS is a manual OVHcloud operation.";
+const FOOTER ="No action was taken automatically. Cancel or renew a VPS, or pay an invoice, in the vendor's panel or on /admin/vps.";
 
-// Finds idle VPSes renewing within the window and classifies the snapshot as fresh, empty or stale.
-export function checkVpsRenewals(hosts: readonly VpsRenewalHost[], now: Date): VpsRenewalCheck {
-    const deadline = now.valueOf() + RENEWAL_WINDOW_MILLISECONDS;
-    const idle = hosts.filter((host): host is IdleVpsRenewal => host.usedSlots === 0
-        && host.expirationDate !== null && Date.parse(host.expirationDate) <= deadline);
-    if (hosts.length === 0) return { idle, snapshot: "empty", newestObservedAt: null };
-    const newest = Math.max(...hosts.map((host) => Date.parse(host.observedAt)));
-    const snapshot = now.valueOf() - newest <= MAXIMUM_SNAPSHOT_AGE_MILLISECONDS ? "fresh" : "stale";
-    return { idle, snapshot, newestObservedAt: new Date(newest).toISOString() };
+/** Finds unused VPSs that renew within five days (auto-renew not off) or have an unknown renewal date, and invoices
+ * unpaid past their due date; every unread or partial source becomes a warning (TRM6, INV2). */
+export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck {
+    if (inputs.providers === "unreadable") return { renewals: [], invoices: [], warnings: [MANAGER_UNREADABLE] };
+    const warnings = inputs.hosts === "unreadable" ? [HOSTS_UNREADABLE] : [];
+    const renewals: RenewalAlert[] = [];
+    const invoices: InvoiceAlert[] = [];
+    for (const provider of inputs.providers) {
+        warnings.push(...providerWarnings(provider));
+        if (provider.inventory !== "failed") {
+            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, inputs.hosts, now)));
+        }
+        if (Array.isArray(provider.invoices)) {
+            invoices.push(...provider.invoices.filter((invoice) => isOverdue(invoice, now)).map((invoice) => ({ ...invoice, providerName: provider.displayName })));
+        }
+    }
+    return { renewals, invoices, warnings };
 }
 
-// Builds the administrator email: any snapshot warning, then the idle VPS list, then the footer.
-export function vpsRenewalAlertMessage(check: VpsRenewalCheck, now: Date, envelope: AlertEnvelope): SmtpMessage {
-    const subject = check.snapshot === "fresh"
-        ? `${check.idle.length} unused VPS(es) renew within ${RENEWAL_WINDOW_DAYS} days`
-        : "VPS renewals could not be verified";
+/** Fixed sentences for a provider's failed or partial reads. */
+function providerWarnings(provider: ProviderAlertRead): string[] {
+    return [
+        ...(provider.inventory === "failed" ? [`${provider.displayName}: the VPS inventory could not be read.`] : []),
+        ...(provider.inventory !== "failed" && !provider.inventory.complete ? [`${provider.displayName}: the vendor listed VPSs without a usable id; they were not checked.`] : []),
+        ...(provider.invoices === "failed" ? [`${provider.displayName}: invoices could not be read.`] : []),
+    ];
+}
+
+/** The alert for one VPS, or none when it is in use, cancelling, renews later, or is set not to auto-renew. */
+function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: VpsAlertInputs["hosts"], now: Date): RenewalAlert[] {
+    if (vps.cancellationPending === true) return [];
+    const usage = usageOf(provider.providerId, vps.id, hosts);
+    if (usage === null) return [];
+    const renewsSoon = vps.nextRenewalAt === null
+        || (vps.autoRenew !== false && Date.parse(vps.nextRenewalAt) <= now.valueOf() + RENEWAL_WINDOW_DAYS * DAY_MILLISECONDS);
+    return renewsSoon ? [{ ...vps, providerName: provider.displayName, usage }] : [];
+}
+
+/** How the CP uses a VPS, joined on provider id and case-insensitive vendor id; null when it has an occupied slot. */
+function usageOf(providerId: string, vpsId: string, hosts: VpsAlertInputs["hosts"]): Usage | null {
+    if (hosts === "unreadable") return "unknown";
+    const host = hosts.find((candidate) => candidate.providerId === providerId && candidate.vendorId.toLowerCase() === vpsId.toLowerCase());
+    if (host === undefined) return "unregistered";
+    return host.occupiedSlots === 0 ? "idle" : null;
+}
+
+/** Whether an invoice still owes money after its due date (UTC). */
+function isOverdue(invoice: AlertInvoice, now: Date): boolean {
+    if (invoice.amountDueMicrocents <= 0) return false;
+    if (invoice.status === "overdue") return true;
+    return invoice.status === "unpaid" && invoice.dueOn !== null && invoice.dueOn < now.toISOString().slice(0, 10);
+}
+
+/** Whether the check has anything to tell the administrators. */
+export function needsAlert(check: VpsAlertCheck): boolean {
+    return check.renewals.length > 0 || check.invoices.length > 0 || check.warnings.length > 0;
+}
+
+/** Builds the administrator email: warnings, renewing VPSs, overdue invoices, then the footer. */
+export function vpsAlertMessage(check: VpsAlertCheck, now: Date, envelope: AlertEnvelope): SmtpMessage {
+    const subject = check.warnings.length > 0
+        ? "VPS renewals and invoices could not be fully verified"
+        : `${check.renewals.length} unused VPS(es) renewing, ${check.invoices.length} overdue invoice(s)`;
     return {
         from: envelope.from,
         ...(envelope.fromName === undefined ? {} : { fromName: envelope.fromName }),
         to: envelope.recipients,
         subject: `[BannerlordCoop] ${subject}`,
-        text: [...warningLines(check), ...listLines(check, now), FOOTER].join("\n"),
+        text: [...check.warnings.map((warning) => `WARNING: ${warning}`), ...(check.warnings.length > 0 ? [""] : []),
+            ...section(`These VPSs have no occupied control-plane slot and renew within ${RENEWAL_WINDOW_DAYS} days or have an unknown renewal date:`,
+                check.renewals.map((alert) => renewalLine(alert, now))),
+            ...section("These invoices are unpaid past their due date:", check.invoices.map(invoiceLine)),
+            FOOTER].join("\n"),
     };
 }
 
-// Leads an unverified email with why the data cannot be trusted; a fresh snapshot needs no warning.
-function warningLines(check: VpsRenewalCheck): string[] {
-    if (check.snapshot === "fresh") return [];
-    const warning = `WARNING: ${SNAPSHOT_WARNINGS[check.snapshot](check.newestObservedAt)}`;
-    if (check.idle.length === 0) return [warning, ""];
-    return [warning, "The list below comes from that older data.", ""];
+/** A titled list followed by a blank line, or nothing when empty. */
+function section(title: string, lines: string[]): string[] {
+    return lines.length === 0 ? [] : [title, "", ...lines.map((line) => `- ${line}`), ""];
 }
 
-// Lists each idle VPS, or nothing when none are idle.
-function listLines(check: VpsRenewalCheck, now: Date): string[] {
-    if (check.idle.length === 0) return [];
-    return [
-        `These VPSes have no slots assigned to a server and renew within ${RENEWAL_WINDOW_DAYS} days:`, "",
-        ...check.idle.map((host) => `- ${hostLine(host, now)}`), "",
-    ];
+/** Describes one renewing VPS: provider, id and name, renewal, renewal mode and CP usage. */
+function renewalLine(alert: RenewalAlert, now: Date): string {
+    const renewal = alert.nextRenewalAt === null ? "renewal unknown" : `renews ${alert.nextRenewalAt} (${timeLeft(Date.parse(alert.nextRenewalAt) - now.valueOf())})`;
+    const mode = alert.autoRenew === null ? "renewal mode unknown" : alert.autoRenew ? "auto-renews" : "auto-renew off";
+    return [`${alert.providerName} ${alert.id} (${alert.name})`, renewal, mode, USAGE_TEXT[alert.usage]].join(" | ");
 }
 
-// Describes one idle VPS: renewal date, time left, renewal mode and registration.
-function hostLine(host: IdleVpsRenewal, now: Date): string {
-    const when = timeLeft(Date.parse(host.expirationDate) - now.valueOf());
-    return [host.serviceName, `renews ${host.expirationDate} (${when})`, RENEWAL_MODES[`${host.autoRenew}`],
-        ...(host.registered ? [] : ["not registered as a control-plane host"])].join(" | ");
+/** Describes one overdue invoice: provider, number, due date and amount still owed. */
+function invoiceLine(alert: InvoiceAlert): string {
+    const cents = Math.floor((alert.amountDueMicrocents + MICROCENTS_PER_CENT / 2) / MICROCENTS_PER_CENT);
+    return [`${alert.providerName} invoice ${alert.number}`, `due ${alert.dueOn ?? "date unknown"}`, `$${(cents / 100).toFixed(2)} owed`].join(" | ");
 }
 
-// Words the time until renewal: passed, within 24 hours, or whole days.
+/** Words the time until renewal: passed, within 24 hours, or whole days. */
 function timeLeft(remaining: number): string {
     if (remaining <= 0) return "date has passed";
     if (remaining < DAY_MILLISECONDS) return "within 24 hours";
     return `in ${Math.floor(remaining / DAY_MILLISECONDS)} day(s)`;
 }
 
-// Loads the renewal snapshot through the service-role-only RPC with a bounded body and rejects malformed rows.
-export function createVpsRenewalHostLoader(fetcher: typeof fetch, supabaseUrl: string, serviceKey: string): () => Promise<VpsRenewalHost[]> {
-    const endpoint = new URL("/rest/v1/rpc/vps_renewal_alert_hosts", supabaseUrl);
-    return async () => {
-        const response = await fetcher(endpoint, {
-            method: "POST", body: "{}", signal: AbortSignal.timeout(10_000), redirect: "error",
-            headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
-        });
-        if (!response.ok) throw new Error(`VPS renewal query failed with ${response.status}`);
-        return parseVpsRenewalHosts(await boundedJson(response, MAXIMUM_RESPONSE_BYTES));
-    };
-}
-
-// Validates the RPC rows; any malformed row fails the whole check instead of hiding a VPS.
-export function parseVpsRenewalHosts(value: unknown): VpsRenewalHost[] {
-    if (!Array.isArray(value) || value.length > MAXIMUM_HOSTS) throw new Error("VPS renewal rows are invalid");
-    return value.map((row) => {
-        const { service_name, expiration_date, auto_renew, observed_at, registered, used_slots } = (row ?? {}) as Record<string, unknown>;
-        if (typeof service_name !== "string" || !SERVICE_NAME.test(service_name)
-            || !(expiration_date === null || isTimestamp(expiration_date))
-            || !(auto_renew === null || typeof auto_renew === "boolean")
-            || !isTimestamp(observed_at) || typeof registered !== "boolean"
-            || !Number.isSafeInteger(used_slots) || (used_slots as number) < 0) {
-            throw new Error("VPS renewal row is invalid");
-        }
-        return {
-            serviceName: service_name, expirationDate: expiration_date, autoRenew: auto_renew,
-            observedAt: observed_at, registered, usedSlots: used_slots as number,
-        };
-    });
-}
-
-// Handles the scheduled request: authenticates the scheduler, runs the check and emails when needed.
+/** Handles the scheduled request: authenticates the scheduler, reads the sources, checks them and emails when needed. */
 export function createVpsRenewalAlertHandler(options: {
     syncSecret: string;
-    loadHosts: () => Promise<VpsRenewalHost[]>;
-    alert: (check: VpsRenewalCheck, now: Date) => Promise<void>;
+    load: () => Promise<VpsAlertInputs>;
+    alert: (check: VpsAlertCheck, now: Date) => Promise<void>;
     now?: () => Date;
 }): (request: Request) => Promise<Response> {
     const secretLength = options.syncSecret.length;
@@ -155,33 +163,18 @@ export function createVpsRenewalAlertHandler(options: {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
         const now = clock();
-        const check = await loadCheck(options.loadHosts, now);
+        const check = checkVpsAlerts(await options.load(), now);
         try {
-            if (check.idle.length > 0 || check.snapshot !== "fresh") await options.alert(check, now);
+            if (needsAlert(check)) await options.alert(check, now);
         } catch (error) {
             console.error(`VPS renewal alert could not be delivered: ${error instanceof Error ? error.message : "unknown error"}`);
             return Response.json({ code: "alert_failed" }, { status: 503 });
         }
-        return Response.json({ code: "checked", idle: check.idle.length, snapshot: check.snapshot });
+        return Response.json({ code: "checked", renewals: check.renewals.length, invoices: check.invoices.length, verified: check.warnings.length === 0 });
     };
 }
 
-// Reads and checks the snapshot; a failed read becomes an "unreadable" check so the administrators are still warned.
-async function loadCheck(loadHosts: () => Promise<VpsRenewalHost[]>, now: Date): Promise<VpsRenewalCheck> {
-    try {
-        return checkVpsRenewals(await loadHosts(), now);
-    } catch (error) {
-        console.error(`VPS renewal snapshot could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
-        return { idle: [], snapshot: "unreadable", newestObservedAt: null };
-    }
-}
-
-// Accepts only exact millisecond UTC ISO timestamps that parse.
-function isTimestamp(value: unknown): value is string {
-    return typeof value === "string" && ISO_TIMESTAMP.test(value) && Number.isFinite(Date.parse(value));
-}
-
-// Compares secrets in constant time regardless of their lengths.
+/** Compares secrets in constant time regardless of their lengths. */
 function secretEqual(left: string, right: string): boolean {
     const digest = (value: string) => createHash("sha256").update(value).digest();
     return timingSafeEqual(digest(left), digest(right));

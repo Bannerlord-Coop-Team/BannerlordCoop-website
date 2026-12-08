@@ -4,6 +4,8 @@ import type { BillingCycle, Vps } from "@/app/lib/vps-manager/types";
 // Small shared renderers for VPS cards: table heads, amounts, the `manual` price label, regions and billing cycles.
 export const tableClass = "w-full min-w-160 text-left text-sm";
 export const cellClass = "px-3 py-2";
+export const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
+export const selectClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
 const UNKNOWN_REGION = "Unknown region";
 
 /** A card table's header row. */

@@ -1,5 +1,8 @@
 import { defaultMonthRange, type MonthRange } from "@/app/lib/vps-manager/months";
 import type {
+    AccountBalance,
+    AuditEventPage,
+    AuditQuery,
     ControlPlaneHost,
     ExpenseSummary,
     InvoiceList,
@@ -43,6 +46,16 @@ export function currentExpensesRead(provider: ProviderStatus): ReadFactory<Expen
 /** One provider's invoices for a month range (BIL1). */
 export function invoicesRead(provider: ProviderStatus, range: MonthRange): ReadFactory<InvoiceList> {
     return ({ manager }) => ({ queryKey: ["vps-manager", "invoices", provider.id, range.from, range.to], label: `${provider.displayName} invoices`, read: (refresh, signal) => manager.listInvoices(provider.id, range, refresh, signal), asOf });
+}
+
+/** One provider's account credit (BIL4). */
+export function balanceRead(provider: ProviderStatus): ReadFactory<AccountBalance> {
+    return ({ manager }) => ({ queryKey: ["vps-manager", "balance", provider.id], label: `${provider.displayName} credit`, read: (refresh, signal) => manager.getBalance(provider.id, refresh, signal), asOf });
+}
+
+/** One audit log page for the filters; read from the database, so it has no vendor cache to `refresh` (UI7). */
+export function auditPageRead(query: AuditQuery): ReadFactory<AuditEventPage> {
+    return ({ manager }) => ({ queryKey: ["vps-manager", "audit", query.user ?? null, query.actionType ?? null, query.cursor ?? null], label: query.cursor ? "Audit log, next page" : "Audit log", read: (_refresh, signal) => manager.listAuditEvents(query, signal) });
 }
 
 /** The CP's registered hosts with occupied slots, joined in the browser (INV2, EXP4, CP1). */

@@ -53,19 +53,40 @@ export function createHttpVpsManagerReads(options: { configuredUrl: string | und
         listInvoices: (providerId, range, refresh, signal) => send(client.GET("/v1/providers/{providerId}/invoices", {
             params: { path: { providerId }, query: { ...range, ...query(refresh) } }, signal: bounded(signal),
         })),
+        getInvoicePdf: async (providerId, invoiceId, signal) => {
+            const { data, response } = await sendForResponse(client.GET("/v1/providers/{providerId}/invoices/{invoiceId}/pdf", {
+                params: { path: { providerId, invoiceId } }, parseAs: "blob", signal: bounded(signal),
+            }));
+            return { blob: data, filename: attachmentFilename(response.headers.get("content-disposition"), invoiceId) };
+        },
+        getBalance: (providerId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/balance", {
+            params: { path: { providerId }, query: query(refresh) }, signal: bounded(signal),
+        })),
+        listAuditEvents: (auditQuery, signal) => send(client.GET("/v1/audit-events", { params: { query: auditQuery }, signal: bounded(signal) })),
     };
 }
 
 /** Awaits one read and returns its body, or throws a `VpsManagerError` for a problem, timeout, network or parse failure. */
 async function send<T>(request: Promise<ReadResult<T>>): Promise<T> {
+    return (await sendForResponse(request)).data;
+}
+
+/** Like `send`, but also returns the response so a caller can read its headers. */
+async function sendForResponse<T>(request: Promise<ReadResult<T>>): Promise<{ data: T; response: Response }> {
     let result: ReadResult<T>;
     try {
         result = await request;
     } catch (cause) {
         throw transportError(cause);
     }
-    if (result.data !== undefined) return result.data;
+    if (result.data !== undefined) return { data: result.data, response: result.response };
     throw problemError(result.error, result.response.status);
+}
+
+/** The manager's sanitized `Content-Disposition` file name, else one built from the invoice id (BIL2). */
+function attachmentFilename(contentDisposition: string | null, invoiceId: string): string {
+    const name = /filename="([A-Za-z0-9._-]+)"/u.exec(contentDisposition ?? "")?.[1];
+    return name ?? `invoice-${invoiceId.replace(/[^A-Za-z0-9._-]/gu, "_")}.pdf`;
 }
 
 /** Names the failures fetch and the JSON parser raise; anything else (aborts, bugs) is rethrown unchanged. */

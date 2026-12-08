@@ -1,6 +1,9 @@
 import "server-only";
 
+import { hasAdminAccess } from "@/app/lib/auth/access";
+import { accountDisplayName } from "@/app/lib/auth/account-display";
 import { getSupabaseAdminClient } from "@/app/lib/supabase/admin";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { discordUserSummary, uniqueDiscordUsers } from "@/app/lib/supabase/discord-users";
 import type { User } from "@supabase/supabase-js";
 import { readWebsiteAccountLabels, WEBSITE_ACCOUNT_LABEL_RPC } from "../../../../supabase/functions/_shared/website-account-labels";
@@ -27,6 +30,12 @@ export async function listSupabaseUsers() {
     }
 
     return { users, truncated };
+}
+
+/** Names every administrator for the VPS audit log's user column and filter (UI7); call only after admin authorization. */
+export async function listAdminNames(): Promise<AdminName[]> {
+    const { users } = await listSupabaseUsers();
+    return users.filter(hasAdminAccess).map((user) => ({ id: user.id, name: accountDisplayName(user, user.email ?? user.id) }));
 }
 
 export async function listDiscordUsers() {

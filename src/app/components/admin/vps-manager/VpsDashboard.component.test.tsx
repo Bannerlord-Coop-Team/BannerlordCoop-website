@@ -2,7 +2,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ControlPlaneHostReads, ProviderStatus, VpsList, VpsManagerReads } from "@/app/lib/vps-manager/types";
+import type { Capability, ControlPlaneHostReads, ProviderStatus, VpsList, VpsManagerReads } from "@/app/lib/vps-manager/types";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { VpsManagerError } from "@/app/lib/vps-manager/http-reads";
 import { VpsDashboard } from "./VpsDashboard";
 import { createVpsQueryClient } from "./VpsManagerPage";
@@ -12,10 +13,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const AS_OF = "2026-12-01T10:00:00.000Z";
 
-/** An enabled provider without invoices, so only inventory and expense cards read it. */
-function provider(id: string, displayName: string): ProviderStatus {
+/** An enabled provider, by default without invoices, so only inventory and expense cards read it. */
+function provider(id: string, displayName: string, capabilities: Capability[] = ["billing"]): ProviderStatus {
     return {
-        id, displayName, enabled: true, capabilities: ["billing"], imageIds: [],
+        id, displayName, enabled: true, capabilities, imageIds: [],
         health: { state: "ok", lastSuccessAt: null, lastFailureAt: null, lastFailureCode: null, lastAuthFailureAt: null, failureCount: 0 },
     };
 }
@@ -35,13 +36,16 @@ function inventory(providerId: string, name: string): VpsList {
 type Spy = ReturnType<typeof vi.fn>;
 
 /** A fake manager whose every read succeeds; tests override `listVps` and count the per-tab vendor reads. */
-function fakeManager(): VpsManagerReads & { listVps: Spy; getExpenses: Spy; getProviderHealth: Spy } {
+function fakeManager(): VpsManagerReads & { listProviders: Spy; listVps: Spy; getExpenses: Spy; getProviderHealth: Spy; listInvoices: Spy; getInvoicePdf: Spy; listAuditEvents: Spy } {
     return {
-        listProviders: async () => ({ asOf: AS_OF, readOnly: false, items: [provider("alpha", "Alpha"), provider("beta", "Beta")] }),
+        listProviders: vi.fn(async () => ({ asOf: AS_OF, readOnly: false, items: [provider("alpha", "Alpha"), provider("beta", "Beta")] })),
         getProviderHealth: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, health: provider(providerId, providerId).health, credentialExpiresAt: null })),
         listVps: vi.fn(async (providerId: string) => inventory(providerId, `${providerId}-1`)),
         getExpenses: vi.fn(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, runRate: [], actual: [] })),
-        listInvoices: async (providerId, range) => ({ providerId, asOf: AS_OF, ...range, items: [] }),
+        listInvoices: vi.fn(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, items: [] })),
+        getInvoicePdf: vi.fn(async () => ({ blob: new Blob(["%PDF"]), filename: "INV-1.pdf" })),
+        getBalance: async (providerId) => ({ providerId, asOf: AS_OF, credit: { amountMicrocents: 25 * 100_000_000, currency: "USD" } }),
+        listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
     };
 }
 
@@ -61,10 +65,10 @@ afterEach(() => {
 });
 
 /** Renders the dashboard's `view` tab around the given manager and waits for the first reads to settle. */
-async function render(manager: VpsManagerReads, view?: string) {
+async function render(manager: VpsManagerReads, view?: string, { admins = null, hosts = controlPlane }: { admins?: AdminName[] | null; hosts?: ControlPlaneHostReads } = {}) {
     await act(async () => root.render(
         <QueryClientProvider client={createVpsQueryClient()}>
-            <VpsReadsContext value={{ manager, controlPlane }}><VpsDashboard view={view} /></VpsReadsContext>
+            <VpsReadsContext value={{ manager, controlPlane: hosts }}><VpsDashboard view={view} admins={admins} /></VpsReadsContext>
         </QueryClientProvider>,
     ));
     await settle();
@@ -161,3 +165,91 @@ it.each([
     expect(["Provider status", "Costs", "Inventory"].filter(mounted)).toEqual([tab]);
     expect([manager.getProviderHealth, manager.getExpenses, manager.listVps].map((read) => new Set(read.mock.calls.map(([id]) => id)).size)).toEqual(reads);
 });
+
+/** Serves Alpha with the given capabilities and Beta without extras. */
+function withAlphaCapabilities(manager: ReturnType<typeof fakeManager>, capabilities: Capability[]) {
+    manager.listProviders.mockResolvedValue({ asOf: AS_OF, readOnly: false, items: [provider("alpha", "Alpha", ["billing", ...capabilities]), provider("beta", "Beta", ["billing", "invoices"])] });
+}
+
+it("BIL4: the Costs tab shows account credit only for providers declaring account_balance", async () => {
+    const manager = fakeManager();
+    withAlphaCapabilities(manager, ["account_balance"]);
+    await render(manager, "costs");
+
+    expect(card("Account credit").textContent).toContain("Alpha");
+    expect(card("Account credit").textContent).toContain("$25.00");
+    expect(card("Account credit").textContent).not.toContain("Beta");
+});
+
+it("BIL2: invoice rows offer a PDF download only for providers declaring invoice_pdf, read through the manager", async () => {
+    const manager = fakeManager();
+    withAlphaCapabilities(manager, ["invoices", "invoice_pdf"]);
+    manager.listInvoices.mockImplementation(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, items: [{
+        providerId, id: `${providerId}-inv`, number: `${providerId.toUpperCase()}-1`, issuedOn: "2026-11-01", dueOn: "2026-11-15",
+        amount: { amountMicrocents: 0, currency: "USD" }, amountDue: { amountMicrocents: 0, currency: "USD" }, status: "paid", vpsIds: [],
+    }] }));
+    const createObjectURL = vi.fn(() => "blob:invoice");
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await render(manager, "costs");
+    const alphaInvoices = container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
+    const betaInvoices = container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
+
+    expect(betaInvoices.querySelector('button[aria-label^="Download invoice"]')).toBeNull();
+    await click(alphaInvoices, "PDF");
+    await settle();
+
+    expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
+    expect(anchorClick).toHaveBeenCalledTimes(1);
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    anchorClick.mockRestore();
+});
+
+it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {
+    const manager = fakeManager();
+    manager.listVps.mockImplementation(async (providerId: string) => {
+        if (providerId === "beta") throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
+        return inventory(providerId, "alpha-2");
+    });
+    const hosts: ControlPlaneHostReads = { listHosts: async () => [
+        { providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 1 },
+        { providerId: "beta", vendorId: "beta-1", occupiedSlots: 1 },
+    ] };
+    await render(manager, "inventory", { hosts });
+
+    expect(card("Not registered in the control plane").textContent).toContain("alpha-2");
+    expect(card("Missing from the vendor").textContent).toContain("alpha-1");
+    expect(card("Missing from the vendor").textContent).not.toContain("beta-1");
+    expect(card("Orphans").textContent).toContain("Beta: inventory read failed; 1 control plane host(s) not checked");
+});
+
+it("UI7: the Audit tab names each admin as the website resolves them and refilters by user and action type", async () => {
+    const manager = fakeManager();
+    const adminId = "00000000-0000-4000-8000-0000000000a1";
+    manager.listAuditEvents.mockResolvedValue({ nextCursor: null, items: [
+        { id: "00000000-0000-4000-8000-000000000001", user: adminId, actionType: "invoice.pay", timestamp: AS_OF },
+        { id: "00000000-0000-4000-8000-000000000002", user: "control-plane", actionType: "vps.cancel_at_term_end", timestamp: AS_OF },
+    ] });
+    await render(manager, "audit", { admins: [{ id: adminId, name: "Ada Admin" }] });
+
+    expect(activeTabs()).toEqual(["Audit"]);
+    expect(card("Audit log").textContent).toContain("Ada Admin");
+    expect(card("Audit log").textContent).toContain("Pay invoice");
+    expect(card("Audit log").textContent).toContain("Control plane");
+
+    await select(card("Audit log"), "User", adminId);
+    await select(card("Audit log"), "Action", "invoice.pay");
+
+    expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ user: adminId, actionType: "invoice.pay" }, expect.any(AbortSignal));
+});
+
+/** Picks an option in the labelled select inside a card and lets the reads settle. */
+async function select(scope: HTMLElement, label: string, value: string) {
+    const field = [...scope.querySelectorAll("label")].find((candidate) => candidate.textContent?.startsWith(label))?.querySelector("select");
+    if (!field) throw new Error(`No ${label} select`);
+    await act(async () => {
+        field.value = value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+}

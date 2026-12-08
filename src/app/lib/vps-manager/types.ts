@@ -12,6 +12,16 @@ export type ExpenseSummary = Schemas["ExpenseSummary"];
 export type RunRateRow = Schemas["RunRateRow"];
 export type InvoiceList = Schemas["InvoiceList"];
 export type BillingCycle = Schemas["BillingCycle"];
+export type Capability = Schemas["Capability"];
+export type AccountBalance = Schemas["AccountBalance"];
+export type ActionType = Schemas["ActionType"];
+export type AuditEventPage = Schemas["AuditEventPage"];
+
+/** The audit log filters and page cursor the manager accepts (UI7); an absent field is not filtered. */
+export type AuditQuery = { user?: string; actionType?: ActionType; cursor?: string };
+
+/** A downloaded invoice PDF with the file name the manager gave it (BIL2). */
+export type InvoicePdf = { blob: Blob; filename: string };
 
 /** The VPS Manager reads the website pages use; the HTTP client implements it and tests substitute a fake. */
 export type VpsManagerReads = {
@@ -20,6 +30,9 @@ export type VpsManagerReads = {
     listVps(providerId: string, refresh: boolean, signal: AbortSignal): Promise<VpsList>;
     getExpenses(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<ExpenseSummary>;
     listInvoices(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<InvoiceList>;
+    getInvoicePdf(providerId: string, invoiceId: string, signal: AbortSignal): Promise<InvoicePdf>;
+    getBalance(providerId: string, refresh: boolean, signal: AbortSignal): Promise<AccountBalance>;
+    listAuditEvents(query: AuditQuery, signal: AbortSignal): Promise<AuditEventPage>;
 };
 
 /** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */

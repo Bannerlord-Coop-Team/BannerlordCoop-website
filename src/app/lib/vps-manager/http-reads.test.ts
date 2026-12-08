@@ -27,6 +27,28 @@ test("API2: reads send the admin's token as bearer and refresh=true when asked",
     assert.equal(requests[0].url, "https://vps-manager.example.com/v1/providers/provider-a/vps?refresh=true");
 });
 
+test("BIL2: an invoice PDF is read through the manager with the admin's token and keeps the manager's file name", async () => {
+    const pdf = () => new Response("%PDF-1.7", { headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="INV-0042.pdf"' } });
+    const { reads, requests } = readsAnswering(pdf);
+    const unnamed = readsAnswering(() => new Response("%PDF-1.7", { headers: { "content-type": "application/pdf" } }));
+
+    const download = await reads.getInvoicePdf("provider-a", "inv/42", new AbortController().signal);
+
+    assert.equal(download.filename, "INV-0042.pdf");
+    assert.equal(await download.blob.text(), "%PDF-1.7");
+    assert.equal(requests[0].headers.get("authorization"), "Bearer admin-access-token");
+    assert.equal(requests[0].url, "https://vps-manager.example.com/v1/providers/provider-a/invoices/inv%2F42/pdf");
+    assert.equal((await unnamed.reads.getInvoicePdf("provider-a", "inv/42", new AbortController().signal)).filename, "invoice-inv_42.pdf");
+});
+
+test("UI7: the audit read sends only the filters that are set, plus the page cursor", async () => {
+    const { reads, requests } = readsAnswering(() => Response.json({ items: [], nextCursor: null }));
+
+    await reads.listAuditEvents({ actionType: "invoice.pay", cursor: "page-2" }, new AbortController().signal);
+
+    assert.equal(requests[0].url, "https://vps-manager.example.com/v1/audit-events?actionType=invoice.pay&cursor=page-2");
+});
+
 test("API9: a problem response becomes an error with its closed code, fixed title and request id, and any other failure names only its status", async () => {
     const problem = { type: "tag:x", title: "Vendor unavailable", status: 502, code: "vendor_unavailable", retryable: true, requestId: REQUEST_ID, providerId: "provider-a", detail: "secret vendor text" };
     const failing = readsAnswering(() => Response.json(problem, { status: 502, headers: { "content-type": "application/problem+json" } }));

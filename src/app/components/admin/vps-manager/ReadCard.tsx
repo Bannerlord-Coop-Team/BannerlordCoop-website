@@ -3,9 +3,8 @@
 import { LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
+import { buttonClass } from "./presentation";
 import type { SourceState } from "./use-reads";
-
-const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
 
 /** The oldest `asOf` among loaded sources, since the card is only as fresh as its stalest read. */
 function oldestAsOf(sources: readonly SourceState[]): string | null {

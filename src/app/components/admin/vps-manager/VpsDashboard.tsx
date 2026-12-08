@@ -1,13 +1,18 @@
 "use client";
 
-import { Activity, CircleDollarSign, LoaderCircle, Server } from "lucide-react";
+import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { defaultMonthRange } from "@/app/lib/vps-manager/months";
+import type { Capability, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActualSpendCard } from "./ActualSpendCard";
+import { AuditCard } from "./AuditCard";
+import { BalanceCard } from "./BalanceCard";
 import { InventoryCard } from "./InventoryCard";
 import { InvoicesCard } from "./InvoicesCard";
 import { MonthRangePicker } from "./MonthRangePicker";
+import { OrphansCard } from "./OrphansCard";
 import { ProviderStatusCard } from "./ProviderStatusCard";
 import { RunRateCard } from "./RunRateCard";
 import { providersRead } from "./read-definitions";
@@ -18,14 +23,20 @@ const TABS = [
     { view: "status", label: "Status", icon: Activity },
     { view: "costs", label: "Costs", icon: CircleDollarSign },
     { view: "inventory", label: "Inventory", icon: Server },
+    { view: "audit", label: "Audit", icon: ScrollText },
 ] as const satisfies readonly AdminViewTab<string>[];
 
-/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
-export function VpsDashboard({ view }: { view?: string | string[] }) {
+/** The enabled providers declaring a capability (PRV2). */
+const declaring = (providers: readonly ProviderStatus[], capability: Capability) => providers.filter((provider) => provider.capabilities.includes(capability));
+
+/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3).
+ * `admins` names the audit log's users and is loaded by the page only for the Audit tab (UI7). */
+export function VpsDashboard({ view, admins = null }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const active = TABS.find((tab) => tab.view === view)?.view ?? TABS[0].view;
     const { data: [list], sources: [providers] } = useReads([providersRead]);
     const [spendRange, setSpendRange] = useState(() => defaultMonthRange());
     const enabled = list?.items.filter((provider) => provider.enabled) ?? [];
+    const withBalance = declaring(enabled, "account_balance");
 
     return (
         <>
@@ -34,14 +45,16 @@ export function VpsDashboard({ view }: { view?: string | string[] }) {
                 {active === "status" && <ProviderStatusCard />}
                 {active === "costs" && <Section title="Costs" providers={providers}>
                     <RunRateCard providers={enabled} />
+                    {withBalance.length > 0 && <BalanceCard providers={withBalance} />}
                     <MonthRangePicker range={spendRange} onChange={setSpendRange} />
                     <ActualSpendCard providers={enabled} range={spendRange} />
-                    {enabled.filter((provider) => provider.capabilities.includes("invoices"))
-                        .map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
+                    {declaring(enabled, "invoices").map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
                 </Section>}
                 {active === "inventory" && <Section title="Inventory" providers={providers}>
+                    <OrphansCard providers={list?.items ?? []} />
                     {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
                 </Section>}
+                {active === "audit" && <AuditCard admins={admins} />}
             </div>
         </>
     );
