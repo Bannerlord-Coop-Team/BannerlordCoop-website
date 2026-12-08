@@ -22,12 +22,18 @@ export type VpsAlertSourceOptions = {
     credentials: { email: string; password: string };
     log?: Log;
 };
-/** One signed-in run's reads; only `signIn` sees the credentials. */
-type Session = Omit<VpsAlertSourceOptions, "credentials" | "log"> & { token: string; log: Log };
+/** One signed-in run's reads and their shared deadline; only `signIn` sees the credentials. */
+type Session = Omit<VpsAlertSourceOptions, "credentials" | "log"> & { token: string; log: Log; deadline: AbortSignal };
 /** A `vps-hosts` page as the gateway returns it; the shared scan and host projection validate its rows. */
 type HostPage = RegisteredVpsPage & { hosts: ControlPlaneHostRow[] };
 
-const READ_TIMEOUT_MILLISECONDS = 60_000;
+/** Sign-in, provider list, per-provider reads and the CP scan share one run deadline; sign-out has its own bound. Worst case:
+ * 90 s run + 10 s sign-out + 15 s email (`smtp.ts` default) = 115 s, under Supabase's 150 s cut-off. Each fetch carries its
+ * signal, which also aborts its body read, and a deadline abort fails only that source's read, so the warning email still sends. */
+const RUN_DEADLINE_MILLISECONDS = 90_000;
+const SIGN_OUT_TIMEOUT_MILLISECONDS = 10_000;
+/** One CP page's own bound, combined with the run deadline by `sendControlPlaneAdmin`. */
+const CONTROL_PLANE_PAGE_TIMEOUT_MILLISECONDS = 60_000;
 /** The cap on manager and sign-in bodies; CP pages use the shared `control-plane-admin` cap. */
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
 
@@ -35,9 +41,10 @@ const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
 export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date) => Promise<VpsAlertInputs> {
     const log = options.log ?? console.error;
     return async (now) => {
+        const deadline = AbortSignal.timeout(RUN_DEADLINE_MILLISECONDS);
         let session: Session;
         try {
-            session = await signIn(options, log);
+            session = await signIn(options, log, deadline);
         } catch (error) {
             return loggedAs(log, signInFailure(error), "sign-in", error);
         }
@@ -54,14 +61,12 @@ export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date
 }
 
 /** Signs in with the alert administrator's password (API2) and returns the run's session, which keeps no credentials. */
-async function signIn({ credentials, ...service }: VpsAlertSourceOptions, log: Log): Promise<Session> {
-    const response = await service.fetch(new URL("/auth/v1/token?grant_type=password", service.supabaseUrl), {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS),
-        headers: { apikey: service.publishableKey, "content-type": "application/json" },
-        body: JSON.stringify(credentials),
+async function signIn({ credentials, ...service }: VpsAlertSourceOptions, log: Log, deadline: AbortSignal): Promise<Session> {
+    const response = await sourceFetch(service.fetch, new URL("/auth/v1/token?grant_type=password", service.supabaseUrl), deadline, {
+        method: "POST", headers: { apikey: service.publishableKey, "content-type": "application/json" }, body: JSON.stringify(credentials),
     });
     const body = await jsonRecord(response, "Supabase sign-in");
-    return { ...service, token: requireText(body.access_token, "Supabase access token"), log };
+    return { ...service, token: requireText(body.access_token, "Supabase access token"), log, deadline };
 }
 
 /** "sign_in_refused" when GoTrue refused the credentials with a 400 or 401, else "sign_in_failed". */
@@ -70,11 +75,10 @@ function signInFailure(error: unknown): "sign_in_refused" | "sign_in_failed" {
     return refused ? "sign_in_refused" : "sign_in_failed";
 }
 
-/** Revokes this run's session so daily runs leave no live refresh tokens. */
+/** Revokes this run's session so daily runs leave no live refresh tokens; its own bound applies, as the run deadline may have passed. */
 async function signOut(session: Session): Promise<void> {
-    const response = await session.fetch(new URL("/auth/v1/logout?scope=local", session.supabaseUrl), {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS),
-        headers: { apikey: session.publishableKey, authorization: `Bearer ${session.token}` },
+    const response = await sourceFetch(session.fetch, new URL("/auth/v1/logout?scope=local", session.supabaseUrl), AbortSignal.timeout(SIGN_OUT_TIMEOUT_MILLISECONDS), {
+        method: "POST", headers: { apikey: session.publishableKey, authorization: `Bearer ${session.token}` },
     });
     void response.body?.cancel().catch(() => undefined);
     if (!response.ok) throw new Error(`Supabase sign-out failed with ${response.status}`);
@@ -108,10 +112,10 @@ async function readInvoices(session: Session, providerPath: string, declaresInvo
 }
 
 /** Reads every CP host page through the shared `vps-hosts` scan and projection, without live data (INV2, CP1); the whole
- * scan, throttle waits included, gets one read timeout so the run still answers before Supabase's 150 s cut-off. */
+ * scan, throttle waits included, stops at the run deadline. */
 async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
     const read = (input: VpsRead, signal: AbortSignal) => controlPlaneRead(session, input, signal);
-    const inventory = await readRegisteredVpsInventory(read, false, AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS));
+    const inventory = await readRegisteredVpsInventory(read, false, session.deadline);
     return inventory.hosts.map(toControlPlaneHost);
 }
 
@@ -120,16 +124,19 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
 function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     return sendControlPlaneAdmin<HostPage>({
         fetch: session.fetch, endpoint: new URL("/functions/v1/control-plane-admin", session.supabaseUrl), publishableKey: session.publishableKey,
-        accessToken: session.token, operation: "vps-hosts", input, timeoutMilliseconds: READ_TIMEOUT_MILLISECONDS, signal,
+        accessToken: session.token, operation: "vps-hosts", input, timeoutMilliseconds: CONTROL_PLANE_PAGE_TIMEOUT_MILLISECONDS, signal,
     });
 }
 
-/** One authenticated manager read. */
+/** One authenticated manager read within the run deadline. */
 async function managerRead(session: Session, path: string): Promise<Record<string, unknown>> {
-    const response = await session.fetch(new URL(path, session.managerUrl), {
-        redirect: "error", signal: AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS), headers: { authorization: `Bearer ${session.token}` },
-    });
+    const response = await sourceFetch(session.fetch, new URL(path, session.managerUrl), session.deadline, { headers: { authorization: `Bearer ${session.token}` } });
     return jsonRecord(response, "VPS Manager");
+}
+
+/** One source request that refuses redirects and stops when `signal` aborts. */
+function sourceFetch(fetcher: typeof fetch, url: URL, signal: AbortSignal, init: RequestInit): Promise<Response> {
+    return fetcher(url, { ...init, redirect: "error", signal });
 }
 
 /** A successful bounded JSON object body; any other answer throws, naming only the source, status and closed problem fields. */
@@ -166,7 +173,13 @@ function logFailure(log: Log, source: string, error: unknown): void {
 
 /** A CP error's code, message and cause's message, a source answer's message, or an unexpected error's stack; vendor and token text never reach these errors. */
 function failureDetail(error: unknown): string {
-    if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}${error.cause instanceof Error ? ` (${error.cause.message})` : ""}`;
+    if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}${causeText(error.cause)}`;
     if (error instanceof SourceAnswerError) return error.message;
     return errorDetail(error);
+}
+
+/** A CP error's cause message as ` (message)`, or "" without an `Error` cause. */
+function causeText(cause: unknown): string {
+    if (!(cause instanceof Error)) return "";
+    return ` (${cause.message})`;
 }

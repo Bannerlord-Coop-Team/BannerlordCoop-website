@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { formatLocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import { USD } from "@/app/lib/vps-manager/test-fixtures";
 import type { HostKeys, Invoice, Order, Plan, VpsActionResult } from "@/app/lib/vps-manager/types";
@@ -10,6 +11,7 @@ import {
 const dashboard = mountDashboardRoot();
 const LIFECYCLE = provider("alpha", "Alpha", ["term_control", "reboot", "rescue", "reinstall"], ["debian-12"]);
 const ACCEPTED: VpsActionResult = { actionType: "vps.reboot", auditEventId: null, acceptedAt: AS_OF, providerId: "alpha", vpsId: "alpha-1" };
+const TERM_END = "2027-01-01T00:00:00.000Z";
 
 afterEach(() => vi.useRealTimers());
 
@@ -29,6 +31,11 @@ function hostKeys(sha256: string): HostKeys {
 async function nextLivePoll(milliseconds = 30_000) {
     await act(() => vi.advanceTimersByTimeAsync(milliseconds));
     await settle();
+}
+
+/** The exact texts of a card's status notices. */
+function statusTexts(card: HTMLElement): (string | null)[] {
+    return [...card.querySelectorAll('[role="status"]')].map((element) => element.textContent);
 }
 
 /** The inventory row for a VPS id plus the action panel row right below it. */
@@ -65,7 +72,7 @@ it.each([
 
 it("TRM3, API8: cancel is sent only once the VPS name is typed, with the reason and an Idempotency-Key", async () => {
     const writes = fakeWrites();
-    writes.cancelAtTermEnd.mockResolvedValue({ ...ACCEPTED, actionType: "vps.cancel_at_term_end", vpsId: "alpha-2", changed: true, termEndsAt: "2027-01-01T00:00:00.000Z" });
+    writes.cancelAtTermEnd.mockResolvedValue({ ...ACCEPTED, actionType: "vps.cancel_at_term_end", vpsId: "alpha-2", changed: true, termEndsAt: TERM_END });
     await dashboard.render({ reads: lifecycleManager(), writes }, "inventory");
 
     await click(rowOf("alpha-2"), "Cancel at term end");
@@ -77,7 +84,23 @@ it("TRM3, API8: cancel is sent only once the VPS name is typed, with the reason 
     await click(form, "Cancel at term end");
 
     expect(writes.cancelAtTermEnd).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", vpsId: "alpha-2", reason: "Retiring the region" }, expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/u));
-    expect(dashboard.region("Alpha inventory").textContent).toContain("Applied. Term ends");
+});
+
+it.each([
+    { changed: true, termEndsAt: TERM_END, notice: `Applied. Term ends: ${formatLocalDateTime(TERM_END)}.` },
+    { changed: false, termEndsAt: TERM_END, notice: `Already in place; nothing changed. Term ends: ${formatLocalDateTime(TERM_END)}.` },
+    { changed: null, termEndsAt: null, notice: "The vendor cannot tell whether anything changed. Term ends: unknown." },
+])("TRM1: a cancel's result says whether it changed anything and when the term ends, each unknown when the vendor cannot tell (changed: $changed)", async ({ changed, termEndsAt, notice }) => {
+    const writes = fakeWrites();
+    writes.cancelAtTermEnd.mockResolvedValue({ ...ACCEPTED, actionType: "vps.cancel_at_term_end", changed, termEndsAt });
+    await dashboard.render({ reads: lifecycleManager(), writes }, "inventory");
+
+    await click(rowOf("alpha-1"), "Cancel at term end");
+    const form = dashboard.region("Cancel at term end alpha-1");
+    await enter(form, "Type", "alpha-1");
+    await click(form, "Cancel at term end");
+
+    expect(statusTexts(dashboard.region("Alpha inventory"))).toContain(notice);
 });
 
 it.each([
@@ -385,11 +408,15 @@ function alphaInvoices(): HTMLElement {
     return dashboard.regionStartingWith("Alpha invoices");
 }
 
-it("BIL3, UI6: Pay sends the amount due only once it is typed, says the payment came from account credit, and re-reads the credit", async () => {
+it.each([
+    { changed: true, paidFrom: "credit", notice: "Paid from account credit." },
+    { changed: true, paidFrom: "payment_method", notice: "Paid from the registered payment method." },
+    { changed: false, paidFrom: null, notice: "Already paid; nothing was charged." },
+] as const)("BIL3, UI6: Pay sends the amount due only once it is typed, says where the payment came from or that it was already paid ($notice), and re-reads the credit", async ({ changed, paidFrom, notice }) => {
     const manager = fakeManager([provider("alpha", "Alpha", ["invoices", "pay", "account_balance"])]);
     withUnpaidInvoice(manager);
     const writes = fakeWrites();
-    writes.payInvoice.mockResolvedValue({ ...ACCEPTED, actionType: "invoice.pay", invoiceId: "inv-1", changed: true, invoiceStatus: "paid", paidFrom: "credit" });
+    writes.payInvoice.mockResolvedValue({ ...ACCEPTED, actionType: "invoice.pay", invoiceId: "inv-1", changed, invoiceStatus: "paid", paidFrom });
     await dashboard.render({ reads: manager, writes }, "costs");
     const card = alphaInvoices();
 
@@ -401,7 +428,7 @@ it("BIL3, UI6: Pay sends the amount due only once it is typed, says the payment 
     await click(form, "Pay");
 
     expect(writes.payInvoice).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", invoiceId: "inv-1", expectedAmountMicrocents: 1_234 * USD / 100, reason: "" }, expect.any(String));
-    expect(card.textContent).toContain("Paid from account credit.");
+    expect(statusTexts(card)).toContain(notice);
     expect(manager.getBalance).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
 });
 
