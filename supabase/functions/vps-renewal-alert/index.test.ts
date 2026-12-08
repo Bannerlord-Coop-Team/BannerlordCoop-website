@@ -269,7 +269,7 @@ test("TRM6: a failed provider list leaves the CP host list read and still signs 
 test("TRM6: a refused or unreadable CP host list leaves the provider list read, still signs out and logs the refusal's code or why the reply was unread", async () => {
     const refusals: Array<[Response, string]> = [
         [Response.json({ ok: false, error: { code: "control_plane_unavailable", message: "down", retryable: true } }, { status: 503 }), "control_plane_unavailable: down"],
-        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "invalid_response: The control plane response could not be read (HTTP 502, content_type)."],
+        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "invalid_response: The control plane response could not be read (HTTP 502, content_type). (Invalid JSON response)"],
         [Response.json({ padding: "x".repeat(CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES) }), "response_too_large: The control plane response was too large."],
     ];
     for (const [refusal, detail] of refusals) {
