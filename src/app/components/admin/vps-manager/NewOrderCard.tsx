@@ -38,13 +38,13 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     const plan = plans.find((offer) => offerKey(offer) === offerKey(choice));
     const blocked = plan ? null : "The picked plan is no longer offered; go back and pick another.";
 
-    /** Places the reviewed order; after it applied the form resets, so the next order is a new intent. */
+    /** Places the reviewed order; only once it applied does the form reset, so a retry keeps its intent and key (UI6). */
     async function place(reason: string) {
         if (plan === undefined) return;
         const { outcome } = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
-        if (outcome.kind === "refused") return;
+        if (outcome.kind !== "applied") return;
         setReviewing(false);
-        if (outcome.kind === "applied") setChoice(NO_CHOICE);
+        setChoice(NO_CHOICE);
     }
 
     return (

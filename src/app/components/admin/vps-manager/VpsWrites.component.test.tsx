@@ -95,7 +95,6 @@ it.each([
 
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     expect(dashboard.region("Alpha inventory").textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${state}`);
-    await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
     const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
     expect(secondKey).not.toBe(firstKey);
@@ -248,6 +247,31 @@ it("ORD2: Review stays disabled until the VPS name is a hostname label, and an o
     await click(dashboard.region("Confirm order us-west-7"), "Place order");
 
     expect(card.textContent).toContain("could not apply the fleet SSH key; reinstall the VPS");
+});
+
+it.each([
+    { what: "reboot", view: "inventory", reads: lifecycleManager, write: "reboot", applied: ACCEPTED, form: "Reboot alpha-1", submit: "Reboot",
+        open: () => click(rowOf("alpha-1"), "Reboot") },
+    { what: "order", view: "orders", reads: orderingManager, write: "createOrder", applied: { ...ACCEPTED, actionType: "vps.order", order: ORDER }, form: "Confirm order us-west-7", submit: "Place order",
+        open: async () => {
+            const card = dashboard.region("Alpha new order");
+            await enter(card, "Plan and region", "plan-s:us-west");
+            await enter(card, "VPS name", "us-west-7");
+            await click(card, "Review order");
+        } },
+] as const)("UI6, API4: after no response, retrying the same $what with its reason reuses the Idempotency-Key", async ({ view, reads, write, applied, form, submit, open }) => {
+    const writes = fakeWrites();
+    writes[write].mockRejectedValueOnce(new VpsManagerError("timeout", "The VPS Manager did not answer in time.")).mockResolvedValueOnce(applied);
+    await dashboard.render({ reads: reads(), writes }, view);
+
+    await open();
+    await enter(dashboard.region(form), "Reason", "Stuck at boot");
+    await click(dashboard.region(form), submit);
+    await click(dashboard.region(form), submit);
+
+    const [first, retry] = writes[write].mock.calls;
+    expect(first).toContainEqual(expect.objectContaining({ reason: "Stuck at boot" }));
+    expect(retry, "same intent and key").toEqual(first);
 });
 
 /** The manager with Alpha listing alpha-1 as reinstalling, as after a page reload mid-reinstall. */

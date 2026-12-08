@@ -32,10 +32,10 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
     const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId: provider.id, ...intent }, key), refreshAffected);
     const amount = invoice.amountDue.amountMicrocents;
 
-    /** Pays exactly the amount shown; the manager refuses it if the vendor's amount due has changed. */
+    /** Pays exactly the amount shown (refused if the vendor's amount due changed); the form stays open until it applied (UI6). */
     async function submit(reason: string) {
         const { outcome } = await pay.run({ invoiceId: invoice.id, expectedAmountMicrocents: amount, reason });
-        if (outcome.kind !== "refused") setOpen(false);
+        if (outcome.kind === "applied") setOpen(false);
     }
 
     return (

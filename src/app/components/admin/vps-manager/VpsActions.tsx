@@ -26,7 +26,8 @@ function useVpsRowActions({ provider, vps, readOnly, prepare, startFollow }: {
     const refreshInventory = useRefreshReads([inventoryRead(provider)]);
     const action = useVpsAction((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
 
-    /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused. */
+    /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused;
+     * the form keeps its reason until the action applied, so a retry is the same intent with the same key (UI6). */
     async function submit(intent: VpsActionIntent) {
         setBaselineError(null);
         const prepared = await prepare(intent.action);
@@ -37,7 +38,7 @@ function useVpsRowActions({ provider, vps, readOnly, prepare, startFollow }: {
         const { outcome } = await action.run(intent);
         if (outcome.kind === "refused") return;
         startFollow(vps, intent.action, prepared.baseline);
-        setOpen(null);
+        if (outcome.kind === "applied") setOpen(null);
     }
 
     return { offered: offeredVpsActions(provider, vps, readOnly), open, setOpen, submit, busy: action.pending, last: action.last, baselineError };
