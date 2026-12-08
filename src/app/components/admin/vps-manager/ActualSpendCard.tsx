@@ -8,7 +8,7 @@ import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { CsvExportButton } from "./CsvExportButton";
 import { ReadCard } from "./ReadCard";
 import { expensesRead } from "./read-definitions";
-import { Amount, cellClass, regionLabel, TableHead, tableClass } from "./presentation";
+import { Amount, CardTable, cellClass, regionLabel } from "./presentation";
 import { useProviderReads } from "./use-reads";
 
 const COLUMNS = ["Month", "Provider", "Region", "Amount"];
@@ -21,15 +21,10 @@ export function ActualSpendCard({ providers, range }: { providers: readonly Prov
     return (
         <ReadCard title={`Actual spend, ${range.from} to ${range.to}`} sources={expenses.sources} onRefresh={expenses.refresh}>
             <CsvExportButton filename={`vps-spend-${range.from}-to-${range.to}.csv`} csv={() => actualSpendCsv(months)} sources={expenses.sources} />
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={COLUMNS} />
-                    <tbody className="divide-y divide-white/10">
-                        {months.map((month) => <MonthSpendRows key={month.month} spend={month} />)}
-                    </tbody>
-                </table>
-                {months.length === 0 && <Empty>No spend in this range.</Empty>}
-            </div>
+            <CardTable columns={COLUMNS}>
+                {months.map((month) => <MonthSpendRows key={month.month} spend={month} />)}
+            </CardTable>
+            {months.length === 0 && <Empty>No spend in this range.</Empty>}
         </ReadCard>
     );
 }

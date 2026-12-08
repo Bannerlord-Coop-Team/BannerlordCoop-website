@@ -3,7 +3,7 @@
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { balanceRead } from "./read-definitions";
-import { Amount, cellClass, TableHead, tableClass } from "./presentation";
+import { Amount, CardTable, cellClass } from "./presentation";
 import { useProviderReads } from "./use-reads";
 
 const COLUMNS = ["Provider", "Credit"];
@@ -14,19 +14,14 @@ export function BalanceCard({ providers }: { providers: readonly ProviderStatus[
 
     return (
         <ReadCard title="Account credit" sources={balances.sources} onRefresh={balances.refresh}>
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={COLUMNS} />
-                    <tbody className="divide-y divide-white/10">
-                        {balances.items.map(({ provider, data }) => data && (
-                            <tr key={provider.id}>
-                                <td className={cellClass}>{provider.displayName}</td>
-                                <td className={cellClass}><Amount microcents={data.credit.amountMicrocents} /></td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <CardTable columns={COLUMNS}>
+                {balances.items.map(({ provider, data }) => data && (
+                    <tr key={provider.id}>
+                        <td className={cellClass}>{provider.displayName}</td>
+                        <td className={cellClass}><Amount microcents={data.credit.amountMicrocents} /></td>
+                    </tr>
+                ))}
+            </CardTable>
         </ReadCard>
     );
 }

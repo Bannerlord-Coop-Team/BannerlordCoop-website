@@ -2,6 +2,7 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 import type { AdminName } from "@/app/lib/supabase/users";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
+import { spend, USD } from "@/app/lib/vps-manager/test-fixtures";
 import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
 import { AS_OF, button, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
 
@@ -121,28 +122,33 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
 
     expect(betaInvoices.querySelector('button[aria-label^="Download invoice"]')).toBeNull();
     await click(alphaInvoices, "PDF");
-    await settle();
 
-    expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
+    expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv");
     expect(saveFile).toHaveBeenCalledExactlyOnceWith(pdf, "INV-1.pdf");
 });
 
-it("EXP6: Export CSV stays disabled while a provider's spend read has failed, and enables once it is read", async () => {
+it("EXP6: Export CSV stays disabled while a provider's spend read has failed, and once it is read exports every provider's spend", async () => {
     const manager = fakeManager();
     const read = manager.getExpenses.getMockImplementation()!;
     let betaFails = true;
     manager.getExpenses.mockImplementation(async (providerId: string, range: { from: string; to: string }) => {
         if (providerId === "beta" && betaFails) throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
-        return read(providerId, range);
+        return { ...await read(providerId, range), actual: [spend("2026-11", "us-west", 7 * USD)] };
     });
-    await render(manager, "costs");
-    const spend = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Actual spend"]')!;
-    expect(button(spend, "Export CSV").disabled).toBe(true);
+    const saveFile = vi.fn();
+    await dashboard.render({ reads: manager, controlPlane, saveFile }, "costs");
+    const spendCard = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Actual spend"]')!;
+    expect(button(spendCard, "Export CSV").disabled).toBe(true);
 
     betaFails = false;
-    await click(spend, "Retry");
+    await click(spendCard, "Retry");
+    await click(spendCard, "Export CSV");
 
-    expect(button(spend, "Export CSV").disabled).toBe(false);
+    const [[csv, filename]] = saveFile.mock.calls;
+    expect(filename).toMatch(/^vps-spend-\d{4}-\d{2}-to-\d{4}-\d{2}\.csv$/u);
+    const reader = new FileReader(); // jsdom's Blob has no text()
+    await new Promise((resolve) => { reader.onload = resolve; reader.readAsText(csv); });
+    expect(reader.result).toContain("2026-11,Beta,us-west,7.00,vendor");
 });
 
 it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {
@@ -194,7 +200,6 @@ it("UI7: Load more appends the next audit page, and a filter change starts again
     await render(manager, "audit");
 
     await click(card("Audit log"), "Load more");
-    await settle();
     expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(2);
     expect(card("Audit log").textContent).not.toContain("Load more");
 

@@ -100,14 +100,20 @@ it.each([
     expect(secondKey).not.toBe(firstKey);
 });
 
-it("UI6, API4: a refused action keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
+it("UI6, API4: a refused action is disabled while in flight, keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
-    writes.reboot.mockRejectedValue(new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)"));
+    const refusal = new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
+    let refuse: () => void = () => undefined;
+    writes.reboot.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(refusal); })).mockRejectedValue(refusal);
     await dashboard.render({ reads: manager, writes }, "inventory");
 
     await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    expect(dashboard.region("Alpha inventory").textContent).toContain("Sending and re-reading the vendor state");
+    expect(button(rowOf("alpha-1"), "Reboot").disabled).toBe(true);
+    await act(async () => refuse());
+    await settle();
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
 

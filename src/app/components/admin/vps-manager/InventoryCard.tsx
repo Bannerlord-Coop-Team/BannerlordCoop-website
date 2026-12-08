@@ -6,7 +6,7 @@ import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inve
 import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
 import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
-import { Amount, cellClass, cycleLabel, LivePollingStopped, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
+import { Amount, CardTable, cellClass, cycleLabel, LivePollingStopped, specsText, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
 import { useInventoryFollows } from "./use-inventory-follows";
 import { mergeReads, useReads } from "./use-reads";
@@ -33,20 +33,15 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
                 </p>
             )}
             {list && (
-                <div className="overflow-x-auto">
-                    <table className={tableClass}>
-                        <TableHead columns={COLUMNS} />
-                        <tbody className="divide-y divide-white/10">
-                            {joinRegistration(list.items, hostList).map((row) => (
-                                <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
-                                    <VpsCells row={row} />
-                                </VpsActionRows>
-                            ))}
-                        </tbody>
-                    </table>
-                    {list.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
-                </div>
+                <CardTable columns={COLUMNS}>
+                    {joinRegistration(list.items, hostList).map((row) => (
+                        <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
+                            <VpsCells row={row} />
+                        </VpsActionRows>
+                    ))}
+                </CardTable>
             )}
+            {list?.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
         </ReadCard>
     );
 }
