@@ -49,9 +49,9 @@ export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly 
 export function useHostKeyBaseline(provider: ProviderStatus, vps: Vps) {
     const hostKeys = useOnDemandRead(hostKeysRead(provider, vps.id), false);
 
-    /** Reads the baseline host keys only when the action needs them (TRM5). */
+    /** Reads the baseline host keys when the action needs a fresh read, else takes those already cached, so old keys never settle it (TRM5). */
     const prepare: PrepareBaseline = async (action) => {
-        if (!needsReinstallBaseline(action, vps)) return { baseline: null };
+        if (!needsReinstallBaseline(action, vps)) return { baseline: hostKeys.data ? fingerprints(hostKeys.data) : null };
         const result = await hostKeys.refetch();
         if (result.isError) return { error: result.error.message };
         if (result.data === undefined) return { error: "The host keys were not read." };
