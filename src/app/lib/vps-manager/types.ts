@@ -42,7 +42,7 @@ export type VpsManagerReads = {
     listVps(providerId: string, refresh: boolean, signal: AbortSignal): Promise<VpsList>;
     getExpenses(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<ExpenseSummary>;
     listInvoices(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<InvoiceList>;
-    getInvoicePdf(providerId: string, invoiceId: string, signal: AbortSignal): Promise<InvoicePdf>;
+    getInvoicePdf(providerId: string, invoiceId: string, signal?: AbortSignal): Promise<InvoicePdf>;
     getBalance(providerId: string, refresh: boolean, signal: AbortSignal): Promise<AccountBalance>;
     listAuditEvents(query: AuditQuery, signal: AbortSignal): Promise<AuditEventPage>;
     getVpsHostKeys(providerId: string, vpsId: string, signal: AbortSignal): Promise<HostKeys>;

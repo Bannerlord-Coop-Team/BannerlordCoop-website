@@ -6,7 +6,7 @@ import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inve
 import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
 import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
-import { Amount, cellClass, cycleLabel, LivePollingStopped, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
+import { Amount, CardTable, cellClass, cycleLabel, LivePollingStopped, specsText, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
 import { useInventoryFollows } from "./use-inventory-follows";
 import { mergeReads, useReads } from "./use-reads";
@@ -15,7 +15,7 @@ import { VpsActionRows } from "./VpsActions";
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
 /** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5, none under
- * read-only, PRV3); re-read every 30 s while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
+ * read-only, PRV3); re-read by the live poll while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
 export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus; readOnly: boolean }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);
@@ -33,20 +33,15 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
                 </p>
             )}
             {list && (
-                <div className="overflow-x-auto">
-                    <table className={tableClass}>
-                        <TableHead columns={COLUMNS} />
-                        <tbody className="divide-y divide-white/10">
-                            {joinRegistration(list.items, hostList).map((row) => (
-                                <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
-                                    <VpsCells row={row} />
-                                </VpsActionRows>
-                            ))}
-                        </tbody>
-                    </table>
-                    {list.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
-                </div>
+                <CardTable columns={COLUMNS}>
+                    {joinRegistration(list.items, hostList).map((row) => (
+                        <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
+                            <VpsCells row={row} />
+                        </VpsActionRows>
+                    ))}
+                </CardTable>
             )}
+            {list?.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
         </ReadCard>
     );
 }

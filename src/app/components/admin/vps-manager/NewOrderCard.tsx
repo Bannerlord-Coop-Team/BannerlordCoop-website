@@ -9,7 +9,7 @@ import { useVpsPorts } from "./ports";
 import { actionButtonClass, cycleLabel, enumLabel, fieldClass, specsText } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
-import { useVpsAction } from "./use-action";
+import { useManagerWrite } from "./use-manager-write";
 import { useReads, useRefreshReads } from "./use-reads";
 
 // The picker's value before a plan is picked; offers are keyed by plan and region, never by list position.
@@ -31,20 +31,20 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     const { data: [list], sources, refresh } = useReads([plansRead(provider)]);
     // An order changes both the orders list and, once provisioned, the inventory (UI6).
     const refreshAffected = useRefreshReads([ordersRead(provider), inventoryRead(provider)]);
-    const order = useVpsAction((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
+    const order = useManagerWrite((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
     const [choice, setChoice] = useState(NO_CHOICE);
     const [reviewing, setReviewing] = useState(false);
     const plans = list?.items ?? [];
     const plan = plans.find((offer) => offerKey(offer) === offerKey(choice));
     const blocked = plan ? null : "The picked plan is no longer offered; go back and pick another.";
 
-    /** Places the reviewed order; after it applied the form resets, so the next order is a new intent. */
+    /** Places the reviewed order; only once it applied does the form reset, so a retry keeps its intent and key (UI6). */
     async function place(reason: string) {
         if (plan === undefined) return;
         const { outcome } = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
-        if (outcome.kind === "refused") return;
+        if (outcome.kind !== "applied") return;
         setReviewing(false);
-        if (outcome.kind === "applied") setChoice(NO_CHOICE);
+        setChoice(NO_CHOICE);
     }
 
     return (

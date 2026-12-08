@@ -1,9 +1,9 @@
+import type { ReactNode } from "react";
 import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
 import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
 import { LIVE_POLL_LIMIT_MINUTES } from "./use-live-polling";
 
-// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, the live-polling notice, specs, regions and billing cycles.
-export const tableClass = "w-full min-w-160 text-left text-sm";
+// Small shared renderers for VPS cards: tables, buttons, amounts, the `manual` price label, host keys, the live-polling notice, specs, regions and billing cycles.
 export const cellClass = "px-3 py-2";
 export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
 export const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
@@ -11,12 +11,17 @@ export const actionButtonClass = "inline-flex min-h-8 items-center gap-1.5 borde
 export const compactFieldClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
 const UNKNOWN_REGION = "Unknown region";
 
-/** A card table's header row. */
-export function TableHead({ columns }: { columns: readonly string[] }) {
+/** A card's horizontally scrolling table: the column header row, then `children` as its body rows. */
+export function CardTable({ columns, children }: { columns: readonly string[]; children: ReactNode }) {
     return (
-        <thead className="border-b border-white/10 font-label text-[0.62rem] uppercase tracking-[0.12em] text-foreground-muted">
-            <tr>{columns.map((column) => <th key={column} className={cellClass}>{column}</th>)}</tr>
-        </thead>
+        <div className="overflow-x-auto">
+            <table className="w-full min-w-160 text-left text-sm">
+                <thead className="border-b border-white/10 font-label text-[0.62rem] uppercase tracking-[0.12em] text-foreground-muted">
+                    <tr>{columns.map((column) => <th key={column} className={cellClass}>{column}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">{children}</tbody>
+            </table>
+        </div>
     );
 }
 

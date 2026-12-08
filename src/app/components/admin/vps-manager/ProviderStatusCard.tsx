@@ -5,7 +5,7 @@ import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { providerHealthRead, providersRead } from "./read-definitions";
-import { cellClass, TableHead, tableClass } from "./presentation";
+import { CardTable, cellClass } from "./presentation";
 import { useReads } from "./use-reads";
 
 const COLUMNS = ["Provider", "Enabled", "Health", "Last success", "Last failure", "Failures", "Last auth failure", "Credential expires", "Capabilities"];
@@ -17,14 +17,9 @@ export function ProviderStatusCard() {
     return (
         <ReadCard title="Provider status" sources={sources} onRefresh={refresh}>
             {list?.readOnly && <p className="mb-3 text-sm text-amber-300">Read-only mode is on: the VPS Manager refuses every vendor write.</p>}
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={COLUMNS} />
-                    <tbody className="divide-y divide-white/10">
-                        {list?.items.map((provider) => <ProviderRow key={provider.id} provider={provider} />)}
-                    </tbody>
-                </table>
-            </div>
+            <CardTable columns={COLUMNS}>
+                {list?.items.map((provider) => <ProviderRow key={provider.id} provider={provider} />)}
+            </CardTable>
         </ReadCard>
     );
 }

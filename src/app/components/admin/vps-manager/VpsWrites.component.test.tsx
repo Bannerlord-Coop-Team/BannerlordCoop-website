@@ -27,7 +27,7 @@ function hostKeys(sha256: string): HostKeys {
 
 /** Advances the fake clock past one 30 s live re-read and lets its reads settle. */
 async function nextLivePoll(milliseconds = 30_000) {
-    await act(async () => vi.advanceTimersByTime(milliseconds));
+    await act(() => vi.advanceTimersByTimeAsync(milliseconds));
     await settle();
 }
 
@@ -95,20 +95,25 @@ it.each([
 
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     expect(dashboard.region("Alpha inventory").textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${state}`);
-    await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
     const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
     expect(secondKey).not.toBe(firstKey);
 });
 
-it("UI6, API4: a refused action keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
+it("UI6, API4: a refused action is disabled while in flight, keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
-    writes.reboot.mockRejectedValue(new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)"));
+    const refusal = new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
+    let refuse: () => void = () => undefined;
+    writes.reboot.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(refusal); })).mockRejectedValue(refusal);
     await dashboard.render({ reads: manager, writes }, "inventory");
 
     await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    expect(dashboard.region("Alpha inventory").textContent).toContain("Sending and re-reading the vendor state");
+    expect(button(rowOf("alpha-1"), "Reboot").disabled).toBe(true);
+    await act(async () => refuse());
+    await settle();
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
 
@@ -133,7 +138,7 @@ it("TRM5: a reinstall of a running VPS is not sent when its current host keys ca
 });
 
 it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s until the VPS is in rescue, then stops", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
@@ -154,7 +159,7 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
 });
 
 it("UI4: an action accepted after the card stopped re-reading starts a new 30-minute poll", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
@@ -175,7 +180,7 @@ it("UI4: an action accepted after the card stopped re-reading starts a new 30-mi
 });
 
 it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from those read before it, then shows the new keys", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const [oldKey, newKey] = [`SHA256:${"a".repeat(43)}`, `SHA256:${"b".repeat(43)}`];
     const manager = lifecycleManager();
     manager.getVpsHostKeys.mockResolvedValue(hostKeys(oldKey));
@@ -250,6 +255,31 @@ it("ORD2: Review stays disabled until the VPS name is a hostname label, and an o
     expect(card.textContent).toContain("could not apply the fleet SSH key; reinstall the VPS");
 });
 
+it.each([
+    { what: "reboot", view: "inventory", reads: lifecycleManager, write: "reboot", applied: ACCEPTED, form: "Reboot alpha-1", submit: "Reboot",
+        open: () => click(rowOf("alpha-1"), "Reboot") },
+    { what: "order", view: "orders", reads: orderingManager, write: "createOrder", applied: { ...ACCEPTED, actionType: "vps.order", order: ORDER }, form: "Confirm order us-west-7", submit: "Place order",
+        open: async () => {
+            const card = dashboard.region("Alpha new order");
+            await enter(card, "Plan and region", "plan-s:us-west");
+            await enter(card, "VPS name", "us-west-7");
+            await click(card, "Review order");
+        } },
+] as const)("UI6, API4: after no response, retrying the same $what with its reason reuses the Idempotency-Key", async ({ view, reads, write, applied, form, submit, open }) => {
+    const writes = fakeWrites();
+    writes[write].mockRejectedValueOnce(new VpsManagerError("timeout", "The VPS Manager did not answer in time.")).mockResolvedValueOnce(applied);
+    await dashboard.render({ reads: reads(), writes }, view);
+
+    await open();
+    await enter(dashboard.region(form), "Reason", "Stuck at boot");
+    await click(dashboard.region(form), submit);
+    await click(dashboard.region(form), submit);
+
+    const [first, retry] = writes[write].mock.calls;
+    expect(first).toContainEqual(expect.objectContaining({ reason: "Stuck at boot" }));
+    expect(retry, "same intent and key").toEqual(first);
+});
+
 /** The manager with Alpha listing alpha-1 as reinstalling, as after a page reload mid-reinstall. */
 function reinstallingManager() {
     const manager = lifecycleManager();
@@ -261,7 +291,7 @@ it.each([
     { what: "orders card while an order is unsettled", view: "orders", card: "Alpha orders", read: "listOrders", manager: () => orderingManager([ORDER]) },
     { what: "inventory card while a VPS is reinstalling", view: "inventory", card: "Alpha inventory", read: "listVps", manager: reinstallingManager },
 ] as const)("UI4: the $what re-reads with refresh=true every 30 s and gives up after 30 minutes", async ({ view, card, read, manager: build }) => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager: FakeManager = build();
     await dashboard.render({ reads: manager }, view);
 
@@ -276,7 +306,7 @@ it.each([
 });
 
 it("UI4: the orders card stops re-reading once every order is ready", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = orderingManager([ORDER]);
     await dashboard.render({ reads: manager }, "orders");
 

@@ -10,8 +10,8 @@ export function InvoicePdfButton({ providerId, invoiceId, number }: { providerId
     const { reads, saveFile } = useVpsPorts();
     const download = useMutation({
         mutationFn: async () => {
-            // The download outlives the button on purpose; the client's read timeout is its only bound.
-            const pdf = await reads.getInvoicePdf(providerId, invoiceId, new AbortController().signal);
+            // The download outlives the button on purpose, so it has no signal; the client's read timeout is its only bound.
+            const pdf = await reads.getInvoicePdf(providerId, invoiceId);
             saveFile(pdf.blob, pdf.filename);
         },
     });

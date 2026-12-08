@@ -3,7 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { actionButtonClass, fieldClass } from "./presentation";
-import type { LastAction } from "./use-action";
+import type { LastWrite } from "./use-manager-write";
 
 // The confirm step every VPS write shares: optional typed confirmation (TRM3, BIL3), an optional reason (API8), and its outcome (UI6).
 
@@ -58,10 +58,10 @@ export function ActionForm({ label, children, confirm, submitLabel, pending, blo
     );
 }
 
-/** Says how an action ended: its result, or for an unknown or uncertain outcome what to check in the vendor state,
+/** Says how a write ended: its result, or for an unknown or uncertain outcome what to check in the vendor state,
  * which was just re-read, or needs Refresh when that re-read failed (UI6). */
 export function OutcomeNotice<I, R>({ last, applied, check }: {
-    last: LastAction<I, R> | null;
+    last: LastWrite<I, R> | null;
     applied: (result: R) => ReactNode;
     // What to check in the re-read vendor state before trying again.
     check: (intent: I) => string;

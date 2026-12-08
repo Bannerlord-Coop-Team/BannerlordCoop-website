@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attemptAction, IntentKeys } from "./actions";
+import { attemptWrite, IntentKeys } from "./actions";
 import { VpsManagerError } from "./errors";
 
 test("API4: one intent keeps its key through refusals and uncertain attempts, and gets a new one after it applied or ended outcome_unknown", async () => {
     let next = 0;
     const keys = new IntentKeys(() => `key-${++next}`);
     const attempts = [
-        await attemptAction(() => Promise.reject(new VpsManagerError("vendor_unavailable", "Vendor unavailable"))),
-        await attemptAction(() => Promise.reject(new VpsManagerError("timeout", "No answer"))),
-        await attemptAction(() => Promise.reject(new VpsManagerError("outcome_unknown", "Outcome unknown"))),
-        await attemptAction(() => Promise.resolve("done")),
+        await attemptWrite(() => Promise.reject(new VpsManagerError("vendor_unavailable", "Vendor unavailable"))),
+        await attemptWrite(() => Promise.reject(new VpsManagerError("timeout", "No answer"))),
+        await attemptWrite(() => Promise.reject(new VpsManagerError("outcome_unknown", "Outcome unknown"))),
+        await attemptWrite(() => Promise.resolve("done")),
     ];
     const used = attempts.map((attempt) => {
         const key = keys.keyFor("intent");

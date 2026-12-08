@@ -8,7 +8,7 @@ import { actionTypeLabel, AUDIT_ACTION_TYPES, auditUserLabel, CONTROL_PLANE_USER
 import type { ActionType, AuditQuery } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { auditPageRead } from "./read-definitions";
-import { buttonClass, cellClass, compactFieldClass, TableHead, tableClass } from "./presentation";
+import { buttonClass, CardTable, cellClass, compactFieldClass } from "./presentation";
 import { useReads } from "./use-reads";
 
 const COLUMNS = ["Time", "User", "Action"];
@@ -39,21 +39,16 @@ export function AuditCard({ admins }: { admins: readonly AdminName[] | null }) {
         <ReadCard title="Audit log" sources={pages.sources} onRefresh={pages.refresh}>
             <AuditFilterForm admins={admins} filters={filters} onChange={filter} />
             {admins === null && <p className="mb-3 text-sm text-amber-300">Administrator names could not be loaded; users are shown by id.</p>}
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={COLUMNS} />
-                    <tbody className="divide-y divide-white/10">
-                        {events.map((event) => (
-                            <tr key={event.id}>
-                                <td className={cellClass}><LocalDateTime value={event.timestamp} /></td>
-                                <td className={cellClass}>{auditUserLabel(event.user, admins)}</td>
-                                <td className={cellClass}>{actionTypeLabel(event.actionType)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {events.length === 0 && !fetching && <Empty>No audit events match these filters.</Empty>}
-            </div>
+            <CardTable columns={COLUMNS}>
+                {events.map((event) => (
+                    <tr key={event.id}>
+                        <td className={cellClass}><LocalDateTime value={event.timestamp} /></td>
+                        <td className={cellClass}>{auditUserLabel(event.user, admins)}</td>
+                        <td className={cellClass}>{actionTypeLabel(event.actionType)}</td>
+                    </tr>
+                ))}
+            </CardTable>
+            {events.length === 0 && !fetching && <Empty>No audit events match these filters.</Empty>}
             {nextCursor !== null && (
                 <button type="button" className={`${buttonClass} mt-3`} disabled={fetching} onClick={() => setCursors([...cursors, nextCursor])}>Load more</button>
             )}

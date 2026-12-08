@@ -5,7 +5,7 @@ import { findOrphans, type Orphans, type UncheckedReason } from "@/app/lib/vps-m
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
-import { cellClass, TableHead, tableClass } from "./presentation";
+import { CardTable, cellClass } from "./presentation";
 import { mergeReads, useProviderReads, useReads } from "./use-reads";
 
 // Why a provider's CP hosts were not checked, worded for the admin (INV3, PRV3).
@@ -77,14 +77,9 @@ function OrphanTable({ title, columns, rows, empty }: { title: string; columns: 
     return (
         <section aria-label={title}>
             {heading}
-            <div className="overflow-x-auto">
-                <table className={tableClass}>
-                    <TableHead columns={columns} />
-                    <tbody className="divide-y divide-white/10">
-                        {rows.map((row) => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cellClass}>{cell}</td>)}</tr>)}
-                    </tbody>
-                </table>
-            </div>
+            <CardTable columns={columns}>
+                {rows.map((row) => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cellClass}>{cell}</td>)}</tr>)}
+            </CardTable>
         </section>
     );
 }

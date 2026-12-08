@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attemptAction } from "./actions";
+import { attemptWrite } from "./actions";
 import { createHttpVpsManagerWrites } from "./http-writes";
 
 const KEY = "intent-key-0123456789";
@@ -51,7 +51,7 @@ test("UI6: a write that got no response, a timeout, an empty 2xx or a non-proble
     };
 
     for (const [answer, respond] of Object.entries(answers)) {
-        const outcome = await attemptAction(() => recordingWrites(respond).writes.reboot({ providerId: "provider-a", vpsId: "vps-1" }, KEY));
+        const outcome = await attemptWrite(() => recordingWrites(respond).writes.reboot({ providerId: "provider-a", vpsId: "vps-1" }, KEY));
         assert.equal(outcome.kind, "uncertain", answer);
     }
 });
