@@ -12,19 +12,20 @@ export type VpsActionIntent =
     | { action: Exclude<VpsActionName, "reinstall">; target: VpsActionRequest }
     | { action: "reinstall"; target: VpsActionRequest; imageId: string };
 
+/** Whether the action takes an allowlisted image (TRM5): the one rule for its form's image select, its refusal and its intent. */
+export const takesImage = (action: VpsActionName): action is "reinstall" => action === "reinstall";
+
 /** The intent of the named action. */
 type IntentOf<N extends VpsActionName> = VpsActionIntent & { action: N };
 
 /** What one action is: the capability a provider must declare (TRM1, TRM4, TRM5), its label, what to check in the re-read
- * row after an unknown outcome (the spec's OutcomeUnknown checks, UI6), whether it is destructive or needs an image, and its write. */
+ * row after an unknown outcome (the spec's OutcomeUnknown checks, UI6), whether it is destructive, and its write. */
 type VpsActionSpec<N extends VpsActionName> = {
     capability: WriteCapability;
     label: string;
     check: string;
     // Destroys or ends the VPS: typed VPS name (TRM3), refused for CP hosts (TRM2).
     destructive?: true;
-    // Takes an allowlisted image (TRM5).
-    needsImage?: true;
     send(writes: VpsManagerWrites, intent: IntentOf<N>, key: string): Promise<TermResult | VpsActionResult>;
 };
 
@@ -60,7 +61,6 @@ export const VPS_ACTIONS: { [N in VpsActionName]: VpsActionSpec<N> } = {
         label: "Reinstall",
         check: "The status reaches running with new host keys once it applied; this row keeps checking.",
         destructive: true,
-        needsImage: true,
         send: (writes, { target, imageId }, key) => writes.reinstall({ ...target, imageId }, key),
     },
 };
@@ -90,9 +90,9 @@ export function isDestructive(action: VpsActionName): boolean {
 
 /** Why the website refuses the action on this VPS: CP-registered or an unread CP host list (TRM2), or no allowlisted image (TRM5); null when allowed. */
 export function vpsActionRefusal(action: VpsActionName, registration: Registration, imageIds: readonly string[]): string | null {
-    const { destructive, needsImage } = VPS_ACTIONS[action];
+    const { destructive } = VPS_ACTIONS[action];
     if (destructive && registration === "unknown") return "The control plane host list has not loaded, so it is unknown whether the control plane uses this VPS.";
     if (destructive && registration !== "unregistered") return "The control plane has registered this VPS; retire it there first.";
-    if (needsImage && imageIds.length === 0) return "The VPS Manager allowlists no images for this provider.";
+    if (takesImage(action) && imageIds.length === 0) return "The VPS Manager allowlists no images for this provider.";
     return null;
 }

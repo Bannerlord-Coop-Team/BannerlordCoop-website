@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { AdminName } from "@/app/lib/supabase/users";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import { spend, USD } from "@/app/lib/vps-manager/test-fixtures";
-import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
+import type { ActionType, Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
 import { AS_OF, button, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
 
 const controlPlane = controlPlaneWith([{ providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 1 }]);
@@ -208,4 +208,23 @@ it("UI7: Load more appends the next audit page, and a filter change starts again
 
     expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ actionType: "vps.reboot" }, expect.any(AbortSignal));
     expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(1);
+});
+
+it("UI7: Refresh starts again from the first page, so events that newer ones push off it still show", async () => {
+    const manager = fakeManager();
+    // One event per page, newest first; a page's cursor is its event's action type.
+    let log: ActionType[] = ["vps.rescue", "vps.reinstall"];
+    manager.listAuditEvents.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+        const index = cursor === undefined ? 0 : log.indexOf(cursor as ActionType) + 1;
+        const actionType = log[index];
+        return { items: [{ id: actionType, user: "control-plane", actionType, timestamp: AS_OF }], nextCursor: index + 1 < log.length ? actionType : null };
+    });
+    await render(manager, "audit");
+    await click(card("Audit log"), "Load more");
+    log = ["vps.reboot", ...log];
+
+    await click(card("Audit log"), "Refresh");
+    await click(card("Audit log"), "Load more");
+
+    expect([...card("Audit log").querySelectorAll("tbody tr")].map((row) => row.lastChild?.textContent)).toEqual(["Reboot", "Rescue"]);
 });
