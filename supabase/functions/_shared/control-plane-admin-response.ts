@@ -8,6 +8,9 @@ type ControlPlaneAdminEnvelope<T> =
         error: { code: string; message: string; retryable: boolean; operationId?: string };
     };
 
+/** One `control-plane-admin` operation and the caller's credentials. */
+type ControlPlaneAdminCall = { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown };
+
 /** A refused or failed `control-plane-admin` request, shared by the browser client and Edge Functions that read the CP. */
 export class ControlPlaneAdminError extends Error {
     constructor(
@@ -24,14 +27,9 @@ export class ControlPlaneAdminError extends Error {
 }
 
 /** The POST envelope and headers of one `control-plane-admin` operation, sent with the caller's access token. */
-export function controlPlaneAdminRequest(request: { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown }) {
-    return {
-        method: "POST",
-        headers: { apikey: request.publishableKey, authorization: `Bearer ${request.accessToken}`, "content-type": "application/json" },
-        body: JSON.stringify({
-            version: 1, requestId: request.requestId, operation: request.operation, ...(request.input === undefined ? {} : { input: request.input }),
-        }),
-    } satisfies RequestInit;
+export function controlPlaneAdminRequest({ publishableKey, accessToken, requestId, operation, input }: ControlPlaneAdminCall): RequestInit {
+    const headers = { apikey: publishableKey, authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
+    return { method: "POST", headers, body: JSON.stringify({ version: 1, requestId, operation, ...(input === undefined ? {} : { input }) }) };
 }
 
 /** The Retry-After header a `rate_limited` refusal carries, read only from a 429 response. */
