@@ -2,8 +2,6 @@ import { readRegisteredVpsInventory } from "../../../../supabase/functions/_shar
 import { requestControlPlaneAdmin } from "./client";
 import type { HostingAdminVpsInventory } from "./types";
 
-export { readRegisteredVpsInventory };
-
 /** Reads every registered host through the browser's `vps-hosts` admin read with the given access token. */
 export function requestRegisteredVpsInventory(accessToken: string, includeLiveData: boolean, signal: AbortSignal): Promise<HostingAdminVpsInventory> {
     return readRegisteredVpsInventory((input, pageSignal) => requestControlPlaneAdmin<HostingAdminVpsInventory>({

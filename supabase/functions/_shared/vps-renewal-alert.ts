@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
-import { type ControlPlaneHost, formatUsdDecimal, vpsJoinKey } from "./vps-manager-data.ts";
+import { type ControlPlaneHost, vpsJoinKey } from "./registered-vps-inventory.ts";
+import { formatUsdDecimal } from "./vps-manager-money.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
 
@@ -41,6 +42,7 @@ const SIGN_IN_FAILED = "The alert administrator could not sign in, so no VPS or 
 const MANAGER_UNREADABLE = "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
 const NO_PROVIDERS = "The VPS Manager lists no enabled provider, so no VPS or invoice was checked.";
 const HOSTS_UNREADABLE = "The control plane host list could not be read, so no VPS renewal was checked.";
+const SOURCES_UNREADABLE = "The alert could not read its sources, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
 const USAGE_TEXT: Record<Usage, string> = {
     unregistered: "not registered in the control plane",
     idle: "registered, no occupied slot",
@@ -55,9 +57,9 @@ const FOOTER = "No action was taken automatically. Cancel or renew a VPS, or pay
 /** Finds unused VPSs that renew within five days (auto-renew not off) or have an unknown renewal date, and invoices
  * unpaid past their due date; every unread or partial source becomes a warning (TRM6, INV2). */
 export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck {
-    if (inputs === "sign_in_failed") return { renewals: [], invoices: [], warnings: [SIGN_IN_FAILED] };
-    if (inputs.providers === "unreadable") return { renewals: [], invoices: [], warnings: [MANAGER_UNREADABLE] };
-    if (inputs.providers.length === 0) return { renewals: [], invoices: [], warnings: [NO_PROVIDERS] };
+    if (inputs === "sign_in_failed") return warningOnly(SIGN_IN_FAILED);
+    if (inputs.providers === "unreadable") return warningOnly(MANAGER_UNREADABLE);
+    if (inputs.providers.length === 0) return warningOnly(NO_PROVIDERS);
     const hosts = inputs.hosts === "unreadable" ? null : inputs.hosts;
     const warnings = hosts === null ? [HOSTS_UNREADABLE] : [];
     const renewals: RenewalAlert[] = [];
@@ -75,6 +77,11 @@ export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck
     return { renewals, invoices, warnings };
 }
 
+/** A check that found nothing because it could not run, carrying why. */
+function warningOnly(warning: string): VpsAlertCheck {
+    return { renewals: [], invoices: [], warnings: [warning] };
+}
+
 /** Fixed sentences for a provider's failed or partial reads. */
 function providerWarnings(provider: ProviderAlertRead): string[] {
     const warnings: string[] = [];
@@ -84,14 +91,17 @@ function providerWarnings(provider: ProviderAlertRead): string[] {
     return warnings;
 }
 
-/** The alert for one VPS, or none when it is in use, cancelling, renews later, or is set not to auto-renew. */
+/** The alert for one unused VPS with an unknown renewal date or one within the window; none when it is in use,
+ * cancelling, set not to auto-renew, or renews later. */
 function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: readonly ControlPlaneHost[], now: Date): RenewalAlert[] {
     if (vps.cancellationPending === true) return [];
     const usage = usageOf(provider.providerId, vps.id, hosts);
     if (usage === null) return [];
-    const renewsSoon = vps.nextRenewalAt === null
-        || (vps.autoRenew !== false && Date.parse(vps.nextRenewalAt) <= now.valueOf() + RENEWAL_WINDOW_DAYS * DAY_MILLISECONDS);
-    return renewsSoon ? [{ ...vps, providerName: provider.displayName, usage }] : [];
+    const alert = [{ ...vps, providerName: provider.displayName, usage }];
+    if (vps.nextRenewalAt === null) return alert;
+    if (vps.autoRenew === false) return [];
+    const windowEnd = now.valueOf() + RENEWAL_WINDOW_DAYS * DAY_MILLISECONDS;
+    return Date.parse(vps.nextRenewalAt) <= windowEnd ? alert : [];
 }
 
 /** How the CP uses a VPS over the INV2 join; null when it has an occupied slot. */
@@ -165,7 +175,8 @@ function timeLeft(remaining: number): string {
     return `in ${Math.floor(remaining / DAY_MILLISECONDS)} day(s)`;
 }
 
-/** Handles the scheduled request: authenticates the scheduler, reads the sources for this run's time, checks them and emails when needed. */
+/** Handles the scheduled request: authenticates the scheduler, reads the sources for this run's time (a loader failure
+ * becomes a warning), checks them and emails when needed. */
 export function createVpsRenewalAlertHandler(options: {
     syncSecret: string;
     load: (now: Date) => Promise<VpsAlertInputs>;
@@ -181,7 +192,13 @@ export function createVpsRenewalAlertHandler(options: {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
         const now = clock();
-        const check = checkVpsAlerts(await options.load(now), now);
+        let check: VpsAlertCheck;
+        try {
+            check = checkVpsAlerts(await options.load(now), now);
+        } catch (error) {
+            console.error(`VPS renewal alert sources could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
+            check = warningOnly(SOURCES_UNREADABLE);
+        }
         try {
             if (needsAlert(check)) await options.alert(check, now);
         } catch (error) {

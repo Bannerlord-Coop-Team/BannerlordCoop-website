@@ -1,5 +1,5 @@
 import type { MonthSpend } from "./expenses";
-import { formatUsdDecimal } from "./money";
+import { formatUsdDecimal } from "../../../../supabase/functions/_shared/vps-manager-money";
 
 // Builds the actual spend CSV export in the browser from the rows the card already shows (EXP6); nothing is sent anywhere.
 const EMPTY_CELL = "";

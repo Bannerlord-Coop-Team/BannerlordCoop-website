@@ -1,9 +1,8 @@
-import { defaultMonthRange, type MonthRange } from "@/app/lib/vps-manager/months";
+import { defaultMonthRange, type MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type {
     AccountBalance,
     AuditEventPage,
     AuditQuery,
-    ControlPlaneHost,
     ExpenseSummary,
     HostKeys,
     InvoiceList,
@@ -15,6 +14,7 @@ import type {
     VpsList,
     VpsManagerReads,
 } from "@/app/lib/vps-manager/types";
+import type { ControlPlaneHost } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import type { ReadFactory } from "./use-reads";
 
 // Query keys and read functions for every VPS page read, so cards that need the same data share one cache entry.

@@ -1,0 +1,131 @@
+// Decodes `control-plane-admin` response envelopes for the browser client and Edge Functions that read the CP.
+type ControlPlaneAdminEnvelope<T> =
+    | { version: 1; requestId: string; ok: true; result: T }
+    | {
+        version: 1;
+        requestId: string;
+        ok: false;
+        error: { code: string; message: string; retryable: boolean; operationId?: string };
+    };
+
+/** A refused or failed `control-plane-admin` request, shared by the browser client and Edge Functions that read the CP. */
+export class ControlPlaneAdminError extends Error {
+    constructor(
+        readonly code: string,
+        message: string,
+        readonly retryable = false,
+        readonly requestId?: string,
+        readonly operationId?: string,
+        readonly retryAfterMilliseconds?: number,
+    ) {
+        super(message);
+        this.name = "ControlPlaneAdminError";
+    }
+}
+
+/** Decodes a response body's text; text that is not JSON is an invalid response. */
+export function decodeControlPlaneAdminResponse<T>(text: string, requestId: string, responseOk: boolean, retryAfter?: string | null): T {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        parsed = undefined;
+    }
+    return decodeControlPlaneAdminEnvelope<T>(parsed, requestId, responseOk, retryAfter);
+}
+
+/** Returns a parsed envelope's result, or throws its refusal as a `ControlPlaneAdminError` with any `rate_limited` Retry-After delay. */
+export function decodeControlPlaneAdminEnvelope<T>(parsed: unknown, requestId: string, responseOk: boolean, retryAfter?: string | null): T {
+    if (!isEnvelope(parsed, requestId)) {
+        const fallback = readError(parsed);
+        throw new ControlPlaneAdminError(
+            fallback?.code ?? "invalid_response",
+            fallback?.message ?? "The control plane returned an invalid response.",
+            fallback?.retryable ?? true,
+            undefined,
+            undefined,
+            fallback?.code === "rate_limited" ? retryAfterDelay(retryAfter) : undefined,
+        );
+    }
+    if (!parsed.ok) {
+        const { code, message, retryable, operationId } = parsed.error;
+        throw new ControlPlaneAdminError(code, message, retryable, responseOk ? undefined : requestId, operationId,
+            code === "rate_limited" ? retryAfterDelay(retryAfter) : undefined);
+    }
+    return parsed.result as T;
+}
+
+const IMF_FIXDATE = /^([A-Z][a-z]{2}), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/u;
+const RFC850_DATE = /^([A-Z][a-z]+), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/u;
+const ASCTIME_DATE = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) (\d{2}| \d) (\d{2}:\d{2}:\d{2}) (\d{4})$/u;
+const HTTP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const HTTP_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The Retry-After header as milliseconds from now (delta seconds or a future HTTP date), or undefined. */
+function retryAfterDelay(header: string | null | undefined): number | undefined {
+    const value = header?.trim();
+    if (!value) return undefined;
+    if (/^[0-9]+$/u.test(value)) return Number(value) * 1_000;
+    const now = Date.now();
+    const timestamp = parseHttpDate(value, now);
+    return timestamp !== undefined && timestamp > now ? timestamp - now : undefined;
+}
+
+/** Parses an IMF-fixdate, RFC 850 or asctime HTTP date strictly in UTC, or returns undefined. */
+function parseHttpDate(value: string, now: number): number | undefined {
+    const gmt = IMF_FIXDATE.exec(value) ?? RFC850_DATE.exec(value);
+    let parts = gmt?.slice(1);
+    if (parts === undefined) {
+        const asctime = ASCTIME_DATE.exec(value);
+        if (asctime === null) return undefined;
+        const [, weekday, month, day, time, year] = asctime;
+        parts = [weekday, day, month, year, time];
+    }
+
+    const [weekday, dayText, monthText, yearText, time] = parts;
+    const month = HTTP_MONTHS.indexOf(monthText);
+    const day = Number(dayText);
+    const [hour, minute, second] = time.split(":").map(Number);
+    const leapSecond = second === 60 && hour === 23 && minute === 59;
+    if (month === -1 || hour > 23 || minute > 59 || (second > 59 && !leapSecond)) return undefined;
+
+    const shortYear = yearText.length === 2;
+    const futureLimit = new Date(now);
+    // RFC 850 uses the most recent matching year at or before this boundary.
+    futureLimit.setUTCFullYear(futureLimit.getUTCFullYear() + 50);
+    const century = shortYear ? Math.floor(futureLimit.getUTCFullYear() / 100) * 100 : 0;
+    const year = century + Number(yearText);
+    const date = new Date(0);
+    date.setUTCFullYear(year, month, day);
+    date.setUTCHours(hour, minute, Math.min(second, 59));
+    const leapOffset = leapSecond ? 1_000 : 0;
+    if (shortYear && date.getTime() + leapOffset > futureLimit.getTime()) date.setUTCFullYear(year - 100, month, day);
+
+    const dayName = HTTP_WEEKDAYS[date.getUTCDay()];
+    if (date.getUTCMonth() !== month || date.getUTCDate() !== day
+        || weekday !== (shortYear ? dayName : dayName.slice(0, 3))) return undefined;
+    return date.getTime() + leapOffset;
+}
+
+/** Whether a parsed body is this request's well-formed envelope. */
+function isEnvelope(value: unknown, requestId: string): value is ControlPlaneAdminEnvelope<unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+    const record = value as Record<string, unknown>;
+    if (record.version !== 1 || record.requestId !== requestId || typeof record.ok !== "boolean") return false;
+    if (record.ok) return Object.hasOwn(record, "result");
+    const error = readError(value);
+    return error !== null;
+}
+
+/** The body's well-formed `error` object, or null. */
+function readError(value: unknown): { code: string; message: string; retryable: boolean; operationId?: string } | null {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const candidate = (value as Record<string, unknown>).error;
+    if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return null;
+    const error = candidate as Record<string, unknown>;
+    if (error.operationId !== undefined && typeof error.operationId !== "string") return null;
+    return typeof error.code === "string" && typeof error.message === "string"
+        ? { code: error.code, message: error.message, retryable: error.retryable === true,
+            ...(error.operationId === undefined ? {} : { operationId: error.operationId }) }
+        : null;
+}

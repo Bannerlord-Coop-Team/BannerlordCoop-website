@@ -2,7 +2,8 @@
 
 import { runRatePerSlot, totalRunRateMicrocents } from "@/app/lib/vps-manager/expenses";
 import { joinRegistration } from "@/app/lib/vps-manager/inventory-join";
-import type { ControlPlaneHost, ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
+import type { ExpenseSummary, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
+import type { ControlPlaneHost } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
 import { controlPlaneHostsRead, currentExpensesRead, inventoryRead } from "./read-definitions";
 import { Amount, cellClass, PartialTotalsNote, regionLabel, TableHead, tableClass } from "./presentation";

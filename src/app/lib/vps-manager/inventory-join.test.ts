@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findOrphans, joinRegistration } from "./inventory-join";
 import { listedVps, providerStatus, vpsList } from "./test-fixtures";
-import type { ControlPlaneHost } from "./types";
+import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 
 /** A CP host with one occupied slot. */
 const host = (providerId: string, vendorId: string): ControlPlaneHost => ({ providerId, vendorId, occupiedSlots: 1 });

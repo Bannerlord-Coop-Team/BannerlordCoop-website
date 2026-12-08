@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VpsManagerError } from "./errors";
-import { DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl } from "./http-client";
+import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-api";
+import { vpsManagerBaseUrl } from "./http-client";
 import { createHttpVpsManagerReads } from "./http-reads";
 
 const REQUEST_ID = "00000000-0000-4000-8000-000000000001";

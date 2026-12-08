@@ -1,8 +1,9 @@
-import { ControlPlaneAdminError } from "./control-plane-admin-error.ts";
-import { boundedJson } from "./membership.ts";
-import { readRegisteredVpsInventory, type RegisteredVpsPage, type VpsRead } from "./registered-vps-inventory.ts";
-import { type ControlPlaneHost, toControlPlaneHost } from "./vps-manager-data.ts";
-import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-months.ts";
+import { ControlPlaneAdminError, decodeControlPlaneAdminEnvelope } from "./control-plane-admin-response.ts";
+import { boundedJson, record as isRecord } from "./membership.ts";
+import {
+    type ControlPlaneHost, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
+} from "./registered-vps-inventory.ts";
+import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
 import { type AlertInvoice, type AlertVps, INVOICE_STATUSES, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
@@ -138,7 +139,8 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
     return inventory.hosts.map(toControlPlaneHost);
 }
 
-/** Sends one `vps-hosts` envelope to `control-plane-admin`; a refusal becomes a `ControlPlaneAdminError` so the scan can back off or restart. */
+/** Sends one `vps-hosts` envelope to `control-plane-admin` and decodes the reply as the browser client does, so a
+ * refusal becomes a `ControlPlaneAdminError` the scan can back off on or restart after. */
 async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     const requestId = crypto.randomUUID();
     const response = await session.fetch(new URL("/functions/v1/control-plane-admin", session.supabaseUrl), {
@@ -146,13 +148,8 @@ async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortS
         headers: { apikey: session.publishableKey, authorization: `Bearer ${session.token}`, "content-type": "application/json" },
         body: JSON.stringify({ version: 1, requestId, operation: "vps-hosts", input }),
     });
-    const body = asRecord(await boundedJson(response, MAXIMUM_RESPONSE_BYTES).catch(() => null)) ?? {};
-    if (response.ok && body.version === 1 && body.requestId === requestId && body.ok === true) return record(body.result, "CP host page") as HostPage;
-    const error = asRecord(body.error);
-    if (typeof error?.code !== "string") throw new Error(`control-plane-admin answered ${response.status} without a usable envelope`);
-    const retryAfter = response.headers.get("retry-after")?.trim() ?? "";
-    throw new ControlPlaneAdminError(error.code, `control-plane-admin refused the host read with ${error.code}`, error.retryable === true,
-        undefined, undefined, /^\d+$/u.test(retryAfter) ? Number(retryAfter) * 1_000 : undefined);
+    const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES).catch(() => undefined);
+    return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, response.status === 429 ? response.headers.get("retry-after") : null);
 }
 
 /** One authenticated manager read. */
@@ -172,22 +169,19 @@ async function jsonRecord(response: Response, source: string): Promise<Record<st
     return record(await boundedJson(response, MAXIMUM_RESPONSE_BYTES), `${source} body`);
 }
 
-/** Logs a failed read with our own message only (vendor and token text never reach these errors) and returns the value standing in for it. */
+/** Logs a failed read with our own message, or the CP's refusal code, only (vendor and token text never reach these
+ * errors) and returns the value standing in for it. */
 function loggedAs<const T>(value: T, source: string, error: unknown): T {
-    console.error(`vps-renewal-alert ${source} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    const detail = error instanceof ControlPlaneAdminError ? `control-plane-admin refused with ${error.code}`
+        : error instanceof Error ? error.message : "unknown error";
+    console.error(`vps-renewal-alert ${source} failed: ${detail}`);
     return value;
-}
-
-/** A JSON object, or null. */
-function asRecord(value: unknown): Record<string, unknown> | null {
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
 /** A JSON object, or throws naming what was expected. */
 function record(value: unknown, what: string): Record<string, unknown> {
-    const result = asRecord(value);
-    if (result === null) throw new Error(`${what} is invalid`);
-    return result;
+    if (!isRecord(value)) throw new Error(`${what} is invalid`);
+    return value;
 }
 
 /** An array of JSON objects. */

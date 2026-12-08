@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { MonthRange } from "@/app/lib/vps-manager/months";
+import type { MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
 import type { Invoice, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActionForm, OutcomeNotice } from "./ActionForm";

@@ -1,7 +1,7 @@
 "use client";
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
-import type { MonthRange } from "@/app/lib/vps-manager/months";
+import type { MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { InvoicePdfButton } from "./InvoicePdfButton";
 import { ReadCard } from "./ReadCard";

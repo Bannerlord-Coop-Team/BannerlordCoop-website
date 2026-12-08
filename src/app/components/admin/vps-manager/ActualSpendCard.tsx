@@ -3,7 +3,7 @@
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { actualSpendCsv } from "@/app/lib/vps-manager/csv";
 import { spendByMonth, type MonthSpend } from "@/app/lib/vps-manager/expenses";
-import type { MonthRange } from "@/app/lib/vps-manager/months";
+import type { MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { CsvExportButton } from "./CsvExportButton";
 import { ReadCard } from "./ReadCard";

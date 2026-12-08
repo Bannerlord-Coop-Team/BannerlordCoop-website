@@ -1,7 +1,6 @@
 import type { components } from "./api/schema";
-import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/vps-manager-data";
-import type { AlertInvoice } from "../../../../supabase/functions/_shared/vps-renewal-alert";
-import type { MonthRange } from "./months";
+import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import type { MonthRange } from "../../../../supabase/functions/_shared/vps-manager-api";
 
 type Schemas = components["schemas"];
 export type ProviderStatus = Schemas["ProviderStatus"];
@@ -29,9 +28,6 @@ export type PaymentResult = Schemas["PaymentResult"];
 export type AccountBalance = Schemas["AccountBalance"];
 export type ActionType = Schemas["ActionType"];
 export type AuditEventPage = Schemas["AuditEventPage"];
-
-/** Fails typecheck when the alert's hand-kept `INVOICE_STATUSES` drift from the generated `InvoiceStatus` (BIL1, TRM6). */
-export const ALERT_INVOICE_STATUSES_MATCH: [Invoice["status"], AlertInvoice["status"]] extends [AlertInvoice["status"], Invoice["status"]] ? true : never = true;
 
 /** The audit log filters and page cursor the manager accepts (UI7); an absent field is not filtered. */
 export type AuditQuery = { user?: string; actionType?: ActionType; cursor?: string };
@@ -67,8 +63,6 @@ export type VpsManagerWrites = {
     reinstall(target: VpsTarget & { imageId: string }, key: string): Promise<VpsActionResult>;
     payInvoice(payment: { providerId: string; invoiceId: string; expectedAmountMicrocents: number; reason?: string }, key: string): Promise<PaymentResult>;
 };
-
-export type { ControlPlaneHost } from "../../../../supabase/functions/_shared/vps-manager-data";
 
 /** The control-plane host list read, as the VPS pages need it. */
 export type ControlPlaneHostReads = { listHosts(signal: AbortSignal): Promise<ControlPlaneHost[]> };

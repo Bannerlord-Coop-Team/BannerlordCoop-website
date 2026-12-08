@@ -1,12 +1,26 @@
-import { ControlPlaneAdminError } from "./control-plane-admin-error.ts";
+import { ControlPlaneAdminError } from "./control-plane-admin-response.ts";
 
-// The one `vps-hosts` paging scan, shared by the admin pages and the vps-renewal-alert function.
+// The one `vps-hosts` paging scan and its INV2 host projection, shared by the admin pages and the vps-renewal-alert function.
 // Allow a full control-plane quota window per cursor, even across a long scan.
 const MAXIMUM_THROTTLE_RETRIES = 10;
 const MINIMUM_BACKOFF_MILLISECONDS = 1_000;
 const MAXIMUM_BACKOFF_MILLISECONDS = 10_000;
 const MAXIMUM_RETRY_AFTER_MILLISECONDS = 60_000;
 const MAXIMUM_THROTTLE_WAIT_MILLISECONDS = 120_000;
+
+/** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */
+export type ControlPlaneHost = { providerId: string; vendorId: string; occupiedSlots: number };
+
+/** Keeps the join key (provider id, vendor service name) and occupied slot count of one `vps-hosts` row, or throws on a malformed row. */
+export function toControlPlaneHost(host: { provider: unknown; name: string; occupiedSlots: unknown }): ControlPlaneHost {
+    if (typeof host.provider !== "string" || !Array.isArray(host.occupiedSlots)) throw new Error("CP host is invalid");
+    return { providerId: host.provider, vendorId: host.name, occupiedSlots: host.occupiedSlots.length };
+}
+
+/** The INV2 join key: provider id plus vendor id, ignoring case as the manager does for vendor ids. */
+export function vpsJoinKey(providerId: string, vendorId: string): string {
+    return `${providerId}\u0000${vendorId.toLowerCase()}`;
+}
 
 /** The `vps-hosts` request input for one page. */
 export type VpsRead = {

@@ -1,5 +1,5 @@
-import { vpsJoinKey } from "../../../../supabase/functions/_shared/vps-manager-data";
-import type { ControlPlaneHost, ProviderStatus, Vps, VpsList } from "./types";
+import { type ControlPlaneHost, vpsJoinKey } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import type { ProviderStatus, Vps, VpsList } from "./types";
 
 /** Whether the CP has registered a VPS (INV2): its CP host, "unregistered", or "unknown" while the CP host list is unread. */
 export type Registration = ControlPlaneHost | "unregistered" | "unknown";

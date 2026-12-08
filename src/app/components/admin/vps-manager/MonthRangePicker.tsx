@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { monthRangeError, type MonthRange } from "@/app/lib/vps-manager/months";
+import { monthRangeError, type MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 
 const inputClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
 

@@ -4,7 +4,7 @@ import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server, ShoppingC
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
-import { defaultMonthRange } from "@/app/lib/vps-manager/months";
+import { defaultMonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { Capability, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActualSpendCard } from "./ActualSpendCard";
 import { AuditCard } from "./AuditCard";

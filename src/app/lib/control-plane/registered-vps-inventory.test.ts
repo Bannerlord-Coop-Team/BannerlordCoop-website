@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ControlPlaneAdminError, decodeControlPlaneAdminResponse } from "./client";
-import { readRegisteredVpsInventory } from "./registered-vps-inventory";
+import { readRegisteredVpsInventory } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 import type { HostingAdminVpsInventory } from "./types";
 
 function page(names: string[], nextCursor: string | null, liveDataIncluded = false): HostingAdminVpsInventory {

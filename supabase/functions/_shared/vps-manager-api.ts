@@ -1,5 +1,6 @@
-// Month ranges for expense and invoice reads (EXP2, BIL1): `YYYY-MM`, inclusive, default 12 months, at most 24.
-// Shared by the /admin/vps pages and the vps-renewal-alert function.
+// The VPS Manager API's request rules shared by the /admin/vps pages and the vps-renewal-alert function: its production
+// origin and the month ranges of expense and invoice reads (EXP2, BIL1): `YYYY-MM`, inclusive, default 12 months, at most 24.
+export const DEFAULT_VPS_MANAGER_URL = "https://vps-manager.bannerlordcoop.com";
 export type MonthRange = { from: string; to: string };
 
 export const DEFAULT_RANGE_MONTHS = 12;
