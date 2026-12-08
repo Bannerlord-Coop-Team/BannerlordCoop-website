@@ -52,7 +52,7 @@ export function PayInvoice({ provider, invoice, refreshInvoices }: { provider: P
                     onCancel={() => setOpen(false)}
                 />
             )}
-            <OutcomeNotice last={pay.last} applied={paymentText} check={() => "the amount due shown is zero once it was paid; paying again is then refused."} />
+            <OutcomeNotice last={pay.last} applied={paymentText} check={() => "The amount due shown is zero once it was paid; paying again is then refused."} />
         </div>
     );
 }

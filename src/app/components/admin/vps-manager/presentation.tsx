@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { formatUsdMicrocents } from "../../../../../supabase/functions/_shared/vps-manager-money";
 import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
-import { LIVE_POLL_LIMIT_MINUTES } from "./use-live-polling";
 
 // Small shared renderers for VPS cards: tables, buttons, amounts, the `manual` price label, host keys, the live-polling notice, specs, regions and billing cycles.
 export const cellClass = "px-3 py-2";
@@ -47,9 +46,9 @@ export function HostKeyList({ hostKeys }: { hostKeys: HostKeys }) {
     );
 }
 
-/** Says the card gave up re-reading its live state (UI4); `subject` names what shows its last state. */
-export function LivePollingStopped({ subject }: { subject: string }) {
-    return <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {LIVE_POLL_LIMIT_MINUTES} minutes; {subject} show their last state.</p>;
+/** Says the card gave up re-reading its live state after `limitMinutes` (UI4); `subject` names what shows its last state. */
+export function LivePollingStopped({ subject, limitMinutes }: { subject: string; limitMinutes: number }) {
+    return <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {limitMinutes} minutes; {subject} show their last state.</p>;
 }
 
 /** Notes that a cross-provider total leaves out providers whose expenses have not loaded. */

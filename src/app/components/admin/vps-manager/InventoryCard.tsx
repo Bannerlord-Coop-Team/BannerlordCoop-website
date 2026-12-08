@@ -22,11 +22,11 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [list] = inventory.data;
     const [hostList] = hosts.data;
-    const { expired, follows, start } = useInventoryFollows(provider, list?.items, inventory.refresh);
+    const { expired, limitMinutes, follows, start } = useInventoryFollows(provider, list?.items, inventory.refresh);
 
     return (
         <ReadCard title={`${provider.displayName} inventory`} sources={sources} onRefresh={refresh}>
-            {expired && <LivePollingStopped subject="the VPSs" />}
+            {expired && <LivePollingStopped subject="the VPSs" limitMinutes={limitMinutes} />}
             {list && !list.complete && (
                 <p className="mb-3 text-sm text-amber-300">
                     The vendor listed {list.listedCount} VPSs; {list.listedCount - list.items.length} without a usable id are not shown.

@@ -31,7 +31,7 @@ export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly 
     const latched = latchSettled(follows, rows, hostKeysOf);
     if (latched !== follows) setFollows(latched);
 
-    const { expired } = useLivePolling(needsLivePoll(latched, rows), async () => {
+    const { expired, limitMinutes } = useLivePolling(needsLivePoll(latched, rows), async () => {
         await refreshInventory();
         await hostKeys.refresh();
     }, episode);
@@ -42,7 +42,7 @@ export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly 
         setFollows((current) => withFollow(current, vps.id, follow));
         if (follow !== null) setEpisode((count) => count + 1);
     };
-    return { expired, follows: latched, start };
+    return { expired, limitMinutes, follows: latched, start };
 }
 
 /** One row's host keys, in the cache entry the card's follow re-reads, and the baseline a reinstall reads before it is sent (TRM5). */

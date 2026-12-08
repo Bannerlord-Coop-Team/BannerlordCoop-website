@@ -14,9 +14,8 @@ export function useManagerWrite<I, R>(send: (intent: I, key: string) => Promise<
     const mutation = useMutation({
         // Sends the intent once and re-reads the affected cards after any response, refusal included.
         mutationFn: async (intent: I): Promise<LastWrite<I, R>> => {
-            const signature = JSON.stringify(intent);
-            const outcome = await attemptWrite(() => send(intent, keys.keyFor(signature)));
-            keys.settle(signature, outcome.kind);
+            const outcome = await attemptWrite(() => send(intent, keys.keyFor(intent)));
+            keys.settle(intent, outcome.kind);
             // After an unknown or uncertain outcome this shows the vendor state before a new attempt is possible (UI6).
             return { intent, outcome, reread: await refetchAffected() };
         },

@@ -63,18 +63,18 @@ export function WriteForm({ label, children, confirm, submitLabel, pending, bloc
 export function OutcomeNotice<I, R>({ last, applied, check }: {
     last: LastWrite<I, R> | null;
     applied: (result: R) => ReactNode;
-    // What to check in the re-read vendor state before trying again.
+    // What to check in the re-read vendor state before trying again, as a sentence.
     check: (intent: I) => string;
 }) {
     if (last === null) return null;
     const { outcome } = last;
     if (outcome.kind === "applied") return <p role="status" className="text-xs text-emerald-300">{applied(outcome.result)}</p>;
     if (outcome.kind === "refused") return <p role="alert" className="text-xs text-red-200">{outcome.error.message}</p>;
-    return <p role="alert" className="text-xs text-amber-300">{UNCLEAR_TEXT[outcome.kind]} ({outcome.error.message}). {rereadText(last.reread)}: {check(last.intent)}</p>;
+    return <p role="alert" className="text-xs text-amber-300">{UNCLEAR_TEXT[outcome.kind]} ({outcome.error.message}). {rereadText(last.reread)} {check(last.intent)}</p>;
 }
 
 /** What the shown vendor state is, by whether its re-read after the action succeeded (UI6). */
 function rereadText(reread: boolean): string {
-    if (reread) return "The vendor state shown was re-read just now";
-    return "Re-reading the vendor state failed; use Refresh, then";
+    if (reread) return "The vendor state shown was re-read just now.";
+    return "Re-reading the vendor state failed; use Refresh before checking it.";
 }
