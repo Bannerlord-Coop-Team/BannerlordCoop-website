@@ -5,7 +5,7 @@ import { actualSpendCsv } from "@/app/lib/vps-manager/csv";
 import { spendByMonth, type MonthSpend } from "@/app/lib/vps-manager/expenses";
 import type { MonthRange } from "@/app/lib/vps-manager/months";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
-import { CsvExportButton } from "./FileButtons";
+import { CsvExportButton } from "./CsvExportButton";
 import { ReadCard } from "./ReadCard";
 import { expensesRead } from "./read-definitions";
 import { Amount, cellClass, regionLabel, TableHead, tableClass } from "./presentation";
@@ -20,7 +20,7 @@ export function ActualSpendCard({ providers, range }: { providers: readonly Prov
 
     return (
         <ReadCard title={`Actual spend, ${range.from} to ${range.to}`} sources={expenses.sources} onRefresh={expenses.refresh}>
-            <CsvExportButton filename={`vps-spend-${range.from}-to-${range.to}.csv`} csv={() => actualSpendCsv(months)} />
+            <CsvExportButton filename={`vps-spend-${range.from}-to-${range.to}.csv`} csv={() => actualSpendCsv(months)} sources={expenses.sources} />
             <div className="overflow-x-auto">
                 <table className={tableClass}>
                     <TableHead columns={COLUMNS} />

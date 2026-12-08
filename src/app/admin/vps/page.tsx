@@ -3,7 +3,7 @@ import { hasAdminAccess } from "@/app/lib/auth/access";
 import { getLoginRedirect } from "@/app/lib/auth/redirect";
 import { getSupabaseServerViewer } from "@/app/lib/supabase/server";
 import { listAdminNames } from "@/app/lib/supabase/users";
-import type { AdminName } from "@/app/lib/vps-manager/audit";
+import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -33,7 +33,7 @@ export default async function VpsAdminPage({ searchParams }: PageProps) {
     const { user } = await getSupabaseServerViewer();
     if (!user) redirect(getLoginRedirect("/admin/vps", params));
     if (!hasAdminAccess(user)) redirect("/");
-    const admins = params.view === "audit" ? await auditAdminNames() : null;
+    const admins = params.view === AUDIT_VIEW ? await auditAdminNames() : null;
 
     return (
         <main className="min-h-svh bg-background">

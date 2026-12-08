@@ -1,6 +1,6 @@
-import type { RegisteredVps } from "./inventory-join";
+import { joinRegistration, type RegisteredVps } from "./inventory-join";
 import { divideMicrocents, sumMicrocents } from "./money";
-import type { ExpenseSummary, RunRateRow } from "./types";
+import type { ControlPlaneHost, ExpenseSummary, ProviderStatus, RunRateRow, VpsList } from "./types";
 
 /** A provider's run-rate in one region with its occupied CP slots; slot fields are null while the join is unknown (EXP4). */
 export type RegionRunRate = {
@@ -11,6 +11,9 @@ export type RegionRunRate = {
     occupiedSlots: number | null;
     perSlotMicrocents: number | null;
 };
+
+/** One run-rate card row: a provider's region run-rate, shown on the card and exported as CSV (EXP4, EXP6). */
+export type ProviderRegionRunRate = RegionRunRate & { providerId: string; providerName: string };
 
 /** One provider's actual spend in one month and region (EXP2). */
 export type SpendRow = { providerName: string; regionId: string | null; amountMicrocents: number; manual: boolean };
@@ -35,6 +38,12 @@ export function runRatePerSlot(rows: readonly RunRateRow[], registered: readonly
             perSlotMicrocents: hasOccupiedSlots ? divideMicrocents(monthlyMicrocents, occupiedSlots) : null,
         };
     });
+}
+
+/** One provider's run-rate card rows; per-slot values appear once its inventory and the CP host list are both loaded (EXP4). */
+export function providerRunRate(provider: ProviderStatus, summary: ExpenseSummary, inventory: VpsList | undefined, hosts: readonly ControlPlaneHost[] | undefined): ProviderRegionRunRate[] {
+    const registered = inventory && hosts ? joinRegistration(inventory.items, hosts) : null;
+    return runRatePerSlot(summary.runRate, registered).map((row) => ({ ...row, providerId: provider.id, providerName: provider.displayName }));
 }
 
 /** Counts occupied CP slots on the registered VPSs the vendor places in this region. */

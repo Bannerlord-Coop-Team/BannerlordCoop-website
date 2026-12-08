@@ -3,7 +3,7 @@
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import type { MonthRange } from "@/app/lib/vps-manager/months";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
-import { InvoicePdfButton } from "./FileButtons";
+import { InvoicePdfButton } from "./InvoicePdfButton";
 import { ReadCard } from "./ReadCard";
 import { invoicesRead } from "./read-definitions";
 import { Amount, cellClass, TableHead, tableClass } from "./presentation";

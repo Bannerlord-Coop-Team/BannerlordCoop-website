@@ -44,7 +44,7 @@ test("BIL2: an invoice PDF is read through the manager with the admin's token an
 test("UI7: the audit read sends only the filters that are set, plus the page cursor", async () => {
     const { reads, requests } = readsAnswering(() => Response.json({ items: [], nextCursor: null }));
 
-    await reads.listAuditEvents({ actionType: "invoice.pay", cursor: "page-2" }, new AbortController().signal);
+    await reads.listAuditEvents({ user: undefined, actionType: "invoice.pay", cursor: "page-2" }, new AbortController().signal);
 
     assert.equal(requests[0].url, "https://vps-manager.example.com/v1/audit-events?actionType=invoice.pay&cursor=page-2");
 });

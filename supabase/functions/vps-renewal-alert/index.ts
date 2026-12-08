@@ -1,6 +1,7 @@
 import { denoSmtpTransport } from "../_shared/mail.ts";
 import { resolveRegionAlertConfig } from "../_shared/region-alerts.ts";
 import { sendSmtpMail } from "../_shared/smtp.ts";
+import { DEFAULT_VPS_MANAGER_URL } from "../_shared/vps-manager-data.ts";
 import { createVpsRenewalAlertHandler, vpsAlertMessage } from "../_shared/vps-renewal-alert.ts";
 import { createVpsAlertLoader } from "../_shared/vps-renewal-sources.ts";
 import { REGION_ALERTS } from "../my-servers/alerts.ts";
@@ -9,8 +10,6 @@ declare const Deno: {
     env: { get(name: string): string | undefined };
     serve(handler: (request: Request) => Response | Promise<Response>): void;
 };
-
-const DEFAULT_VPS_MANAGER_URL = "https://vps-manager.bannerlordcoop.com";
 
 // Operator alerts share the region alert recipients and site mail account; SMTP_PASS is the only mail secret.
 const alertConfig = resolveRegionAlertConfig(REGION_ALERTS, (name) => Deno.env.get(name));

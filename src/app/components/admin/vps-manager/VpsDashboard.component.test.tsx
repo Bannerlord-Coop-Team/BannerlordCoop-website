@@ -62,6 +62,8 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 
 /** Renders the dashboard's `view` tab around the given manager and waits for the first reads to settle. */
@@ -188,9 +190,12 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
         providerId, id: `${providerId}-inv`, number: `${providerId.toUpperCase()}-1`, issuedOn: "2026-11-01", dueOn: "2026-11-15",
         amount: { amountMicrocents: 0, currency: "USD" }, amountDue: { amountMicrocents: 0, currency: "USD" }, status: "paid", vpsIds: [],
     }] }));
+    const pdf = new Blob(["%PDF"]);
+    manager.getInvoicePdf.mockResolvedValue({ blob: pdf, filename: "INV-1.pdf" });
     const createObjectURL = vi.fn(() => "blob:invoice");
-    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
-    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = vi.fn(); });
+    let savedAs = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { savedAs = this.download; });
     await render(manager, "costs");
     const alphaInvoices = container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
     const betaInvoices = container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
@@ -200,9 +205,8 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
     await settle();
 
     expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    anchorClick.mockRestore();
+    expect(savedAs).toBe("INV-1.pdf");
+    expect(createObjectURL).toHaveBeenCalledWith(pdf);
 });
 
 it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {
@@ -241,6 +245,25 @@ it("UI7: the Audit tab names each admin as the website resolves them and refilte
     await select(card("Audit log"), "Action", "invoice.pay");
 
     expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ user: adminId, actionType: "invoice.pay" }, expect.any(AbortSignal));
+});
+
+it("UI7: Load more appends the next audit page, and a filter change starts again from the first page", async () => {
+    const manager = fakeManager();
+    const event = (id: string) => ({ id: `00000000-0000-4000-8000-00000000000${id}`, user: "control-plane", actionType: "vps.reboot" as const, timestamp: AS_OF });
+    manager.listAuditEvents.mockImplementation(async (query: { cursor?: string }) => (query.cursor === "page-2"
+        ? { items: [event("2")], nextCursor: null }
+        : { items: [event("1")], nextCursor: "page-2" }));
+    await render(manager, "audit");
+
+    await click(card("Audit log"), "Load more");
+    await settle();
+    expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(card("Audit log").textContent).not.toContain("Load more");
+
+    await select(card("Audit log"), "Action", "vps.reboot");
+
+    expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ actionType: "vps.reboot" }, expect.any(AbortSignal));
+    expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(1);
 });
 
 /** Picks an option in the labelled select inside a card and lets the reads settle. */

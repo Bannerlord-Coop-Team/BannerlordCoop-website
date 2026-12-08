@@ -10,7 +10,7 @@
 | CP hosts and occupied slots | The existing browser `vps-hosts` control-plane admin read, without live data | `src/app/lib/vps-manager/control-plane-hosts.ts` |
 | Registration (INV2) and orphans (INV3) | Joined in the browser by provider id + vendor id (case-insensitive); a provider whose list failed, is incomplete, loading or disabled flags none of its CP hosts as missing | `src/app/lib/vps-manager/inventory-join.ts` |
 | Audit user names (UI7) | Server-side, only for the Audit tab: every `Admin` user's display name; unknown ids show raw | `src/app/lib/supabase/users.ts` (`listAdminNames`) |
-| CSV export (EXP6) | Built in the browser from the run-rate and spend rows the cards show | `src/app/lib/vps-manager/csv.ts` |
+| CSV export (EXP6) | Built in the browser from the run-rate and spend rows the cards show; enabled once every read on the card has loaded | `src/app/lib/vps-manager/csv.ts` |
 | Run-rate per occupied slot (EXP4), spend by month (EXP2) | Computed in the browser from the reads above | `src/app/lib/vps-manager/expenses.ts` |
 
 - Access: the page requires the `Admin` role (UI1); the manager re-checks the token.
@@ -19,7 +19,7 @@
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
 - Only enabled providers get cards; invoice cards only for providers declaring `invoices`, their PDF buttons only for `invoice_pdf`, and credit rows only for `account_balance` (PRV2, PRV3).
 - Invoice PDFs and CSVs are handed to the browser from memory; nothing is cached or stored (BIL2).
-- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`.
+- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`; cent rounding and the INV2 join key live in `supabase/functions/_shared/vps-manager-data.ts`, shared with `vps-renewal-alert`.
 
 ## Refreshing the API contract
 

@@ -17,28 +17,37 @@ const UNCHECKED_TEXT: Record<UncheckedReason, string> = {
     not_in_manager: "provider not configured in the VPS Manager",
 };
 
+/** One orphan table row: a stable key and its cells in column order. */
+type OrphanRow = { key: string; cells: string[] };
+
 /** VPSs the vendor lists that the CP has not registered, and CP hosts the vendor does not list, over the INV2 join (INV3).
  * `providers` is the whole provider list, so CP hosts of disabled or unknown providers are reported as unchecked. */
 export function OrphansCard({ providers }: { providers: readonly ProviderStatus[] }) {
-    const enabled = providers.filter((provider) => provider.enabled);
-    const inventory = useProviderReads(enabled, inventoryRead);
+    const inventory = useProviderReads(providers.filter((provider) => provider.enabled), inventoryRead);
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [hostList] = hosts.data;
-    const reads = inventory.items.map(({ provider, data, failed }) => ({ provider, list: data, failed }));
     const name = (providerId: string) => providers.find((provider) => provider.id === providerId)?.displayName ?? providerId;
 
     return (
         <ReadCard title="Orphans" sources={sources} onRefresh={refresh}>
             {hostList === undefined
                 ? <p role="status" className="text-sm text-foreground-muted">Waiting for the control plane host list…</p>
-                : <OrphanTables orphans={findOrphans(providers, reads, hostList)} name={name} />}
+                : <OrphanTables orphans={findOrphans(providers, inventory.items, hostList)} name={name} />}
         </ReadCard>
     );
 }
 
 /** The unchecked providers, then both orphan lists. */
 function OrphanTables({ orphans, name }: { orphans: Orphans; name: (providerId: string) => string }) {
+    const unregisteredRows: OrphanRow[] = orphans.unregistered.map((vps) => ({
+        key: `${vps.providerId}:${vps.id}`,
+        cells: [name(vps.providerId), `${vps.name} (${vps.id})`, vps.status],
+    }));
+    const missingRows: OrphanRow[] = orphans.missing.map((host) => ({
+        key: `${host.providerId}:${host.vendorId}`,
+        cells: [name(host.providerId), host.vendorId, String(host.occupiedSlots)],
+    }));
     return (
         <div className="grid gap-5">
             {orphans.unchecked.length > 0 && (
@@ -48,16 +57,14 @@ function OrphanTables({ orphans, name }: { orphans: Orphans; name: (providerId: 
                     ))}
                 </ul>
             )}
-            <OrphanTable title="Not registered in the control plane" columns={["Provider", "VPS", "Status"]} empty="Every listed VPS is registered."
-                rows={orphans.unregistered.map((vps) => ({ key: `${vps.providerId}:${vps.id}`, cells: [name(vps.providerId), `${vps.name} (${vps.id})`, vps.status] }))} />
-            <OrphanTable title="Missing from the vendor" columns={["Provider", "Vendor id", "Occupied slots"]} empty="Every checked control plane host is listed by its vendor."
-                rows={orphans.missing.map((host) => ({ key: `${host.providerId}:${host.vendorId}`, cells: [name(host.providerId), host.vendorId, String(host.occupiedSlots)] }))} />
+            <OrphanTable title="Not registered in the control plane" columns={["Provider", "VPS", "Status"]} rows={unregisteredRows} empty="Every listed VPS is registered." />
+            <OrphanTable title="Missing from the vendor" columns={["Provider", "Vendor id", "Occupied slots"]} rows={missingRows} empty="Every checked control plane host is listed by its vendor." />
         </div>
     );
 }
 
 /** One titled orphan list, or its empty text. */
-function OrphanTable({ title, columns, rows, empty }: { title: string; columns: string[]; rows: { key: string; cells: string[] }[]; empty: string }) {
+function OrphanTable({ title, columns, rows, empty }: { title: string; columns: string[]; rows: OrphanRow[]; empty: string }) {
     return (
         <section aria-label={title}>
             <h3 className="font-label text-xs font-semibold uppercase tracking-[0.12em] text-foreground-muted">{title}</h3>

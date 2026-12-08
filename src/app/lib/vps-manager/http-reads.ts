@@ -2,9 +2,10 @@ import createClient from "openapi-fetch";
 import { parseBareOrigin } from "@/app/lib/control-plane/origin";
 import type { AccessTokenLookup } from "@/app/lib/supabase/access-token";
 import type { paths } from "./api/schema";
+import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-data";
 import type { VpsManagerReads } from "./types";
 
-export const DEFAULT_VPS_MANAGER_URL = "https://vps-manager.bannerlordcoop.com";
+export { DEFAULT_VPS_MANAGER_URL };
 // Bounds a stalled connection so the card shows an error and retry instead of spinning (UI3).
 const VPS_MANAGER_TIMEOUT_MILLISECONDS = 60_000;
 

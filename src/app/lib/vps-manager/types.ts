@@ -1,4 +1,5 @@
 import type { components } from "./api/schema";
+import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/vps-manager-data";
 import type { MonthRange } from "./months";
 
 type Schemas = components["schemas"];
@@ -35,8 +36,7 @@ export type VpsManagerReads = {
     listAuditEvents(query: AuditQuery, signal: AbortSignal): Promise<AuditEventPage>;
 };
 
-/** One VPS the control plane has registered, keyed as the manager keys VPSs (INV2), with its occupied slot count. */
-export type ControlPlaneHost = { providerId: string; vendorId: string; occupiedSlots: number };
+export type { ControlPlaneHost } from "../../../../supabase/functions/_shared/vps-manager-data";
 
 /** The control-plane host list read, as the VPS pages need it. */
 export type ControlPlaneHostReads = { listHosts(signal: AbortSignal): Promise<ControlPlaneHost[]> };

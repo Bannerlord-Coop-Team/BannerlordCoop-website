@@ -1,7 +1,9 @@
 import type { ActionType } from "./types";
 
-// Labels for the audit log view (UI7): action types and the users the website resolves to names.
+// The audit log view (UI7): its tab key, action type labels and the users the website resolves to names.
 export const CONTROL_PLANE_USER = "control-plane";
+// The `?view=` key of the Audit tab; the server page reads it to load administrator names only for that tab.
+export const AUDIT_VIEW = "audit";
 
 /** An administrator's Supabase user id and the name the website shows for them. */
 export type AdminName = { id: string; name: string };

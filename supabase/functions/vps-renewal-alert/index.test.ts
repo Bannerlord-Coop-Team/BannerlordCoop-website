@@ -5,6 +5,9 @@ import {
     type AlertInvoice, type AlertVps, type ProviderAlertRead, type VpsAlertCheck, type VpsAlertInputs,
 } from "../_shared/vps-renewal-alert.ts";
 import { createVpsAlertLoader } from "../_shared/vps-renewal-sources.ts";
+import type { HostingAdminVpsHost } from "../../../src/app/lib/control-plane/types.ts";
+import type { components } from "../../../src/app/lib/vps-manager/api/schema";
+import { providerStatus, vpsList } from "../../../src/app/lib/vps-manager/test-fixtures.ts";
 
 const syncSecret = "scheduler-secret-for-fixtures";
 const now = new Date("2026-10-11T14:00:00.000Z");
@@ -78,12 +81,13 @@ test("TRM6: alerts on each invoice that still owes money after its due date", ()
     assert.deepEqual(check.invoices.map((alert) => alert.number), ["past-due", "overdue-status"]);
 });
 
-test("TRM6: failed or incomplete reads become warnings, and an unreadable CP list still lists renewing VPSs with slots unknown", () => {
+test("TRM6: failed, incomplete or empty reads become warnings, and an unreadable CP list still lists renewing VPSs with slots unknown", () => {
     const partial = checkVpsAlerts({ providers: [
         alpha({ complete: false, items: [vps("listed")] }, "failed"),
         { providerId: "beta", displayName: "Beta", inventory: "failed", invoices: [] },
     ], hosts: "unreadable" }, now);
     const managerDown = checkVpsAlerts({ providers: "unreadable", hosts: [] }, now);
+    const noProviders = checkVpsAlerts({ providers: [], hosts: [] }, now);
 
     assert.deepEqual(partial.renewals.map((alert) => [alert.id, alert.usage]), [["listed", "unknown"]]);
     assert.deepEqual(partial.warnings, [
@@ -95,6 +99,7 @@ test("TRM6: failed or incomplete reads become warnings, and an unreadable CP lis
     assert.deepEqual(managerDown, { renewals: [], invoices: [], warnings: [
         "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.",
     ] });
+    assert.deepEqual(noProviders.warnings, ["The VPS Manager lists no enabled provider, so no VPS or invoice was checked."]);
 });
 
 test("TRM6: the email leads with warnings, then lists renewing VPSs and overdue invoices", () => {
@@ -140,49 +145,103 @@ function fakeServices(routes: Record<string, (request: Request) => Response | Pr
     return { fetcher, requests };
 }
 
+type Schemas = components["schemas"];
+type CpHostRow = Pick<HostingAdminVpsHost, "provider" | "name" | "occupiedSlots">;
 const SUPABASE = "https://project.example.com";
 const MANAGER = "https://vps-manager.example.com";
+const PROVIDER = "ovhcloud-vps";
 const sourceOptions = { supabaseUrl: SUPABASE, publishableKey: "publishable-key", managerUrl: MANAGER, email: "alerts@example.com", password: "synthetic-password" };
+const OCCUPIED_SLOT: CpHostRow["occupiedSlots"][number] = {
+    slotIndex: 0, gamePort: 7210, serverId: "server-1", displayName: "Server", ownerDiscordUserId: "0", operationState: "running",
+};
+
+/** A manager invoice body; `satisfies` ties the fake to the generated manager contract, so a renamed field fails typecheck. */
+function invoiceBody(number: string, status: Schemas["InvoiceStatus"]) {
+    return {
+        providerId: PROVIDER, id: number, number, issuedOn: "2026-09-01", dueOn: "2026-10-01", status, vpsIds: [],
+        amount: { amountMicrocents: USD, currency: "USD" }, amountDue: { amountMicrocents: USD, currency: "USD" },
+    } satisfies Schemas["Invoice"];
+}
+
+/** The routes for a signed-in run whose CP host list is one page with the given hosts. */
+function signedInRoutes(hosts: CpHostRow[]) {
+    return {
+        [`${SUPABASE}/auth/v1/token`]: () => Response.json({ access_token: "alert-token" }),
+        [`${SUPABASE}/auth/v1/logout`]: () => new Response(null, { status: 204 }),
+        [`${SUPABASE}/functions/v1/control-plane-admin`]: async (request: Request) => {
+            const { requestId } = await request.json() as { requestId: string };
+            return Response.json({ version: 1, requestId, ok: true, result: { hosts, nextCursor: null } });
+        },
+    };
+}
 
 test("API2: the alert signs in as its admin user, reads the manager and every CP host page with that token, then signs out", async () => {
     let hostPage = 0;
+    const pages: CpHostRow[][] = [[{ provider: PROVIDER, name: "vps-0", occupiedSlots: [OCCUPIED_SLOT] }], [{ provider: PROVIDER, name: "vps-1", occupiedSlots: [] }]];
     const { fetcher, requests } = fakeServices({
-        [`${SUPABASE}/auth/v1/token`]: () => Response.json({ access_token: "alert-token" }),
-        [`${SUPABASE}/auth/v1/logout`]: () => new Response(null, { status: 204 }),
-        [`${MANAGER}/v1/providers`]: () => Response.json({ items: [
-            { id: "alpha", displayName: "Alpha", enabled: true, capabilities: ["billing", "invoices"] },
-            { id: "off", displayName: "Off", enabled: false, capabilities: [] },
-        ] }),
-        [`${MANAGER}/v1/providers/alpha/vps`]: () => Response.json({ complete: true, items: [{ id: "vps-1", name: "vps-1", billing: { nextRenewalAt: null, autoRenew: null, cancellationPending: null } }] }),
-        [`${MANAGER}/v1/providers/alpha/invoices`]: () => Response.json({ items: [{ number: "INV-1", dueOn: "2026-10-01", status: "unpaid", amountDue: { amountMicrocents: USD, currency: "USD" } }] }),
+        ...signedInRoutes([]),
+        [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: [
+            providerStatus(PROVIDER, ["billing", "invoices"]), providerStatus("off", [], false),
+        ] } satisfies Schemas["ProviderStatusList"]),
+        [`${MANAGER}/v1/providers/${PROVIDER}/vps`]: () => Response.json(vpsList(PROVIDER, ["vps-1"]) satisfies Schemas["VpsList"]),
+        [`${MANAGER}/v1/providers/${PROVIDER}/invoices`]: () => Response.json({
+            providerId: PROVIDER, asOf: now.toISOString(), from: "2024-11", to: "2026-10", items: [invoiceBody("INV-1", "unpaid")],
+        } satisfies Schemas["InvoiceList"]),
         [`${SUPABASE}/functions/v1/control-plane-admin`]: async (request) => {
+            const { requestId, operation, input } = await request.json() as { requestId: string; operation: string; input: { storedAfter: string | null } };
+            assert.deepEqual([operation, input.storedAfter], ["vps-hosts", hostPage === 0 ? null : "page-2"]);
             hostPage += 1;
-            const { requestId, operation } = await request.json() as { requestId: string; operation: string };
-            assert.equal(operation, "vps-hosts");
-            return Response.json({ version: 1, requestId, ok: true, result: hostPage === 1
-                ? { hosts: [{ provider: "alpha", name: "vps-0", occupiedSlots: [{}] }], nextCursor: "page-2" }
-                : { hosts: [{ provider: "alpha", name: "vps-1", occupiedSlots: [] }], nextCursor: null } });
+            return Response.json({ version: 1, requestId, ok: true, result: { hosts: pages[hostPage - 1], nextCursor: hostPage === 1 ? "page-2" : null } });
         },
     });
 
-    const inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher }, () => now)();
+    const inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher })(now);
 
-    assert.deepEqual(inputs.hosts, [{ providerId: "alpha", vendorId: "vps-0", occupiedSlots: 1 }, { providerId: "alpha", vendorId: "vps-1", occupiedSlots: 0 }]);
-    assert.deepEqual(inputs.providers, [{ providerId: "alpha", displayName: "Alpha",
+    assert.deepEqual(inputs.hosts, [{ providerId: PROVIDER, vendorId: "vps-0", occupiedSlots: 1 }, { providerId: PROVIDER, vendorId: "vps-1", occupiedSlots: 0 }]);
+    assert.deepEqual(inputs.providers, [{ providerId: PROVIDER, displayName: PROVIDER,
         inventory: { complete: true, items: [{ id: "vps-1", name: "vps-1", nextRenewalAt: null, autoRenew: null, cancellationPending: null }] },
         invoices: [{ number: "INV-1", dueOn: "2026-10-01", status: "unpaid", amountDueMicrocents: USD }] }]);
     assert.deepEqual(await requests[0].json(), { email: "alerts@example.com", password: "synthetic-password" });
     assert.ok(requests.slice(1).every((request) => request.headers.get("authorization") === "Bearer alert-token"));
-    assert.ok(requests.some((request) => request.url === `${MANAGER}/v1/providers/alpha/invoices?from=2024-11&to=2026-10`));
+    assert.ok(requests.some((request) => request.url === `${MANAGER}/v1/providers/${PROVIDER}/invoices?from=2024-11&to=2026-10`));
     assert.ok(!requests.some((request) => request.url.includes("/providers/off/")), "a disabled provider is not read");
     assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
+});
+
+test("TRM6: a provider whose reads fail or return a malformed row is marked failed while other providers and the CP hosts are still read", async () => {
+    const badStatus = { ...invoiceBody("INV-9", "unpaid"), status: "disputed" };
+    const malformedVps = { ...vpsList("beta", ["beta-1"]), items: [{ ...vpsList("beta", ["beta-1"]).items[0], billing: { nextRenewalAt: "soon", autoRenew: null, cancellationPending: null } }] };
+    const { fetcher } = fakeServices({
+        ...signedInRoutes([{ provider: PROVIDER, name: "gamma-1", occupiedSlots: [] }]),
+        [`${MANAGER}/v1/providers`]: () => Response.json({ asOf: now.toISOString(), readOnly: false, items: ["alpha", "beta", "gamma"].map((id) => providerStatus(id, ["billing", "invoices"])) }),
+        [`${MANAGER}/v1/providers/alpha/vps`]: () => Response.json({ code: "vendor_unavailable" }, { status: 502 }),
+        [`${MANAGER}/v1/providers/alpha/invoices`]: () => Response.json({ items: [badStatus] }),
+        [`${MANAGER}/v1/providers/beta/vps`]: () => Response.json(malformedVps),
+        [`${MANAGER}/v1/providers/beta/invoices`]: () => Response.json({ items: [] }),
+        [`${MANAGER}/v1/providers/gamma/vps`]: () => Response.json(vpsList("gamma", ["gamma-1"])),
+        [`${MANAGER}/v1/providers/gamma/invoices`]: () => Response.json({ items: [] }),
+    });
+
+    let inputs: VpsAlertInputs | undefined;
+    const logged = await capturingErrors(async () => { inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher })(now); });
+
+    const providers = inputs?.providers as ProviderAlertRead[];
+    assert.deepEqual(providers.map((provider) => [provider.providerId, provider.inventory === "failed", provider.invoices === "failed"]), [
+        ["alpha", true, true], ["beta", true, false], ["gamma", false, false],
+    ]);
+    assert.deepEqual(inputs?.hosts, [{ providerId: PROVIDER, vendorId: "gamma-1", occupiedSlots: 0 }]);
+    assert.deepEqual(logged, [
+        "vps-renewal-alert alpha inventory failed: VPS Manager answered 502",
+        "vps-renewal-alert alpha invoices failed: invoice status is invalid",
+        "vps-renewal-alert beta inventory failed: VPS renewal time is invalid",
+    ]);
 });
 
 test("TRM6: a failed sign-in marks every source unreadable without reading the manager or the CP", async () => {
     const { fetcher, requests } = fakeServices({ [`${SUPABASE}/auth/v1/token`]: () => Response.json({ error: "invalid_grant" }, { status: 400 }) });
 
     let inputs: VpsAlertInputs | undefined;
-    const logged = await capturingErrors(async () => { inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher }, () => now)(); });
+    const logged = await capturingErrors(async () => { inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher })(now); });
 
     assert.deepEqual(inputs, { providers: "unreadable", hosts: "unreadable" });
     assert.equal(requests.length, 1);
@@ -196,15 +255,18 @@ test("the handler rejects a missing, short or oversized scheduler secret at crea
     }
 });
 
-test("TRM6: the handler authenticates the scheduler, emails only when there is something to report and reports failed delivery", async () => {
+test("TRM6: the handler authenticates the scheduler, reads with its own time, emails only when there is something to report and reports failed delivery", async () => {
     const sent: VpsAlertCheck[] = [];
+    const loadedAt: Date[] = [];
     let inputs: VpsAlertInputs = { providers: [alpha({ complete: true, items: [vps("in-use")] })], hosts: [{ providerId: "alpha", vendorId: "in-use", occupiedSlots: 1 }] };
-    const handler = createVpsRenewalAlertHandler({ syncSecret, now: () => now, load: async () => inputs, alert: async (check) => { sent.push(check); } });
+    const handler = createVpsRenewalAlertHandler({
+        syncSecret, now: () => now, load: async (at) => { loadedAt.push(at); return inputs; }, alert: async (check) => { sent.push(check); },
+    });
 
     assert.equal((await handler(scheduled("wrong-secret"))).status, 401);
     assert.equal((await handler(scheduled(syncSecret, "GET"))).status, 405);
     assert.deepEqual(await (await handler(scheduled())).json(), { code: "checked", renewals: 0, invoices: 0, verified: true });
-    assert.equal(sent.length, 0);
+    assert.deepEqual([sent.length, loadedAt], [0, [now]]);
     inputs = { providers: "unreadable", hosts: "unreadable" };
     assert.deepEqual(await (await handler(scheduled())).json(), { code: "checked", renewals: 0, invoices: 0, verified: false });
     assert.equal(sent.length, 1);
