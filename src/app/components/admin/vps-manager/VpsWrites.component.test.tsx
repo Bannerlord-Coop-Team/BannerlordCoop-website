@@ -144,6 +144,26 @@ it("TRM5: a reinstall of a running VPS whose host keys cannot be read first is s
     expect(card.textContent, "no follow on the row").not.toContain("In progress");
 });
 
+it("TRM5, UI6: while the reinstall's host keys are read, the row's buttons and the form's submit and Back are disabled", async () => {
+    const manager = lifecycleManager();
+    const baseline = Promise.withResolvers<HostKeys>();
+    manager.getVpsHostKeys.mockReturnValue(baseline.promise);
+    const writes = fakeWrites();
+    writes.reinstall.mockResolvedValue({ ...ACCEPTED, actionType: "vps.reinstall", vpsId: "alpha-2" });
+    await dashboard.render({ reads: manager, writes }, "inventory");
+    await click(rowOf("alpha-2"), "Reinstall");
+    const form = dashboard.region("Reinstall alpha-2");
+    await enter(form, "Type", "alpha-2");
+    await click(form, "Reinstall");
+
+    const controls = [button(rowOf("alpha-2"), "Reboot"), button(form, "Reinstall"), button(form, "Back")];
+    expect(controls.map((control) => control.disabled)).toEqual([true, true, true]);
+    expect(writes.reinstall, "not sent before the baseline is read").not.toHaveBeenCalled();
+    await act(async () => baseline.resolve(hostKeys(`SHA256:${"a".repeat(43)}`)));
+    await settle();
+    expect(writes.reinstall).toHaveBeenCalledOnce();
+});
+
 it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s until the VPS is in rescue, then stops", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = lifecycleManager();

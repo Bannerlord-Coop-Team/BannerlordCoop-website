@@ -2,7 +2,6 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
 import { type ControlPlaneHost, occupiedSlotsOf, type Registration, registrationLookup } from "./registered-vps-inventory.ts";
 import { formatUsdMicrocents, owesMoney } from "./vps-manager-money.ts";
-import { errorDetail } from "./vps-renewal-sources.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
 
@@ -225,6 +224,11 @@ export function createVpsRenewalAlertHandler(options: {
         }
         return Response.json({ code: "checked", renewals: check.renewals.length, invoices: check.invoices.length, verified: check.warnings.length === 0 });
     };
+}
+
+/** An unexpected error's stack (else its message) for the function log. */
+export function errorDetail(error: unknown): string {
+    return error instanceof Error ? error.stack ?? error.message : "unknown error";
 }
 
 /** Compares secrets in constant time regardless of their lengths. */

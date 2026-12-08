@@ -23,22 +23,29 @@ function useVpsRowActions({ provider, vps, readOnly, prepare, startFollow }: {
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState<VpsActionName | null>(null);
     const [baselineNote, setBaselineNote] = useState<string | null>(null);
+    // Set from the baseline read until the follow starts, so the whole submit is one busy unit (UI6).
+    const [busy, setBusy] = useState(false);
     const refreshInventory = useRefreshReads([inventoryRead(provider)]);
     const action = useManagerWrite((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
 
     /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused or its baseline is unread;
-     * the form keeps its reason until the action applied, so a retry is the same intent with the same key (UI6). */
+     * the row is busy throughout, and the form keeps its reason until the action applied, so a retry is the same intent (UI6). */
     async function submit(intent: VpsActionIntent) {
         setBaselineNote(null);
-        const prepared = await prepare(intent.action);
-        const { outcome } = await action.run(intent);
-        if (outcome.kind === "refused") return;
-        startFollow(vps, intent.action, prepared);
-        if ("error" in prepared) setBaselineNote(`The host keys could not be read beforehand (${prepared.error}), so this reinstall is not followed to its new keys.`);
-        if (outcome.kind === "applied") setOpen(null);
+        setBusy(true);
+        try {
+            const prepared = await prepare(intent.action);
+            const { outcome } = await action.run(intent);
+            if (outcome.kind === "refused") return;
+            startFollow(vps, intent.action, prepared);
+            if ("error" in prepared) setBaselineNote(`The host keys could not be read beforehand (${prepared.error}), so this reinstall is not followed to its new keys.`);
+            if (outcome.kind === "applied") setOpen(null);
+        } finally {
+            setBusy(false);
+        }
     }
 
-    return { offered: offeredVpsActions(provider, vps, readOnly), open, setOpen, submit, busy: action.pending, last: action.last, baselineNote };
+    return { offered: offeredVpsActions(provider, vps, readOnly), open, setOpen, submit, busy, last: action.last, baselineNote };
 }
 
 /** A VPS row of `cells` with its action buttons, and below it the open confirm form, the action in flight, its outcome and its follow's progress. */
