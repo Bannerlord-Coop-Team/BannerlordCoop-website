@@ -19,7 +19,7 @@
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
 - Only enabled providers get cards; invoice cards only for providers declaring `invoices`, their PDF buttons only for `invoice_pdf`, and credit rows only for `account_balance` (PRV2, PRV3).
 - Invoice PDFs and CSVs are handed to the browser from memory; nothing is cached or stored (BIL2).
-- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`; cent rounding and the INV2 join key live in `supabase/functions/_shared/vps-manager-data.ts`, shared with `vps-renewal-alert`.
+- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`; cent rounding, the INV2 join key and the CP host projection live in `supabase/functions/_shared/vps-manager-data.ts` and month ranges in `_shared/vps-manager-months.ts`, shared with `vps-renewal-alert`, which also reuses the `vps-hosts` paging scan (`_shared/registered-vps-inventory.ts`).
 
 ## How it writes
 

@@ -574,7 +574,7 @@ UTC (pg_cron, authenticated with the Patreon scheduler secret `x-patreon-sync-ke
 
 - A VPS is listed when it is not CP-registered or has no occupied slot, has no pending cancellation, and renews within five days with auto-renew not off, or has an unknown renewal date.
 - An invoice is listed when it still owes money and is `overdue`, or `unpaid` past its due date.
-- A failed sign-in, provider list, inventory or invoice read, an incomplete vendor list, or a failed CP read becomes a "could not be fully verified" warning; causes are logged, never emailed. Without the CP read, renewing VPSs are listed with slots unknown.
+- A failed sign-in, provider list, inventory or invoice read, an incomplete vendor list, or a failed CP read becomes a "could not be fully verified" warning; causes are logged, never emailed. Without the CP read, no VPS renewal is checked; overdue invoices still are.
 - Only a failed email delivery returns `503`; nothing is retried until the next run.
 - Recipients and sender: the region alert recipients (`supabase/functions/my-servers/alerts.ts`) and the shared site mail (`_shared/mail.ts`).
 - Required at boot: `SMTP_PASS`, `PATREON_SYNC_SECRET`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEYS`, `VPS_RENEWAL_ALERT_EMAIL`, `VPS_RENEWAL_ALERT_PASSWORD`.

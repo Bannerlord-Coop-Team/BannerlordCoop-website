@@ -1,5 +1,6 @@
 import type { components } from "./api/schema";
 import type { ControlPlaneHost } from "../../../../supabase/functions/_shared/vps-manager-data";
+import type { AlertInvoice } from "../../../../supabase/functions/_shared/vps-renewal-alert";
 import type { MonthRange } from "./months";
 
 type Schemas = components["schemas"];
@@ -28,6 +29,9 @@ export type PaymentResult = Schemas["PaymentResult"];
 export type AccountBalance = Schemas["AccountBalance"];
 export type ActionType = Schemas["ActionType"];
 export type AuditEventPage = Schemas["AuditEventPage"];
+
+/** Fails typecheck when the alert's hand-kept `INVOICE_STATUSES` drift from the generated `InvoiceStatus` (BIL1, TRM6). */
+export const ALERT_INVOICE_STATUSES_MATCH: [Invoice["status"], AlertInvoice["status"]] extends [AlertInvoice["status"], Invoice["status"]] ? true : never = true;
 
 /** The audit log filters and page cursor the manager accepts (UI7); an absent field is not filtered. */
 export type AuditQuery = { user?: string; actionType?: ActionType; cursor?: string };

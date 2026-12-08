@@ -24,10 +24,10 @@ export type ProviderAlertRead = {
     invoices: AlertInvoice[] | "failed" | "not_declared";
 };
 /** Everything one run read; an unreadable source is "unreadable" so the administrators are warned instead of left in silence. */
-export type VpsAlertInputs = { providers: ProviderAlertRead[] | "unreadable"; hosts: ControlPlaneHost[] | "unreadable" };
+export type VpsAlertInputs = { providers: ProviderAlertRead[] | "unreadable"; hosts: ControlPlaneHost[] | "unreadable" } | "sign_in_failed";
 
-/** Why a renewing VPS is unused: not registered in the CP, registered with no occupied slot, or unknown when the CP read failed. */
-type Usage = "unregistered" | "idle" | "unknown";
+/** Why a renewing VPS is unused: not registered in the CP, or registered with no occupied slot. */
+type Usage = "unregistered" | "idle";
 export type RenewalAlert = AlertVps & { providerName: string; usage: Usage };
 export type InvoiceAlert = AlertInvoice & { providerName: string };
 export type VpsAlertCheck = { renewals: RenewalAlert[]; invoices: InvoiceAlert[]; warnings: string[] };
@@ -37,13 +37,13 @@ const DAY_MILLISECONDS = 24 * 60 * 60_000;
 const RENEWAL_WINDOW_DAYS = 5;
 const MINIMUM_SECRET_LENGTH = 16;
 const MAXIMUM_SECRET_LENGTH = 4096;
+const SIGN_IN_FAILED = "The alert administrator could not sign in, so no VPS or invoice was checked. Check VPS_RENEWAL_ALERT_EMAIL and VPS_RENEWAL_ALERT_PASSWORD.";
 const MANAGER_UNREADABLE = "The VPS Manager could not be read, so no VPS or invoice was checked. Check the vps-renewal-alert function logs.";
 const NO_PROVIDERS = "The VPS Manager lists no enabled provider, so no VPS or invoice was checked.";
-const HOSTS_UNREADABLE = "The control plane host list could not be read, so every renewing VPS below is listed whatever its slots.";
+const HOSTS_UNREADABLE = "The control plane host list could not be read, so no VPS renewal was checked.";
 const USAGE_TEXT: Record<Usage, string> = {
     unregistered: "not registered in the control plane",
     idle: "registered, no occupied slot",
-    unknown: "control-plane slots unknown",
 };
 const RENEWAL_MODES: Record<`${boolean | null}`, string> = {
     true: "auto-renews",
@@ -55,15 +55,17 @@ const FOOTER = "No action was taken automatically. Cancel or renew a VPS, or pay
 /** Finds unused VPSs that renew within five days (auto-renew not off) or have an unknown renewal date, and invoices
  * unpaid past their due date; every unread or partial source becomes a warning (TRM6, INV2). */
 export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck {
+    if (inputs === "sign_in_failed") return { renewals: [], invoices: [], warnings: [SIGN_IN_FAILED] };
     if (inputs.providers === "unreadable") return { renewals: [], invoices: [], warnings: [MANAGER_UNREADABLE] };
     if (inputs.providers.length === 0) return { renewals: [], invoices: [], warnings: [NO_PROVIDERS] };
-    const warnings = inputs.hosts === "unreadable" ? [HOSTS_UNREADABLE] : [];
+    const hosts = inputs.hosts === "unreadable" ? null : inputs.hosts;
+    const warnings = hosts === null ? [HOSTS_UNREADABLE] : [];
     const renewals: RenewalAlert[] = [];
     const invoices: InvoiceAlert[] = [];
     for (const provider of inputs.providers) {
         warnings.push(...providerWarnings(provider));
-        if (provider.inventory !== "failed") {
-            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, inputs.hosts, now)));
+        if (provider.inventory !== "failed" && hosts !== null) {
+            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, hosts, now)));
         }
         if (Array.isArray(provider.invoices)) {
             const overdue = provider.invoices.filter((invoice) => isOverdue(invoice, now));
@@ -83,7 +85,7 @@ function providerWarnings(provider: ProviderAlertRead): string[] {
 }
 
 /** The alert for one VPS, or none when it is in use, cancelling, renews later, or is set not to auto-renew. */
-function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: VpsAlertInputs["hosts"], now: Date): RenewalAlert[] {
+function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: readonly ControlPlaneHost[], now: Date): RenewalAlert[] {
     if (vps.cancellationPending === true) return [];
     const usage = usageOf(provider.providerId, vps.id, hosts);
     if (usage === null) return [];
@@ -93,8 +95,7 @@ function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: VpsAler
 }
 
 /** How the CP uses a VPS over the INV2 join; null when it has an occupied slot. */
-function usageOf(providerId: string, vpsId: string, hosts: VpsAlertInputs["hosts"]): Usage | null {
-    if (hosts === "unreadable") return "unknown";
+function usageOf(providerId: string, vpsId: string, hosts: readonly ControlPlaneHost[]): Usage | null {
     const key = vpsJoinKey(providerId, vpsId);
     const host = hosts.find((candidate) => vpsJoinKey(candidate.providerId, candidate.vendorId) === key);
     if (host === undefined) return "unregistered";

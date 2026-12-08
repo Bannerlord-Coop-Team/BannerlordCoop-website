@@ -1,19 +1,8 @@
+import { ControlPlaneAdminError } from "../../../../supabase/functions/_shared/control-plane-admin-error";
+
+export { ControlPlaneAdminError };
 export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;
 export const CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS = 90_000;
-
-export class ControlPlaneAdminError extends Error {
-    constructor(
-        readonly code: string,
-        message: string,
-        readonly retryable = false,
-        readonly requestId?: string,
-        readonly operationId?: string,
-        readonly retryAfterMilliseconds?: number,
-    ) {
-        super(message);
-        this.name = "ControlPlaneAdminError";
-    }
-}
 
 export type ControlPlaneAdminEnvelope<T> =
     | { version: 1; requestId: string; ok: true; result: T }

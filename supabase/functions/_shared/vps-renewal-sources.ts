@@ -1,5 +1,8 @@
+import { ControlPlaneAdminError } from "./control-plane-admin-error.ts";
 import { boundedJson } from "./membership.ts";
-import type { ControlPlaneHost } from "./vps-manager-data.ts";
+import { readRegisteredVpsInventory, type RegisteredVpsPage, type VpsRead } from "./registered-vps-inventory.ts";
+import { type ControlPlaneHost, toControlPlaneHost } from "./vps-manager-data.ts";
+import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-months.ts";
 import { type AlertInvoice, type AlertVps, INVOICE_STATUSES, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
@@ -14,15 +17,12 @@ export type VpsAlertSourceOptions = {
     email: string;
     password: string;
 };
-/** What each read needs once signed in; the password stays with the sign-in. */
-type Session = Omit<VpsAlertSourceOptions, "email" | "password"> & { token: string };
+type Session = VpsAlertSourceOptions & { token: string };
+/** A `vps-hosts` page as the gateway returns it; the shared scan and host projection validate its rows. */
+type HostPage = RegisteredVpsPage & { hosts: Array<{ name: string; provider: unknown; occupiedSlots: unknown }> };
 
 const READ_TIMEOUT_MILLISECONDS = 60_000;
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
-// The manager's widest invoice range, so an old unpaid invoice is still seen (BIL1).
-const INVOICE_MONTHS = 24;
-// Bounds a CP host scan that never ends; the fleet fits in a few pages.
-const MAXIMUM_HOST_PAGES = 50;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** Reads every TRM6 source as the alert administrator and signs out after; an unreadable source becomes "unreadable". */
@@ -32,9 +32,9 @@ export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date
         try {
             token = await signIn(options);
         } catch (error) {
-            return { providers: loggedAs("unreadable", "sign-in", error), hosts: "unreadable" };
+            return loggedAs("sign_in_failed", "sign-in", error);
         }
-        const session: Session = { fetch: options.fetch, supabaseUrl: options.supabaseUrl, publishableKey: options.publishableKey, managerUrl: options.managerUrl, token };
+        const session: Session = { ...options, token };
         try {
             const [providers, hosts] = await Promise.all([
                 readProviders(session, now).catch((error) => loggedAs("unreadable", "VPS Manager provider list", error)),
@@ -72,27 +72,35 @@ async function signOut(session: Session): Promise<void> {
 async function readProviders(session: Session, now: Date): Promise<ProviderAlertRead[]> {
     const list = await managerRead(session, "/v1/providers");
     const providers = records(list.items, "providers").filter((provider) => provider.enabled === true);
-    return Promise.all(providers.map(async (provider) => {
-        const providerId = text(provider.id, "provider id");
-        const path = `/v1/providers/${encodeURIComponent(providerId)}`;
-        const declaresInvoices = Array.isArray(provider.capabilities) && provider.capabilities.includes("invoices");
-        const [inventory, invoices] = await Promise.all([
-            managerRead(session, `${path}/vps`).then(parseInventory).catch((error) => loggedAs("failed", `${providerId} inventory`, error)),
-            readInvoices(session, path, declaresInvoices, now).catch((error) => loggedAs("failed", `${providerId} invoices`, error)),
-        ]);
-        return { providerId, displayName: text(provider.displayName, "provider name"), inventory, invoices };
-    }));
+    return Promise.all(providers.map((provider) => readProvider(session, provider, now)));
 }
 
-/** Reads a provider's invoices for the 24 months ending with the current UTC month, or "not_declared" without `invoices`. */
+/** Reads one listed provider; a row without a usable id becomes a failed inventory instead of failing the run. */
+async function readProvider(session: Session, provider: Record<string, unknown>, now: Date): Promise<ProviderAlertRead> {
+    const providerId = optionalText(provider.id);
+    const displayName = optionalText(provider.displayName) ?? providerId ?? "A provider without a usable id";
+    if (providerId === null) {
+        return loggedAs({ providerId: "", displayName, inventory: "failed", invoices: "not_declared" }, "provider list", new Error("provider id is invalid"));
+    }
+    const path = `/v1/providers/${encodeURIComponent(providerId)}`;
+    const declaresInvoices = Array.isArray(provider.capabilities) && provider.capabilities.includes("invoices");
+    const [inventory, invoices] = await Promise.all([
+        managerRead(session, `${path}/vps`).then(parseInventory).catch((error) => loggedAs("failed", `${providerId} inventory`, error)),
+        readInvoices(session, path, declaresInvoices, now).catch((error) => loggedAs("failed", `${providerId} invoices`, error)),
+    ]);
+    return { providerId, displayName, inventory, invoices };
+}
+
+/** Reads a provider's invoices over the manager's widest range, so an old unpaid invoice is still seen (BIL1), or "not_declared" without `invoices`. */
 async function readInvoices(session: Session, providerPath: string, declaresInvoices: boolean, now: Date): Promise<AlertInvoice[] | "not_declared"> {
     if (!declaresInvoices) return "not_declared";
-    const month = (offset: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)).toISOString().slice(0, 7);
-    return parseInvoices(await managerRead(session, `${providerPath}/invoices?from=${month(INVOICE_MONTHS - 1)}&to=${month(0)}`));
+    const { from, to } = defaultMonthRange(now, MAXIMUM_RANGE_MONTHS);
+    return parseInvoices(await managerRead(session, `${providerPath}/invoices?from=${from}&to=${to}`));
 }
 
 /** Keeps the renewal facts of a manager `VpsList`; a malformed row fails the whole read instead of hiding a VPS. */
-function parseInventory(list: Record<string, unknown>): { complete: boolean; items: AlertVps[] } {
+export function parseInventory(body: unknown): { complete: boolean; items: AlertVps[] } {
+    const list = record(body, "VPS list");
     if (typeof list.complete !== "boolean") throw new Error("VPS list completeness is invalid");
     return {
         complete: list.complete,
@@ -110,8 +118,8 @@ function parseInventory(list: Record<string, unknown>): { complete: boolean; ite
 }
 
 /** Keeps what an overdue check needs from a manager `InvoiceList`; an unknown status or a malformed date fails the read. */
-function parseInvoices(list: Record<string, unknown>): AlertInvoice[] {
-    return records(list.items, "invoice list").map((invoice) => {
+export function parseInvoices(body: unknown): AlertInvoice[] {
+    return records(record(body, "invoice list").items, "invoice list").map((invoice) => {
         const amountDue = record(invoice.amountDue, "invoice amount due").amountMicrocents;
         if (!Number.isSafeInteger(amountDue)) throw new Error("invoice amount due is invalid");
         const dueOn = nullableText(invoice.dueOn, "invoice due date");
@@ -122,33 +130,29 @@ function parseInvoices(list: Record<string, unknown>): AlertInvoice[] {
     });
 }
 
-/** Reads every CP host page through the `vps-hosts` admin read, without live data (INV2, CP1). */
+/** Reads every CP host page through the shared `vps-hosts` scan and projection, without live data (INV2, CP1); the whole
+ * scan, throttle waits included, gets one read timeout so the run still answers before Supabase's 150 s cut-off. */
 async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
-    const hosts: ControlPlaneHost[] = [];
-    let storedAfter: string | null = null;
-    for (let page = 0; page < MAXIMUM_HOST_PAGES; page++) {
-        const result = await controlPlaneRead(session, { includeLiveData: false, includeProviderInventory: false, storedAfter });
-        hosts.push(...records(result.hosts, "CP hosts").map((host) => {
-            if (!Array.isArray(host.occupiedSlots)) throw new Error("CP host slots are invalid");
-            return { providerId: text(host.provider, "CP host provider"), vendorId: text(host.name, "CP host name"), occupiedSlots: host.occupiedSlots.length };
-        }));
-        if (result.nextCursor === null || result.nextCursor === undefined) return hosts;
-        storedAfter = text(result.nextCursor, "CP host cursor");
-    }
-    throw new Error("CP host list has too many pages");
+    const read = (input: VpsRead, signal: AbortSignal) => controlPlaneRead(session, input, signal);
+    const inventory = await readRegisteredVpsInventory(read, false, AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS));
+    return inventory.hosts.map(toControlPlaneHost);
 }
 
-/** Sends one `vps-hosts` envelope to the `control-plane-admin` function and returns its result. */
-async function controlPlaneRead(session: Session, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+/** Sends one `vps-hosts` envelope to `control-plane-admin`; a refusal becomes a `ControlPlaneAdminError` so the scan can back off or restart. */
+async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     const requestId = crypto.randomUUID();
     const response = await session.fetch(new URL("/functions/v1/control-plane-admin", session.supabaseUrl), {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(READ_TIMEOUT_MILLISECONDS),
+        method: "POST", redirect: "error", signal,
         headers: { apikey: session.publishableKey, authorization: `Bearer ${session.token}`, "content-type": "application/json" },
         body: JSON.stringify({ version: 1, requestId, operation: "vps-hosts", input }),
     });
-    const envelope = await jsonRecord(response, "control-plane-admin");
-    if (envelope.version !== 1 || envelope.requestId !== requestId || envelope.ok !== true) throw new Error("control-plane-admin refused the host read");
-    return record(envelope.result, "CP host page");
+    const body = asRecord(await boundedJson(response, MAXIMUM_RESPONSE_BYTES).catch(() => null)) ?? {};
+    if (response.ok && body.version === 1 && body.requestId === requestId && body.ok === true) return record(body.result, "CP host page") as HostPage;
+    const error = asRecord(body.error);
+    if (typeof error?.code !== "string") throw new Error(`control-plane-admin answered ${response.status} without a usable envelope`);
+    const retryAfter = response.headers.get("retry-after")?.trim() ?? "";
+    throw new ControlPlaneAdminError(error.code, `control-plane-admin refused the host read with ${error.code}`, error.retryable === true,
+        undefined, undefined, /^\d+$/u.test(retryAfter) ? Number(retryAfter) * 1_000 : undefined);
 }
 
 /** One authenticated manager read. */
@@ -174,10 +178,16 @@ function loggedAs<const T>(value: T, source: string, error: unknown): T {
     return value;
 }
 
+/** A JSON object, or null. */
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
 /** A JSON object, or throws naming what was expected. */
 function record(value: unknown, what: string): Record<string, unknown> {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${what} is invalid`);
-    return value as Record<string, unknown>;
+    const result = asRecord(value);
+    if (result === null) throw new Error(`${what} is invalid`);
+    return result;
 }
 
 /** An array of JSON objects. */
@@ -186,10 +196,16 @@ function records(value: unknown, what: string): Record<string, unknown>[] {
     return value.map((item) => record(item, what));
 }
 
-/** A non-empty string. */
+/** A non-empty string, or null. */
+function optionalText(value: unknown): string | null {
+    return typeof value === "string" && value !== "" ? value : null;
+}
+
+/** A non-empty string, or throws naming what was expected. */
 function text(value: unknown, what: string): string {
-    if (typeof value !== "string" || value === "") throw new Error(`${what} is invalid`);
-    return value;
+    const result = optionalText(value);
+    if (result === null) throw new Error(`${what} is invalid`);
+    return result;
 }
 
 /** Null or a non-empty string. */
