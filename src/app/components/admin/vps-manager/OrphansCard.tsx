@@ -27,16 +27,22 @@ export function OrphansCard({ providers }: { providers: readonly ProviderStatus[
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [hostList] = hosts.data;
-    const hostsFailed = hosts.sources[0].error !== null;
+    const orphans = hostList && findOrphans(providers, inventory.items, hostList);
     const name = (providerId: string) => providers.find((provider) => provider.id === providerId)?.displayName ?? providerId;
 
     return (
         <ReadCard title="Orphans" sources={sources} onRefresh={refresh}>
-            {hostList === undefined
-                ? !hostsFailed && <p role="status" className="text-sm text-foreground-muted">Waiting for the control plane host list…</p>
-                : <OrphanTables orphans={findOrphans(providers, inventory.items, hostList)} name={name} />}
+            <OrphansBody orphans={orphans} hostsFailed={hosts.sources[0].error !== null} name={name} />
         </ReadCard>
     );
+}
+
+/** The orphan tables once the CP host list has loaded, else a wait notice while it loads. */
+function OrphansBody({ orphans, hostsFailed, name }: { orphans: Orphans | undefined; hostsFailed: boolean; name: (providerId: string) => string }) {
+    if (orphans !== undefined) return <OrphanTables orphans={orphans} name={name} />;
+    // The card already shows the host list's failure with its retry.
+    if (hostsFailed) return null;
+    return <p role="status" className="text-sm text-foreground-muted">Waiting for the control plane host list…</p>;
 }
 
 /** The unchecked providers, then both orphan lists. */

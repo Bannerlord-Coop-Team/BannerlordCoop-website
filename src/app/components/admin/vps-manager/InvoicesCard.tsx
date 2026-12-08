@@ -1,7 +1,7 @@
 "use client";
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
-import { declares } from "@/app/lib/vps-manager/capabilities";
+import { canWrite, declares } from "@/app/lib/vps-manager/capabilities";
 import type { MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { InvoicePdfButton } from "./InvoicePdfButton";
@@ -13,12 +13,12 @@ import { useReads } from "./use-reads";
 
 const COLUMNS = ["Number", "Issued", "Due", "Amount", "Amount due", "Status", "VPSs"];
 
-/** One provider's invoices for the picked month range; shown only for providers declaring `invoices` (BIL1, PRV2),
- * with a PDF column for providers declaring `invoice_pdf` (BIL2) and a Pay column for those declaring `pay` (BIL3). */
-export function InvoicesCard({ provider, range }: { provider: ProviderStatus; range: MonthRange }) {
+/** One provider's invoices for the picked month range; shown only for providers declaring `invoices` (BIL1, PRV2), with a PDF
+ * column for providers declaring `invoice_pdf` (BIL2) and a Pay column for those declaring `pay` unless read-only (BIL3, PRV3). */
+export function InvoicesCard({ provider, range, readOnly }: { provider: ProviderStatus; range: MonthRange; readOnly: boolean }) {
     const { data: [list], sources, refresh } = useReads([invoicesRead(provider, range)]);
     const hasPdf = declares(provider, "invoice_pdf");
-    const payable = declares(provider, "pay");
+    const payable = canWrite(provider, "pay", readOnly);
     const columns = [...COLUMNS, ...(hasPdf ? ["PDF"] : []), ...(payable ? ["Pay"] : [])];
 
     return (

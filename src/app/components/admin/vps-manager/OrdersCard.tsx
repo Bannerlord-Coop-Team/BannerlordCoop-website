@@ -8,7 +8,7 @@ import type { Order, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types
 import { ReadCard } from "./ReadCard";
 import { hostKeysRead, inventoryRead, ordersRead } from "./read-definitions";
 import { actionButtonClass, cellClass, enumLabel, HostKeyList, TableHead, tableClass } from "./presentation";
-import { LIVE_POLL_TEXT, useLivePolling } from "./use-live-polling";
+import { LivePollingStopped, useLivePolling } from "./use-live-polling";
 import { mergeReads, useOnDemandRead, useReads } from "./use-reads";
 
 const COLUMNS = ["Order", "Name", "Plan", "Region", "Status", "Created", "Invoice", "VPS"];
@@ -24,7 +24,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
 
     return (
         <ReadCard title={`${provider.displayName} orders`} sources={sources} onRefresh={refresh}>
-            {expired && <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {LIVE_POLL_TEXT.limit}; the orders show their last state.</p>}
+            {expired && <LivePollingStopped subject="the orders" />}
             <div className="overflow-x-auto">
                 <table className={tableClass}>
                     <TableHead columns={COLUMNS} />
@@ -50,13 +50,15 @@ function OrderRow({ provider, order, inventory }: { provider: ProviderStatus; or
             <td className={cellClass}>{enumLabel(order.status)}</td>
             <td className={cellClass}><LocalDateTime value={order.createdAt} empty="Unknown" /></td>
             <td className={`${cellClass} font-mono text-xs`}>{order.invoiceId ?? "—"}</td>
-            <td className={cellClass}>
-                {order.status === "ready" && order.vpsId !== null
-                    ? <OrderVps provider={provider} order={order} vpsId={order.vpsId} ipv4={ipv4} />
-                    : <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>}
-            </td>
+            <td className={cellClass}><OrderVpsCell provider={provider} order={order} ipv4={ipv4} /></td>
         </tr>
     );
+}
+
+/** The order's VPS: a ready order's VPS with IPv4 and host key (ORD5), else the VPS id the vendor reports. */
+function OrderVpsCell({ provider, order, ipv4 }: { provider: ProviderStatus; order: Order; ipv4: string | null }) {
+    if (order.status !== "ready" || order.vpsId === null) return <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>;
+    return <OrderVps provider={provider} order={order} vpsId={order.vpsId} ipv4={ipv4} />;
 }
 
 /** A ready order's VPS: vendor id, IPv4, and the host key scanned on request, marked unverified (ORD5). */
