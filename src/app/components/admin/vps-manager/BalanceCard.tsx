@@ -1,13 +1,12 @@
 "use client";
 
-import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { balanceRead } from "./read-definitions";
 import { Amount, cellClass, TableHead, tableClass } from "./presentation";
 import { useProviderReads } from "./use-reads";
 
-const COLUMNS = ["Provider", "Credit", "As of"];
+const COLUMNS = ["Provider", "Credit"];
 
 /** Account credit for each given provider; the dashboard passes only providers declaring `account_balance` (BIL4, PRV2). */
 export function BalanceCard({ providers }: { providers: readonly ProviderStatus[] }) {
@@ -23,7 +22,6 @@ export function BalanceCard({ providers }: { providers: readonly ProviderStatus[
                             <tr key={provider.id}>
                                 <td className={cellClass}>{provider.displayName}</td>
                                 <td className={cellClass}><Amount microcents={data.credit.amountMicrocents} /></td>
-                                <td className={cellClass}><LocalDateTime value={data.asOf} /></td>
                             </tr>
                         ))}
                     </tbody>

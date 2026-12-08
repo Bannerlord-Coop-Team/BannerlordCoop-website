@@ -1,8 +1,11 @@
 import { vpsJoinKey } from "../../../../supabase/functions/_shared/vps-manager-data";
 import type { ControlPlaneHost, ProviderStatus, Vps, VpsList } from "./types";
 
-/** One vendor-listed VPS with the CP host registered for it, or null when the CP has not registered it (INV2). */
-export type RegisteredVps = { vps: Vps; controlPlaneHost: ControlPlaneHost | null };
+/** Whether the CP has registered a VPS (INV2): its CP host, "unregistered", or "unknown" while the CP host list is unread. */
+export type Registration = ControlPlaneHost | "unregistered" | "unknown";
+
+/** One vendor-listed VPS with its CP registration (INV2). */
+export type RegisteredVps = { vps: Vps; registration: Registration };
 
 /** One enabled provider's inventory read, as `useProviderReads` gives it: the list once loaded, and whether the latest read failed. */
 export type InventoryRead = { provider: ProviderStatus; data: VpsList | undefined; failed: boolean };
@@ -17,27 +20,28 @@ export type Orphans = {
     unchecked: { providerId: string; reason: UncheckedReason; hostCount: number }[];
 };
 
-/** Matches each vendor-listed VPS to the CP host with the same provider id and vendor id (INV2). */
-export function joinRegistration(vpsList: readonly Vps[], hosts: readonly ControlPlaneHost[]): RegisteredVps[] {
+/** Matches each vendor-listed VPS to the CP host with the same provider id and vendor id (INV2);
+ * every registration is unknown while the CP host list is unread (undefined). */
+export function joinRegistration(vpsList: readonly Vps[], hosts: readonly ControlPlaneHost[] | undefined): RegisteredVps[] {
+    if (hosts === undefined) return vpsList.map((vps) => ({ vps, registration: "unknown" }));
     const byKey = new Map(hosts.map((host) => [vpsJoinKey(host.providerId, host.vendorId), host]));
-    return vpsList.map((vps) => ({ vps, controlPlaneHost: byKey.get(vpsJoinKey(vps.providerId, vps.id)) ?? null }));
+    return vpsList.map((vps) => ({ vps, registration: byKey.get(vpsJoinKey(vps.providerId, vps.id)) ?? "unregistered" }));
 }
 
 /** Flags vendor-listed VPSs the CP has not registered and CP hosts the vendor does not list, over the INV2 join;
  * a provider whose list failed, is incomplete, still loading or disabled flags none of its CP hosts as missing (INV3). */
 export function findOrphans(providers: readonly ProviderStatus[], reads: readonly InventoryRead[], hosts: readonly ControlPlaneHost[]): Orphans {
-    const providerIds = new Set([...reads.map((read) => read.provider.id), ...hosts.map((host) => host.providerId)]);
-    const reasons = new Map([...providerIds].map((providerId) => [providerId, uncheckedReason(providerId, providers, reads)]));
-    const lists = reads.flatMap((read) => (read.data !== undefined && !read.failed ? [read.data] : []));
-    const listed = new Set(lists.flatMap((list) => list.items.map((vps) => vpsJoinKey(vps.providerId, vps.id))));
-
-    const unregistered = lists.flatMap((list) => joinRegistration(list.items, hosts))
-        .filter((row) => row.controlPlaneHost === null)
-        .map((row) => row.vps);
-    const missing = hosts.filter((host) => reasons.get(host.providerId) === null && !listed.has(vpsJoinKey(host.providerId, host.vendorId)));
-    const unchecked = [...reasons].flatMap(([providerId, reason]) => (reason === null ? [] : [{
-        providerId, reason, hostCount: hosts.filter((host) => host.providerId === providerId).length,
-    }]));
+    const vendorListed = reads.flatMap((read) => (read.data !== undefined && !read.failed ? read.data.items : []));
+    const listedKeys = new Set(vendorListed.map((vps) => vpsJoinKey(vps.providerId, vps.id)));
+    const unregistered = joinRegistration(vendorListed, hosts).filter((row) => row.registration === "unregistered").map((row) => row.vps);
+    const missing: ControlPlaneHost[] = [];
+    const unchecked: Orphans["unchecked"] = [];
+    for (const providerId of new Set([...reads.map((read) => read.provider.id), ...hosts.map((host) => host.providerId)])) {
+        const providerHosts = hosts.filter((host) => host.providerId === providerId);
+        const reason = uncheckedReason(providerId, providers, reads);
+        if (reason !== null) unchecked.push({ providerId, reason, hostCount: providerHosts.length });
+        else missing.push(...providerHosts.filter((host) => !listedKeys.has(vpsJoinKey(host.providerId, host.vendorId))));
+    }
     return { unregistered, missing, unchecked };
 }
 

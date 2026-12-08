@@ -1,10 +1,10 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { VpsManagerError } from "@/app/lib/vps-manager/http-client";
+import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import { USD } from "@/app/lib/vps-manager/test-fixtures";
-import type { Invoice, Order, Plan, VpsActionResult } from "@/app/lib/vps-manager/types";
+import type { HostKeys, Invoice, Order, Plan, VpsActionResult } from "@/app/lib/vps-manager/types";
 import {
-    AS_OF, button, click, controlPlaneWith, enter, fakeManager, fakeWrites, inventory, provider, runningVps, settle, mountDashboardRoot,
+    AS_OF, button, click, controlPlaneWith, enter, fakeManager, fakeWrites, inventory, provider, runningVps, settle, mountDashboardRoot, type FakeManager,
 } from "./test-harness";
 
 const dashboard = mountDashboardRoot();
@@ -18,6 +18,17 @@ function lifecycleManager() {
     const manager = fakeManager([LIFECYCLE]);
     manager.listVps.mockImplementation(async () => inventory("alpha", [runningVps("alpha", "alpha-1"), runningVps("alpha", "alpha-2")]));
     return manager;
+}
+
+/** A first-use host-key read of alpha-2 with one key. */
+function hostKeys(sha256: string): HostKeys {
+    return { providerId: "alpha", vpsId: "alpha-2", ipv4: "192.0.2.2", asOf: AS_OF, trust: "first_use", keys: [{ publicKey: "ssh-ed25519 AAAA", sha256 }] };
+}
+
+/** Advances the fake clock past one 30 s live re-read and lets its reads settle. */
+async function nextLivePoll(milliseconds = 30_000) {
+    await act(async () => vi.advanceTimersByTime(milliseconds));
+    await settle();
 }
 
 /** The inventory row for a VPS id plus the action panel row right below it. */
@@ -125,14 +136,35 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
     const afterAction = reads();
 
     manager.listVps.mockImplementation(async () => inventory("alpha", [runningVps("alpha", "alpha-1", { status: "rescue" }), runningVps("alpha", "alpha-2")]));
-    await act(async () => vi.advanceTimersByTime(30_000));
-    await settle();
+    await nextLivePoll();
     expect([reads() - afterAction, manager.listVps.mock.lastCall?.[1]]).toEqual([1, true]);
     expect(dashboard.region("Alpha inventory").textContent).toContain("Finished: the VPS is rescue");
 
-    await act(async () => vi.advanceTimersByTime(90_000));
-    await settle();
+    await nextLivePoll(90_000);
     expect(reads() - afterAction).toBe(1);
+});
+
+it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from those read before it, then shows the new keys", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    const [oldKey, newKey] = [`SHA256:${"a".repeat(43)}`, `SHA256:${"b".repeat(43)}`];
+    const manager = lifecycleManager();
+    manager.getVpsHostKeys.mockResolvedValue(hostKeys(oldKey));
+    const writes = fakeWrites();
+    writes.reinstall.mockResolvedValue({ ...ACCEPTED, actionType: "vps.reinstall", vpsId: "alpha-2" });
+    await dashboard.render({ manager, writes }, "inventory");
+    const card = dashboard.region("Alpha inventory");
+
+    await click(rowOf("alpha-2"), "Reinstall");
+    await enter(dashboard.region("Reinstall alpha-2"), "Type", "alpha-2");
+    await click(dashboard.region("Reinstall alpha-2"), "Reinstall");
+    await nextLivePoll();
+    expect(card.textContent).toContain("In progress: the VPS is running");
+    manager.getVpsHostKeys.mockResolvedValue(hostKeys(newKey));
+    await nextLivePoll();
+
+    expect(writes.reinstall).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", vpsId: "alpha-2", imageId: "debian-12", reason: "" }, expect.any(String));
+    expect(manager.getVpsHostKeys).toHaveBeenCalledTimes(3);
+    expect(card.textContent).toContain(`Reinstalled. New host keys: Unverified (trust on first use)${newKey}`);
 });
 
 const PLAN: Plan = {
@@ -172,21 +204,45 @@ it("ORD6, ORD2: the review shows plan, region, first-term price and cycle, and P
     expect(card.textContent).toContain("Order order-1 accepted (provisioning)");
 });
 
-it("UI4: the orders card re-reads with refresh=true every 30 s while an order is unsettled, and gives up after 30 minutes", async () => {
+it("ORD2: Review stays disabled until the VPS name is a hostname label, and an order without the fleet SSH key says to reinstall", async () => {
+    const writes = fakeWrites();
+    writes.createOrder.mockResolvedValue({ ...ACCEPTED, actionType: "vps.order", order: { ...ORDER, sshKeyApplied: false } });
+    await dashboard.render({ manager: orderingManager(), writes }, "orders");
+    const card = dashboard.region("Alpha new order");
+
+    await enter(card, "Plan and region", "plan-s:us-west");
+    await enter(card, "VPS name", "US_West");
+    expect(button(card, "Review order").disabled).toBe(true);
+    await enter(card, "VPS name", "us-west-7");
+    await click(card, "Review order");
+    await click(dashboard.region("Confirm order us-west-7"), "Place order");
+
+    expect(card.textContent).toContain("could not apply the fleet SSH key; reinstall the VPS");
+});
+
+/** The manager with Alpha listing alpha-1 as reinstalling, as after a page reload mid-reinstall. */
+function reinstallingManager() {
+    const manager = lifecycleManager();
+    manager.listVps.mockResolvedValue(inventory("alpha", [runningVps("alpha", "alpha-1", { status: "reinstalling" })]));
+    return manager;
+}
+
+it.each([
+    { what: "orders card while an order is unsettled", view: "orders", card: "Alpha orders", read: "listOrders", manager: () => orderingManager([ORDER]) },
+    { what: "inventory card while a VPS is reinstalling", view: "inventory", card: "Alpha inventory", read: "listVps", manager: reinstallingManager },
+] as const)("UI4: the $what re-reads with refresh=true every 30 s and gives up after 30 minutes", async ({ view, card, read, manager: build }) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const manager = orderingManager([ORDER]);
-    await dashboard.render({ manager }, "orders");
+    const manager: FakeManager = build();
+    await dashboard.render({ manager }, view);
 
-    await act(async () => vi.advanceTimersByTime(30_000));
-    await settle();
-    expect(manager.listOrders).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
+    await nextLivePoll();
+    expect(manager[read]).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
 
-    await act(async () => vi.advanceTimersByTime(30 * 60_000));
-    await settle();
-    const calls = manager.listOrders.mock.calls.length;
-    expect(dashboard.region("Alpha orders").textContent).toContain("Stopped re-reading after 30 minutes");
-    await act(async () => vi.advanceTimersByTime(60_000));
-    expect(manager.listOrders.mock.calls.length).toBe(calls);
+    await nextLivePoll(30 * 60_000);
+    const calls = manager[read].mock.calls.length;
+    expect(dashboard.region(card).textContent).toContain("Stopped re-reading after 30 minutes");
+    await nextLivePoll(60_000);
+    expect(manager[read].mock.calls.length).toBe(calls);
 });
 
 it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked unverified", async () => {
@@ -208,12 +264,12 @@ it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked u
     expect(card.textContent).toContain(`SHA256:${"c".repeat(43)}`);
 });
 
-it("BIL3: Pay sends the amount due only once it is typed, and says the payment came from account credit", async () => {
+it("BIL3, UI6: Pay sends the amount due only once it is typed, says the payment came from account credit, and re-reads the credit", async () => {
     const invoice: Invoice = {
         providerId: "alpha", id: "inv-1", number: "2026-0042", issuedOn: "2026-12-01", dueOn: "2026-12-15",
         amount: { amountMicrocents: 1_234 * USD / 100, currency: "USD" }, amountDue: { amountMicrocents: 1_234 * USD / 100, currency: "USD" }, status: "unpaid", vpsIds: [],
     };
-    const manager = fakeManager([provider("alpha", "Alpha", ["invoices", "pay"])]);
+    const manager = fakeManager([provider("alpha", "Alpha", ["invoices", "pay", "account_balance"])]);
     manager.listInvoices.mockImplementation(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, items: [invoice] }));
     const writes = fakeWrites();
     writes.payInvoice.mockResolvedValue({ ...ACCEPTED, actionType: "invoice.pay", invoiceId: "inv-1", changed: true, invoiceStatus: "paid", paidFrom: "credit" });
@@ -230,4 +286,5 @@ it("BIL3: Pay sends the amount due only once it is typed, and says the payment c
 
     expect(writes.payInvoice).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", invoiceId: "inv-1", expectedAmountMicrocents: 1_234 * USD / 100, reason: "" }, expect.any(String));
     expect(card.textContent).toContain("Paid from account credit.");
+    expect(manager.getBalance).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
 });

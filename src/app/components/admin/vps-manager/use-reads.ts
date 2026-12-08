@@ -1,20 +1,8 @@
 "use client";
 
 import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
-import type { ControlPlaneHostReads, ProviderStatus, VpsManagerReads, VpsManagerWrites } from "@/app/lib/vps-manager/types";
-
-/** The ports the VPS pages read and write through; the page wires the HTTP clients and tests wire fakes. */
-export type VpsPorts = { manager: VpsManagerReads; writes: VpsManagerWrites; controlPlane: ControlPlaneHostReads };
-
-export const VpsPortsContext = createContext<VpsPorts | null>(null);
-
-/** Returns the wired ports; a card rendered outside the provider is a programming error. */
-export function useVpsPorts(): VpsPorts {
-    const dependencies = useContext(VpsPortsContext);
-    if (dependencies === null) throw new Error("VPS cards must render inside VpsPortsContext.");
-    return dependencies;
-}
+import type { ProviderStatus } from "@/app/lib/vps-manager/types";
+import { useVpsPorts, type VpsPorts } from "./ports";
 
 /** One cached read: its key, a label for its error row, how to read it (with or without `refresh=true`) and its `asOf`.
  * `staleTime` overrides the client default and also limits Refresh, for reads with a quota. */
@@ -22,7 +10,8 @@ export type ReadDefinition<T> = {
     queryKey: QueryKey;
     label: string;
     read: (refresh: boolean, signal: AbortSignal) => Promise<T>;
-    asOf?: (data: T) => string;
+    // Method syntax, so reads of different types fit one list of factories.
+    asOf?(data: T): string;
     staleTime?: number;
 };
 
@@ -44,7 +33,7 @@ export type CardReads = { sources: SourceState[]; refresh: () => Promise<boolean
 
 /** Returns a refresh that re-reads each read with `refresh=true` into its cache entry, without subscribing the caller,
  * so an action can refetch the cards it affects (UI6). */
-export function useRefreshReads<T>(factories: readonly ReadFactory<T>[]): () => Promise<boolean> {
+export function useRefreshReads(factories: readonly ReadFactory<unknown>[]): () => Promise<boolean> {
     const client = useQueryClient();
     const dependencies = useVpsPorts();
     const definitions = factories.map((factory) => factory(dependencies));

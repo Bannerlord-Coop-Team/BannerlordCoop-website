@@ -6,9 +6,10 @@ import { createControlPlaneHostReads } from "@/app/lib/vps-manager/control-plane
 import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { createHttpVpsManagerReads } from "@/app/lib/vps-manager/http-reads";
 import { createHttpVpsManagerWrites } from "@/app/lib/vps-manager/http-writes";
+import { saveFile } from "@/app/lib/save-file";
 import { readSupabaseAccessToken } from "@/app/lib/supabase/access-token";
+import { VpsPortsContext, type VpsPorts } from "./ports";
 import { VpsDashboard } from "./VpsDashboard";
-import { VpsPortsContext, type VpsPorts } from "./use-reads";
 
 // Matches the manager's 60 s read cache (PRV9); retries are the admin's choice (UI3), and focus never re-reads vendors.
 const STALE_MILLISECONDS = 60_000;
@@ -18,13 +19,15 @@ export function createVpsQueryClient(): QueryClient {
     return new QueryClient({ defaultOptions: { queries: { staleTime: STALE_MILLISECONDS, retry: false, refetchOnWindowFocus: false } } });
 }
 
-/** Wires the browser's VPS Manager read and write clients and the control-plane client to the `view` tab's cards; the shell renders before any read returns (UI2). */
+/** Wires the browser's VPS Manager read and write clients, the control-plane client and the browser download to the `view` tab's cards;
+ * the shell renders before any read returns (UI2). */
 export function VpsManagerPage({ view, admins }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const [client] = useState(createVpsQueryClient);
     const [dependencies] = useState<VpsPorts>(() => ({
         manager: createHttpVpsManagerReads({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
         writes: createHttpVpsManagerWrites({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
         controlPlane: createControlPlaneHostReads(readSupabaseAccessToken),
+        saveFile,
     }));
 
     return (

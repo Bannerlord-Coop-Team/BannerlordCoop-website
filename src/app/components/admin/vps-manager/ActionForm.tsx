@@ -2,11 +2,10 @@
 
 import { LoaderCircle } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { fieldClass } from "./presentation";
+import { actionButtonClass, fieldClass } from "./presentation";
 import type { LastAction } from "./use-action";
 
 // The confirm step every VPS write shares: optional typed confirmation (TRM3, BIL3), an optional reason (API8), and its outcome (UI6).
-export const actionButtonClass = "inline-flex min-h-8 items-center gap-1.5 border border-white/15 px-2.5 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
 const REASON_MAX_LENGTH = 1000;
 
 /** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, and submit or back. */

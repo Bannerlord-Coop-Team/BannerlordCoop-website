@@ -3,21 +3,12 @@ import { parseBareOrigin } from "@/app/lib/control-plane/origin";
 import type { AccessTokenLookup } from "@/app/lib/supabase/access-token";
 import type { paths } from "./api/schema";
 import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-data";
+import { VpsManagerError } from "./errors";
 
 // The VPS Manager HTTP transport the reads and writes clients share: base URL, bearer token, timeout and error mapping.
 export { DEFAULT_VPS_MANAGER_URL };
 // Bounds a stalled connection so the card shows an error and retry instead of spinning (UI3).
 const VPS_MANAGER_TIMEOUT_MILLISECONDS = 60_000;
-// The codes this transport gives a request that may have reached the manager without a clear answer (UI6).
-const NO_CLEAR_ANSWER_CODES = new Set(["timeout", "unreachable", "invalid_response", "server_error"]);
-
-/** A failed VPS Manager request, carrying the API's closed error code and never vendor text (API9). */
-export class VpsManagerError extends Error {
-    constructor(readonly code: string, message: string, options?: { cause?: unknown }) {
-        super(message, options);
-        this.name = "VpsManagerError";
-    }
-}
 
 /** The manager's base URL from `NEXT_PUBLIC_VPS_MANAGER_URL`: the default when unset, null when it is not a bare HTTPS origin. */
 export function vpsManagerBaseUrl(configured: string | undefined, nodeEnv: string | undefined = process.env.NODE_ENV): string | null {
@@ -28,7 +19,7 @@ export function vpsManagerBaseUrl(configured: string | undefined, nodeEnv: strin
 type ReadResult<T> = { data?: T; error?: unknown; response: Response };
 export type VpsManagerClientOptions = { configuredUrl: string | undefined; accessToken: AccessTokenLookup; fetch?: typeof fetch };
 
-/** The typed manager client with the admin's bearer token (API2), and a signal bound by the request timeout;
+/** The typed manager client with the admin's bearer token (API2) and the request timeout on every call;
  * an invalid configured URL fails each request instead of the page. */
 export function createVpsManagerClient(options: VpsManagerClientOptions) {
     const baseUrl = vpsManagerBaseUrl(options.configuredUrl);
@@ -38,13 +29,9 @@ export function createVpsManagerClient(options: VpsManagerClientOptions) {
         const token = await options.accessToken();
         if (!token) throw new VpsManagerError("unauthenticated", "Sign in again to use the VPS Manager.");
         request.headers.set("Authorization", `Bearer ${token}`);
-        return request;
+        return new Request(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(VPS_MANAGER_TIMEOUT_MILLISECONDS)]) });
     } });
-    const bounded = (signal?: AbortSignal) => {
-        const timeout = AbortSignal.timeout(VPS_MANAGER_TIMEOUT_MILLISECONDS);
-        return signal ? AbortSignal.any([signal, timeout]) : timeout;
-    };
-    return { client, bounded };
+    return client;
 }
 
 /** Awaits one request and returns its body, or throws a `VpsManagerError` for a problem, timeout, network or parse failure. */
@@ -81,9 +68,4 @@ function problemError(body: unknown, status: number): VpsManagerError {
     }
     const request = typeof requestId === "string" ? `, request ${requestId}` : "";
     return new VpsManagerError(code, `${title} (${code}${request})`);
-}
-
-/** Whether a failed write may still have been applied: no clear answer, or anything that is not a VPS Manager problem (UI6). */
-export function mayHaveApplied(error: unknown): boolean {
-    return !(error instanceof VpsManagerError) || NO_CLEAR_ANSWER_CODES.has(error.code);
 }

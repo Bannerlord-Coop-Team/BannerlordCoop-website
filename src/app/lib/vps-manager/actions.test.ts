@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { attemptAction, IntentKeys } from "./actions";
-import { VpsManagerError } from "./http-client";
+import { VpsManagerError } from "./errors";
 
 test("API4: one intent keeps its key through refusals and uncertain attempts, and gets a new one after it applied or ended outcome_unknown", async () => {
     let next = 0;

@@ -1,11 +1,12 @@
 import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
-import type { BillingCycle, Vps } from "@/app/lib/vps-manager/types";
+import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
 
-// Small shared renderers for VPS cards: table heads, amounts, the `manual` price label, regions and billing cycles.
+// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, regions and billing cycles.
 export const tableClass = "w-full min-w-160 text-left text-sm";
 export const cellClass = "px-3 py-2";
 export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
 export const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
+export const actionButtonClass = "inline-flex min-h-8 items-center gap-1.5 border border-white/15 px-2.5 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
 export const selectClass = "border border-white/15 bg-background px-2 py-1 text-sm text-foreground";
 const UNKNOWN_REGION = "Unknown region";
 
@@ -25,6 +26,18 @@ export function Amount({ microcents, manual = false }: { microcents: number; man
             {formatUsdMicrocents(microcents)}
             {manual && <span title="From the VPS Manager price table, not the vendor" className="ml-1 font-label text-[0.58rem] uppercase tracking-[0.1em] text-amber-300">manual</span>}
         </span>
+    );
+}
+
+/** A host-key scan's keys, marked unverified since they are trusted on first use (ORD5, TRM5). */
+export function HostKeyList({ hostKeys }: { hostKeys: HostKeys }) {
+    return (
+        <div>
+            <span className="text-amber-300">Unverified (trust on first use)</span>
+            {hostKeys.keys.map((key) => (
+                <div key={key.sha256} className="font-mono break-all">{key.sha256}<div className="text-foreground-muted">{key.publicKey}</div></div>
+            ))}
+        </div>
     );
 }
 

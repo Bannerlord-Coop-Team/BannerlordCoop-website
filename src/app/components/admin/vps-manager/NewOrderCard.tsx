@@ -3,18 +3,20 @@
 import { useId, useState } from "react";
 import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
-import { ActionForm, actionButtonClass, OutcomeNotice } from "./ActionForm";
+import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { useVpsPorts } from "./ports";
+import { actionButtonClass, Amount, cycleLabel, enumLabel, fieldClass } from "./presentation";
 import { ReadCard } from "./ReadCard";
 import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
-import { Amount, cycleLabel, enumLabel, fieldClass } from "./presentation";
 import { useVpsAction } from "./use-action";
-import { useReads, useRefreshReads, useVpsPorts } from "./use-reads";
+import { useReads, useRefreshReads } from "./use-reads";
 
 // The picker's value before a plan is picked; offers are keyed by plan and region, never by list position.
 const NO_OFFER = "";
 
 /** What the admin picked: an offer's plan and region, an image and the VPS name. */
 type Choice = { planId: string; regionId: string; imageId: string; name: string };
+const NO_CHOICE: Choice = { planId: "", regionId: "", imageId: "", name: "" };
 
 /** The picker key of one offer. */
 function offerKey(plan: Pick<Plan, "planId" | "regionId">): string {
@@ -26,12 +28,10 @@ function offerKey(plan: Pick<Plan, "planId" | "regionId">): string {
 export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     const { writes } = useVpsPorts();
     const { data: [list], sources, refresh } = useReads([plansRead(provider)]);
-    const refreshOrders = useRefreshReads([ordersRead(provider)]);
-    const refreshInventory = useRefreshReads([inventoryRead(provider)]);
     // An order changes both the orders list and, once provisioned, the inventory (UI6).
-    const refreshAffected = async () => (await Promise.all([refreshOrders(), refreshInventory()])).every(Boolean);
+    const refreshAffected = useRefreshReads([ordersRead(provider), inventoryRead(provider)]);
     const order = useVpsAction((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
-    const [choice, setChoice] = useState<Choice>({ planId: "", regionId: "", imageId: "", name: "" });
+    const [choice, setChoice] = useState(NO_CHOICE);
     const [reviewing, setReviewing] = useState(false);
     const plans = list?.items ?? [];
     const plan = plans.find((offer) => offerKey(offer) === offerKey(choice));
@@ -42,7 +42,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
         const outcome = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
         if (outcome.kind === "refused") return;
         setReviewing(false);
-        if (outcome.kind === "applied") setChoice({ planId: "", regionId: "", imageId: "", name: "" });
+        if (outcome.kind === "applied") setChoice(NO_CHOICE);
     }
 
     return (
@@ -66,7 +66,7 @@ export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
     );
 }
 
-/** The plan-and-region, image and name pickers (ORD1); out-of-stock offers cannot be picked. */
+/** The plan-and-region, image and name pickers (ORD1). */
 function OrderChoice({ plans, plan, choice, onChange, pending, onReview }: {
     plans: readonly Plan[];
     plan: Plan | undefined;
@@ -89,9 +89,7 @@ function OrderChoice({ plans, plan, choice, onChange, pending, onReview }: {
             <label htmlFor={`${id}-offer`} className="text-foreground-muted">Plan and region
                 <select id={`${id}-offer`} className={fieldClass} value={plan ? offerKey(plan) : NO_OFFER} onChange={(event) => pick(event.target.value)}>
                     <option value={NO_OFFER} disabled>Pick a plan</option>
-                    {plans.map((offer) => (
-                        <option key={offerKey(offer)} value={offerKey(offer)} disabled={offer.stock === "out_of_stock"}>{offerLabel(offer)}</option>
-                    ))}
+                    {plans.map((offer) => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)}</option>)}
                 </select>
             </label>
             <label htmlFor={`${id}-image`} className="text-foreground-muted">Image
@@ -117,7 +115,6 @@ function OrderSummary({ plan, choice }: { plan: Plan; choice: Choice }) {
             <dt className="text-foreground-muted">Name</dt><dd className="font-mono">{choice.name}</dd>
             <dt className="text-foreground-muted">First term</dt>
             <dd>{plan.price === null ? "Price unknown" : <Amount microcents={plan.price.amountMicrocents} manual={plan.source === "manual"} />} per {cycleLabel(plan.cycle)}</dd>
-            <dt className="text-foreground-muted">Stock</dt><dd>{enumLabel(plan.stock)}</dd>
         </dl>
     );
 }
