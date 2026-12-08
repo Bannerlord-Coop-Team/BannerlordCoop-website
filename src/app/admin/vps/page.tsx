@@ -16,8 +16,9 @@ type PageProps = { searchParams: Promise<Record<string, string | string[] | unde
 
 /** Shows the VPS pages only to a signed-in `Admin`, whose browser session token the cards send to the manager (UI1, API2). */
 export default async function VpsAdminPage({ searchParams }: PageProps) {
+    const params = await searchParams;
     const { user } = await getSupabaseServerViewer();
-    if (!user) redirect(getLoginRedirect("/admin/vps", await searchParams));
+    if (!user) redirect(getLoginRedirect("/admin/vps", params));
     if (!hasAdminAccess(user)) redirect("/");
 
     return (
@@ -28,7 +29,7 @@ export default async function VpsAdminPage({ searchParams }: PageProps) {
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-foreground-muted">
                     Inventory, run-rate, spend and invoices read live from each vendor through the VPS Manager. Each card loads and fails on its own.
                 </p>
-                <VpsManagerPage />
+                <VpsManagerPage view={params.view} />
             </div>
         </main>
     );

@@ -16,8 +16,8 @@ export function createVpsQueryClient(): QueryClient {
     return new QueryClient({ defaultOptions: { queries: { staleTime: STALE_MILLISECONDS, retry: false, refetchOnWindowFocus: false } } });
 }
 
-/** Wires the browser's VPS Manager and control-plane clients to the cards; the shell renders before any read returns (UI2). */
-export function VpsManagerPage() {
+/** Wires the browser's VPS Manager and control-plane clients to the `view` tab's cards; the shell renders before any read returns (UI2). */
+export function VpsManagerPage({ view }: { view?: string | string[] }) {
     const [client] = useState(createVpsQueryClient);
     const [dependencies] = useState<VpsReadDependencies>(() => ({
         manager: createHttpVpsManagerReads({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
@@ -27,7 +27,7 @@ export function VpsManagerPage() {
     return (
         <QueryClientProvider client={client}>
             <VpsReadsContext value={dependencies}>
-                <VpsDashboard />
+                <VpsDashboard view={view} />
             </VpsReadsContext>
         </QueryClientProvider>
     );

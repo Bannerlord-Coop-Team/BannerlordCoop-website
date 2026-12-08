@@ -115,6 +115,8 @@ it.each([true, false])("server detail resolves only its displayed account, with 
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain(available ? "owner@example.test" : ownerAccountId);
+    // Server detail has no tab of its own, so the Servers tab stays current.
+    expect([...html.matchAll(/<a [^>]*aria-current="page"[^>]*href="\/admin\/control-plane\?view=([a-z]+)"/gu)].map(([, view]) => view)).toEqual(["servers"]);
     expect(mocks.account).toHaveBeenCalledExactlyOnceWith(ownerAccountId);
     expect(mocks.accounts).not.toHaveBeenCalled();
     expect(mocks.request).toHaveBeenCalledTimes(1);

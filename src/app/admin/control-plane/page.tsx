@@ -1,4 +1,5 @@
 import { RefreshReleaseCatalog } from "@/app/components/admin/RefreshReleaseCatalog";
+import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import {
     ControlPlaneActionCard,
     type AdminActionField,
@@ -172,7 +173,7 @@ export default async function ControlPlaneAdminPage({ searchParams }: PageProps)
                     </p>
                 </div>
 
-                <ViewTabs active={view} />
+                <AdminViewTabs baseHref="/admin/control-plane" label="Control plane" tabs={VIEW_TABS} active={view} isActive={(tab) => tab === view || (view === "server" && tab === "servers")} />
                 <Suspense
                     key={`${view}:${query}:${serverId}:${jobState ?? "all"}:${jobAction ?? "all"}:${unacknowledgedOnly ? "unacknowledged" : "any"}:${jobCursor ?? "newest"}`}
                     fallback={<ControlPlaneViewSkeleton view={view} />}
@@ -430,35 +431,20 @@ async function loadReleaseCatalog(token: string, signal: AbortSignal, identity: 
     } satisfies { stable: BoundedHostingPage<ReleaseBuild>; nightly: BoundedHostingPage<ReleaseBuild> };
 }
 
-function ViewTabs({ active }: { active: View }) {
-    const tabs: Array<{ view: View; label: string; icon: typeof Activity }> = [
-        { view: "overview", label: "Overview", icon: Activity },
-        { view: "vps", label: "VPS", icon: Cloud },
-        { view: "servers", label: "Servers", icon: ServerCog },
-        { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
-        { view: "releases", label: "Releases", icon: PackageCheck },
-        { view: "audit", label: "Audit", icon: History },
-        { view: "operations", label: "Operations", icon: ListChecks },
-        { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
-        { view: "placement", label: "Placement", icon: ChartNetwork },
-        { view: "capacity", label: "Capacity", icon: Gauge },
-        { view: "notices", label: "Notices", icon: Megaphone },
-    ];
-    return (
-        <nav aria-label="Control plane" className="mt-9 flex gap-2 overflow-x-auto border-b border-white/10 pb-3">
-            {tabs.map(({ view, label, icon: Icon }) => (
-                <Link
-                    key={view}
-                    href={`/admin/control-plane?view=${view}`}
-                    aria-current={active === view || (active === "server" && view === "servers") ? "page" : undefined}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 border px-4 font-label text-[0.68rem] font-semibold uppercase tracking-[0.12em] ${active === view || (active === "server" && view === "servers") ? "border-gold/40 bg-gold/10 text-gold" : "border-white/10 text-foreground-muted hover:border-white/25 hover:text-foreground"}`}
-                >
-                    <Icon aria-hidden="true" className="size-3.5" /> {label}
-                </Link>
-            ))}
-        </nav>
-    );
-}
+// The control plane's view tabs, in display order; the server detail view has no tab of its own.
+const VIEW_TABS: readonly AdminViewTab<View>[] = [
+    { view: "overview", label: "Overview", icon: Activity },
+    { view: "vps", label: "VPS", icon: Cloud },
+    { view: "servers", label: "Servers", icon: ServerCog },
+    { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+    { view: "releases", label: "Releases", icon: PackageCheck },
+    { view: "audit", label: "Audit", icon: History },
+    { view: "operations", label: "Operations", icon: ListChecks },
+    { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
+    { view: "placement", label: "Placement", icon: ChartNetwork },
+    { view: "capacity", label: "Capacity", icon: Gauge },
+    { view: "notices", label: "Notices", icon: Megaphone },
+];
 
 
 function OverviewView({ overview }: { overview: OverviewSummary }) {
