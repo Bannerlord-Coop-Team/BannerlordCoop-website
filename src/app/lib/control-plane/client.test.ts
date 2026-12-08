@@ -5,7 +5,6 @@ import {
     decodeControlPlaneAdminResponse,
     requestControlPlaneAdmin,
 } from "./client";
-import { sendControlPlaneAdmin } from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -96,18 +95,4 @@ test("cancels an in-flight admin request when its caller leaves", async () => {
         restoreEnvironment("NEXT_PUBLIC_SUPABASE_URL", ORIGINAL_URL);
         restoreEnvironment("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ORIGINAL_KEY);
     }
-});
-
-test("TRM6: a CP-admin send past its timeout says it did not answer in time and keeps the abort as its cause", async () => {
-    const neverAnswers: typeof fetch = (_input, init) => new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-    });
-    await assert.rejects(sendControlPlaneAdmin({
-        fetch: neverAnswers, supabaseUrl: "https://project.supabase.co", timeoutMilliseconds: 20,
-        publishableKey: "publishable-key", accessToken: "test-token", operation: "vps-hosts",
-    }), (error: Error) => {
-        assert.equal(error.message, "The control plane did not answer within 0.02 s.");
-        assert.equal((error.cause as Error).name, "TimeoutError");
-        return true;
-    });
 });

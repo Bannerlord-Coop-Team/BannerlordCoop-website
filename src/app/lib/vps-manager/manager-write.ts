@@ -1,6 +1,7 @@
 import { isErrorCode, VpsManagerError, type TransportCode } from "./errors";
 
 // How the website sends a VPS Manager mutation and reads its outcome (API4, UI6): one key per intent, never resent on its own.
+
 // Each transport code's outcome: uncertain when the request may have reached the manager without a clear answer (UI6).
 // A record, so a new transport code fails the build until it is classified.
 const TRANSPORT_OUTCOMES: Record<TransportCode, "uncertain" | "refused"> = {
