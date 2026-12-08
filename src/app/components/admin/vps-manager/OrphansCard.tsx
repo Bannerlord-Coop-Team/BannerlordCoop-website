@@ -27,12 +27,13 @@ export function OrphansCard({ providers }: { providers: readonly ProviderStatus[
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [hostList] = hosts.data;
+    const hostsFailed = hosts.sources[0].error !== null;
     const name = (providerId: string) => providers.find((provider) => provider.id === providerId)?.displayName ?? providerId;
 
     return (
         <ReadCard title="Orphans" sources={sources} onRefresh={refresh}>
             {hostList === undefined
-                ? <p role="status" className="text-sm text-foreground-muted">Waiting for the control plane host list…</p>
+                ? !hostsFailed && <p role="status" className="text-sm text-foreground-muted">Waiting for the control plane host list…</p>
                 : <OrphanTables orphans={findOrphans(providers, inventory.items, hostList)} name={name} />}
         </ReadCard>
     );

@@ -14,38 +14,37 @@ import {
     type VpsActionIntent,
     type VpsActionName,
 } from "@/app/lib/vps-manager/vps-lifecycle";
-import { FollowStatus, useActionFollow } from "./ActionFollow";
+import { FollowStatus, useActionFollow, type FollowReport } from "./ActionFollow";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass, fieldClass } from "./presentation";
 import { useVpsAction } from "./use-action";
 
 /** One inventory row's lifecycle actions: which form is open, and the action in flight (UI6), handed to its follow (UI4). */
-export function useVpsRowActions({ provider, row, refreshInventory }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean> }) {
+export function useVpsRowActions({ provider, row, refreshInventory, report }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean>; report: FollowReport }) {
     const { vps } = row;
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState<VpsActionName | null>(null);
     const [baselineError, setBaselineError] = useState<string | null>(null);
     const action = useVpsAction((intent: VpsActionIntent, key) => sendVpsAction(writes, intent, key), refreshInventory);
-    const follow = useActionFollow({ provider, vps, refreshInventory });
+    const follow = useActionFollow({ provider, vps, report });
 
     /** Reads the reinstall baseline when needed (TRM5), sends the action, and follows it unless it was refused. */
     async function submit(intent: VpsActionIntent) {
         setBaselineError(null);
-        const error = await follow.prepare(intent.action);
-        if (error !== null) {
-            setBaselineError(`The current host keys could not be read, so the reinstall cannot be followed (${error}). Try again.`);
+        const prepared = await follow.prepare(intent.action);
+        if ("error" in prepared) {
+            setBaselineError(`The current host keys could not be read, so the reinstall cannot be followed (${prepared.error}). Try again.`);
             return;
         }
         const outcome = await action.run(intent);
         if (outcome.kind === "refused") return;
-        follow.start(intent.action);
+        follow.start(intent.action, prepared.baseline);
         setOpen(null);
     }
 
     return {
-        offered: offeredVpsActions(provider.capabilities, vps),
-        refusal: (name: VpsActionName) => destructiveActionRefusal(name, row.registration),
+        offered: offeredVpsActions(provider, vps),
         open,
         setOpen,
         submit,
@@ -96,17 +95,13 @@ export function VpsActionPanel({ provider, row, actions }: { provider: ProviderS
 function ConfirmVpsAction({ name, provider, row, actions }: { name: VpsActionName; provider: ProviderStatus; row: RegisteredVps; actions: RowActions }) {
     const id = useId();
     const [imageId, setImageId] = useState(provider.imageIds[0] ?? "");
-    const imageRefusal = name === "reinstall" ? reinstallImageRefusal(provider.imageIds) : null;
+    const { vps, registration } = row;
+    const confirm = isDestructive(name) ? { prompt: `Type ${vps.name} to confirm`, matches: (text: string) => text === vps.name } : undefined;
+    const blocked = destructiveActionRefusal(name, registration) ?? (name === "reinstall" ? reinstallImageRefusal(provider.imageIds) : null);
+    const onSubmit = (reason: string) => void actions.submit(actionIntent(name, { providerId: provider.id, vpsId: vps.id, reason }, imageId));
+    const { label } = VPS_ACTIONS[name];
     return (
-        <ActionForm
-            label={`${VPS_ACTIONS[name].label} ${row.vps.name}`}
-            confirm={isDestructive(name) ? { prompt: `Type ${row.vps.name} to confirm`, matches: (text) => text === row.vps.name } : undefined}
-            submitLabel={VPS_ACTIONS[name].label}
-            pending={actions.busy}
-            blocked={actions.refusal(name) ?? imageRefusal}
-            onSubmit={(reason) => void actions.submit(actionIntent(name, { providerId: provider.id, vpsId: row.vps.id, reason }, imageId))}
-            onCancel={() => actions.setOpen(null)}
-        >
+        <ActionForm label={`${label} ${vps.name}`} confirm={confirm} submitLabel={label} pending={actions.busy} blocked={blocked} onSubmit={onSubmit} onCancel={() => actions.setOpen(null)}>
             {name === "reinstall" && (
                 <label htmlFor={`${id}-image`} className="text-foreground-muted">Image (wipes the disk)
                     <select id={`${id}-image`} className={fieldClass} value={imageId} onChange={(event) => setImageId(event.target.value)}>

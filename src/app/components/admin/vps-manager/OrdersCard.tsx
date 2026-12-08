@@ -38,7 +38,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     );
 }
 
-/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3). */
+/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3), and a ready one its VPS (ORD5). */
 function OrderRow({ provider, order, inventory }: { provider: ProviderStatus; order: Order; inventory: VpsList | undefined }) {
     const ipv4 = inventory?.items.find((vps) => vps.id === order.vpsId)?.ipv4 ?? null;
     return (
@@ -50,12 +50,16 @@ function OrderRow({ provider, order, inventory }: { provider: ProviderStatus; or
             <td className={cellClass}>{enumLabel(order.status)}</td>
             <td className={cellClass}><LocalDateTime value={order.createdAt} empty="Unknown" /></td>
             <td className={`${cellClass} font-mono text-xs`}>{order.invoiceId ?? "—"}</td>
-            <td className={cellClass}>{order.vpsId === null ? "—" : <OrderVps provider={provider} order={order} vpsId={order.vpsId} ipv4={ipv4} />}</td>
+            <td className={cellClass}>
+                {order.status === "ready" && order.vpsId !== null
+                    ? <OrderVps provider={provider} order={order} vpsId={order.vpsId} ipv4={ipv4} />
+                    : <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>}
+            </td>
         </tr>
     );
 }
 
-/** An order's VPS: vendor id, IPv4, and the host key scanned on request, marked unverified (ORD5). */
+/** A ready order's VPS: vendor id, IPv4, and the host key scanned on request, marked unverified (ORD5). */
 function OrderVps({ provider, order, vpsId, ipv4 }: { provider: ProviderStatus; order: Order; vpsId: string; ipv4: string | null }) {
     const [scan, setScan] = useState(false);
     const hostKeys = useOnDemandRead(hostKeysRead(provider, vpsId), scan);

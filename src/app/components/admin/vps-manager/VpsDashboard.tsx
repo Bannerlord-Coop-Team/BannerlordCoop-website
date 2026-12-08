@@ -4,8 +4,9 @@ import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server, ShoppingC
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
+import { declaring } from "@/app/lib/vps-manager/capabilities";
 import { defaultMonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
-import type { Capability, ProviderStatus } from "@/app/lib/vps-manager/types";
+import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActualSpendCard } from "./ActualSpendCard";
 import { AuditCard } from "./AuditCard";
 import { BalanceCard } from "./BalanceCard";
@@ -28,9 +29,6 @@ const TABS = [
     { view: "orders", label: "Orders", icon: ShoppingCart },
     { view: AUDIT_VIEW, label: "Audit", icon: ScrollText },
 ] as const satisfies readonly AdminViewTab<string>[];
-
-/** The given providers that declare a capability (PRV2). */
-const declaring = (providers: readonly ProviderStatus[], capability: Capability) => providers.filter((provider) => provider.capabilities.includes(capability));
 
 /** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3).
  * `admins` names the audit log's users and is loaded by the page only for the Audit tab (UI7). */

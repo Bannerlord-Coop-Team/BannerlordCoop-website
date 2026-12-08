@@ -1,6 +1,7 @@
 "use client";
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
+import { declares } from "@/app/lib/vps-manager/capabilities";
 import type { MonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 import { InvoicePdfButton } from "./InvoicePdfButton";
@@ -16,8 +17,8 @@ const COLUMNS = ["Number", "Issued", "Due", "Amount", "Amount due", "Status", "V
  * with a PDF column for providers declaring `invoice_pdf` (BIL2) and a Pay column for those declaring `pay` (BIL3). */
 export function InvoicesCard({ provider, range }: { provider: ProviderStatus; range: MonthRange }) {
     const { data: [list], sources, refresh } = useReads([invoicesRead(provider, range)]);
-    const hasPdf = provider.capabilities.includes("invoice_pdf");
-    const payable = provider.capabilities.includes("pay");
+    const hasPdf = declares(provider, "invoice_pdf");
+    const payable = declares(provider, "pay");
     const columns = [...COLUMNS, ...(hasPdf ? ["PDF"] : []), ...(payable ? ["Pay"] : [])];
 
     return (
@@ -36,7 +37,7 @@ export function InvoicesCard({ provider, range }: { provider: ProviderStatus; ra
                                 <td className={`${cellClass} ${invoice.status === "overdue" ? "text-red-200" : ""}`}>{invoice.status}</td>
                                 <td className={`${cellClass} font-mono text-xs`}>{invoice.vpsIds.join(", ") || "—"}</td>
                                 {hasPdf && <td className={cellClass}><InvoicePdfButton providerId={provider.id} invoiceId={invoice.id} number={invoice.number} /></td>}
-                                {payable && <td className={cellClass}><PayInvoice provider={provider} range={range} invoice={invoice} /></td>}
+                                {payable && <td className={cellClass}><PayInvoice provider={provider} invoice={invoice} refreshInvoices={refresh} /></td>}
                             </tr>
                         ))}
                     </tbody>

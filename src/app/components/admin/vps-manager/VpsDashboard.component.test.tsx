@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
-import { AS_OF, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
+import { AS_OF, button, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
 
 const controlPlane = controlPlaneWith([{ providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 1 }]);
 const dashboard = mountDashboardRoot();
@@ -125,6 +125,24 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
 
     expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
     expect(saveFile).toHaveBeenCalledExactlyOnceWith(pdf, "INV-1.pdf");
+});
+
+it("EXP6: Export CSV stays disabled while a provider's spend read has failed, and enables once it is read", async () => {
+    const manager = fakeManager();
+    const read = manager.getExpenses.getMockImplementation()!;
+    let betaFails = true;
+    manager.getExpenses.mockImplementation(async (providerId: string, range: { from: string; to: string }) => {
+        if (providerId === "beta" && betaFails) throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
+        return read(providerId, range);
+    });
+    await render(manager, "costs");
+    const spend = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Actual spend"]')!;
+    expect(button(spend, "Export CSV").disabled).toBe(true);
+
+    betaFails = false;
+    await click(spend, "Retry");
+
+    expect(button(spend, "Export CSV").disabled).toBe(false);
 });
 
 it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {

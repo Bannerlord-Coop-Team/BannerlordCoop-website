@@ -3,25 +3,26 @@
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { joinRegistration, type RegisteredVps, type Registration } from "@/app/lib/vps-manager/inventory-join";
-import type { ProviderStatus, Vps, VpsBilling } from "@/app/lib/vps-manager/types";
+import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
+import { useInventoryLive, type FollowReport } from "./ActionFollow";
 import { ReadCard } from "./ReadCard";
-import { Amount, cellClass, cycleLabel, TableHead, tableClass, vpsRegionLabel } from "./presentation";
+import { Amount, cellClass, cycleLabel, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
-import { LIVE_POLL_TEXT, useLivePolling } from "./use-live-polling";
+import { LIVE_POLL_TEXT } from "./use-live-polling";
 import { mergeReads, useReads } from "./use-reads";
 import { actionPanelVisible, useVpsRowActions, VpsActionButtons, VpsActionPanel } from "./VpsActions";
 
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
 /** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5);
- * re-read every 30 s while any VPS is reinstalling, also one this page did not start (UI4). */
+ * re-read every 30 s while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
 export function InventoryCard({ provider }: { provider: ProviderStatus }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [list] = inventory.data;
     const [hostList] = hosts.data;
-    const { expired } = useLivePolling(list?.items.some((vps) => vps.status === "reinstalling") ?? false, inventory.refresh);
+    const { expired, report } = useInventoryLive(provider, list?.items, inventory.refresh);
 
     return (
         <ReadCard title={`${provider.displayName} inventory`} sources={sources} onRefresh={refresh}>
@@ -37,7 +38,7 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
                             {joinRegistration(list.items, hostList).map((row) => (
-                                <VpsRow key={row.vps.id} provider={provider} row={row} refreshInventory={inventory.refresh} />
+                                <VpsRow key={row.vps.id} provider={provider} row={row} refreshInventory={inventory.refresh} report={report} />
                             ))}
                         </tbody>
                     </table>
@@ -49,10 +50,10 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
 }
 
 /** One VPS row, and below it the row's open action form and action progress. */
-function VpsRow({ provider, row, refreshInventory }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean> }) {
+function VpsRow({ provider, row, refreshInventory, report }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean>; report: FollowReport }) {
     const { vps } = row;
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, refreshInventory });
+    const actions = useVpsRowActions({ provider, row, refreshInventory, report });
     return (
         <>
             <tr aria-busy={actions.busy}>
@@ -60,7 +61,7 @@ function VpsRow({ provider, row, refreshInventory }: { provider: ProviderStatus;
                 <td className={cellClass}><RegistrationCell registration={row.registration} /></td>
                 <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
                 <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
-                <td className={`${cellClass} text-xs`}>{specsLabel(vps)}</td>
+                <td className={`${cellClass} text-xs`}>{[specsText(vps), vps.planId].filter(Boolean).join(" — ")}</td>
                 <td className={cellClass}>{vps.status}</td>
                 <td className={cellClass}><PriceCell billing={billing} /></td>
                 <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
@@ -84,16 +85,6 @@ function RegistrationCell({ registration }: { registration: Registration }) {
 function PriceCell({ billing }: { billing: VpsBilling }) {
     if (billing.price === null) return <>Unknown</>;
     return <><Amount microcents={billing.price.amountMicrocents} manual={billing.source === "manual"} /> / {cycleLabel(billing.cycle)}</>;
-}
-
-/** Summarises vCPU, RAM and disk, leaving out what the vendor does not report. */
-function specsLabel(vps: Vps): string {
-    const parts = [
-        vps.vCpu === null ? null : `${vps.vCpu} vCPU`,
-        vps.ramMiB === null ? null : `${Math.round(vps.ramMiB / 1024)} GiB RAM`,
-        vps.diskGiB === null ? null : `${vps.diskGiB} GiB disk`,
-    ].filter(Boolean);
-    return [parts.join(" · ") || "Unknown", vps.planId].filter(Boolean).join(" — ");
 }
 
 /** Renders a nullable vendor flag. */

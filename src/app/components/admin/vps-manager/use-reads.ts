@@ -15,8 +15,11 @@ export type ReadDefinition<T> = {
     staleTime?: number;
 };
 
-/** Builds a read from the wired ports, so cards name reads without handling the ports themselves. */
-export type ReadFactory<T> = (dependencies: VpsPorts) => ReadDefinition<T>;
+/** The ports a read may use; writes and file saving are not among them. */
+export type ReadPorts = Pick<VpsPorts, "manager" | "controlPlane">;
+
+/** Builds a read from the wired read ports, so cards name reads without handling the ports themselves. */
+export type ReadFactory<T> = (ports: ReadPorts) => ReadDefinition<T>;
 
 /** What a card shell needs from one read, independent of its data type (UI2, UI3, UI5). */
 export type SourceState = {

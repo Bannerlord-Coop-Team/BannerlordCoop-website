@@ -42,7 +42,7 @@ function rowOf(vpsId: string): HTMLElement {
 it.each([
     { cp: "registers alpha-1", controlPlane: controlPlaneWith([{ providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 0 }]), refused: ["alpha-1"], reason: "registered" },
     { cp: "host list cannot be read", controlPlane: { listHosts: async () => { throw new Error("CP down"); } }, refused: ["alpha-1", "alpha-2"], reason: "has not loaded" },
-])("TRM2: cancel and reinstall are refused when the CP $cp", async ({ controlPlane, refused, reason }) => {
+])("TRM2: cancel and reinstall are refused when the CP $cp; reboot never is", async ({ controlPlane, refused, reason }) => {
     await dashboard.render({ manager: lifecycleManager(), controlPlane }, "inventory");
 
     for (const vpsId of ["alpha-1", "alpha-2"]) {
@@ -56,6 +56,8 @@ it.each([
             await click(form, "Back");
         }
     }
+    await click(rowOf("alpha-1"), "Reboot");
+    expect(button(dashboard.region("Reboot alpha-1"), "Reboot").disabled).toBe(false);
 });
 
 it("TRM3, API8: cancel is sent only once the VPS name is typed, with the reason and an Idempotency-Key", async () => {
@@ -92,18 +94,17 @@ it("UI6: after outcome_unknown the inventory is re-read with refresh=true before
     expect(secondKey).not.toBe(firstKey);
 });
 
-it("UI6, API4: a refused action keeps its form open, re-reads nothing, and its retry reuses the key", async () => {
+it("UI6, API4: a refused action keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.reboot.mockRejectedValue(new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)"));
     await dashboard.render({ manager, writes }, "inventory");
-    const reads = manager.listVps.mock.calls.length;
 
     await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
 
-    expect(manager.listVps.mock.calls.length).toBe(reads);
     expect(dashboard.region("Alpha inventory").querySelector('[role="alert"]')?.textContent).toContain("vendor_unavailable");
     const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
     expect(secondKey).toBe(firstKey);
@@ -163,7 +164,6 @@ it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from
     await nextLivePoll();
 
     expect(writes.reinstall).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", vpsId: "alpha-2", imageId: "debian-12", reason: "" }, expect.any(String));
-    expect(manager.getVpsHostKeys).toHaveBeenCalledTimes(3);
     expect(card.textContent).toContain(`Reinstalled. New host keys: Unverified (trust on first use)${newKey}`);
 });
 
@@ -184,11 +184,12 @@ function orderingManager(orders: Order[] = []) {
     return manager;
 }
 
-it("ORD6, ORD2: the review shows plan, region, first-term price and cycle, and Place order sends the picked plan, image and name with a key", async () => {
+it("ORD1, ORD6, ORD2: the picker and review show plan, region, first-term price and cycle, and Place order sends the picked plan, image and name with a key", async () => {
     const writes = fakeWrites();
     writes.createOrder.mockResolvedValue({ ...ACCEPTED, actionType: "vps.order", order: ORDER });
     await dashboard.render({ manager: orderingManager(), writes }, "orders");
     const card = dashboard.region("Alpha new order");
+    expect(card.querySelector('option[value="plan-s:us-west"]')?.textContent).toContain("Small — us-west — 4 vCPU · 8 GiB RAM · 80 GiB disk — $12.00 per month");
 
     await enter(card, "Plan and region", "plan-s:us-west");
     await enter(card, "Image", "debian-13");

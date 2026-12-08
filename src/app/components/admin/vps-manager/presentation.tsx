@@ -1,7 +1,7 @@
 import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
 import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
 
-// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, regions and billing cycles.
+// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, specs, regions and billing cycles.
 export const tableClass = "w-full min-w-160 text-left text-sm";
 export const cellClass = "px-3 py-2";
 export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
@@ -44,6 +44,16 @@ export function HostKeyList({ hostKeys }: { hostKeys: HostKeys }) {
 /** Notes that a cross-provider total leaves out providers whose expenses have not loaded. */
 export function PartialTotalsNote() {
     return <p className="mt-2 text-xs text-foreground-muted">Totals exclude providers whose expenses have not loaded.</p>;
+}
+
+/** Summarises vCPU, RAM and disk, leaving out what the vendor does not report; "Unknown" when it reports none. */
+export function specsText({ vCpu, ramMiB, diskGiB }: { vCpu: number | null; ramMiB: number | null; diskGiB: number | null }): string {
+    const parts = [
+        vCpu === null ? null : `${vCpu} vCPU`,
+        ramMiB === null ? null : `${Math.round(ramMiB / 1024)} GiB RAM`,
+        diskGiB === null ? null : `${diskGiB} GiB disk`,
+    ].filter(Boolean);
+    return parts.join(" · ") || "Unknown";
 }
 
 /** Names a region id from the manager; null means the vendor or invoice gave none. */

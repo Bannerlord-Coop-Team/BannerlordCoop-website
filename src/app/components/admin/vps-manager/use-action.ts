@@ -13,24 +13,18 @@ export function useVpsAction<I, R>(send: (intent: I, key: string) => Promise<R>,
     const [pending, setPending] = useState(false);
     const [last, setLast] = useState<LastAction<I, R> | null>(null);
 
-    /** Sends the intent once, re-reads the affected cards unless it was refused, and returns the outcome. */
+    /** Sends the intent once, re-reads the affected cards after any response, refusal included, and returns the outcome. */
     async function run(intent: I): Promise<ActionOutcome<R>> {
         const signature = JSON.stringify(intent);
         setPending(true);
         setLast(null);
         const outcome = await attemptAction(() => send(intent, keys.keyFor(signature)));
         keys.settle(signature, outcome.kind);
-        const reread = await rereadAfter(outcome);
+        // After an unknown or uncertain outcome this shows the vendor state before a new attempt is possible (UI6).
+        const reread = await refetchAffected();
         setLast({ intent, outcome, reread });
         setPending(false);
         return outcome;
-    }
-
-    /** Re-reads the affected cards unless the action was refused, which changed nothing; after an unknown or uncertain
-     * outcome this shows the vendor state before a new attempt is possible (UI6). */
-    async function rereadAfter(outcome: ActionOutcome<R>): Promise<boolean> {
-        if (outcome.kind === "refused") return false;
-        return refetchAffected();
     }
 
     return { run, pending, last };
