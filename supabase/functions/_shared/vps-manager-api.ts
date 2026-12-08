@@ -1,11 +1,15 @@
-// The VPS Manager API's request rules shared by the /admin/vps pages and the vps-renewal-alert function: its production
-// origin and the month ranges of expense and invoice reads (EXP2, BIL1): `YYYY-MM`, inclusive, default 12 months, at most 24.
+import { UUID } from "./membership.ts";
+
+// The VPS Manager API's rules shared by the /admin/vps pages and the vps-renewal-alert function: its production origin,
+// the month ranges of expense and invoice reads (EXP2, BIL1): `YYYY-MM`, inclusive, default 12 months, at most 24, and
+// which refusal fields may be shown (API9).
 export const DEFAULT_VPS_MANAGER_URL = "https://vps-manager.bannerlordcoop.com";
 export type MonthRange = { from: string; to: string };
 
 export const DEFAULT_RANGE_MONTHS = 12;
 export const MAXIMUM_RANGE_MONTHS = 24;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/u;
+const PROBLEM_CODE = /^[a-z][a-z0-9_]{0,63}$/u;
 
 /** The current UTC month as `YYYY-MM`. */
 export function currentUtcMonth(now = new Date()): string {
@@ -37,4 +41,12 @@ function monthIndex(month: string): number {
 function monthFromIndex(index: number): string {
     const year = Math.floor(index / 12);
     return `${String(year).padStart(4, "0")}-${String(index - year * 12 + 1).padStart(2, "0")}`;
+}
+
+/** A refusal's first snake_case code candidate and its UUID request id as "code, request id", each kept only when
+ * well-formed so no other answer text reaches a page or log (API9); "" when neither is. */
+export function problemReference(codeCandidates: readonly unknown[], requestId: unknown): string {
+    const code = codeCandidates.find((value) => typeof value === "string" && PROBLEM_CODE.test(value));
+    const request = typeof requestId === "string" && UUID.test(requestId) ? `request ${requestId}` : undefined;
+    return [code, request].filter((part) => part !== undefined).join(", ");
 }

@@ -3,15 +3,12 @@ import { parseBareOrigin } from "@/app/lib/control-plane/origin";
 import type { AccessTokenLookup } from "@/app/lib/supabase/access-token";
 import type { paths } from "./api/schema";
 import { isRecord } from "../../../../supabase/functions/_shared/dto-validation";
-import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-api";
+import { DEFAULT_VPS_MANAGER_URL, problemReference } from "../../../../supabase/functions/_shared/vps-manager-api";
 import { isErrorCode, VpsManagerError } from "./errors";
 
 // The VPS Manager HTTP transport the reads and writes clients share: base URL, bearer token, timeout and error mapping.
 // Bounds a stalled connection so the card shows an error and retry instead of spinning (UI3).
 const VPS_MANAGER_TIMEOUT_MILLISECONDS = 60_000;
-// The shapes a problem's code (snake_case) and request id (a UUID) must have to be shown.
-const CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
-const REQUEST_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 
 /** The manager's base URL from `NEXT_PUBLIC_VPS_MANAGER_URL`: the default when unset, null when it is not a bare HTTPS origin. */
 export function vpsManagerBaseUrl(configured: string | undefined, nodeEnv: string | undefined = process.env.NODE_ENV): string | null {
@@ -69,16 +66,8 @@ function transportError(cause: unknown): unknown {
  * by HTTP status, a 5xx as `server_error` since a write's outcome is then unknown (UI6). */
 function problemError(body: unknown, status: number): VpsManagerError {
     const { code, title, requestId }: Record<string, unknown> = isRecord(body) ? body : {};
-    const reference = problemReference(code, requestId);
+    const reference = problemReference([code], requestId);
     if (isErrorCode(code) && typeof title === "string") return new VpsManagerError(code, `${title} (${reference})`);
     const suffix = reference === "" ? "" : ` (${reference})`;
     return new VpsManagerError(status >= 500 ? "server_error" : "http_error", `The VPS Manager answered HTTP ${status}${suffix}.`);
-}
-
-/** A problem's code and request id for its message, each kept only when well-formed so no other text reaches the page (API9). */
-function problemReference(code: unknown, requestId: unknown): string {
-    const parts: string[] = [];
-    if (typeof code === "string" && CODE_PATTERN.test(code)) parts.push(code);
-    if (typeof requestId === "string" && REQUEST_ID_PATTERN.test(requestId)) parts.push(`request ${requestId}`);
-    return parts.join(", ");
 }

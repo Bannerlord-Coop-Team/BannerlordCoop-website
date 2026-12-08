@@ -6,6 +6,7 @@ import {
 } from "../_shared/vps-renewal-alert.ts";
 import { parseInventory, parseInvoices, parseProviders } from "../_shared/vps-renewal-parse.ts";
 import { createVpsAlertLoader } from "../_shared/vps-renewal-sources.ts";
+import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "../_shared/control-plane-admin-protocol.ts";
 import type { HostingAdminVpsHost } from "../../../src/app/lib/control-plane/types.ts";
 import type { components } from "../../../src/app/lib/vps-manager/api/schema";
 import { listedVps, providerStatus, vpsList } from "../../../src/app/lib/vps-manager/test-fixtures.ts";
@@ -13,6 +14,7 @@ import { listedVps, providerStatus, vpsList } from "../../../src/app/lib/vps-man
 const syncSecret = "scheduler-secret-for-fixtures";
 const now = new Date("2026-10-11T14:00:00.000Z");
 const USD = 100_000_000;
+const DAY = 24 * 60 * 60_000;
 const envelope = { from: "admin@bannerlordcoop.com", fromName: "Bannerlord Co-op", recipients: ["ops@example.com"] };
 const footer = "No action was taken automatically. Cancel or renew a VPS, or pay an invoice, in the vendor's panel or on /admin/vps.";
 
@@ -128,6 +130,22 @@ test("TRM6: the email leads with warnings, then lists renewing VPSs and overdue 
         footer,
     ].join("\n"));
     assert.equal(vpsAlertMessage({ ...check, warnings: [] }, now, envelope).subject, "[BannerlordCoop] 2 unused VPS(es) renewing, 1 overdue invoice(s)");
+});
+
+test("TRM6: an incomplete inventory still alerts on the renewing VPSs it lists, beside its warning", () => {
+    const check = checkVpsAlerts({ providers: [alpha({ complete: false, items: [vps("listed")] })], hosts: [] }, now);
+
+    assert.deepEqual([check.renewals.map((alert) => alert.id), check.warnings], [["listed"], ["Alpha: the vendor listed VPSs without a usable id; they were not checked."]]);
+});
+
+test("TRM6: the email words time left as within 24 hours below a day, whole days from a day, and passed once due", () => {
+    const renewingIn = (milliseconds: number) => new Date(now.valueOf() + milliseconds).toISOString();
+    const renewals = [DAY - 1, DAY, -1].map((offset) => ({ ...vps(`vps${offset}`, { nextRenewalAt: renewingIn(offset) }), providerName: "Alpha", usage: "idle" as const }));
+    const lines = vpsAlertMessage({ warnings: [], renewals, invoices: [] }, now, envelope).text.split("\n").filter((line) => line.startsWith("- "));
+
+    assert.deepEqual(lines.map((line) => line.split(" | ")[1]), [
+        "renews 2026-10-12T13:59:59.999Z (within 24 hours)", "renews 2026-10-12T14:00:00.000Z (in 1 day(s))", "renews 2026-10-11T13:59:59.999Z (date has passed)",
+    ]);
 });
 
 /** A fake Supabase, manager and control-plane-admin that records each request and answers from the routes. */
@@ -248,10 +266,11 @@ test("TRM6: a failed provider list leaves the CP host list read and still signs 
     assert.deepEqual(logged, ["vps-renewal-alert VPS Manager provider list failed: VPS Manager answered 500 (internal)"]);
 });
 
-test("TRM6: a refused CP host list leaves the provider list read, still signs out and logs the refusal's code or, without JSON, its status", async () => {
+test("TRM6: a refused or unreadable CP host list leaves the provider list read, still signs out and logs the refusal's code or why the reply was unread", async () => {
     const refusals: Array<[Response, string]> = [
         [Response.json({ ok: false, error: { code: "control_plane_unavailable", message: "down", retryable: true } }, { status: 503 }), "control_plane_unavailable: down"],
-        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "invalid_response: The control plane response could not be read (HTTP 502)."],
+        [new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }), "invalid_response: The control plane response could not be read (HTTP 502, content_type)."],
+        [Response.json({ padding: "x".repeat(CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES) }), "response_too_large: The control plane response was too large."],
     ];
     for (const [refusal, detail] of refusals) {
         const { inputs, requests, logged } = await loadCapturing({

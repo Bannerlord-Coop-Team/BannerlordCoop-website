@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
 import { type ControlPlaneHost, occupiedSlotsOf, type Registration, registrationLookup } from "./registered-vps-inventory.ts";
 import { formatUsdMicrocents, owesMoney } from "./vps-manager-money.ts";
+import { errorDetail } from "./vps-renewal-sources.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
 
@@ -17,9 +18,10 @@ export type AlertVps = {
 export const INVOICE_STATUSES = ["unpaid", "overdue", "paid", "cancelled"] as const;
 /** One vendor invoice with what is still owed. */
 export type AlertInvoice = { number: string; dueOn: string | null; status: (typeof INVOICE_STATUSES)[number]; amountDueMicrocents: number };
-/** One enabled provider's reads; a failed read is "failed", and invoices a provider does not declare are "not_declared". */
+/** One enabled provider's reads (no id when the manager listed none usable); a failed read is "failed", and invoices a
+ * provider does not declare are "not_declared". */
 export type ProviderAlertRead = {
-    providerId: string;
+    providerId: string | null;
     displayName: string;
     inventory: { complete: boolean; items: AlertVps[] } | "failed";
     invoices: AlertInvoice[] | "failed" | "not_declared";
@@ -76,11 +78,12 @@ export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck
     return { renewals, invoices, warnings };
 }
 
-/** A provider's unused VPSs renewing soon, each looked up once in the CP; none when its inventory or the CP list is unread. */
+/** A provider's unused VPSs renewing soon, each looked up once in the CP; none when its id, inventory or the CP list is unread. */
 function renewalsOf(provider: ProviderAlertRead, registrationOf: RegistrationLookup | null, now: Date): RenewalAlert[] {
-    if (provider.inventory === "failed" || registrationOf === null) return [];
-    return provider.inventory.items.flatMap((vps) => {
-        const registration = registrationOf(provider.providerId, vps.id);
+    const { providerId, inventory } = provider;
+    if (providerId === null || inventory === "failed" || registrationOf === null) return [];
+    return inventory.items.flatMap((vps) => {
+        const registration = registrationOf(providerId, vps.id);
         return isUnusedAndRenewingSoon(vps, registration, now) ? [renewalAlert(provider, vps, registration)] : [];
     });
 }
@@ -106,8 +109,8 @@ function providerWarnings(provider: ProviderAlertRead): string[] {
     return warnings;
 }
 
-/** Whether a VPS is unused (INV2) and has an unknown renewal date or renews within the window; false when it is in use,
- * cancelling, set not to auto-renew, or renews later. */
+/** Whether a VPS is unused (INV2), not cancelling, and has an unknown renewal date or a known one within the window with
+ * auto-renew not off; auto-renew off excludes only a VPS whose renewal date is known. */
 function isUnusedAndRenewingSoon(vps: AlertVps, registration: Registration, now: Date): boolean {
     if (vps.cancellationPending === true) return false;
     if (occupiedSlotsOf(registration) > 0) return false;
@@ -222,11 +225,6 @@ export function createVpsRenewalAlertHandler(options: {
         }
         return Response.json({ code: "checked", renewals: check.renewals.length, invoices: check.invoices.length, verified: check.warnings.length === 0 });
     };
-}
-
-/** An unexpected error's stack (else its message) for the function log. */
-export function errorDetail(error: unknown): string {
-    return error instanceof Error ? error.stack ?? error.message : "unknown error";
 }
 
 /** Compares secrets in constant time regardless of their lengths. */

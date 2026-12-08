@@ -1,11 +1,11 @@
 import { ControlPlaneAdminError, sendControlPlaneAdmin } from "./control-plane-admin-protocol.ts";
 import { isRecord, requireRecord, requireText } from "./dto-validation.ts";
-import { boundedJson, UUID } from "./membership.ts";
+import { boundedJson } from "./membership.ts";
 import {
     type ControlPlaneHost, type ControlPlaneHostRow, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
-import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
-import { type AlertInvoice, errorDetail, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
+import { defaultMonthRange, MAXIMUM_RANGE_MONTHS, problemReference } from "./vps-manager-api.ts";
+import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
 import { type ListedProvider, parseInventory, parseInvoices, parseProviders } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
@@ -30,7 +30,6 @@ type HostPage = RegisteredVpsPage & { hosts: ControlPlaneHostRow[] };
 const READ_TIMEOUT_MILLISECONDS = 60_000;
 /** The cap on manager and sign-in bodies; CP pages use the shared `control-plane-admin` cap. */
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
-const PROBLEM_CODE = /^[a-z][a-z_]{0,63}$/u;
 
 /** Reads every TRM6 source as the alert administrator and signs out after; an unreadable source becomes "unreadable". */
 export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date) => Promise<VpsAlertInputs> {
@@ -91,8 +90,7 @@ async function readProviders(session: Session, now: Date): Promise<ProviderAlert
 async function readProvider(session: Session, { providerId, displayName, declaresInvoices }: ListedProvider, now: Date): Promise<ProviderAlertRead> {
     if (providerId === null) {
         session.log("vps-renewal-alert provider list failed: provider id is invalid");
-        // The empty id is never read: a failed inventory only names the provider by its display name.
-        return { providerId: "", displayName, inventory: "failed", invoices: "not_declared" };
+        return { providerId: null, displayName, inventory: "failed", invoices: "not_declared" };
     }
     const path = `/v1/providers/${encodeURIComponent(providerId)}`;
     const [inventory, invoices] = await Promise.all([
@@ -147,16 +145,12 @@ class SourceAnswerError extends Error {
     }
 }
 
-/** A refusal's problem code (GoTrue's `error_code` when `code` is not one) and `requestId` as ` (code, request id)`, each
- * kept only when well-formed. */
+/** A refusal's problem reference (GoTrue's `error_code` when `code` is not one) as ` (code, request id)`, or "". */
 async function problemDetail(response: Response): Promise<string> {
     const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES, undefined, { allowProblemJson: true }).catch(() => null);
     if (!isRecord(body)) return "";
-    const fields: string[] = [];
-    const code = [body.code, body.error_code].find((value): value is string => typeof value === "string" && PROBLEM_CODE.test(value));
-    if (code !== undefined) fields.push(code);
-    if (typeof body.requestId === "string" && UUID.test(body.requestId)) fields.push(`request ${body.requestId}`);
-    return fields.length === 0 ? "" : ` (${fields.join(", ")})`;
+    const reference = problemReference([body.code, body.error_code], body.requestId);
+    return reference === "" ? "" : ` (${reference})`;
 }
 
 /** Logs a failed read and returns the value standing in for it. */
@@ -175,4 +169,9 @@ function failureDetail(error: unknown): string {
     if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}`;
     if (error instanceof SourceAnswerError) return error.message;
     return errorDetail(error);
+}
+
+/** An unexpected error's stack (else its message) for the function log. */
+export function errorDetail(error: unknown): string {
+    return error instanceof Error ? error.stack ?? error.message : "unknown error";
 }
