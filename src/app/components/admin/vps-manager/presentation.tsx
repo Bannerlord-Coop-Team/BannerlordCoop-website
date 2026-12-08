@@ -4,6 +4,7 @@ import type { BillingCycle, Vps } from "@/app/lib/vps-manager/types";
 // Small shared renderers for VPS cards: table heads, amounts, the `manual` price label, regions and billing cycles.
 export const tableClass = "w-full min-w-160 text-left text-sm";
 export const cellClass = "px-3 py-2";
+export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
 const UNKNOWN_REGION = "Unknown region";
 
 /** A card table's header row. */
@@ -46,4 +47,9 @@ export function vpsRegionLabel(region: Vps["region"]): string {
 export function cycleLabel(cycle: BillingCycle | null): string {
     if (cycle === null) return "";
     return cycle.count === 1 ? cycle.unit : `${cycle.count} ${cycle.unit}s`;
+}
+
+/** Labels a vendor enum value such as `awaiting_payment` or `out_of_stock` as words. */
+export function enumLabel(value: string): string {
+    return value.replaceAll("_", " ");
 }

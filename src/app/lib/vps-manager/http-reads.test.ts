@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHttpVpsManagerReads, DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl, VpsManagerError } from "./http-reads";
+import { DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl, VpsManagerError } from "./http-client";
+import { createHttpVpsManagerReads } from "./http-reads";
 
 const REQUEST_ID = "00000000-0000-4000-8000-000000000001";
 

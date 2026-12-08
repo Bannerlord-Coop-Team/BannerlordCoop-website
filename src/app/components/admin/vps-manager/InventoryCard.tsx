@@ -33,7 +33,7 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
                             {registrationRows(list.items, hostList).map((row) => (
-                                <VpsRow key={row.vps.id} provider={provider} row={row} hostsKnown={hostList !== undefined} asOf={list.asOf} refreshInventory={inventory.refresh} />
+                                <VpsRow key={row.vps.id} provider={provider} row={row} hostsKnown={hostList !== undefined} refreshInventory={inventory.refresh} />
                             ))}
                         </tbody>
                     </table>
@@ -51,32 +51,31 @@ function registrationRows(items: readonly Vps[], hosts: readonly ControlPlaneHos
 }
 
 /** One VPS row, and below it the row's open action form and action progress. */
-function VpsRow({ provider, row, hostsKnown, asOf, refreshInventory }: {
+function VpsRow({ provider, row, hostsKnown, refreshInventory }: {
     provider: ProviderStatus;
     row: RegisteredVps;
     hostsKnown: boolean;
-    asOf: string;
-    refreshInventory: () => Promise<void>;
+    refreshInventory: () => Promise<boolean>;
 }) {
     const { vps } = row;
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, hostsKnown, asOf, refreshInventory });
+    const actions = useVpsRowActions({ provider, row, hostsKnown, refreshInventory });
     return (
         <>
-        <tr aria-busy={actions.action.pending}>
-            <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
-            <td className={cellClass}><RegistrationCell host={row.controlPlaneHost} hostsKnown={hostsKnown} /></td>
-            <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
-            <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
-            <td className={`${cellClass} text-xs`}>{specsLabel(vps)}</td>
-            <td className={cellClass}>{vps.status}</td>
-            <td className={cellClass}><PriceCell billing={billing} /></td>
-            <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
-            <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
-            <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
-            <td className={cellClass}><VpsActionButtons actions={actions} /></td>
-        </tr>
-        {actionPanelVisible(actions) && <tr><td colSpan={COLUMNS.length} className={cellClass}><VpsActionPanel provider={provider} row={row} actions={actions} /></td></tr>}
+            <tr aria-busy={actions.busy}>
+                <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
+                <td className={cellClass}><RegistrationCell host={row.controlPlaneHost} hostsKnown={hostsKnown} /></td>
+                <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
+                <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
+                <td className={`${cellClass} text-xs`}>{specsLabel(vps)}</td>
+                <td className={cellClass}>{vps.status}</td>
+                <td className={cellClass}><PriceCell billing={billing} /></td>
+                <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
+                <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
+                <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
+                <td className={cellClass}><VpsActionButtons actions={actions} /></td>
+            </tr>
+            {actionPanelVisible(actions) && <tr><td colSpan={COLUMNS.length} className={cellClass}><VpsActionPanel provider={provider} row={row} actions={actions} /></td></tr>}
         </>
     );
 }

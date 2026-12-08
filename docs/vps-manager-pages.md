@@ -28,10 +28,10 @@
 | Reinstall (TRM5) | Inventory row | `reinstall` | As cancel, plus an allowlisted image |
 | Pay (BIL3) | Costs tab invoice row, unpaid with an amount due | `pay` | Typed amount due |
 
-- Ports: `VpsManagerWrites` (`src/app/lib/vps-manager/types.ts`), implemented by `http-writes.ts`; every write takes an optional reason (API8).
+- Ports: `VpsManagerWrites` (`src/app/lib/vps-manager/types.ts`), implemented by `http-writes.ts` over the transport in `http-client.ts` that reads share; every write takes an optional reason (API8). Cards get both ports from `VpsPortsContext`.
 - Keys (API4): one `Idempotency-Key` per intent (same action, target and body), reused on retry; a new one after the write applied or ended `outcome_unknown` (`actions.ts`).
 - Outcome (UI6): the card shows the write in progress, then re-reads the cards it affects with `refresh=true`, except after a refusal. After `outcome_unknown`, no response or a non-problem `5xx`, it says what to check in the re-read state; it never resends on its own.
-- Live state (UI4): the orders card while any order is not `ready`, and an inventory row after rescue, a reboot from rescue or a reinstall, re-read with `refresh=true` every 30 s until settled, for at most 30 minutes (`vps-lifecycle.ts`). A followed action lives in the open page only.
+- Live state (UI4): the orders card while any order is not `ready`, and an inventory row after rescue, a reboot from rescue or a reinstall, re-read with `refresh=true` every 30 s until settled, for at most 30 minutes (`use-live-polling.ts`; settle rules in `vps-lifecycle.ts` and `orders.ts`). A followed action lives in the open page only.
 - Ready orders show VPS id, IPv4 (from the inventory) and, on request, the scanned host key marked unverified (ORD5).
 
 ## Refreshing the API contract

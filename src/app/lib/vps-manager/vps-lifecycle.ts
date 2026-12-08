@@ -1,4 +1,4 @@
-import type { Capability, ControlPlaneHost, HostKeys, Order, Vps } from "./types";
+import type { Capability, ControlPlaneHost, HostKeys, Vps } from "./types";
 
 // Which lifecycle actions a VPS row offers, which the website refuses (TRM2), and when a followed action has settled (UI4).
 
@@ -8,24 +8,42 @@ export type VpsActionName = "cancel" | "undo_cancel" | "reboot" | "rescue" | "re
 const ACTION_CAPABILITY: Record<VpsActionName, Capability> = {
     cancel: "term_control", undo_cancel: "undo_cancel", reboot: "reboot", rescue: "rescue", reinstall: "reinstall",
 };
-// Live state is re-read every 30 s and given up after 30 minutes (UI4).
-export const LIVE_POLL_MILLISECONDS = 30_000;
-export const LIVE_POLL_LIMIT_MILLISECONDS = 30 * 60_000;
 
-/** The actions this provider declares, leaving out a cancel already pending and an undo with nothing pending. */
+/** The actions this provider declares, leaving out those whose term state is already in place. */
 export function offeredVpsActions(capabilities: readonly Capability[], vps: Vps): VpsActionName[] {
-    const pending = vps.billing.cancellationPending;
     return (Object.keys(ACTION_CAPABILITY) as VpsActionName[])
         .filter((action) => capabilities.includes(ACTION_CAPABILITY[action]))
-        .filter((action) => !(action === "cancel" && pending === true) && !(action === "undo_cancel" && pending === false));
+        .filter((action) => !termAlreadyInPlace(action, vps.billing.cancellationPending));
+}
+
+/** Whether a term action would change nothing: cancel with a cancel pending, undo with none pending (unknown offers both). */
+function termAlreadyInPlace(action: VpsActionName, cancellationPending: boolean | null): boolean {
+    if (action === "cancel") return cancellationPending === true;
+    if (action === "undo_cancel") return cancellationPending === false;
+    return false;
+}
+
+/** Whether the action destroys or ends the VPS, so it needs the typed VPS name (TRM3) and is refused for CP hosts (TRM2). */
+export function isDestructive(action: VpsActionName): boolean {
+    return action === "cancel" || action === "reinstall";
 }
 
 /** Why cancel or reinstall is refused for this VPS (TRM2): it is CP-registered, or the CP host list is unreadable; null when allowed. */
 export function destructiveActionRefusal(action: VpsActionName, hostsKnown: boolean, host: ControlPlaneHost | null): string | null {
-    if (action !== "cancel" && action !== "reinstall") return null;
+    if (!isDestructive(action)) return null;
     if (!hostsKnown) return "The control plane host list has not loaded, so it is unknown whether the control plane uses this VPS.";
     if (host !== null) return "The control plane has registered this VPS; retire it there first.";
     return null;
+}
+
+/** Why a reinstall cannot be offered: the provider allowlists no image (TRM5); null when it can. */
+export function reinstallImageRefusal(imageIds: readonly string[]): string | null {
+    return imageIds.length === 0 ? "The VPS Manager allowlists no images for this provider." : null;
+}
+
+/** Whether the action must read host keys before submitting so its follow can tell new keys from old (TRM5, UI4). */
+export function needsReinstallBaseline(action: VpsActionName, vps: Vps): boolean {
+    return action === "reinstall" && vps.status === "running";
 }
 
 /** An accepted action still followed to its settled state: rescue, a reboot out of rescue, or a reinstall with the
@@ -57,9 +75,4 @@ export function followSettled(follow: ActionFollow, vps: Vps, hostKeys: HostKeys
 /** A host-key read's SHA-256 fingerprints. */
 export function fingerprints(hostKeys: HostKeys): string[] {
     return hostKeys.keys.map((key) => key.sha256);
-}
-
-/** Whether any listed order is still unsettled; an order settles at `ready` or by leaving the list (UI4). */
-export function hasUnsettledOrder(orders: readonly Order[]): boolean {
-    return orders.some((order) => order.status !== "ready");
 }

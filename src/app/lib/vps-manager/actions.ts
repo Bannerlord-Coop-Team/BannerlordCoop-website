@@ -1,4 +1,4 @@
-import { VpsManagerError } from "./http-reads";
+import { mayHaveApplied, VpsManagerError } from "./http-client";
 
 // How the website sends a VPS Manager mutation and reads its outcome (API4, UI6): one key per intent, never resent on its own.
 
@@ -9,17 +9,14 @@ export type ActionOutcome<R> =
     | { kind: "uncertain"; error: Error }
     | { kind: "refused"; error: Error };
 
-// Failures where the request may have reached the manager and the vendor may have applied it (UI6).
-const UNCERTAIN_CODES = new Set(["unreachable", "timeout", "invalid_response", "server_error"]);
-
-/** Sends one mutation and classifies its result; anything not a VPS Manager problem may have been applied, so it is uncertain. */
+/** Sends one mutation and classifies its result by what the vendor may have done. */
 export async function attemptAction<R>(send: () => Promise<R>): Promise<ActionOutcome<R>> {
     try {
         return { kind: "applied", result: await send() };
     } catch (cause) {
         const error = cause instanceof Error ? cause : new Error("The action failed.");
-        if (!(cause instanceof VpsManagerError) || UNCERTAIN_CODES.has(cause.code)) return { kind: "uncertain", error };
-        if (cause.code === "outcome_unknown") return { kind: "unknown", error };
+        if (mayHaveApplied(cause)) return { kind: "uncertain", error };
+        if (cause instanceof VpsManagerError && cause.code === "outcome_unknown") return { kind: "unknown", error };
         return { kind: "refused", error };
     }
 }

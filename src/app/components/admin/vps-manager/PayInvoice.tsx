@@ -5,7 +5,7 @@ import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money
 import type { Invoice, PaymentResult } from "@/app/lib/vps-manager/types";
 import { ActionForm, actionButtonClass, OutcomeNotice } from "./ActionForm";
 import { useVpsAction } from "./use-action";
-import { useVpsReadDependencies } from "./use-reads";
+import { useVpsPorts } from "./use-reads";
 
 type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: string };
 
@@ -18,8 +18,8 @@ export function isPayable(invoice: Invoice): boolean {
 }
 
 /** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads the invoices (UI6). */
-export function PayInvoice({ providerId, invoice, refreshInvoices }: { providerId: string; invoice: Invoice; refreshInvoices: () => Promise<void> }) {
-    const { writes } = useVpsReadDependencies();
+export function PayInvoice({ providerId, invoice, refreshInvoices }: { providerId: string; invoice: Invoice; refreshInvoices: () => Promise<boolean> }) {
+    const { writes } = useVpsPorts();
     const [open, setOpen] = useState(false);
     const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId, ...intent }, key), refreshInvoices);
     const amount = invoice.amountDue.amountMicrocents;
@@ -43,7 +43,7 @@ export function PayInvoice({ providerId, invoice, refreshInvoices }: { providerI
                     onCancel={() => setOpen(false)}
                 />
             )}
-            <OutcomeNotice outcome={pay.outcome} applied={paymentText} check="the amount due shown is zero once it was paid; paying again is then refused." />
+            <OutcomeNotice last={pay.last} applied={paymentText} check={() => "the amount due shown is zero once it was paid; paying again is then refused."} />
         </div>
     );
 }

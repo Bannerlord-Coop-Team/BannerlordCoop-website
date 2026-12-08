@@ -13,7 +13,6 @@ export type RunRateRow = Schemas["RunRateRow"];
 export type InvoiceList = Schemas["InvoiceList"];
 export type BillingCycle = Schemas["BillingCycle"];
 export type Capability = Schemas["Capability"];
-export type VpsRead = Schemas["VpsRead"];
 export type HostKeys = Schemas["HostKeys"];
 export type Plan = Schemas["Plan"];
 export type PlanList = Schemas["PlanList"];
@@ -33,7 +32,6 @@ export type VpsManagerReads = {
     listVps(providerId: string, refresh: boolean, signal: AbortSignal): Promise<VpsList>;
     getExpenses(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<ExpenseSummary>;
     listInvoices(providerId: string, range: MonthRange, refresh: boolean, signal: AbortSignal): Promise<InvoiceList>;
-    getVps(providerId: string, vpsId: string, refresh: boolean, signal: AbortSignal): Promise<VpsRead>;
     getVpsHostKeys(providerId: string, vpsId: string, signal: AbortSignal): Promise<HostKeys>;
     listPlans(providerId: string, refresh: boolean, signal: AbortSignal): Promise<PlanList>;
     listOrders(providerId: string, refresh: boolean, signal: AbortSignal): Promise<OrderList>;

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, it } from "vitest";
-import { VpsManagerError } from "@/app/lib/vps-manager/http-reads";
+import { VpsManagerError } from "@/app/lib/vps-manager/http-client";
 import type { VpsList } from "@/app/lib/vps-manager/types";
 import { click, controlPlaneWith, fakeManager, inventory, runningVps, mountDashboardRoot, settle, type FakeManager } from "./test-harness";
 

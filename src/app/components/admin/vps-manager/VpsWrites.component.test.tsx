@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { VpsManagerError } from "@/app/lib/vps-manager/http-reads";
+import { VpsManagerError } from "@/app/lib/vps-manager/http-client";
 import { USD } from "@/app/lib/vps-manager/test-fixtures";
 import type { Invoice, Order, Plan, VpsActionResult } from "@/app/lib/vps-manager/types";
 import {
@@ -13,7 +13,7 @@ const ACCEPTED: VpsActionResult = { actionType: "vps.reboot", auditEventId: null
 
 afterEach(() => vi.useRealTimers());
 
-/** The manager with Alpha listing alpha-1 (CP-registered when `registered`) and alpha-2. */
+/** The manager with Alpha listing running alpha-1 and alpha-2. */
 function lifecycleManager() {
     const manager = fakeManager([LIFECYCLE]);
     manager.listVps.mockImplementation(async () => inventory("alpha", [runningVps("alpha", "alpha-1"), runningVps("alpha", "alpha-2")]));
@@ -39,7 +39,9 @@ it.each([
             await click(rowOf(vpsId), action);
             const form = dashboard.region(`${action} ${vpsId}`);
             await enter(form, "Type", vpsId);
-            expect([form.textContent?.includes(reason), button(form, action).disabled]).toEqual(refused.includes(vpsId) ? [true, true] : [false, false]);
+            const isRefused = refused.includes(vpsId);
+            expect(form.textContent?.includes(reason)).toBe(isRefused);
+            expect(button(form, action).disabled).toBe(isRefused);
             await click(form, "Back");
         }
     }
@@ -77,6 +79,38 @@ it("UI6: after outcome_unknown the inventory is re-read with refresh=true before
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
     const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
     expect(secondKey).not.toBe(firstKey);
+});
+
+it("UI6, API4: a refused action keeps its form open, re-reads nothing, and its retry reuses the key", async () => {
+    const manager = lifecycleManager();
+    const writes = fakeWrites();
+    writes.reboot.mockRejectedValue(new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)"));
+    await dashboard.render({ manager, writes }, "inventory");
+    const reads = manager.listVps.mock.calls.length;
+
+    await click(rowOf("alpha-1"), "Reboot");
+    await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    await click(dashboard.region("Reboot alpha-1"), "Reboot");
+
+    expect(manager.listVps.mock.calls.length).toBe(reads);
+    expect(dashboard.region("Alpha inventory").querySelector('[role="alert"]')?.textContent).toContain("vendor_unavailable");
+    const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
+    expect(secondKey).toBe(firstKey);
+});
+
+it("TRM5: a reinstall of a running VPS is not sent when its current host keys cannot be read", async () => {
+    const manager = lifecycleManager();
+    manager.getVpsHostKeys.mockRejectedValue(new VpsManagerError("host_key_unavailable", "Host key unavailable (host_key_unavailable)"));
+    const writes = fakeWrites();
+    await dashboard.render({ manager, writes, controlPlane: controlPlaneWith() }, "inventory");
+
+    await click(rowOf("alpha-2"), "Reinstall");
+    const form = dashboard.region("Reinstall alpha-2");
+    await enter(form, "Type", "alpha-2");
+    await click(form, "Reinstall");
+
+    expect(writes.reinstall).not.toHaveBeenCalled();
+    expect(dashboard.region("Alpha inventory").textContent).toContain("The current host keys could not be read");
 });
 
 it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s until the VPS is in rescue, then stops", async () => {
@@ -124,7 +158,7 @@ it("ORD6, ORD2: the review shows plan, region, first-term price and cycle, and P
     await dashboard.render({ manager: orderingManager(), writes }, "orders");
     const card = dashboard.region("Alpha new order");
 
-    await enter(card, "Plan and region", "0");
+    await enter(card, "Plan and region", "plan-s:us-west");
     await enter(card, "Image", "debian-13");
     await enter(card, "VPS name", "us-west-7");
     await click(card, "Review order");

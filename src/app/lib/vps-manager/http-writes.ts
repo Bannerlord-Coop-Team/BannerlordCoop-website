@@ -1,5 +1,4 @@
-import type { AccessTokenLookup } from "@/app/lib/supabase/access-token";
-import { createVpsManagerClient, send } from "./http-reads";
+import { createVpsManagerClient, send, type VpsManagerClientOptions } from "./http-client";
 import type { VpsManagerWrites, VpsTarget } from "./types";
 
 /** The body every VPS action takes: the optional reason (API8), absent when blank so `{}` binds the key. */
@@ -10,7 +9,7 @@ function reasonBody(reason: string | undefined): { reason?: string } {
 
 /** Implements the website's VPS Manager mutations over HTTP, each sending the caller's `Idempotency-Key` (API4);
  * it never resends on its own (UI6). */
-export function createHttpVpsManagerWrites(options: { configuredUrl: string | undefined; accessToken: AccessTokenLookup; fetch?: typeof fetch }): VpsManagerWrites {
+export function createHttpVpsManagerWrites(options: VpsManagerClientOptions): VpsManagerWrites {
     const { client, bounded } = createVpsManagerClient(options);
     const header = (key: string) => ({ "Idempotency-Key": key });
     const vpsParams = ({ providerId, vpsId }: VpsTarget, key: string) => ({ path: { providerId, vpsId }, header: header(key) });

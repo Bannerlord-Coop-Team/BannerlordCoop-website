@@ -2,6 +2,7 @@ import { defaultMonthRange, type MonthRange } from "@/app/lib/vps-manager/months
 import type {
     ControlPlaneHost,
     ExpenseSummary,
+    HostKeys,
     InvoiceList,
     OrderList,
     PlanList,
@@ -55,6 +56,11 @@ export function plansRead(provider: ProviderStatus): ReadFactory<PlanList> {
 /** The orders one provider's vendor still reports (ORD4). */
 export function ordersRead(provider: ProviderStatus): ReadFactory<OrderList> {
     return ({ manager }) => ({ queryKey: ["vps-manager", "orders", provider.id], label: `${provider.displayName} orders`, read: (refresh, signal) => manager.listOrders(provider.id, refresh, signal), asOf });
+}
+
+/** One VPS's SSH host keys, scanned on each read and marked first-use (ORD5, TRM5); the manager never caches it. */
+export function hostKeysRead(provider: ProviderStatus, vpsId: string): ReadFactory<HostKeys> {
+    return ({ manager }) => ({ queryKey: ["vps-manager", "host-keys", provider.id, vpsId], label: `${vpsId} host keys`, read: (_refresh, signal) => manager.getVpsHostKeys(provider.id, vpsId, signal), asOf });
 }
 
 /** The CP's registered hosts with occupied slots, joined in the browser (INV2, EXP4, CP1). */

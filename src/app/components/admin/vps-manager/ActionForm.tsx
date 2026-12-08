@@ -2,11 +2,11 @@
 
 import { LoaderCircle } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import type { ActionOutcome } from "@/app/lib/vps-manager/actions";
+import { fieldClass } from "./presentation";
+import type { LastAction } from "./use-action";
 
 // The confirm step every VPS write shares: optional typed confirmation (TRM3, BIL3), an optional reason (API8), and its outcome (UI6).
 export const actionButtonClass = "inline-flex min-h-8 items-center gap-1.5 border border-white/15 px-2.5 font-label text-[0.6rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
-const inputClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
 const REASON_MAX_LENGTH = 1000;
 
 /** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, and submit or back. */
@@ -39,11 +39,11 @@ export function ActionForm({ label, children, confirm, submitLabel, pending, blo
             {children}
             {confirm && (
                 <label htmlFor={`${id}-confirm`} className="text-foreground-muted">{confirm.prompt}
-                    <input id={`${id}-confirm`} className={inputClass} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
+                    <input id={`${id}-confirm`} className={fieldClass} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" />
                 </label>
             )}
             <label htmlFor={`${id}-reason`} className="text-foreground-muted">Reason (optional)
-                <textarea id={`${id}-reason`} className={inputClass} rows={2} maxLength={REASON_MAX_LENGTH} value={reason} onChange={(event) => setReason(event.target.value)} />
+                <textarea id={`${id}-reason`} className={fieldClass} rows={2} maxLength={REASON_MAX_LENGTH} value={reason} onChange={(event) => setReason(event.target.value)} />
             </label>
             {blocked && <p className="text-amber-300">{blocked}</p>}
             <div className="flex flex-wrap gap-2">
@@ -56,20 +56,19 @@ export function ActionForm({ label, children, confirm, submitLabel, pending, blo
     );
 }
 
-/** Says how an action ended: its result, or for an unknown or uncertain outcome that the vendor state shown was just re-read (UI6). */
-export function OutcomeNotice<R>({ outcome, applied, check }: {
-    outcome: ActionOutcome<R> | null;
+/** Says how an action ended: its result, or for an unknown or uncertain outcome what to check in the vendor state,
+ * which was just re-read, or needs Refresh when that re-read failed (UI6). */
+export function OutcomeNotice<I, R>({ last, applied, check }: {
+    last: LastAction<I, R> | null;
     applied: (result: R) => ReactNode;
     // What to check in the re-read vendor state before trying again.
-    check: string;
+    check: (intent: I) => string;
 }) {
-    if (outcome === null) return null;
+    if (last === null) return null;
+    const { outcome } = last;
     if (outcome.kind === "applied") return <p role="status" className="text-xs text-emerald-300">{applied(outcome.result)}</p>;
     if (outcome.kind === "refused") return <p role="alert" className="text-xs text-red-200">{outcome.error.message}</p>;
     const what = outcome.kind === "unknown" ? "The vendor may have applied it" : "The VPS Manager gave no clear answer";
-    return (
-        <p role="alert" className="text-xs text-amber-300">
-            {what} ({outcome.error.message}). The vendor state shown was re-read just now: {check}
-        </p>
-    );
+    const state = last.reread ? "The vendor state shown was re-read just now" : "Re-reading the vendor state failed; use Refresh, then";
+    return <p role="alert" className="text-xs text-amber-300">{what} ({outcome.error.message}). {state}: {check(last.intent)}</p>;
 }
