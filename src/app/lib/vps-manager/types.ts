@@ -52,6 +52,8 @@ export type VpsManagerReads = {
 
 /** One lifecycle action's request: the VPS it targets and the admin's optional reason (API8). */
 export type VpsActionRequest = { providerId: string; vpsId: string; reason?: string };
+/** One invoice payment's request: the invoice, the amount due the admin confirmed (BIL3) and the optional reason (API8). */
+export type PayInvoiceRequest = { providerId: string; invoiceId: string; expectedAmountMicrocents: number; reason?: string };
 
 /** The VPS Manager mutations the website sends, each with the caller's per-intent `Idempotency-Key` (API4). */
 export type VpsManagerWrites = {
@@ -61,7 +63,7 @@ export type VpsManagerWrites = {
     reboot(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
     rescue(target: VpsActionRequest, key: string): Promise<VpsActionResult>;
     reinstall(target: VpsActionRequest & { imageId: string }, key: string): Promise<VpsActionResult>;
-    payInvoice(payment: { providerId: string; invoiceId: string; expectedAmountMicrocents: number; reason?: string }, key: string): Promise<PaymentResult>;
+    payInvoice(payment: PayInvoiceRequest, key: string): Promise<PaymentResult>;
 };
 
 /** The control-plane host list read, as the VPS pages need it. */

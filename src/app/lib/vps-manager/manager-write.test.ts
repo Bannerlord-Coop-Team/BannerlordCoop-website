@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attemptWrite, IntentKeys } from "./actions";
+import { attemptWrite, IntentKeys } from "./manager-write";
 import { VpsManagerError } from "./errors";
 
 test("API4: one intent keeps its key through refusals and uncertain attempts, and gets a new one after it applied or ended outcome_unknown", async () => {

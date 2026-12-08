@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { ProviderStatus, Vps } from "@/app/lib/vps-manager/types";
 import {
-    fingerprints, followFor, latchSettled, needsLivePoll, needsReinstallBaseline, vpsIdsAwaitingHostKeys, withFollow, type Follows,
+    fingerprints, followFor, latchSettled, needsLivePoll, needsReinstallBaseline, vpsIdsAwaitingHostKeys, withFollow, type Follows, type PreparedBaseline,
 } from "@/app/lib/vps-manager/vps-action-follow";
 import type { VpsActionName } from "@/app/lib/vps-manager/vps-lifecycle";
 import { hostKeysRead } from "./read-definitions";
@@ -11,9 +11,9 @@ import { useLivePolling } from "./use-live-polling";
 import { useOnDemandRead, useReads } from "./use-reads";
 
 /** Starts following a row's accepted action from the host keys read before it (TRM5); nothing to follow clears the row's follow. */
-export type StartFollow = (vps: Vps, action: VpsActionName, baseline: readonly string[] | null) => void;
-/** Reads the host keys a reinstall is followed from before it is sent (TRM5): the baseline (null when none is needed), or why the read failed. */
-export type PrepareBaseline = (action: VpsActionName) => Promise<{ baseline: readonly string[] | null } | { error: string }>;
+export type StartFollow = (vps: Vps, action: VpsActionName, prepared: PreparedBaseline) => void;
+/** Reads the host keys a reinstall is followed from before it is sent (TRM5). */
+export type PrepareBaseline = (action: VpsActionName) => Promise<PreparedBaseline>;
 
 /** The inventory card's follows and its one live poller (UI4): while any VPS is reinstalling or any follow is unsettled, re-reads
  * the inventory, then the host keys followed reinstalls await, on the live poll, restarted by each started follow. */
@@ -37,8 +37,8 @@ export function useInventoryFollows(provider: ProviderStatus, vpsList: readonly 
     }, episode);
 
     // Sets or clears one row's follow; the row calls it once the vendor accepted its action.
-    const start: StartFollow = (vps, action, baseline) => {
-        const follow = followFor(action, vps, baseline);
+    const start: StartFollow = (vps, action, prepared) => {
+        const follow = followFor(action, vps, prepared);
         setFollows((current) => withFollow(current, vps.id, follow));
         if (follow !== null) setEpisode((count) => count + 1);
     };
