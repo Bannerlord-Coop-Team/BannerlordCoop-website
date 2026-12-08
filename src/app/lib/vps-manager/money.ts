@@ -17,3 +17,9 @@ export function sumMicrocents(amounts: readonly number[]): number {
 export function divideMicrocents(amountMicrocents: number, divisor: number): number {
     return Math.floor(amountMicrocents / divisor + 0.5);
 }
+
+/** Whether typed text names the amount as it is shown, ignoring the dollar sign, commas and spaces (BIL3's typed confirmation). */
+export function matchesUsdText(typed: string, amountMicrocents: number): boolean {
+    const plain = (text: string) => text.replace(/[$,\s]/gu, "");
+    return typed.trim() !== "" && plain(typed) === plain(formatUsdMicrocents(amountMicrocents));
+}

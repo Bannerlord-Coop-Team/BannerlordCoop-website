@@ -1,6 +1,6 @@
 # VPS Manager pages
 
-`/admin/vps` shows vendor VPS inventory, run-rate, spend and invoices read from the separate VPS Manager service (repo `BannerlordCoop.VpsManager`). Phase 1 is read-only: no write controls.
+`/admin/vps` shows vendor VPS inventory, run-rate, spend and invoices read from the separate VPS Manager service (repo `BannerlordCoop.VpsManager`), and sends its writes: orders, VPS lifecycle actions and invoice payment.
 
 ## How it reads
 
@@ -17,6 +17,22 @@
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
 - Only enabled providers get cards; invoice cards only for providers declaring `invoices` (PRV2, PRV3).
 - Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`.
+
+## How it writes
+
+| Write | Where | Shown when the provider declares | Guard |
+| --- | --- | --- | --- |
+| Order (ORD1–ORD6) | Orders tab: new-order card, then the orders card | `order` | Review of plan, region, first-term price and cycle |
+| Cancel at term end, undo (TRM1) | Inventory row | `term_control`, `undo_cancel` | Cancel: typed VPS name (TRM3), refused for CP-registered VPSs or an unread CP host list (TRM2) |
+| Reboot, rescue (TRM4) | Inventory row | `reboot`, `rescue` | Confirm step |
+| Reinstall (TRM5) | Inventory row | `reinstall` | As cancel, plus an allowlisted image |
+| Pay (BIL3) | Costs tab invoice row, unpaid with an amount due | `pay` | Typed amount due |
+
+- Ports: `VpsManagerWrites` (`src/app/lib/vps-manager/types.ts`), implemented by `http-writes.ts` over the transport in `http-client.ts` that reads share; every write takes an optional reason (API8). Cards get both ports from `VpsPortsContext`.
+- Keys (API4): one `Idempotency-Key` per intent (same action, target and body), reused on retry; a new one after the write applied or ended `outcome_unknown` (`actions.ts`).
+- Outcome (UI6): the card shows the write in progress, then re-reads the cards it affects with `refresh=true`, except after a refusal. After `outcome_unknown`, no response or a non-problem `5xx`, it says what to check in the re-read state; it never resends on its own.
+- Live state (UI4): the orders card while any order is not `ready`, and an inventory row after rescue, a reboot from rescue or a reinstall, re-read with `refresh=true` every 30 s until settled, for at most 30 minutes (`use-live-polling.ts`; settle rules in `vps-lifecycle.ts` and `orders.ts`). A followed action lives in the open page only.
+- Ready orders show VPS id, IPv4 (from the inventory) and, on request, the scanned host key marked unverified (ORD5).
 
 ## Refreshing the API contract
 

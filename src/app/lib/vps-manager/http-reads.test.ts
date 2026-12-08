@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHttpVpsManagerReads, DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl, VpsManagerError } from "./http-reads";
+import { DEFAULT_VPS_MANAGER_URL, vpsManagerBaseUrl, VpsManagerError } from "./http-client";
+import { createHttpVpsManagerReads } from "./http-reads";
 
 const REQUEST_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -37,7 +38,7 @@ test("API9: a problem response becomes an error with its closed code, fixed titl
         assert.equal(error.message, `Vendor unavailable (vendor_unavailable, request ${REQUEST_ID})`);
         return true;
     });
-    await assert.rejects(proxy.reads.listVps("provider-a", false, new AbortController().signal), { code: "http_error", message: "The VPS Manager answered HTTP 502." });
+    await assert.rejects(proxy.reads.listVps("provider-a", false, new AbortController().signal), { code: "server_error", message: "The VPS Manager answered HTTP 502." });
 });
 
 test("API2: the manager URL must be a bare HTTPS origin; an invalid one fails each read instead of the page", async () => {

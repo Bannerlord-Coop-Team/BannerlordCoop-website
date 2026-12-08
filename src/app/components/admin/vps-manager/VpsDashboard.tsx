@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, CircleDollarSign, LoaderCircle, Server } from "lucide-react";
+import { Activity, CircleDollarSign, LoaderCircle, Server, ShoppingCart } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import { defaultMonthRange } from "@/app/lib/vps-manager/months";
@@ -8,16 +8,20 @@ import { ActualSpendCard } from "./ActualSpendCard";
 import { InventoryCard } from "./InventoryCard";
 import { InvoicesCard } from "./InvoicesCard";
 import { MonthRangePicker } from "./MonthRangePicker";
+import { NewOrderCard } from "./NewOrderCard";
+import { OrdersCard } from "./OrdersCard";
 import { ProviderStatusCard } from "./ProviderStatusCard";
 import { RunRateCard } from "./RunRateCard";
 import { providersRead } from "./read-definitions";
 import { useReads, type SourceState } from "./use-reads";
+import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 
 // The page's tabs; the first is shown for a missing or unknown `?view=`.
 const TABS = [
     { view: "status", label: "Status", icon: Activity },
     { view: "costs", label: "Costs", icon: CircleDollarSign },
     { view: "inventory", label: "Inventory", icon: Server },
+    { view: "orders", label: "Orders", icon: ShoppingCart },
 ] as const satisfies readonly AdminViewTab<string>[];
 
 /** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
@@ -26,6 +30,7 @@ export function VpsDashboard({ view }: { view?: string | string[] }) {
     const { data: [list], sources: [providers] } = useReads([providersRead]);
     const [spendRange, setSpendRange] = useState(() => defaultMonthRange());
     const enabled = list?.items.filter((provider) => provider.enabled) ?? [];
+    const ordering = enabled.filter((provider) => provider.capabilities.includes("order"));
 
     return (
         <>
@@ -42,9 +47,18 @@ export function VpsDashboard({ view }: { view?: string | string[] }) {
                 {active === "inventory" && <Section title="Inventory" providers={providers}>
                     {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
                 </Section>}
+                {active === "orders" && <Section title="Orders" providers={providers}>
+                    {ordering.length === 0 && <p className="text-sm text-foreground-muted">No enabled provider supports ordering.</p>}
+                    {ordering.map((provider) => <ProviderOrders key={provider.id} provider={provider} />)}
+                </Section>}
             </div>
         </>
     );
+}
+
+/** One ordering provider's new-order form above its open orders (ORD1–ORD5). */
+function ProviderOrders({ provider }: { provider: ProviderStatus }) {
+    return <><NewOrderCard provider={provider} /><OrdersCard provider={provider} /></>;
 }
 
 /** A titled group of provider-dependent cards: a spinner until the provider list loads, its error and retry if it fails. */
