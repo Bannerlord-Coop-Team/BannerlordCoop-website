@@ -1,13 +1,8 @@
-import { roundedCents } from "../../../../supabase/functions/_shared/vps-manager-money";
+import { formatUsdMicrocents } from "../../../../supabase/functions/_shared/vps-manager-money";
 
-// The website's place for VPS Manager money as text: the API sends integer USD microcents (1 USD = 100,000,000);
-// rounding to cents is shared with the vps-renewal-alert function.
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-
-/** Formats integer USD microcents as dollars and cents, rounding half up to the nearest cent. */
-export function formatUsdMicrocents(amountMicrocents: number): string {
-    return usd.format(roundedCents(amountMicrocents) / 100);
-}
+// The website's VPS Manager money helpers over integer USD microcents (1 USD = 100,000,000). The USD text format is
+// shared with the vps-renewal-alert function and re-exported for the admin pages that import it from here.
+export { formatUsdMicrocents };
 
 /** Adds microcent amounts; integers stay exact up to about 90 million USD. */
 export function sumMicrocents(amounts: readonly number[]): number {
