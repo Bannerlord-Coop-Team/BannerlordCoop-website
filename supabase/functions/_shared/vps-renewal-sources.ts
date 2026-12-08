@@ -1,15 +1,20 @@
-import { ControlPlaneAdminError, decodeControlPlaneAdminEnvelope } from "./control-plane-admin-response.ts";
-import { boundedJson, record as isRecord } from "./membership.ts";
+import {
+    ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminEnvelope,
+} from "./control-plane-admin-response.ts";
+import { boundedJson } from "./membership.ts";
 import {
     type ControlPlaneHost, readRegisteredVpsInventory, type RegisteredVpsPage, toControlPlaneHost, type VpsRead,
 } from "./registered-vps-inventory.ts";
 import { defaultMonthRange, MAXIMUM_RANGE_MONTHS } from "./vps-manager-api.ts";
-import { type AlertInvoice, type AlertVps, INVOICE_STATUSES, type ProviderAlertRead, type VpsAlertInputs } from "./vps-renewal-alert.ts";
+import type { AlertInvoice, ProviderAlertRead, VpsAlertInputs } from "./vps-renewal-alert.ts";
+import { optionalText, parseInventory, parseInvoices, record, records, text } from "./vps-renewal-parse.ts";
 
 // TRM6 sources: the function signs in as its dedicated Supabase `Admin` user (API2), reads the VPS Manager's
 // inventory and invoices with that token, and reads the CP's occupied slots through the same `control-plane-admin`
 // gateway the admin pages use, so no new CP route or service secret is needed.
 
+/** Where the alert writes why a read failed; `console.error` unless a test collects it. */
+type Log = (message: string) => void;
 export type VpsAlertSourceOptions = {
     fetch: typeof fetch;
     supabaseUrl: string;
@@ -17,33 +22,34 @@ export type VpsAlertSourceOptions = {
     managerUrl: string;
     email: string;
     password: string;
+    log?: Log;
 };
-type Session = VpsAlertSourceOptions & { token: string };
+type Session = VpsAlertSourceOptions & { token: string; log: Log };
 /** A `vps-hosts` page as the gateway returns it; the shared scan and host projection validate its rows. */
 type HostPage = RegisteredVpsPage & { hosts: Array<{ name: string; provider: unknown; occupiedSlots: unknown }> };
 
 const READ_TIMEOUT_MILLISECONDS = 60_000;
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** Reads every TRM6 source as the alert administrator and signs out after; an unreadable source becomes "unreadable". */
 export function createVpsAlertLoader(options: VpsAlertSourceOptions): (now: Date) => Promise<VpsAlertInputs> {
+    const log = options.log ?? console.error;
     return async (now) => {
         let token: string;
         try {
             token = await signIn(options);
         } catch (error) {
-            return loggedAs("sign_in_failed", "sign-in", error);
+            return loggedAs(log, "sign_in_failed", "sign-in", error);
         }
-        const session: Session = { ...options, token };
+        const session: Session = { ...options, token, log };
         try {
             const [providers, hosts] = await Promise.all([
-                readProviders(session, now).catch((error) => loggedAs("unreadable", "VPS Manager provider list", error)),
-                readHostSlots(session).catch((error) => loggedAs("unreadable", "control plane host list", error)),
+                readProviders(session, now).catch((error) => loggedAs(log, "unreadable", "VPS Manager provider list", error)),
+                readHostSlots(session).catch((error) => loggedAs(log, "unreadable", "control plane host list", error)),
             ]);
             return { providers, hosts };
         } finally {
-            await signOut(session).catch((error) => loggedAs(null, "sign-out", error));
+            await signOut(session).catch((error) => loggedAs(log, null, "sign-out", error));
         }
     };
 }
@@ -81,13 +87,13 @@ async function readProvider(session: Session, provider: Record<string, unknown>,
     const providerId = optionalText(provider.id);
     const displayName = optionalText(provider.displayName) ?? providerId ?? "A provider without a usable id";
     if (providerId === null) {
-        return loggedAs({ providerId: "", displayName, inventory: "failed", invoices: "not_declared" }, "provider list", new Error("provider id is invalid"));
+        return loggedAs(session.log, { providerId: "", displayName, inventory: "failed", invoices: "not_declared" }, "provider list", new Error("provider id is invalid"));
     }
     const path = `/v1/providers/${encodeURIComponent(providerId)}`;
     const declaresInvoices = Array.isArray(provider.capabilities) && provider.capabilities.includes("invoices");
     const [inventory, invoices] = await Promise.all([
-        managerRead(session, `${path}/vps`).then(parseInventory).catch((error) => loggedAs("failed", `${providerId} inventory`, error)),
-        readInvoices(session, path, declaresInvoices, now).catch((error) => loggedAs("failed", `${providerId} invoices`, error)),
+        managerRead(session, `${path}/vps`).then(parseInventory).catch((error) => loggedAs(session.log, "failed", `${providerId} inventory`, error)),
+        readInvoices(session, path, declaresInvoices, now).catch((error) => loggedAs(session.log, "failed", `${providerId} invoices`, error)),
     ]);
     return { providerId, displayName, inventory, invoices };
 }
@@ -99,38 +105,6 @@ async function readInvoices(session: Session, providerPath: string, declaresInvo
     return parseInvoices(await managerRead(session, `${providerPath}/invoices?from=${from}&to=${to}`));
 }
 
-/** Keeps the renewal facts of a manager `VpsList`; a malformed row fails the whole read instead of hiding a VPS. */
-export function parseInventory(body: unknown): { complete: boolean; items: AlertVps[] } {
-    const list = record(body, "VPS list");
-    if (typeof list.complete !== "boolean") throw new Error("VPS list completeness is invalid");
-    return {
-        complete: list.complete,
-        items: records(list.items, "VPS list").map((vps): AlertVps => {
-            const billing = record(vps.billing, "VPS billing");
-            const nextRenewalAt = nullableText(billing.nextRenewalAt, "VPS renewal time");
-            if (nextRenewalAt !== null && !Number.isFinite(Date.parse(nextRenewalAt))) throw new Error("VPS renewal time is invalid");
-            return {
-                id: text(vps.id, "VPS id"), name: text(vps.name, "VPS name"), nextRenewalAt,
-                autoRenew: nullableBoolean(billing.autoRenew, "VPS auto-renew"),
-                cancellationPending: nullableBoolean(billing.cancellationPending, "VPS cancellation"),
-            };
-        }),
-    };
-}
-
-/** Keeps what an overdue check needs from a manager `InvoiceList`; an unknown status or a malformed date fails the read. */
-export function parseInvoices(body: unknown): AlertInvoice[] {
-    return records(record(body, "invoice list").items, "invoice list").map((invoice) => {
-        const amountDue = record(invoice.amountDue, "invoice amount due").amountMicrocents;
-        if (!Number.isSafeInteger(amountDue)) throw new Error("invoice amount due is invalid");
-        const dueOn = nullableText(invoice.dueOn, "invoice due date");
-        if (dueOn !== null && !ISO_DATE.test(dueOn)) throw new Error("invoice due date is invalid");
-        const status = INVOICE_STATUSES.find((candidate) => candidate === invoice.status);
-        if (status === undefined) throw new Error("invoice status is invalid");
-        return { number: text(invoice.number, "invoice number"), dueOn, status, amountDueMicrocents: amountDue as number };
-    });
-}
-
 /** Reads every CP host page through the shared `vps-hosts` scan and projection, without live data (INV2, CP1); the whole
  * scan, throttle waits included, gets one read timeout so the run still answers before Supabase's 150 s cut-off. */
 async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
@@ -139,17 +113,16 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
     return inventory.hosts.map(toControlPlaneHost);
 }
 
-/** Sends one `vps-hosts` envelope to `control-plane-admin` and decodes the reply as the browser client does, so a
- * refusal becomes a `ControlPlaneAdminError` the scan can back off on or restart after. */
+/** Sends one `vps-hosts` request to `control-plane-admin` as the browser client does and decodes the reply, so a refusal
+ * becomes a `ControlPlaneAdminError` the scan can back off on or restart after; an unreadable body keeps its own error. */
 async function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     const requestId = crypto.randomUUID();
     const response = await session.fetch(new URL("/functions/v1/control-plane-admin", session.supabaseUrl), {
-        method: "POST", redirect: "error", signal,
-        headers: { apikey: session.publishableKey, authorization: `Bearer ${session.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ version: 1, requestId, operation: "vps-hosts", input }),
+        ...controlPlaneAdminRequest({ publishableKey: session.publishableKey, accessToken: session.token, requestId, operation: "vps-hosts", input }),
+        redirect: "error", signal,
     });
-    const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES).catch(() => undefined);
-    return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, response.status === 429 ? response.headers.get("retry-after") : null);
+    const body = await boundedJson(response, MAXIMUM_RESPONSE_BYTES);
+    return decodeControlPlaneAdminEnvelope<HostPage>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
 /** One authenticated manager read. */
@@ -169,46 +142,15 @@ async function jsonRecord(response: Response, source: string): Promise<Record<st
     return record(await boundedJson(response, MAXIMUM_RESPONSE_BYTES), `${source} body`);
 }
 
-/** Logs a failed read with our own message, or the CP's refusal code, only (vendor and token text never reach these
- * errors) and returns the value standing in for it. */
-function loggedAs<const T>(value: T, source: string, error: unknown): T {
-    const detail = error instanceof ControlPlaneAdminError ? `control-plane-admin refused with ${error.code}`
-        : error instanceof Error ? error.message : "unknown error";
-    console.error(`vps-renewal-alert ${source} failed: ${detail}`);
+/** Logs a failed read and returns the value standing in for it. */
+function loggedAs<const T>(log: Log, value: T, source: string, error: unknown): T {
+    log(`vps-renewal-alert ${source} failed: ${failureDetail(error)}`);
     return value;
 }
 
-/** A JSON object, or throws naming what was expected. */
-function record(value: unknown, what: string): Record<string, unknown> {
-    if (!isRecord(value)) throw new Error(`${what} is invalid`);
-    return value;
-}
-
-/** An array of JSON objects. */
-function records(value: unknown, what: string): Record<string, unknown>[] {
-    if (!Array.isArray(value)) throw new Error(`${what} is invalid`);
-    return value.map((item) => record(item, what));
-}
-
-/** A non-empty string, or null. */
-function optionalText(value: unknown): string | null {
-    return typeof value === "string" && value !== "" ? value : null;
-}
-
-/** A non-empty string, or throws naming what was expected. */
-function text(value: unknown, what: string): string {
-    const result = optionalText(value);
-    if (result === null) throw new Error(`${what} is invalid`);
-    return result;
-}
-
-/** Null or a non-empty string. */
-function nullableText(value: unknown, what: string): string | null {
-    return value === null ? null : text(value, what);
-}
-
-/** Null or a boolean. */
-function nullableBoolean(value: unknown, what: string): boolean | null {
-    if (value === null || typeof value === "boolean") return value;
-    throw new Error(`${what} is invalid`);
+/** Our own error message, or a CP error's code and message; vendor and token text never reach these errors. */
+function failureDetail(error: unknown): string {
+    if (error instanceof ControlPlaneAdminError) return `${error.code}: ${error.message}`;
+    if (error instanceof Error) return error.message;
+    return "unknown error";
 }

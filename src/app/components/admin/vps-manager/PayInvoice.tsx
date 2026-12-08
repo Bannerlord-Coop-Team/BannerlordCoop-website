@@ -4,6 +4,7 @@ import { useState } from "react";
 import { declares } from "@/app/lib/vps-manager/capabilities";
 import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
 import type { Invoice, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
+import { owesMoney } from "../../../../../supabase/functions/_shared/vps-manager-money";
 import { ActionForm, OutcomeNotice } from "./ActionForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass } from "./presentation";
@@ -18,7 +19,7 @@ const PAID_FROM: Record<NonNullable<PaymentResult["paidFrom"]>, string> = { cred
 
 /** Whether an invoice still owes money, so it can be paid. */
 function isPayable(invoice: Invoice): boolean {
-    return (invoice.status === "unpaid" || invoice.status === "overdue") && invoice.amountDue.amountMicrocents > 0;
+    return owesMoney(invoice.status, invoice.amountDue.amountMicrocents);
 }
 
 /** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads what it changed (UI6):

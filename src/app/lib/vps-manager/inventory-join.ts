@@ -1,13 +1,9 @@
-import { type ControlPlaneHost, vpsJoinKey } from "../../../../supabase/functions/_shared/registered-vps-inventory";
+import {
+    type ControlPlaneHost, type Registration, registrationLookup, vpsJoinKey,
+} from "../../../../supabase/functions/_shared/registered-vps-inventory";
 import type { ProviderStatus, Vps, VpsList } from "./types";
 
-/** Whether the CP has registered a VPS (INV2): its CP host, "unregistered", or "unknown" while the CP host list is unread. */
-export type Registration = ControlPlaneHost | "unregistered" | "unknown";
-
-/** The CP slots a VPS occupies: its CP host's, else none (unregistered or unknown). */
-export function occupiedSlotsOf(registration: Registration): number {
-    return typeof registration === "string" ? 0 : registration.occupiedSlots;
-}
+export { occupiedSlotsOf, type Registration } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 
 /** One vendor-listed VPS with its CP registration (INV2). */
 export type RegisteredVps = { vps: Vps; registration: Registration };
@@ -29,8 +25,8 @@ export type Orphans = {
  * every registration is unknown while the CP host list is unread (undefined). */
 export function joinRegistration(vpsList: readonly Vps[], hosts: readonly ControlPlaneHost[] | undefined): RegisteredVps[] {
     if (hosts === undefined) return vpsList.map((vps) => ({ vps, registration: "unknown" }));
-    const byKey = new Map(hosts.map((host) => [vpsJoinKey(host.providerId, host.vendorId), host]));
-    return vpsList.map((vps) => ({ vps, registration: byKey.get(vpsJoinKey(vps.providerId, vps.id)) ?? "unregistered" }));
+    const registrationOf = registrationLookup(hosts);
+    return vpsList.map((vps) => ({ vps, registration: registrationOf(vps.providerId, vps.id) }));
 }
 
 /** Flags vendor-listed VPSs the CP has not registered and CP hosts the vendor does not list, over the INV2 join;

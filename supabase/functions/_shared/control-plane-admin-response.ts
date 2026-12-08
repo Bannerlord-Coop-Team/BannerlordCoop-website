@@ -1,4 +1,4 @@
-// Decodes `control-plane-admin` response envelopes for the browser client and Edge Functions that read the CP.
+// Builds `control-plane-admin` requests and decodes their response envelopes for the browser client and Edge Functions that read the CP.
 type ControlPlaneAdminEnvelope<T> =
     | { version: 1; requestId: string; ok: true; result: T }
     | {
@@ -21,6 +21,22 @@ export class ControlPlaneAdminError extends Error {
         super(message);
         this.name = "ControlPlaneAdminError";
     }
+}
+
+/** The POST envelope and headers of one `control-plane-admin` operation, sent with the caller's access token. */
+export function controlPlaneAdminRequest(request: { publishableKey: string; accessToken: string; requestId: string; operation: string; input?: unknown }) {
+    return {
+        method: "POST",
+        headers: { apikey: request.publishableKey, authorization: `Bearer ${request.accessToken}`, "content-type": "application/json" },
+        body: JSON.stringify({
+            version: 1, requestId: request.requestId, operation: request.operation, ...(request.input === undefined ? {} : { input: request.input }),
+        }),
+    } satisfies RequestInit;
+}
+
+/** The Retry-After header a `rate_limited` refusal carries, read only from a 429 response. */
+export function controlPlaneAdminRetryAfter(response: Response): string | null {
+    return response.status === 429 ? response.headers.get("retry-after") : null;
 }
 
 /** Decodes a response body's text; text that is not JSON is an invalid response. */

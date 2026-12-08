@@ -4,7 +4,8 @@ import {
     checkVpsAlerts, createVpsRenewalAlertHandler, vpsAlertMessage,
     type AlertInvoice, type AlertVps, type ProviderAlertRead, type VpsAlertCheck, type VpsAlertInputs,
 } from "../_shared/vps-renewal-alert.ts";
-import { createVpsAlertLoader, parseInventory, parseInvoices } from "../_shared/vps-renewal-sources.ts";
+import { parseInventory, parseInvoices } from "../_shared/vps-renewal-parse.ts";
+import { createVpsAlertLoader } from "../_shared/vps-renewal-sources.ts";
 import type { HostingAdminVpsHost } from "../../../src/app/lib/control-plane/types.ts";
 import type { components } from "../../../src/app/lib/vps-manager/api/schema";
 import { listedVps, providerStatus, vpsList } from "../../../src/app/lib/vps-manager/test-fixtures.ts";
@@ -33,15 +34,6 @@ function alpha(inventory: ProviderAlertRead["inventory"], invoices: ProviderAler
 /** Builds a scheduler request to the function with the given key and method. */
 function scheduled(key = syncSecret, method = "POST") {
     return new Request("https://example.test/functions/v1/vps-renewal-alert", { method, headers: { "x-patreon-sync-key": key } });
-}
-
-/** Runs the body with console.error silenced, returning the logged lines. */
-async function capturingErrors(body: () => Promise<void>): Promise<string[]> {
-    const logged: string[] = [];
-    const originalError = console.error;
-    console.error = (line: string) => { logged.push(line); };
-    try { await body(); } finally { console.error = originalError; }
-    return logged;
 }
 
 test("TRM6: alerts on unregistered or slot-free VPSs renewing within 5 days with auto-renew not off, or with an unknown renewal date", () => {
@@ -178,11 +170,11 @@ function signedInRoutes(hosts: CpHostRow[]) {
     };
 }
 
-/** Runs the loader against the fake services with console.error silenced, returning what it read, the requests and the log. */
+/** Runs the loader against the fake services, returning what it read, the requests and the log. */
 async function loadCapturing(routes: Parameters<typeof fakeServices>[0]) {
     const { fetcher, requests } = fakeServices(routes);
-    let inputs: VpsAlertInputs | undefined;
-    const logged = await capturingErrors(async () => { inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher })(now); });
+    const logged: string[] = [];
+    const inputs = await createVpsAlertLoader({ ...sourceOptions, fetch: fetcher, log: (line) => logged.push(line) })(now);
     return { inputs, requests, logged };
 }
 
@@ -231,7 +223,7 @@ test("TRM6: a provider whose read fails, or a provider row without a usable id, 
         [`${MANAGER}/v1/providers/gamma/vps`]: () => Response.json(vpsList("gamma", ["gamma-1"])),
     });
 
-    assert.ok(inputs !== undefined && inputs !== "sign_in_failed");
+    assert.ok(inputs !== "sign_in_failed");
     assert.deepEqual((inputs.providers as ProviderAlertRead[]).map((provider) => [provider.displayName, provider.inventory === "failed", provider.invoices]), [
         ["alpha", true, []], ["A provider without a usable id", true, "not_declared"], ["gamma", false, "not_declared"],
     ]);
@@ -262,7 +254,7 @@ test("TRM6: a refused CP host list leaves the provider list read and still signs
 
     assert.deepEqual(inputs, { providers: [], hosts: "unreadable" });
     assert.equal(requests.at(-1)?.url, `${SUPABASE}/auth/v1/logout?scope=local`);
-    assert.deepEqual(logged, ["vps-renewal-alert control plane host list failed: control-plane-admin refused with control_plane_unavailable"]);
+    assert.deepEqual(logged, ["vps-renewal-alert control plane host list failed: control_plane_unavailable: down"]);
 });
 
 test("TRM6: the parsers refuse an unknown invoice status or an unparseable renewal time instead of hiding the row", () => {
@@ -305,22 +297,22 @@ test("TRM6: the handler authenticates the scheduler, reads with its own time, em
     assert.deepEqual(await (await handler(scheduled())).json(), { code: "checked", renewals: 0, invoices: 0, verified: false });
     assert.equal(sent.length, 1);
 
-    const failing = createVpsRenewalAlertHandler({ syncSecret, now: () => now, load: async () => inputs, alert: async () => { throw new Error("smtp unavailable"); } });
-    const logged = await capturingErrors(async () => {
-        const response = await failing(scheduled());
-        assert.equal(response.status, 503);
+    const logged: string[] = [];
+    const failing = createVpsRenewalAlertHandler({
+        syncSecret, now: () => now, load: async () => inputs, alert: async () => { throw new Error("smtp unavailable"); }, log: (line) => logged.push(line),
     });
+    assert.equal((await failing(scheduled())).status, 503);
     assert.deepEqual(logged, ["VPS renewal alert could not be delivered: smtp unavailable"]);
 });
 
 test("TRM6: a loader that throws is logged and still emails a warning instead of failing silently", async () => {
     const sent: VpsAlertCheck[] = [];
+    const logged: string[] = [];
     const handler = createVpsRenewalAlertHandler({
-        syncSecret, now: () => now, load: async () => { throw new Error("loader bug"); }, alert: async (check) => { sent.push(check); },
+        syncSecret, now: () => now, load: async () => { throw new Error("loader bug"); }, alert: async (check) => { sent.push(check); }, log: (line) => logged.push(line),
     });
 
-    let body: unknown;
-    const logged = await capturingErrors(async () => { body = await (await handler(scheduled())).json(); });
+    const body = await (await handler(scheduled())).json();
 
     assert.deepEqual(body, { code: "checked", renewals: 0, invoices: 0, verified: false });
     assert.deepEqual(sent.map((check) => check.warnings), [[

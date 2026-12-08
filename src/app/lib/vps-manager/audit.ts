@@ -1,3 +1,4 @@
+import type { AdminName } from "../supabase/users";
 import type { ActionType } from "./types";
 import { VPS_ACTIONS } from "./vps-lifecycle";
 
@@ -6,8 +7,7 @@ export const CONTROL_PLANE_USER = "control-plane";
 // The `?view=` key of the Audit tab; the server page reads it to load administrator names only for that tab.
 export const AUDIT_VIEW = "audit";
 
-/** An administrator's Supabase user id and the name the website shows for them. */
-export type AdminName = { id: string; name: string };
+export type { AdminName };
 
 // Keyed by the closed `ActionType` enum, so a new action type fails the type check until it gets a label (AUD2);
 // lifecycle actions keep the label their button shows.

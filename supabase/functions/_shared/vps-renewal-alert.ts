@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SmtpMessage } from "./smtp.ts";
-import { type ControlPlaneHost, vpsJoinKey } from "./registered-vps-inventory.ts";
-import { formatUsdDecimal } from "./vps-manager-money.ts";
+import { type ControlPlaneHost, occupiedSlotsOf, registrationLookup } from "./registered-vps-inventory.ts";
+import { formatUsdDecimal, owesMoney } from "./vps-manager-money.ts";
 
 // TRM6: the daily alert over the VPS Manager's inventory and invoices joined with the CP's occupied slots.
 
@@ -60,14 +60,14 @@ export function checkVpsAlerts(inputs: VpsAlertInputs, now: Date): VpsAlertCheck
     if (inputs === "sign_in_failed") return warningOnly(SIGN_IN_FAILED);
     if (inputs.providers === "unreadable") return warningOnly(MANAGER_UNREADABLE);
     if (inputs.providers.length === 0) return warningOnly(NO_PROVIDERS);
-    const hosts = inputs.hosts === "unreadable" ? null : inputs.hosts;
-    const warnings = hosts === null ? [HOSTS_UNREADABLE] : [];
+    const registrationOf = inputs.hosts === "unreadable" ? null : registrationLookup(inputs.hosts);
+    const warnings = registrationOf === null ? [HOSTS_UNREADABLE] : [];
     const renewals: RenewalAlert[] = [];
     const invoices: InvoiceAlert[] = [];
     for (const provider of inputs.providers) {
         warnings.push(...providerWarnings(provider));
-        if (provider.inventory !== "failed" && hosts !== null) {
-            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, hosts, now)));
+        if (provider.inventory !== "failed" && registrationOf !== null) {
+            renewals.push(...provider.inventory.items.flatMap((vps) => renewalAlert(provider, vps, registrationOf, now)));
         }
         if (Array.isArray(provider.invoices)) {
             const overdue = provider.invoices.filter((invoice) => isOverdue(invoice, now));
@@ -91,12 +91,13 @@ function providerWarnings(provider: ProviderAlertRead): string[] {
     return warnings;
 }
 
-/** The alert for one unused VPS with an unknown renewal date or one within the window; none when it is in use,
+/** The alert for one unused VPS (INV2) with an unknown renewal date or one within the window; none when it is in use,
  * cancelling, set not to auto-renew, or renews later. */
-function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: readonly ControlPlaneHost[], now: Date): RenewalAlert[] {
+function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, registrationOf: ReturnType<typeof registrationLookup>, now: Date): RenewalAlert[] {
     if (vps.cancellationPending === true) return [];
-    const usage = usageOf(provider.providerId, vps.id, hosts);
-    if (usage === null) return [];
+    const registration = registrationOf(provider.providerId, vps.id);
+    if (occupiedSlotsOf(registration) > 0) return [];
+    const usage: Usage = registration === "unregistered" ? "unregistered" : "idle";
     const alert = [{ ...vps, providerName: provider.displayName, usage }];
     if (vps.nextRenewalAt === null) return alert;
     if (vps.autoRenew === false) return [];
@@ -104,19 +105,11 @@ function renewalAlert(provider: ProviderAlertRead, vps: AlertVps, hosts: readonl
     return Date.parse(vps.nextRenewalAt) <= windowEnd ? alert : [];
 }
 
-/** How the CP uses a VPS over the INV2 join; null when it has an occupied slot. */
-function usageOf(providerId: string, vpsId: string, hosts: readonly ControlPlaneHost[]): Usage | null {
-    const key = vpsJoinKey(providerId, vpsId);
-    const host = hosts.find((candidate) => vpsJoinKey(candidate.providerId, candidate.vendorId) === key);
-    if (host === undefined) return "unregistered";
-    return host.occupiedSlots === 0 ? "idle" : null;
-}
-
 /** Whether an invoice still owes money after its due date (UTC). */
 function isOverdue(invoice: AlertInvoice, now: Date): boolean {
-    if (invoice.amountDueMicrocents <= 0) return false;
+    if (!owesMoney(invoice.status, invoice.amountDueMicrocents)) return false;
     if (invoice.status === "overdue") return true;
-    return invoice.status === "unpaid" && invoice.dueOn !== null && invoice.dueOn < now.toISOString().slice(0, 10);
+    return invoice.dueOn !== null && invoice.dueOn < now.toISOString().slice(0, 10);
 }
 
 /** Whether the check has anything to tell the administrators. */
@@ -182,10 +175,12 @@ export function createVpsRenewalAlertHandler(options: {
     load: (now: Date) => Promise<VpsAlertInputs>;
     alert: (check: VpsAlertCheck, now: Date) => Promise<void>;
     now?: () => Date;
+    log?: (message: string) => void;
 }): (request: Request) => Promise<Response> {
     const secretLength = options.syncSecret.length;
     if (secretLength < MINIMUM_SECRET_LENGTH || secretLength > MAXIMUM_SECRET_LENGTH) throw new Error("invalid_vps_renewal_sync_secret");
     const clock = options.now ?? (() => new Date());
+    const log = options.log ?? console.error;
     return async (request) => {
         if (request.method !== "POST") return Response.json({ code: "method_not_allowed" }, { status: 405 });
         if (!secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
@@ -196,13 +191,13 @@ export function createVpsRenewalAlertHandler(options: {
         try {
             check = checkVpsAlerts(await options.load(now), now);
         } catch (error) {
-            console.error(`VPS renewal alert sources could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
+            log(`VPS renewal alert sources could not be read: ${error instanceof Error ? error.message : "unknown error"}`);
             check = warningOnly(SOURCES_UNREADABLE);
         }
         try {
             if (needsAlert(check)) await options.alert(check, now);
         } catch (error) {
-            console.error(`VPS renewal alert could not be delivered: ${error instanceof Error ? error.message : "unknown error"}`);
+            log(`VPS renewal alert could not be delivered: ${error instanceof Error ? error.message : "unknown error"}`);
             return Response.json({ code: "alert_failed" }, { status: 503 });
         }
         return Response.json({ code: "checked", renewals: check.renewals.length, invoices: check.invoices.length, verified: check.warnings.length === 0 });

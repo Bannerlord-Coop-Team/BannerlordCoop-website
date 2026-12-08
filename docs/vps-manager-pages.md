@@ -19,7 +19,7 @@
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
 - Only enabled providers get cards; invoice cards only for providers declaring `invoices`, their PDF buttons only for `invoice_pdf`, and credit rows only for `account_balance` (PRV2, PRV3; `capabilities.ts`).
 - Invoice PDFs and CSVs are handed to the browser from memory; nothing is cached or stored (BIL2).
-- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts` and the cent rounding it shares with `vps-renewal-alert` (`supabase/functions/_shared/vps-manager-money.ts`); also shared are the default manager URL and month ranges (`_shared/vps-manager-api.ts`), the `vps-hosts` paging scan with the INV2 join key and CP host projection (`_shared/registered-vps-inventory.ts`) and the `control-plane-admin` envelope decoder (`_shared/control-plane-admin-response.ts`).
+- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts` and the cent rounding and owes-money rule it shares with `vps-renewal-alert` (`supabase/functions/_shared/vps-manager-money.ts`); also shared are the default manager URL and month ranges (`_shared/vps-manager-api.ts`), the `vps-hosts` paging scan with the INV2 join key, registration lookup and CP host projection (`_shared/registered-vps-inventory.ts`) and the `control-plane-admin` request builder and envelope decoder (`_shared/control-plane-admin-response.ts`).
 
 ## How it writes
 

@@ -1,9 +1,12 @@
-import { ControlPlaneAdminError, decodeControlPlaneAdminResponse } from "../../../../supabase/functions/_shared/control-plane-admin-response";
+import {
+    ControlPlaneAdminError, controlPlaneAdminRequest, controlPlaneAdminRetryAfter, decodeControlPlaneAdminResponse,
+} from "../../../../supabase/functions/_shared/control-plane-admin-response";
 
 export { ControlPlaneAdminError, decodeControlPlaneAdminResponse };
 export const CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES = 8 * 1_048_576;
 export const CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS = 90_000;
 
+/** Sends one operation to `control-plane-admin` from the browser and decodes its result, or throws a `ControlPlaneAdminError`. */
 export async function requestControlPlaneAdmin<T>(options: {
     accessToken: string;
     operation: string;
@@ -13,22 +16,11 @@ export async function requestControlPlaneAdmin<T>(options: {
 }): Promise<T> {
     const { endpoint, publishableKey } = controlPlaneAdminEndpoint();
     const requestId = options.requestId ?? crypto.randomUUID();
-    const body = JSON.stringify({
-        version: 1,
-        requestId,
-        operation: options.operation,
-        ...(options.input === undefined ? {} : { input: options.input }),
-    });
+    const request = controlPlaneAdminRequest({ ...options, publishableKey, requestId });
     let response: Response;
     try {
         response = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-                apikey: publishableKey,
-                authorization: `Bearer ${options.accessToken}`,
-                "content-type": "application/json",
-            },
-            body,
+            ...request,
             cache: "no-store",
             signal: options.signal
                 ? AbortSignal.any([options.signal, AbortSignal.timeout(CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS)])
@@ -45,8 +37,7 @@ export async function requestControlPlaneAdmin<T>(options: {
     if (new TextEncoder().encode(text).byteLength > CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES) {
         throw new ControlPlaneAdminError("response_too_large", "The control plane response was too large.");
     }
-    return decodeControlPlaneAdminResponse<T>(text, requestId, response.ok,
-        response.status === 429 ? response.headers.get("retry-after") : null);
+    return decodeControlPlaneAdminResponse<T>(text, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
 function controlPlaneAdminEndpoint() {

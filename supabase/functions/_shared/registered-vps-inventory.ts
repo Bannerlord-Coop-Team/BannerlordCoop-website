@@ -22,6 +22,20 @@ export function vpsJoinKey(providerId: string, vendorId: string): string {
     return `${providerId}\u0000${vendorId.toLowerCase()}`;
 }
 
+/** Whether the CP has registered a VPS (INV2): its CP host, "unregistered", or "unknown" while the CP host list is unread. */
+export type Registration = ControlPlaneHost | "unregistered" | "unknown";
+
+/** Finds a vendor VPS's CP host over the INV2 join key, or "unregistered" when the CP has none. */
+export function registrationLookup(hosts: readonly ControlPlaneHost[]): (providerId: string, vendorId: string) => ControlPlaneHost | "unregistered" {
+    const byKey = new Map(hosts.map((host) => [vpsJoinKey(host.providerId, host.vendorId), host]));
+    return (providerId, vendorId) => byKey.get(vpsJoinKey(providerId, vendorId)) ?? "unregistered";
+}
+
+/** The CP slots a VPS occupies: its CP host's, else none (unregistered or unknown). */
+export function occupiedSlotsOf(registration: Registration): number {
+    return typeof registration === "string" ? 0 : registration.occupiedSlots;
+}
+
 /** The `vps-hosts` request input for one page. */
 export type VpsRead = {
     includeLiveData: boolean;
