@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { formatLocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import { USD } from "@/app/lib/vps-manager/test-fixtures";
-import type { HostKeys, Invoice, Order, Plan, VpsActionResult } from "@/app/lib/vps-manager/types";
+import type { HostKeys, Invoice, Order, Plan, Vps, VpsActionResult } from "@/app/lib/vps-manager/types";
 import {
     AS_OF, button, click, controlPlaneWith, enter, fakeManager, fakeWrites, inventory, provider, runningVps, settle, mountDashboardRoot, type FakeManager,
 } from "./test-harness";
@@ -255,6 +255,39 @@ it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from
     await nextLivePoll();
 
     expect(writes.reinstall).toHaveBeenCalledExactlyOnceWith({ providerId: "alpha", vpsId: "alpha-2", imageId: "debian-12", reason: "" }, expect.any(String));
+    expect(card.textContent).toContain(`Reinstalled. New host keys: Unverified (trust on first use)${newKey}`);
+});
+
+it("TRM5, UI4: a reinstall from rescue is not settled by host keys already read before it, only by new ones", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const [oldKey, newKey] = [`SHA256:${"a".repeat(43)}`, `SHA256:${"b".repeat(43)}`];
+    let status: Vps["status"] = "running";
+    const manager = lifecycleManager();
+    manager.listVps.mockImplementation(async () => inventory("alpha", [runningVps("alpha", "alpha-1"), runningVps("alpha", "alpha-2", { status })]));
+    manager.getVpsHostKeys.mockResolvedValue(hostKeys(oldKey));
+    const writes = fakeWrites();
+    writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue", vpsId: "alpha-2" });
+    writes.reinstall.mockResolvedValue({ ...ACCEPTED, actionType: "vps.reinstall", vpsId: "alpha-2" });
+    await dashboard.render({ reads: manager, writes }, "inventory");
+    const card = dashboard.region("Alpha inventory");
+    // An earlier reinstall caches the old keys as its baseline.
+    await click(rowOf("alpha-2"), "Reinstall");
+    await enter(dashboard.region("Reinstall alpha-2"), "Type", "alpha-2");
+    await click(dashboard.region("Reinstall alpha-2"), "Reinstall");
+    status = "rescue";
+    await click(rowOf("alpha-2"), "Rescue");
+    await click(dashboard.region("Rescue alpha-2"), "Rescue");
+
+    await click(rowOf("alpha-2"), "Reinstall");
+    await enter(dashboard.region("Reinstall alpha-2"), "Type", "alpha-2");
+    await click(dashboard.region("Reinstall alpha-2"), "Reinstall");
+    status = "running";
+    await nextLivePoll();
+    expect(card.textContent, "the cached old keys do not settle it").toContain("In progress: the VPS is running");
+    manager.getVpsHostKeys.mockResolvedValue(hostKeys(newKey));
+    await nextLivePoll();
+
+    expect(writes.reinstall).toHaveBeenCalledTimes(2);
     expect(card.textContent).toContain(`Reinstalled. New host keys: Unverified (trust on first use)${newKey}`);
 });
 

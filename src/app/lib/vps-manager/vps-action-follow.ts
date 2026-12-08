@@ -8,11 +8,11 @@ export function needsReinstallBaseline(action: VpsActionName, vps: Vps): boolean
     return action === "reinstall" && vps.status === "running";
 }
 
-/** The host keys read before an action is sent (TRM5): the baseline (null when none was needed), or why the read failed. */
+/** The host keys read before an action is sent (TRM5): the baseline (null when none was read or cached), or why the read failed. */
 export type PreparedBaseline = { baseline: readonly string[] | null } | { error: string };
 
 /** An accepted action still followed to its settled state: rescue, a reboot out of rescue, or a reinstall with the
- * host-key fingerprints read before submitting (null when the VPS was not running then). */
+ * host-key fingerprints read or cached before submitting (null when none were). */
 export type ActionFollow =
     | { action: "rescue" }
     | { action: "reboot_from_rescue" }
