@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
+import { formatUsdMicrocents } from "../../../../../supabase/functions/_shared/vps-manager-money";
 import { isValidVpsName } from "@/app/lib/vps-manager/orders";
 import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { WriteForm, OutcomeNotice } from "./WriteForm";

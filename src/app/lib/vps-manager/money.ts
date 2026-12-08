@@ -1,8 +1,7 @@
 import { formatUsdMicrocents } from "../../../../supabase/functions/_shared/vps-manager-money";
 
-// The website's VPS Manager money helpers over integer USD microcents (1 USD = 100,000,000). The USD text format is
-// shared with the vps-renewal-alert function and re-exported for the admin pages that import it from here.
-export { formatUsdMicrocents };
+// The website's VPS Manager money helpers over integer USD microcents (1 USD = 100,000,000); the USD text format is
+// shared with the vps-renewal-alert function.
 
 /** Adds microcent amounts; integers stay exact up to about 90 million USD. */
 export function sumMicrocents(amounts: readonly number[]): number {

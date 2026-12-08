@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { declares } from "@/app/lib/vps-manager/capabilities";
-import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
+import { matchesUsdText } from "@/app/lib/vps-manager/money";
 import type { Invoice, PayInvoiceRequest, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
-import { owesMoney } from "../../../../../supabase/functions/_shared/vps-manager-money";
+import { formatUsdMicrocents, owesMoney } from "../../../../../supabase/functions/_shared/vps-manager-money";
 import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { useVpsPorts } from "./ports";
 import { actionButtonClass } from "./presentation";

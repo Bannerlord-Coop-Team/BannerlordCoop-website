@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
+import { formatUsdMicrocents } from "../../../../../supabase/functions/_shared/vps-manager-money";
 import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
 import { LIVE_POLL_LIMIT_MINUTES } from "./use-live-polling";
 

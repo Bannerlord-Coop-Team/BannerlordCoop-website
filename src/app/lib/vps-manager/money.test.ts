@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { divideMicrocents, formatUsdMicrocents, matchesUsdText } from "./money";
+import { formatUsdMicrocents } from "../../../../supabase/functions/_shared/vps-manager-money";
+import { divideMicrocents, matchesUsdText } from "./money";
 
 test("EXP3: integer microcents format as USD rounded half up to the cent", () => {
     assert.equal(formatUsdMicrocents(0), "$0.00");
