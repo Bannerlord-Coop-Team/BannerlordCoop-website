@@ -1,20 +1,24 @@
 "use client";
 
-import { Activity, CircleDollarSign, LoaderCircle, Server, ShoppingCart } from "lucide-react";
+import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server, ShoppingCart } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
+import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
 import { defaultMonthRange } from "@/app/lib/vps-manager/months";
+import type { Capability, ProviderStatus } from "@/app/lib/vps-manager/types";
 import { ActualSpendCard } from "./ActualSpendCard";
+import { AuditCard } from "./AuditCard";
+import { BalanceCard } from "./BalanceCard";
 import { InventoryCard } from "./InventoryCard";
 import { InvoicesCard } from "./InvoicesCard";
 import { MonthRangePicker } from "./MonthRangePicker";
 import { NewOrderCard } from "./NewOrderCard";
 import { OrdersCard } from "./OrdersCard";
+import { OrphansCard } from "./OrphansCard";
 import { ProviderStatusCard } from "./ProviderStatusCard";
 import { RunRateCard } from "./RunRateCard";
 import { providersRead } from "./read-definitions";
 import { useReads, type SourceState } from "./use-reads";
-import type { ProviderStatus } from "@/app/lib/vps-manager/types";
 
 // The page's tabs; the first is shown for a missing or unknown `?view=`.
 const TABS = [
@@ -22,15 +26,21 @@ const TABS = [
     { view: "costs", label: "Costs", icon: CircleDollarSign },
     { view: "inventory", label: "Inventory", icon: Server },
     { view: "orders", label: "Orders", icon: ShoppingCart },
+    { view: AUDIT_VIEW, label: "Audit", icon: ScrollText },
 ] as const satisfies readonly AdminViewTab<string>[];
 
-/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3). */
-export function VpsDashboard({ view }: { view?: string | string[] }) {
+/** The given providers that declare a capability (PRV2). */
+const declaring = (providers: readonly ProviderStatus[], capability: Capability) => providers.filter((provider) => provider.capabilities.includes(capability));
+
+/** Mounts only the `view` tab's cards, so hidden tabs make no vendor reads; per-provider cards wait for the provider list, and only enabled providers get them (PRV3).
+ * `admins` names the audit log's users and is loaded by the page only for the Audit tab (UI7). */
+export function VpsDashboard({ view, admins = null }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const active = TABS.find((tab) => tab.view === view)?.view ?? TABS[0].view;
     const { data: [list], sources: [providers] } = useReads([providersRead]);
     const [spendRange, setSpendRange] = useState(() => defaultMonthRange());
     const enabled = list?.items.filter((provider) => provider.enabled) ?? [];
-    const ordering = enabled.filter((provider) => provider.capabilities.includes("order"));
+    const ordering = declaring(enabled, "order");
+    const withBalance = declaring(enabled, "account_balance");
 
     return (
         <>
@@ -39,18 +49,20 @@ export function VpsDashboard({ view }: { view?: string | string[] }) {
                 {active === "status" && <ProviderStatusCard />}
                 {active === "costs" && <Section title="Costs" providers={providers}>
                     <RunRateCard providers={enabled} />
+                    {withBalance.length > 0 && <BalanceCard providers={withBalance} />}
                     <MonthRangePicker range={spendRange} onChange={setSpendRange} />
                     <ActualSpendCard providers={enabled} range={spendRange} />
-                    {enabled.filter((provider) => provider.capabilities.includes("invoices"))
-                        .map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
+                    {declaring(enabled, "invoices").map((provider) => <InvoicesCard key={provider.id} provider={provider} range={spendRange} />)}
                 </Section>}
                 {active === "inventory" && <Section title="Inventory" providers={providers}>
+                    <OrphansCard providers={list?.items ?? []} />
                     {enabled.map((provider) => <InventoryCard key={provider.id} provider={provider} />)}
                 </Section>}
                 {active === "orders" && <Section title="Orders" providers={providers}>
                     {ordering.length === 0 && <p className="text-sm text-foreground-muted">No enabled provider supports ordering.</p>}
                     {ordering.map((provider) => <ProviderOrders key={provider.id} provider={provider} />)}
                 </Section>}
+                {active === AUDIT_VIEW && <AuditCard admins={admins} />}
             </div>
         </>
     );

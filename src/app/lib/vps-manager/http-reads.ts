@@ -1,4 +1,4 @@
-import { createVpsManagerClient, send, type VpsManagerClientOptions } from "./http-client";
+import { createVpsManagerClient, send, sendForResponse, type VpsManagerClientOptions } from "./http-client";
 import type { VpsManagerReads } from "./types";
 
 /** Implements the website's VPS Manager reads over HTTP (API2). */
@@ -29,5 +29,21 @@ export function createHttpVpsManagerReads(options: VpsManagerClientOptions): Vps
         listOrders: (providerId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/orders", {
             params: { path: { providerId }, query: query(refresh) }, signal: bounded(signal),
         })),
+        getInvoicePdf: async (providerId, invoiceId, signal) => {
+            const { data, response } = await sendForResponse(client.GET("/v1/providers/{providerId}/invoices/{invoiceId}/pdf", {
+                params: { path: { providerId, invoiceId } }, parseAs: "blob", signal: bounded(signal),
+            }));
+            return { blob: data, filename: attachmentFilename(response.headers.get("content-disposition"), invoiceId) };
+        },
+        getBalance: (providerId, refresh, signal) => send(client.GET("/v1/providers/{providerId}/balance", {
+            params: { path: { providerId }, query: query(refresh) }, signal: bounded(signal),
+        })),
+        listAuditEvents: (auditQuery, signal) => send(client.GET("/v1/audit-events", { params: { query: auditQuery }, signal: bounded(signal) })),
     };
+}
+
+/** The manager's sanitized `Content-Disposition` file name, else one built from the invoice id (BIL2). */
+function attachmentFilename(contentDisposition: string | null, invoiceId: string): string {
+    const name = /filename="([A-Za-z0-9._-]+)"/u.exec(contentDisposition ?? "")?.[1];
+    return name ?? `invoice-${invoiceId.replace(/[^A-Za-z0-9._-]/gu, "_")}.pdf`;
 }

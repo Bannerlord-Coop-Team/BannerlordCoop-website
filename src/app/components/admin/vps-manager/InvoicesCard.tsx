@@ -3,25 +3,28 @@
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import type { MonthRange } from "@/app/lib/vps-manager/months";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
+import { InvoicePdfButton } from "./InvoicePdfButton";
 import { ReadCard } from "./ReadCard";
 import { invoicesRead } from "./read-definitions";
 import { Amount, cellClass, TableHead, tableClass } from "./presentation";
-import { useReads } from "./use-reads";
 import { PayInvoice } from "./PayInvoice";
+import { useReads } from "./use-reads";
 
 const COLUMNS = ["Number", "Issued", "Due", "Amount", "Amount due", "Status", "VPSs"];
 
 /** One provider's invoices for the picked month range; shown only for providers declaring `invoices` (BIL1, PRV2),
- * with a Pay column for providers declaring `pay` (BIL3). */
+ * with a PDF column for providers declaring `invoice_pdf` (BIL2) and a Pay column for those declaring `pay` (BIL3). */
 export function InvoicesCard({ provider, range }: { provider: ProviderStatus; range: MonthRange }) {
     const { data: [list], sources, refresh } = useReads([invoicesRead(provider, range)]);
+    const hasPdf = provider.capabilities.includes("invoice_pdf");
     const payable = provider.capabilities.includes("pay");
+    const columns = [...COLUMNS, ...(hasPdf ? ["PDF"] : []), ...(payable ? ["Pay"] : [])];
 
     return (
         <ReadCard title={`${provider.displayName} invoices, ${range.from} to ${range.to}`} sources={sources} onRefresh={refresh}>
             <div className="overflow-x-auto">
                 <table className={tableClass}>
-                    <TableHead columns={payable ? [...COLUMNS, "Pay"] : COLUMNS} />
+                    <TableHead columns={columns} />
                     <tbody className="divide-y divide-white/10">
                         {list?.items.map((invoice) => (
                             <tr key={invoice.id}>
@@ -32,6 +35,7 @@ export function InvoicesCard({ provider, range }: { provider: ProviderStatus; ra
                                 <td className={cellClass}><Amount microcents={invoice.amountDue.amountMicrocents} /></td>
                                 <td className={`${cellClass} ${invoice.status === "overdue" ? "text-red-200" : ""}`}>{invoice.status}</td>
                                 <td className={`${cellClass} font-mono text-xs`}>{invoice.vpsIds.join(", ") || "—"}</td>
+                                {hasPdf && <td className={cellClass}><InvoicePdfButton providerId={provider.id} invoiceId={invoice.id} number={invoice.number} /></td>}
                                 {payable && <td className={cellClass}><PayInvoice providerId={provider.id} invoice={invoice} refreshInvoices={refresh} /></td>}
                             </tr>
                         ))}

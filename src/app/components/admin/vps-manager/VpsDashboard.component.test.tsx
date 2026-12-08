@@ -1,17 +1,18 @@
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { VpsManagerError } from "@/app/lib/vps-manager/http-client";
-import type { VpsList } from "@/app/lib/vps-manager/types";
-import { click, controlPlaneWith, fakeManager, inventory, runningVps, mountDashboardRoot, settle, type FakeManager } from "./test-harness";
+import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
+import { AS_OF, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
 
 const controlPlane = controlPlaneWith([{ providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 1 }]);
 const dashboard = mountDashboardRoot();
 const card = (name: string) => dashboard.region(name);
 const mounted = (name: string) => dashboard.mounted(name);
 
-/** Renders the dashboard's `view` tab around the given manager and the CP with alpha-1 registered. */
-async function render(manager: FakeManager, view?: string) {
-    await dashboard.render({ manager, controlPlane }, view);
+/** Renders the dashboard's `view` tab around the given manager, audit admins and CP hosts (by default alpha-1 registered). */
+async function render(manager: FakeManager, view?: string, { admins = null, hosts = controlPlane }: { admins?: AdminName[] | null; hosts?: ControlPlaneHostReads } = {}) {
+    await dashboard.render({ manager, controlPlane: hosts }, view, admins);
 }
 
 /** A one-VPS inventory whose VPS has this name. */
@@ -76,13 +77,116 @@ it.each([undefined, "unknown"])("a missing or unknown view (%s) opens the Status
 
 // Providers read per tab: [health, expenses, inventory]; run-rate needs each provider's inventory.
 it.each([
-    { view: "costs", tab: "Costs", reads: [0, 2, 2] },
-    { view: "inventory", tab: "Inventory", reads: [0, 0, 2] },
-])("?view=$view selects the $tab tab and mounts only its cards, so other tabs make no vendor reads", async ({ view, tab, reads }) => {
+    { view: "costs", tab: "Costs", section: "Costs", reads: [0, 2, 2] },
+    { view: "inventory", tab: "Inventory", section: "Inventory", reads: [0, 0, 2] },
+    { view: "orders", tab: "Orders", section: "Orders", reads: [0, 0, 0] },
+    { view: "audit", tab: "Audit", section: "Audit log", reads: [0, 0, 0] },
+])("?view=$view selects the $tab tab and mounts only its cards, so other tabs make no vendor reads", async ({ view, tab, section, reads }) => {
     const manager = fakeManager();
     await render(manager, view);
 
     expect(activeTabs()).toEqual([tab]);
-    expect(["Provider status", "Costs", "Inventory"].filter(mounted)).toEqual([tab]);
+    expect(["Provider status", "Costs", "Inventory", "Orders", "Audit log"].filter(mounted)).toEqual([section]);
     expect([manager.getProviderHealth, manager.getExpenses, manager.listVps].map((read) => new Set(read.mock.calls.map(([id]) => id)).size)).toEqual(reads);
+});
+
+/** Serves Alpha with the given capabilities and Beta without extras. */
+function withAlphaCapabilities(manager: FakeManager, capabilities: Capability[]) {
+    manager.listProviders.mockResolvedValue({ asOf: AS_OF, readOnly: false, items: [provider("alpha", "Alpha", ["billing", ...capabilities]), provider("beta", "Beta", ["billing", "invoices"])] });
+}
+
+it("BIL4: the Costs tab shows account credit only for providers declaring account_balance", async () => {
+    const manager = fakeManager();
+    withAlphaCapabilities(manager, ["account_balance"]);
+    await render(manager, "costs");
+
+    expect(card("Account credit").textContent).toContain("Alpha");
+    expect(card("Account credit").textContent).toContain("$25.00");
+    expect(card("Account credit").textContent).not.toContain("Beta");
+});
+
+it("BIL2: invoice rows offer a PDF download only for providers declaring invoice_pdf, read through the manager", async () => {
+    const manager = fakeManager();
+    withAlphaCapabilities(manager, ["invoices", "invoice_pdf"]);
+    manager.listInvoices.mockImplementation(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, items: [{
+        providerId, id: `${providerId}-inv`, number: `${providerId.toUpperCase()}-1`, issuedOn: "2026-11-01", dueOn: "2026-11-15",
+        amount: { amountMicrocents: 0, currency: "USD" }, amountDue: { amountMicrocents: 0, currency: "USD" }, status: "paid", vpsIds: [],
+    }] }));
+    const pdf = new Blob(["%PDF"]);
+    manager.getInvoicePdf.mockResolvedValue({ blob: pdf, filename: "INV-1.pdf" });
+    const createObjectURL = vi.fn(() => "blob:invoice");
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = vi.fn(); });
+    let savedAs = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { savedAs = this.download; });
+    await render(manager, "costs");
+    const alphaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
+    const betaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
+
+    expect(betaInvoices.querySelector('button[aria-label^="Download invoice"]')).toBeNull();
+    await click(alphaInvoices, "PDF");
+    await settle();
+
+    expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
+    expect(savedAs).toBe("INV-1.pdf");
+    expect(createObjectURL).toHaveBeenCalledWith(pdf);
+});
+
+it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {
+    const manager = fakeManager();
+    manager.listVps.mockImplementation(async (providerId: string) => {
+        if (providerId === "beta") throw new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
+        return oneVps(providerId, "alpha-2");
+    });
+    const hosts = controlPlaneWith([
+        { providerId: "alpha", vendorId: "alpha-1", occupiedSlots: 1 },
+        { providerId: "beta", vendorId: "beta-1", occupiedSlots: 1 },
+    ]);
+    await render(manager, "inventory", { hosts });
+
+    expect(card("Not registered in the control plane").textContent).toContain("alpha-2");
+    expect(card("Missing from the vendor").textContent).toContain("alpha-1");
+    expect(card("Missing from the vendor").textContent).not.toContain("beta-1");
+    expect(card("Orphans").textContent).toContain("Beta: inventory read failed; 1 control plane host(s) not checked");
+});
+
+it("UI7: the Audit tab names each admin as the website resolves them and refilters by user and action type", async () => {
+    const manager = fakeManager();
+    const adminId = "00000000-0000-4000-8000-0000000000a1";
+    manager.listAuditEvents.mockResolvedValue({ nextCursor: null, items: [
+        { id: "00000000-0000-4000-8000-000000000001", user: adminId, actionType: "invoice.pay", timestamp: AS_OF },
+        { id: "00000000-0000-4000-8000-000000000002", user: "control-plane", actionType: "vps.cancel_at_term_end", timestamp: AS_OF },
+    ] });
+    await render(manager, "audit", { admins: [{ id: adminId, name: "Ada Admin" }] });
+
+    expect(activeTabs()).toEqual(["Audit"]);
+    expect(card("Audit log").textContent).toContain("Ada Admin");
+    expect(card("Audit log").textContent).toContain("Pay invoice");
+    expect(card("Audit log").textContent).toContain("Control plane");
+
+    await enter(card("Audit log"), "User", adminId);
+    await settle();
+    await enter(card("Audit log"), "Action", "invoice.pay");
+    await settle();
+
+    expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ user: adminId, actionType: "invoice.pay" }, expect.any(AbortSignal));
+});
+
+it("UI7: Load more appends the next audit page, and a filter change starts again from the first page", async () => {
+    const manager = fakeManager();
+    const event = (id: string) => ({ id: `00000000-0000-4000-8000-00000000000${id}`, user: "control-plane", actionType: "vps.reboot" as const, timestamp: AS_OF });
+    manager.listAuditEvents.mockImplementation(async (query: { cursor?: string }) => (query.cursor === "page-2"
+        ? { items: [event("2")], nextCursor: null }
+        : { items: [event("1")], nextCursor: "page-2" }));
+    await render(manager, "audit");
+
+    await click(card("Audit log"), "Load more");
+    await settle();
+    expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(card("Audit log").textContent).not.toContain("Load more");
+
+    await enter(card("Audit log"), "Action", "vps.reboot");
+    await settle();
+
+    expect(manager.listAuditEvents).toHaveBeenLastCalledWith({ actionType: "vps.reboot" }, expect.any(AbortSignal));
+    expect(card("Audit log").querySelectorAll("tbody tr")).toHaveLength(1);
 });

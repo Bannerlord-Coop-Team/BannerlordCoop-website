@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { createControlPlaneHostReads } from "@/app/lib/vps-manager/control-plane-hosts";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { createHttpVpsManagerReads } from "@/app/lib/vps-manager/http-reads";
 import { createHttpVpsManagerWrites } from "@/app/lib/vps-manager/http-writes";
 import { readSupabaseAccessToken } from "@/app/lib/supabase/access-token";
@@ -18,7 +19,7 @@ export function createVpsQueryClient(): QueryClient {
 }
 
 /** Wires the browser's VPS Manager read and write clients and the control-plane client to the `view` tab's cards; the shell renders before any read returns (UI2). */
-export function VpsManagerPage({ view }: { view?: string | string[] }) {
+export function VpsManagerPage({ view, admins }: { view?: string | string[]; admins?: readonly AdminName[] | null }) {
     const [client] = useState(createVpsQueryClient);
     const [dependencies] = useState<VpsPorts>(() => ({
         manager: createHttpVpsManagerReads({ configuredUrl: process.env.NEXT_PUBLIC_VPS_MANAGER_URL, accessToken: readSupabaseAccessToken }),
@@ -29,7 +30,7 @@ export function VpsManagerPage({ view }: { view?: string | string[] }) {
     return (
         <QueryClientProvider client={client}>
             <VpsPortsContext value={dependencies}>
-                <VpsDashboard view={view} />
+                <VpsDashboard view={view} admins={admins} />
             </VpsPortsContext>
         </QueryClientProvider>
     );

@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
+import type { AdminName } from "@/app/lib/vps-manager/audit";
 import { listedVps } from "@/app/lib/vps-manager/test-fixtures";
 import type { Capability, ControlPlaneHostReads, ProviderStatus, Vps, VpsList, VpsManagerReads, VpsManagerWrites } from "@/app/lib/vps-manager/types";
 import { VpsDashboard } from "./VpsDashboard";
@@ -45,6 +46,9 @@ export function fakeManager(providers: ProviderStatus[] = [provider("alpha", "Al
         getVpsHostKeys: vi.fn(async () => { throw new Error("unexpected getVpsHostKeys"); }),
         listPlans: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, items: [] })),
         listOrders: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, items: [] })),
+        getInvoicePdf: vi.fn(async () => ({ blob: new Blob(["%PDF"]), filename: "INV-1.pdf" })),
+        getBalance: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, credit: { amountMicrocents: 25 * 100_000_000, currency: "USD" as const } })),
+        listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
     };
 }
 
@@ -74,15 +78,17 @@ export function mountDashboardRoot() {
     afterEach(() => {
         act(() => root.unmount());
         container.remove();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     return {
-        /** Renders the dashboard's `view` tab around the given ports and waits for the first reads to settle. */
-        async render(dependencies: Partial<VpsPorts> & Pick<VpsPorts, "manager">, view?: string) {
+        /** Renders the dashboard's `view` tab around the given ports and audit admins, and waits for the first reads to settle. */
+        async render(dependencies: Partial<VpsPorts> & Pick<VpsPorts, "manager">, view?: string, admins: readonly AdminName[] | null = null) {
             const ports = { writes: fakeWrites(), controlPlane: controlPlaneWith(), ...dependencies };
             await act(async () => root.render(
                 <QueryClientProvider client={createVpsQueryClient()}>
-                    <VpsPortsContext value={ports}><VpsDashboard view={view} /></VpsPortsContext>
+                    <VpsPortsContext value={ports}><VpsDashboard view={view} admins={admins} /></VpsPortsContext>
                 </QueryClientProvider>,
             ));
             await settle();

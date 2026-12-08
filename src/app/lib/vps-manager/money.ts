@@ -1,11 +1,13 @@
-// The one place VPS Manager money is turned into text: the API sends integer USD microcents (1 USD = 100,000,000).
-const MICROCENTS_PER_CENT = 1_000_000;
+import { roundedCents } from "../../../../supabase/functions/_shared/vps-manager-data";
+
+// The website's place for VPS Manager money as text: the API sends integer USD microcents (1 USD = 100,000,000);
+// rounding to cents is shared with the vps-renewal-alert function.
+export { formatUsdDecimal } from "../../../../supabase/functions/_shared/vps-manager-data";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 /** Formats integer USD microcents as dollars and cents, rounding half up to the nearest cent. */
 export function formatUsdMicrocents(amountMicrocents: number): string {
-    const cents = Math.floor((amountMicrocents + MICROCENTS_PER_CENT / 2) / MICROCENTS_PER_CENT);
-    return usd.format(cents / 100);
+    return usd.format(roundedCents(amountMicrocents) / 100);
 }
 
 /** Adds microcent amounts; integers stay exact up to about 90 million USD. */

@@ -1,5 +1,8 @@
 import { defaultMonthRange, type MonthRange } from "@/app/lib/vps-manager/months";
 import type {
+    AccountBalance,
+    AuditEventPage,
+    AuditQuery,
     ControlPlaneHost,
     ExpenseSummary,
     HostKeys,
@@ -61,6 +64,16 @@ export function ordersRead(provider: ProviderStatus): ReadFactory<OrderList> {
 /** One VPS's SSH host keys, scanned on each read and marked first-use (ORD5, TRM5); the manager never caches it. */
 export function hostKeysRead(provider: ProviderStatus, vpsId: string): ReadFactory<HostKeys> {
     return ({ manager }) => ({ queryKey: ["vps-manager", "host-keys", provider.id, vpsId], label: `${vpsId} host keys`, read: (_refresh, signal) => manager.getVpsHostKeys(provider.id, vpsId, signal), asOf });
+}
+
+/** One provider's account credit (BIL4). */
+export function balanceRead(provider: ProviderStatus): ReadFactory<AccountBalance> {
+    return ({ manager }) => ({ queryKey: ["vps-manager", "balance", provider.id], label: `${provider.displayName} credit`, read: (refresh, signal) => manager.getBalance(provider.id, refresh, signal), asOf });
+}
+
+/** One audit log page for the filters; read from the database, so it has no vendor cache to `refresh` (UI7). */
+export function auditPageRead(query: AuditQuery): ReadFactory<AuditEventPage> {
+    return ({ manager }) => ({ queryKey: ["vps-manager", "audit", query.user ?? null, query.actionType ?? null, query.cursor ?? null], label: query.cursor ? "Audit log, next page" : "Audit log", read: (_refresh, signal) => manager.listAuditEvents(query, signal) });
 }
 
 /** The CP's registered hosts with occupied slots, joined in the browser (INV2, EXP4, CP1). */

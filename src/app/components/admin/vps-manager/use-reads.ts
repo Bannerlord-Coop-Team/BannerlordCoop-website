@@ -81,10 +81,10 @@ export function useReads<T>(factories: readonly ReadFactory<T>[]): CardReads & {
     return { data: results.map((result) => result.data), sources: results.map((result, index) => sourceState(definitions[index], result)), refresh };
 }
 
-/** Runs one read per provider and pairs each result with its provider, so cards never match parallel arrays by index. */
+/** Runs one read per provider and pairs each result and failure with its provider, so cards never match parallel arrays by index. */
 export function useProviderReads<T>(providers: readonly ProviderStatus[], read: (provider: ProviderStatus) => ReadFactory<T>) {
     const reads = useReads(providers.map(read));
-    return { ...reads, items: providers.map((provider, index) => ({ provider, data: reads.data[index] })) };
+    return { ...reads, items: providers.map((provider, index) => ({ provider, data: reads.data[index], failed: reads.sources[index].error !== null })) };
 }
 
 /** Combines several reads' sources and refreshes for one card. */

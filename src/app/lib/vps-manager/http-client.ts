@@ -2,9 +2,10 @@ import createClient from "openapi-fetch";
 import { parseBareOrigin } from "@/app/lib/control-plane/origin";
 import type { AccessTokenLookup } from "@/app/lib/supabase/access-token";
 import type { paths } from "./api/schema";
+import { DEFAULT_VPS_MANAGER_URL } from "../../../../supabase/functions/_shared/vps-manager-data";
 
 // The VPS Manager HTTP transport the reads and writes clients share: base URL, bearer token, timeout and error mapping.
-export const DEFAULT_VPS_MANAGER_URL = "https://vps-manager.bannerlordcoop.com";
+export { DEFAULT_VPS_MANAGER_URL };
 // Bounds a stalled connection so the card shows an error and retry instead of spinning (UI3).
 const VPS_MANAGER_TIMEOUT_MILLISECONDS = 60_000;
 // The codes this transport gives a request that may have reached the manager without a clear answer (UI6).
@@ -48,13 +49,18 @@ export function createVpsManagerClient(options: VpsManagerClientOptions) {
 
 /** Awaits one request and returns its body, or throws a `VpsManagerError` for a problem, timeout, network or parse failure. */
 export async function send<T>(request: Promise<ReadResult<T>>): Promise<T> {
+    return (await sendForResponse(request)).data;
+}
+
+/** Like `send`, but also returns the response so a caller can read its headers. */
+export async function sendForResponse<T>(request: Promise<ReadResult<T>>): Promise<{ data: T; response: Response }> {
     let result: ReadResult<T>;
     try {
         result = await request;
     } catch (cause) {
         throw transportError(cause);
     }
-    if (result.data !== undefined) return result.data;
+    if (result.data !== undefined) return { data: result.data, response: result.response };
     throw problemError(result.error, result.response.status);
 }
 

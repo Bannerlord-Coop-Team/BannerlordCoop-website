@@ -1,9 +1,11 @@
 "use client";
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
+import { actualSpendCsv } from "@/app/lib/vps-manager/csv";
 import { spendByMonth, type MonthSpend } from "@/app/lib/vps-manager/expenses";
 import type { MonthRange } from "@/app/lib/vps-manager/months";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";
+import { CsvExportButton } from "./CsvExportButton";
 import { ReadCard } from "./ReadCard";
 import { expensesRead } from "./read-definitions";
 import { Amount, cellClass, regionLabel, TableHead, tableClass } from "./presentation";
@@ -11,13 +13,14 @@ import { useProviderReads } from "./use-reads";
 
 const COLUMNS = ["Month", "Provider", "Region", "Amount"];
 
-/** Actual spend by month, provider and region for the picked month range (EXP2). */
+/** Actual spend by month, provider and region for the picked month range, exportable as CSV (EXP2, EXP6). */
 export function ActualSpendCard({ providers, range }: { providers: readonly ProviderStatus[]; range: MonthRange }) {
     const expenses = useProviderReads(providers, (provider) => expensesRead(provider, range));
     const months = spendByMonth(expenses.items.flatMap(({ provider, data }) => (data ? [{ providerName: provider.displayName, summary: data }] : [])));
 
     return (
         <ReadCard title={`Actual spend, ${range.from} to ${range.to}`} sources={expenses.sources} onRefresh={expenses.refresh}>
+            <CsvExportButton filename={`vps-spend-${range.from}-to-${range.to}.csv`} csv={() => actualSpendCsv(months)} sources={expenses.sources} />
             <div className="overflow-x-auto">
                 <table className={tableClass}>
                     <TableHead columns={COLUMNS} />

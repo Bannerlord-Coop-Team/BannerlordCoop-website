@@ -1,22 +1,25 @@
 # VPS Manager pages
 
-`/admin/vps` shows vendor VPS inventory, run-rate, spend and invoices read from the separate VPS Manager service (repo `BannerlordCoop.VpsManager`), and sends its writes: orders, VPS lifecycle actions and invoice payment.
+`/admin/vps` shows vendor VPS inventory, orphans, run-rate, spend, account credit, invoices and the audit log read from the separate VPS Manager service (repo `BannerlordCoop.VpsManager`), and sends its writes: orders, VPS lifecycle actions and invoice payment.
 
 ## How it reads
 
 | Data | Source | Code |
 | --- | --- | --- |
-| Providers, inventory, expenses, invoices | VPS Manager, called from the browser with the admin's Supabase access token as bearer (API2) | `src/app/lib/vps-manager/http-reads.ts` |
+| Providers, inventory, expenses, invoices, invoice PDFs, account credit, audit log | VPS Manager, called from the browser with the admin's Supabase access token as bearer (API2) | `src/app/lib/vps-manager/http-reads.ts` |
 | CP hosts and occupied slots | The existing browser `vps-hosts` control-plane admin read, without live data | `src/app/lib/vps-manager/control-plane-hosts.ts` |
-| Registration (INV2) | Joined in the browser by provider id + vendor id (case-insensitive) | `src/app/lib/vps-manager/inventory-join.ts` |
+| Registration (INV2) and orphans (INV3) | Joined in the browser by provider id + vendor id (case-insensitive); a provider whose list failed, is incomplete, loading or disabled flags none of its CP hosts as missing | `src/app/lib/vps-manager/inventory-join.ts` |
+| Audit user names (UI7) | Server-side, only for the Audit tab: every `Admin` user's display name; unknown ids show raw | `src/app/lib/supabase/users.ts` (`listAdminNames`) |
+| CSV export (EXP6) | Actual spend card only: built in the browser from the rows it shows; enabled once every read on the card has loaded | `src/app/lib/vps-manager/csv.ts` |
 | Run-rate per occupied slot (EXP4), spend by month (EXP2) | Computed in the browser from the reads above | `src/app/lib/vps-manager/expenses.ts` |
 
 - Access: the page requires the `Admin` role (UI1); the manager re-checks the token.
 - Base URL: `NEXT_PUBLIC_VPS_MANAGER_URL`, default `https://vps-manager.bannerlordcoop.com`; an invalid value fails each card's read, not the page. Reads time out after 60 s.
-- Tabs: Status, Costs (run-rate, spend, invoices) and Inventory, picked by `?view=` (default Status). Only the active tab's cards mount, so hidden tabs make no vendor reads.
+- Tabs: Status, Costs (run-rate, credit, spend, invoices), Inventory (orphans, then one card per provider), Orders (per ordering provider) and Audit, picked by `?view=` (default Status). Only the active tab's cards mount, so hidden tabs make no vendor reads.
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
-- Only enabled providers get cards; invoice cards only for providers declaring `invoices` (PRV2, PRV3).
-- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`.
+- Only enabled providers get cards; invoice cards only for providers declaring `invoices`, their PDF buttons only for `invoice_pdf`, and credit rows only for `account_balance` (PRV2, PRV3).
+- Invoice PDFs and CSVs are handed to the browser from memory; nothing is cached or stored (BIL2).
+- Money arrives as integer USD microcents and is formatted only by `src/app/lib/vps-manager/money.ts`; cent rounding and the INV2 join key live in `supabase/functions/_shared/vps-manager-data.ts`, shared with `vps-renewal-alert`.
 
 ## How it writes
 
