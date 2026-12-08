@@ -103,7 +103,7 @@ test("TRM6: a CP-admin send past its timeout says it did not answer in time and 
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
     });
     await assert.rejects(sendControlPlaneAdmin({
-        fetch: neverAnswers, endpoint: new URL("https://project.supabase.co/functions/v1/control-plane-admin"), timeoutMilliseconds: 20,
+        fetch: neverAnswers, supabaseUrl: "https://project.supabase.co", timeoutMilliseconds: 20,
         publishableKey: "publishable-key", accessToken: "test-token", operation: "vps-hosts",
     }), (error: Error) => {
         assert.equal(error.message, "The control plane did not answer within 0.02 s.");

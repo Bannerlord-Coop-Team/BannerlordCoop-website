@@ -13,15 +13,15 @@ export async function requestControlPlaneAdmin<T>(options: {
     requestId?: string;
     signal?: AbortSignal;
 }): Promise<T> {
-    const { endpoint, publishableKey } = controlPlaneAdminEndpoint();
+    const { supabaseUrl, publishableKey } = configuredSupabase();
     return sendControlPlaneAdmin<T>({
-        ...options, fetch, endpoint, publishableKey,
+        ...options, fetch, supabaseUrl, publishableKey,
         timeoutMilliseconds: CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS,
     });
 }
 
-/** The configured Supabase origin's `control-plane-admin` URL and publishable key, or a `control_plane_not_configured` refusal. */
-function controlPlaneAdminEndpoint() {
+/** The configured Supabase origin and publishable key, or a `control_plane_not_configured` refusal. */
+function configuredSupabase() {
     const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
     const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
     if (!raw || !publishableKey) throw new ControlPlaneAdminError(
@@ -38,6 +38,5 @@ function controlPlaneAdminEndpoint() {
     if (publishableKey.length < 20 || publishableKey.length > 4_096) {
         throw new ControlPlaneAdminError("control_plane_not_configured", "The Supabase key is invalid.");
     }
-    url.pathname = "/functions/v1/control-plane-admin";
-    return { endpoint: url, publishableKey };
+    return { supabaseUrl: url, publishableKey };
 }

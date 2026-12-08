@@ -40,26 +40,25 @@ function controlPlaneAdminRequest({ publishableKey, accessToken, requestId, oper
     return { method: "POST", headers, body: JSON.stringify({ version: 1, requestId, operation, ...(input === undefined ? {} : { input }) }) };
 }
 
-/** One `control-plane-admin` send: the caller's transport, gateway URL and timeout, plus an optional cancel signal. */
+/** One `control-plane-admin` send: the caller's transport, Supabase origin and timeout, plus an optional cancel signal. */
 type ControlPlaneAdminSend = Omit<ControlPlaneAdminCall, "requestId"> & {
-    fetch: typeof fetch; endpoint: URL; timeoutMilliseconds: number; signal?: AbortSignal; requestId?: string;
+    fetch: typeof fetch; supabaseUrl: URL | string; timeoutMilliseconds: number; signal?: AbortSignal; requestId?: string;
 };
 
-/** Sends one operation to `control-plane-admin` and decodes its bounded JSON reply, or throws a `ControlPlaneAdminError`. */
-export async function sendControlPlaneAdmin<T>({ fetch, endpoint, timeoutMilliseconds, signal, ...call }: ControlPlaneAdminSend): Promise<T> {
+/** Sends one operation to the origin's `control-plane-admin` function and decodes its bounded JSON reply, or throws a `ControlPlaneAdminError`. */
+export async function sendControlPlaneAdmin<T>({ fetch, supabaseUrl, timeoutMilliseconds, signal, ...call }: ControlPlaneAdminSend): Promise<T> {
     const requestId = call.requestId ?? crypto.randomUUID();
     const timeout = AbortSignal.timeout(timeoutMilliseconds);
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const init: RequestInit = { ...controlPlaneAdminRequest({ ...call, requestId }), cache: "no-store", redirect: "error", signal: bounded };
-    const response = await fetch(endpoint, init).catch((error: unknown) => {
-        const message = `The control plane ${unansweredText(bounded, timeout, timeoutMilliseconds)}.`;
-        throw new ControlPlaneAdminError("control_plane_unavailable", message, true, undefined, undefined, undefined, error);
+    const response = await fetch(new URL("/functions/v1/control-plane-admin", supabaseUrl), init).catch((error: unknown) => {
+        throw transportFailure("control_plane_unavailable", `The control plane ${unansweredText(bounded, timeout, timeoutMilliseconds)}.`, error);
     });
     let phase: JsonReadDiagnostics["phase"] = "body_read";
     // Records the failed read phase, so the error can name it.
     const recordPhase = (failure: JsonReadDiagnostics) => { phase = failure.phase; };
     const body = await boundedJson(response, CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, recordPhase, { bodyTimeoutMilliseconds: timeoutMilliseconds })
-        .catch(() => { throw unreadBodyError(phase, bounded.aborted, response.status); });
+        .catch((error: unknown) => { throw unreadBodyError(phase, bounded.aborted, response.status, error); });
     return decodeControlPlaneAdminEnvelope<T>(body, requestId, response.ok, controlPlaneAdminRetryAfter(response));
 }
 
@@ -71,11 +70,15 @@ function unansweredText(bounded: AbortSignal, timeout: AbortSignal, timeoutMilli
 }
 
 /** The error for a reply body that could not be read, naming the failed read phase; a cut-off read is unavailable, not invalid. */
-function unreadBodyError(phase: JsonReadDiagnostics["phase"], aborted: boolean, status: number): ControlPlaneAdminError {
+function unreadBodyError(phase: JsonReadDiagnostics["phase"], aborted: boolean, status: number, cause: unknown): ControlPlaneAdminError {
     if (phase === "body_size") return new ControlPlaneAdminError("response_too_large", "The control plane response was too large.");
     const message = `The control plane response could not be read (HTTP ${status}, ${phase}).`;
-    if (aborted) return new ControlPlaneAdminError("control_plane_unavailable", message, true);
-    return new ControlPlaneAdminError("invalid_response", message, true);
+    return transportFailure(aborted ? "control_plane_unavailable" : "invalid_response", message, cause);
+}
+
+/** A retryable failure to get or read a reply, keeping the caught error as its `cause`. */
+function transportFailure(code: string, message: string, cause: unknown): ControlPlaneAdminError {
+    return new ControlPlaneAdminError(code, message, true, undefined, undefined, undefined, cause);
 }
 
 /** The Retry-After header a `rate_limited` refusal carries, read only from a 429 response. */

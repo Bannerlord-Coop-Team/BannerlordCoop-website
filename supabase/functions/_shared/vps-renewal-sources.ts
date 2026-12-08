@@ -123,7 +123,7 @@ async function readHostSlots(session: Session): Promise<ControlPlaneHost[]> {
  * `ControlPlaneAdminError` the scan can back off on or restart after. */
 function controlPlaneRead(session: Session, input: VpsRead, signal: AbortSignal): Promise<HostPage> {
     return sendControlPlaneAdmin<HostPage>({
-        fetch: session.fetch, endpoint: new URL("/functions/v1/control-plane-admin", session.supabaseUrl), publishableKey: session.publishableKey,
+        fetch: session.fetch, supabaseUrl: session.supabaseUrl, publishableKey: session.publishableKey,
         accessToken: session.token, operation: "vps-hosts", input, timeoutMilliseconds: CONTROL_PLANE_PAGE_TIMEOUT_MILLISECONDS, signal,
     });
 }
