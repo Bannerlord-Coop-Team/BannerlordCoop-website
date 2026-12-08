@@ -8,9 +8,8 @@ import type { LastAction } from "./use-action";
 // The confirm step every VPS write shares: optional typed confirmation (TRM3, BIL3), an optional reason (API8), and its outcome (UI6).
 
 const REASON_MAX_LENGTH = 1000; // The longest reason the manager accepts (API8).
-// What an unclear outcome means, and what the shown vendor state is by whether its re-read succeeded (UI6).
+// What an unclear outcome means (UI6).
 const UNCLEAR_TEXT = { unknown: "The vendor may have applied it", uncertain: "The VPS Manager gave no clear answer" } as const;
-const REREAD_TEXT: Record<`${boolean}`, string> = { true: "The vendor state shown was re-read just now", false: "Re-reading the vendor state failed; use Refresh, then" };
 
 /** A confirm form: the action's own fields, a typed confirmation when `confirm` is set, a reason, and submit or back. */
 export function ActionForm({ label, children, confirm, submitLabel, pending, blocked, onSubmit, onCancel }: {
@@ -71,5 +70,11 @@ export function OutcomeNotice<I, R>({ last, applied, check }: {
     const { outcome } = last;
     if (outcome.kind === "applied") return <p role="status" className="text-xs text-emerald-300">{applied(outcome.result)}</p>;
     if (outcome.kind === "refused") return <p role="alert" className="text-xs text-red-200">{outcome.error.message}</p>;
-    return <p role="alert" className="text-xs text-amber-300">{UNCLEAR_TEXT[outcome.kind]} ({outcome.error.message}). {REREAD_TEXT[`${last.reread}`]}: {check(last.intent)}</p>;
+    return <p role="alert" className="text-xs text-amber-300">{UNCLEAR_TEXT[outcome.kind]} ({outcome.error.message}). {rereadText(last.reread)}: {check(last.intent)}</p>;
+}
+
+/** What the shown vendor state is, by whether its re-read after the action succeeded (UI6). */
+function rereadText(reread: boolean): string {
+    if (reread) return "The vendor state shown was re-read just now";
+    return "Re-reading the vendor state failed; use Refresh, then";
 }

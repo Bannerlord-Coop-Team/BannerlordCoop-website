@@ -1,7 +1,8 @@
 import { formatUsdMicrocents } from "@/app/lib/vps-manager/money";
 import type { BillingCycle, HostKeys, Vps } from "@/app/lib/vps-manager/types";
+import { LIVE_POLL_LIMIT_MINUTES } from "./use-live-polling";
 
-// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, specs, regions and billing cycles.
+// Small shared renderers for VPS cards: table heads, buttons, amounts, the `manual` price label, host keys, the live-polling notice, specs, regions and billing cycles.
 export const tableClass = "w-full min-w-160 text-left text-sm";
 export const cellClass = "px-3 py-2";
 export const fieldClass = "mt-1 min-h-9 w-full border border-white/15 bg-background px-2 text-xs text-foreground outline-none focus:border-gold";
@@ -39,6 +40,11 @@ export function HostKeyList({ hostKeys }: { hostKeys: HostKeys }) {
             ))}
         </div>
     );
+}
+
+/** Says the card gave up re-reading its live state (UI4); `subject` names what shows its last state. */
+export function LivePollingStopped({ subject }: { subject: string }) {
+    return <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {LIVE_POLL_LIMIT_MINUTES} minutes; {subject} show their last state.</p>;
 }
 
 /** Notes that a cross-provider total leaves out providers whose expenses have not loaded. */

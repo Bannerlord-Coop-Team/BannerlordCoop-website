@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
-import type { AdminName } from "@/app/lib/vps-manager/audit";
+import type { AdminName } from "@/app/lib/supabase/users";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
 import { AS_OF, button, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
@@ -12,7 +12,7 @@ const mounted = (name: string) => dashboard.mounted(name);
 
 /** Renders the dashboard's `view` tab around the given manager, audit admins and CP hosts (by default alpha-1 registered). */
 async function render(manager: FakeManager, view?: string, { admins = null, hosts = controlPlane }: { admins?: AdminName[] | null; hosts?: ControlPlaneHostReads } = {}) {
-    await dashboard.render({ manager, controlPlane: hosts }, view, admins);
+    await dashboard.render({ reads: manager, controlPlane: hosts }, view, admins);
 }
 
 /** A one-VPS inventory whose VPS has this name. */
@@ -81,7 +81,7 @@ it.each([
     { view: "inventory", tab: "Inventory", section: "Inventory", reads: [0, 0, 2] },
     { view: "orders", tab: "Orders", section: "Orders", reads: [0, 0, 0] },
     { view: "audit", tab: "Audit", section: "Audit log", reads: [0, 0, 0] },
-])("?view=$view selects the $tab tab and mounts only its cards, so other tabs make no vendor reads", async ({ view, tab, section, reads }) => {
+])("UI2: ?view=$view selects the $tab tab and mounts only its cards, so other tabs make no vendor reads", async ({ view, tab, section, reads }) => {
     const manager = fakeManager();
     await render(manager, view);
 
@@ -115,7 +115,7 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
     const pdf = new Blob(["%PDF"]);
     manager.getInvoicePdf.mockResolvedValue({ blob: pdf, filename: "INV-1.pdf" });
     const saveFile = vi.fn();
-    await dashboard.render({ manager, controlPlane, saveFile }, "costs");
+    await dashboard.render({ reads: manager, controlPlane, saveFile }, "costs");
     const alphaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
     const betaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
 

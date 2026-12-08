@@ -3,7 +3,8 @@
 import { Activity, CircleDollarSign, LoaderCircle, ScrollText, Server, ShoppingCart } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
-import { AUDIT_VIEW, type AdminName } from "@/app/lib/vps-manager/audit";
+import type { AdminName } from "@/app/lib/supabase/users";
+import { AUDIT_VIEW } from "@/app/lib/vps-manager/audit";
 import { canWrite, declaring } from "@/app/lib/vps-manager/capabilities";
 import { defaultMonthRange } from "../../../../../supabase/functions/_shared/vps-manager-api";
 import type { ProviderStatus } from "@/app/lib/vps-manager/types";

@@ -49,13 +49,14 @@ it.each([
         cases: [["alpha-1", "Cancel at term end", true], ["alpha-1", "Reinstall", true], ["alpha-2", "Cancel at term end", true], ["alpha-2", "Reinstall", true]],
     },
 ] as const)("TRM2: cancel and reinstall are refused when the CP $cp; reboot never is", async ({ controlPlane, reason, cases }) => {
-    await dashboard.render({ manager: lifecycleManager(), controlPlane }, "inventory");
+    await dashboard.render({ reads: lifecycleManager(), controlPlane }, "inventory");
 
     for (const [vpsId, action, refused] of cases) {
         await click(rowOf(vpsId), action);
         const form = dashboard.region(`${action} ${vpsId}`);
         await enter(form, "Type", vpsId);
-        expect([form.textContent?.includes(reason), button(form, action).disabled]).toEqual([refused, refused]);
+        expect(form.textContent?.includes(reason), `${action} ${vpsId} says why it is refused`).toBe(refused);
+        expect(button(form, action).disabled, `${action} ${vpsId} cannot be sent`).toBe(refused);
         await click(form, "Back");
     }
     await click(rowOf("alpha-1"), "Reboot");
@@ -65,7 +66,7 @@ it.each([
 it("TRM3, API8: cancel is sent only once the VPS name is typed, with the reason and an Idempotency-Key", async () => {
     const writes = fakeWrites();
     writes.cancelAtTermEnd.mockResolvedValue({ ...ACCEPTED, actionType: "vps.cancel_at_term_end", vpsId: "alpha-2", changed: true, termEndsAt: "2027-01-01T00:00:00.000Z" });
-    await dashboard.render({ manager: lifecycleManager(), writes }, "inventory");
+    await dashboard.render({ reads: lifecycleManager(), writes }, "inventory");
 
     await click(rowOf("alpha-2"), "Cancel at term end");
     const form = dashboard.region("Cancel at term end alpha-2");
@@ -86,7 +87,7 @@ it.each([
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.reboot.mockRejectedValueOnce(new VpsManagerError("outcome_unknown", "Outcome unknown (outcome_unknown)")).mockResolvedValueOnce(ACCEPTED);
-    await dashboard.render({ manager, writes }, "inventory");
+    await dashboard.render({ reads: manager, writes }, "inventory");
     manager.listVps.mockImplementation(listVps);
 
     await click(rowOf("alpha-1"), "Reboot");
@@ -104,7 +105,7 @@ it("UI6, API4: a refused action keeps its form open, re-reads the inventory with
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.reboot.mockRejectedValue(new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)"));
-    await dashboard.render({ manager, writes }, "inventory");
+    await dashboard.render({ reads: manager, writes }, "inventory");
 
     await click(rowOf("alpha-1"), "Reboot");
     await click(dashboard.region("Reboot alpha-1"), "Reboot");
@@ -120,7 +121,7 @@ it("TRM5: a reinstall of a running VPS is not sent when its current host keys ca
     const manager = lifecycleManager();
     manager.getVpsHostKeys.mockRejectedValue(new VpsManagerError("host_key_unavailable", "Host key unavailable (host_key_unavailable)"));
     const writes = fakeWrites();
-    await dashboard.render({ manager, writes, controlPlane: controlPlaneWith() }, "inventory");
+    await dashboard.render({ reads: manager, writes, controlPlane: controlPlaneWith() }, "inventory");
 
     await click(rowOf("alpha-2"), "Reinstall");
     const form = dashboard.region("Reinstall alpha-2");
@@ -136,7 +137,7 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
-    await dashboard.render({ manager, writes }, "inventory");
+    await dashboard.render({ reads: manager, writes }, "inventory");
     await click(rowOf("alpha-1"), "Rescue");
     await click(dashboard.region("Rescue alpha-1"), "Rescue");
     const reads = () => manager.listVps.mock.calls.length;
@@ -144,7 +145,8 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
 
     manager.listVps.mockImplementation(async () => inventory("alpha", [runningVps("alpha", "alpha-1", { status: "rescue" }), runningVps("alpha", "alpha-2")]));
     await nextLivePoll();
-    expect([reads() - afterAction, manager.listVps.mock.lastCall?.[1]]).toEqual([1, true]);
+    expect(reads() - afterAction, "one re-read after 30 s").toBe(1);
+    expect(manager.listVps.mock.lastCall?.[1], "the re-read uses refresh=true").toBe(true);
     expect(dashboard.region("Alpha inventory").textContent).toContain("Finished: the VPS is rescue");
 
     await nextLivePoll(90_000);
@@ -158,7 +160,7 @@ it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from
     manager.getVpsHostKeys.mockResolvedValue(hostKeys(oldKey));
     const writes = fakeWrites();
     writes.reinstall.mockResolvedValue({ ...ACCEPTED, actionType: "vps.reinstall", vpsId: "alpha-2" });
-    await dashboard.render({ manager, writes }, "inventory");
+    await dashboard.render({ reads: manager, writes }, "inventory");
     const card = dashboard.region("Alpha inventory");
 
     await click(rowOf("alpha-2"), "Reinstall");
@@ -193,7 +195,7 @@ function orderingManager(orders: Order[] = []) {
 it("ORD1, ORD6, ORD2: the picker and review show plan, region, first-term price and cycle, and Place order sends the picked plan, image and name with a key", async () => {
     const writes = fakeWrites();
     writes.createOrder.mockResolvedValue({ ...ACCEPTED, actionType: "vps.order", order: ORDER });
-    await dashboard.render({ manager: orderingManager(), writes }, "orders");
+    await dashboard.render({ reads: orderingManager(), writes }, "orders");
     const card = dashboard.region("Alpha new order");
     expect(card.querySelector('option[value="plan-s:us-west"]')?.textContent).toContain("Small — us-west — 4 vCPU · 8 GiB RAM · 80 GiB disk — $12.00 per month");
 
@@ -214,7 +216,7 @@ it("ORD1, ORD6, ORD2: the picker and review show plan, region, first-term price 
 it("ORD2: Review stays disabled until the VPS name is a hostname label, and an order without the fleet SSH key says to reinstall", async () => {
     const writes = fakeWrites();
     writes.createOrder.mockResolvedValue({ ...ACCEPTED, actionType: "vps.order", order: { ...ORDER, sshKeyApplied: false } });
-    await dashboard.render({ manager: orderingManager(), writes }, "orders");
+    await dashboard.render({ reads: orderingManager(), writes }, "orders");
     const card = dashboard.region("Alpha new order");
 
     await enter(card, "Plan and region", "plan-s:us-west");
@@ -240,7 +242,7 @@ it.each([
 ] as const)("UI4: the $what re-reads with refresh=true every 30 s and gives up after 30 minutes", async ({ view, card, read, manager: build }) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const manager: FakeManager = build();
-    await dashboard.render({ manager }, view);
+    await dashboard.render({ reads: manager }, view);
 
     await nextLivePoll();
     expect(manager[read]).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
@@ -255,7 +257,7 @@ it.each([
 it("UI4: the orders card stops re-reading once every order is ready", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const manager = orderingManager([ORDER]);
-    await dashboard.render({ manager }, "orders");
+    await dashboard.render({ reads: manager }, "orders");
 
     manager.listOrders.mockResolvedValue({ providerId: "alpha", asOf: AS_OF, items: [{ ...ORDER, status: "ready", vpsId: "vps-9" }] });
     await nextLivePoll();
@@ -272,7 +274,7 @@ it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked u
         providerId: "alpha", vpsId: "vps-9", ipv4: "192.0.2.9", asOf: AS_OF, trust: "first_use",
         keys: [{ publicKey: "ssh-ed25519 AAAAexample", sha256: `SHA256:${"c".repeat(43)}` }],
     });
-    await dashboard.render({ manager }, "orders");
+    await dashboard.render({ reads: manager }, "orders");
     const card = dashboard.region("Alpha orders");
     expect(manager.getVpsHostKeys).not.toHaveBeenCalled();
 
@@ -306,7 +308,7 @@ it("BIL3, UI6: Pay sends the amount due only once it is typed, says the payment 
     withUnpaidInvoice(manager);
     const writes = fakeWrites();
     writes.payInvoice.mockResolvedValue({ ...ACCEPTED, actionType: "invoice.pay", invoiceId: "inv-1", changed: true, invoiceStatus: "paid", paidFrom: "credit" });
-    await dashboard.render({ manager, writes }, "costs");
+    await dashboard.render({ reads: manager, writes }, "costs");
     const card = alphaInvoices();
 
     await click(card, "Pay");
@@ -327,10 +329,12 @@ it("PRV3: under the read-only switch no write control shows, while the orders li
     manager.listProviders.mockResolvedValue({ asOf: AS_OF, readOnly: true, items: [everything] });
     withUnpaidInvoice(manager);
 
-    await dashboard.render({ manager }, "inventory");
+    await dashboard.render({ reads: manager }, "inventory");
     expect(rowOf("alpha-1").querySelectorAll("button")).toHaveLength(0);
-    await dashboard.render({ manager }, "orders");
-    expect([dashboard.mounted("Alpha new order"), dashboard.mounted("Alpha orders")]).toEqual([false, true]);
-    await dashboard.render({ manager }, "costs");
-    expect([...alphaInvoices().querySelectorAll("th, td button")].map((cell) => cell.textContent?.trim()).slice(-2)).toEqual(["PDF", "PDF"]);
+    await dashboard.render({ reads: manager }, "orders");
+    expect(dashboard.mounted("Alpha new order"), "no new-order card").toBe(false);
+    expect(dashboard.mounted("Alpha orders"), "the orders list stays").toBe(true);
+    await dashboard.render({ reads: manager }, "costs");
+    expect(alphaInvoices().querySelector("thead")?.textContent, "no Pay column").not.toContain("Pay");
+    expect(alphaInvoices().querySelector('[aria-label="Download invoice 2026-0042 PDF"]'), "the invoice PDF stays").not.toBeNull();
 });

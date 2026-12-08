@@ -27,7 +27,7 @@ export function OrphansCard({ providers }: { providers: readonly ProviderStatus[
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [hostList] = hosts.data;
-    const orphans = hostList && findOrphans(providers, inventory.items, hostList);
+    const orphans = hostList === undefined ? undefined : findOrphans(providers, inventory.items, hostList);
     const name = (providerId: string) => providers.find((provider) => provider.id === providerId)?.displayName ?? providerId;
 
     return (
@@ -49,11 +49,11 @@ function OrphansBody({ orphans, hostsFailed, name }: { orphans: Orphans | undefi
 function OrphanTables({ orphans, name }: { orphans: Orphans; name: (providerId: string) => string }) {
     const unregisteredRows: OrphanRow[] = orphans.unregistered.map((vps) => ({
         key: `${vps.providerId}:${vps.id}`,
-        cells: [name(vps.providerId), `${vps.name} (${vps.id})`, vps.status],
+        cells: [name(vps.providerId), `${vps.name} (${vps.id})`],
     }));
     const missingRows: OrphanRow[] = orphans.missing.map((host) => ({
         key: `${host.providerId}:${host.vendorId}`,
-        cells: [name(host.providerId), host.vendorId, String(host.occupiedSlots)],
+        cells: [name(host.providerId), host.vendorId],
     }));
     return (
         <div className="grid gap-5">
@@ -64,27 +64,27 @@ function OrphanTables({ orphans, name }: { orphans: Orphans; name: (providerId: 
                     ))}
                 </ul>
             )}
-            <OrphanTable title="Not registered in the control plane" columns={["Provider", "VPS", "Status"]} rows={unregisteredRows} empty="Every listed VPS is registered." />
-            <OrphanTable title="Missing from the vendor" columns={["Provider", "Vendor id", "Occupied slots"]} rows={missingRows} empty="Every checked control plane host is listed by its vendor." />
+            <OrphanTable title="Not registered in the control plane" columns={["Provider", "VPS"]} rows={unregisteredRows} empty="Every listed VPS is registered." />
+            <OrphanTable title="Missing from the vendor" columns={["Provider", "Vendor id"]} rows={missingRows} empty="Every checked control plane host is listed by its vendor." />
         </div>
     );
 }
 
 /** One titled orphan list, or its empty text. */
 function OrphanTable({ title, columns, rows, empty }: { title: string; columns: string[]; rows: OrphanRow[]; empty: string }) {
+    const heading = <h3 className="font-label text-xs font-semibold uppercase tracking-[0.12em] text-foreground-muted">{title}</h3>;
+    if (rows.length === 0) return <section aria-label={title}>{heading}<Empty>{empty}</Empty></section>;
     return (
         <section aria-label={title}>
-            <h3 className="font-label text-xs font-semibold uppercase tracking-[0.12em] text-foreground-muted">{title}</h3>
-            {rows.length === 0 ? <Empty>{empty}</Empty> : (
-                <div className="overflow-x-auto">
-                    <table className={tableClass}>
-                        <TableHead columns={columns} />
-                        <tbody className="divide-y divide-white/10">
-                            {rows.map((row) => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cellClass}>{cell}</td>)}</tr>)}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+            {heading}
+            <div className="overflow-x-auto">
+                <table className={tableClass}>
+                    <TableHead columns={columns} />
+                    <tbody className="divide-y divide-white/10">
+                        {rows.map((row) => <tr key={row.key}>{row.cells.map((cell, index) => <td key={index} className={cellClass}>{cell}</td>)}</tr>)}
+                    </tbody>
+                </table>
+            </div>
         </section>
     );
 }

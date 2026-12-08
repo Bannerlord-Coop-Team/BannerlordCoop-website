@@ -1,5 +1,5 @@
 import { createVpsManagerClient, send, type VpsManagerClientOptions } from "./http-client";
-import type { VpsManagerWrites, VpsTarget } from "./types";
+import type { VpsManagerWrites, VpsActionRequest } from "./types";
 
 /** The body every VPS action takes: the optional reason (API8), absent when blank so `{}` binds the key. */
 function reasonBody(reason: string | undefined): { reason?: string } {
@@ -12,7 +12,7 @@ function reasonBody(reason: string | undefined): { reason?: string } {
 export function createHttpVpsManagerWrites(options: VpsManagerClientOptions): VpsManagerWrites {
     const client = createVpsManagerClient(options);
     const header = (key: string) => ({ "Idempotency-Key": key });
-    const vpsParams = ({ providerId, vpsId }: VpsTarget, key: string) => ({ path: { providerId, vpsId }, header: header(key) });
+    const vpsParams = ({ providerId, vpsId }: VpsActionRequest, key: string) => ({ path: { providerId, vpsId }, header: header(key) });
 
     return {
         createOrder: (providerId, { reason, ...order }, key) => send(client.POST("/v1/providers/{providerId}/orders", {

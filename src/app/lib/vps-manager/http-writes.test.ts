@@ -39,12 +39,16 @@ test("API4, API8: each write sends the caller's Idempotency-Key and its body, le
     ]);
 });
 
-test("UI6: a write that got no response or a non-problem 5xx is uncertain, since the vendor may have applied it", async () => {
-    const unreachable = recordingWrites(() => { throw new TypeError("fetch failed"); }).writes;
-    const badGateway = recordingWrites(() => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } })).writes;
-    const target = { providerId: "provider-a", vpsId: "vps-1" };
+test("UI6: a write that got no response, a timeout, an empty 2xx or a non-problem 5xx is uncertain, since the vendor may have applied it", async () => {
+    const answers: Record<string, () => Response> = {
+        unreachable: () => { throw new TypeError("fetch failed"); },
+        timeout: () => { throw new DOMException("The operation timed out.", "TimeoutError"); },
+        "empty 2xx": () => new Response(null, { status: 204 }),
+        "non-problem 5xx": () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } }),
+    };
 
-    const outcomes = await Promise.all([unreachable, badGateway].map((writes) => attemptAction(() => writes.reboot(target, KEY))));
-
-    assert.deepEqual(outcomes.map((outcome) => outcome.kind), ["uncertain", "uncertain"]);
+    for (const [answer, respond] of Object.entries(answers)) {
+        const outcome = await attemptAction(() => recordingWrites(respond).writes.reboot({ providerId: "provider-a", vpsId: "vps-1" }, KEY));
+        assert.equal(outcome.kind, "uncertain", answer);
+    }
 });

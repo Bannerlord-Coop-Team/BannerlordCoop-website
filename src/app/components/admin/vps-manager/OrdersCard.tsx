@@ -7,8 +7,8 @@ import { hasUnsettledOrder } from "@/app/lib/vps-manager/orders";
 import type { Order, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { hostKeysRead, inventoryRead, ordersRead } from "./read-definitions";
-import { actionButtonClass, cellClass, enumLabel, HostKeyList, TableHead, tableClass } from "./presentation";
-import { LivePollingStopped, useLivePolling } from "./use-live-polling";
+import { actionButtonClass, cellClass, enumLabel, HostKeyList, LivePollingStopped, TableHead, tableClass } from "./presentation";
+import { useLivePolling } from "./use-live-polling";
 import { mergeReads, useOnDemandRead, useReads } from "./use-reads";
 
 const COLUMNS = ["Order", "Name", "Plan", "Region", "Status", "Created", "Invoice", "VPS"];

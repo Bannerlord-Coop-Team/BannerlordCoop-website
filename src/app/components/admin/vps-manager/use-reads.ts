@@ -16,7 +16,7 @@ export type ReadDefinition<T> = {
 };
 
 /** The ports a read may use; writes and file saving are not among them. */
-export type ReadPorts = Pick<VpsPorts, "manager" | "controlPlane">;
+export type ReadPorts = Pick<VpsPorts, "reads" | "controlPlane">;
 
 /** Builds a read from the wired read ports, so cards name reads without handling the ports themselves. */
 export type ReadFactory<T> = (ports: ReadPorts) => ReadDefinition<T>;
@@ -38,8 +38,8 @@ export type CardReads = { sources: SourceState[]; refresh: () => Promise<boolean
  * so an action can refetch the cards it affects (UI6). */
 export function useRefreshReads(factories: readonly ReadFactory<unknown>[]): () => Promise<boolean> {
     const client = useQueryClient();
-    const dependencies = useVpsPorts();
-    const definitions = factories.map((factory) => factory(dependencies));
+    const ports = useVpsPorts();
+    const definitions = factories.map((factory) => factory(ports));
     return async () => {
         const results = await Promise.allSettled(definitions.map((definition) => client.fetchQuery({
             queryKey: definition.queryKey,
@@ -59,8 +59,8 @@ export function useOnDemandRead<T>(factory: ReadFactory<T>, enabled: boolean): U
 
 /** Runs one TanStack query per read and adds a refresh that re-reads each with `refresh=true`, keeping shown data. */
 export function useReads<T>(factories: readonly ReadFactory<T>[]): CardReads & { data: (T | undefined)[] } {
-    const dependencies = useVpsPorts();
-    const definitions = factories.map((factory) => factory(dependencies));
+    const ports = useVpsPorts();
+    const definitions = factories.map((factory) => factory(ports));
     const refresh = useRefreshReads(factories);
     const results = useQueries({
         queries: definitions.map((definition) => ({

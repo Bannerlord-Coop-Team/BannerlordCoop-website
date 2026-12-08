@@ -2,13 +2,14 @@
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
-import { joinRegistration, type RegisteredVps, type Registration } from "@/app/lib/vps-manager/inventory-join";
+import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
+import type { FollowState } from "@/app/lib/vps-manager/vps-action-follow";
+import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
-import { Amount, cellClass, cycleLabel, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
+import { Amount, cellClass, cycleLabel, LivePollingStopped, specsText, TableHead, tableClass, vpsRegionLabel } from "./presentation";
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
-import { useInventoryFollows, type FollowState, type StartFollow } from "./use-inventory-follows";
-import { LivePollingStopped } from "./use-live-polling";
+import { useInventoryFollows, type StartFollow } from "./use-inventory-follows";
 import { mergeReads, useReads } from "./use-reads";
 import { useVpsRowActions, VpsActionButtons, VpsActionPanelRow } from "./VpsActions";
 
@@ -53,7 +54,7 @@ export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus
 function VpsRow({ provider, row, readOnly, follow, start }: { provider: ProviderStatus; row: RegisteredVps; readOnly: boolean; follow: FollowState | undefined; start: StartFollow }) {
     const { vps } = row;
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, readOnly, follow, startFollow: start });
+    const actions = useVpsRowActions({ provider, row, readOnly, startFollow: start });
     return (
         <>
             <tr aria-busy={actions.busy}>
@@ -69,7 +70,7 @@ function VpsRow({ provider, row, readOnly, follow, start }: { provider: Provider
                 <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
                 <td className={cellClass}><VpsActionButtons actions={actions} /></td>
             </tr>
-            <VpsActionPanelRow provider={provider} row={row} actions={actions} colSpan={COLUMNS.length} />
+            <VpsActionPanelRow provider={provider} row={row} actions={actions} follow={follow} colSpan={COLUMNS.length} />
         </>
     );
 }

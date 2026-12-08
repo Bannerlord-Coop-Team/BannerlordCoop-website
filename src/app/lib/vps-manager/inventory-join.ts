@@ -3,8 +3,6 @@ import {
 } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 import type { ProviderStatus, Vps, VpsList } from "./types";
 
-export { occupiedSlotsOf, type Registration } from "../../../../supabase/functions/_shared/registered-vps-inventory";
-
 /** One vendor-listed VPS with its CP registration (INV2). */
 export type RegisteredVps = { vps: Vps; registration: Registration };
 
