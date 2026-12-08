@@ -24,6 +24,10 @@ const navigationLinks = [
         href: "/hosting",
     },
     {
+        label: "nav.guides",
+        href: "/guides",
+    },
+    {
         label: "nav.cheats",
         href: "/cheats",
     },
