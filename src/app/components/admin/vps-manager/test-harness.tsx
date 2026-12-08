@@ -3,11 +3,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { AdminName } from "@/app/lib/vps-manager/audit";
-import { listedVps } from "@/app/lib/vps-manager/test-fixtures";
+import { listedVps, providerStatus, USD, vpsList } from "@/app/lib/vps-manager/test-fixtures";
 import type { Capability, ControlPlaneHostReads, ProviderStatus, Vps, VpsList, VpsManagerReads, VpsManagerWrites } from "@/app/lib/vps-manager/types";
+import { VpsPortsContext, type VpsPorts } from "./ports";
 import { VpsDashboard } from "./VpsDashboard";
 import { createVpsQueryClient } from "./VpsManagerPage";
-import { VpsPortsContext, type VpsPorts } from "./use-reads";
 
 // Shared doubles and DOM helpers for the VPS Manager component tests; every row is synthetic.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -17,12 +17,9 @@ type Spy = ReturnType<typeof vi.fn>;
 export type FakeManager = VpsManagerReads & { [K in keyof VpsManagerReads]: Spy };
 export type FakeWrites = VpsManagerWrites & { [K in keyof VpsManagerWrites]: Spy };
 
-/** An enabled provider declaring the given capabilities. */
+/** An enabled provider declaring the given capabilities and allowlisted images. */
 export function provider(id: string, displayName: string, capabilities: Capability[] = ["billing"], imageIds: string[] = []): ProviderStatus {
-    return {
-        id, displayName, enabled: true, capabilities, imageIds,
-        health: { state: "ok", lastSuccessAt: null, lastFailureAt: null, lastFailureCode: null, lastAuthFailureAt: null, failureCount: 0 },
-    };
+    return { ...providerStatus(id, capabilities), displayName, imageIds };
 }
 
 /** A running VPS named after its id. */
@@ -32,14 +29,14 @@ export function runningVps(providerId: string, id: string, overrides: Partial<Vp
 
 /** An inventory of the given VPSs. */
 export function inventory(providerId: string, items: Vps[]): VpsList {
-    return { providerId, asOf: AS_OF, complete: true, listedCount: items.length, items };
+    return { ...vpsList(providerId, []), listedCount: items.length, items };
 }
 
 /** A fake manager over the given providers whose reads succeed with one VPS each and nothing else listed. */
 export function fakeManager(providers: ProviderStatus[] = [provider("alpha", "Alpha"), provider("beta", "Beta")]): FakeManager {
     return {
         listProviders: vi.fn(async () => ({ asOf: AS_OF, readOnly: false, items: providers })),
-        getProviderHealth: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, health: provider(providerId, providerId).health, credentialExpiresAt: null })),
+        getProviderHealth: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, health: providerStatus(providerId).health, credentialExpiresAt: null })),
         listVps: vi.fn(async (providerId: string) => inventory(providerId, [runningVps(providerId, `${providerId}-1`)])),
         getExpenses: vi.fn(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, runRate: [], actual: [] })),
         listInvoices: vi.fn(async (providerId: string, range: { from: string; to: string }) => ({ providerId, asOf: AS_OF, ...range, items: [] })),
@@ -47,7 +44,7 @@ export function fakeManager(providers: ProviderStatus[] = [provider("alpha", "Al
         listPlans: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, items: [] })),
         listOrders: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, items: [] })),
         getInvoicePdf: vi.fn(async () => ({ blob: new Blob(["%PDF"]), filename: "INV-1.pdf" })),
-        getBalance: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, credit: { amountMicrocents: 25 * 100_000_000, currency: "USD" as const } })),
+        getBalance: vi.fn(async (providerId: string) => ({ providerId, asOf: AS_OF, credit: { amountMicrocents: 25 * USD, currency: "USD" as const } })),
         listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
     };
 }
@@ -85,7 +82,7 @@ export function mountDashboardRoot() {
     return {
         /** Renders the dashboard's `view` tab around the given ports and audit admins, and waits for the first reads to settle. */
         async render(dependencies: Partial<VpsPorts> & Pick<VpsPorts, "manager">, view?: string, admins: readonly AdminName[] | null = null) {
-            const ports = { writes: fakeWrites(), controlPlane: controlPlaneWith(), ...dependencies };
+            const ports = { writes: fakeWrites(), controlPlane: controlPlaneWith(), saveFile: vi.fn(), ...dependencies };
             await act(async () => root.render(
                 <QueryClientProvider client={createVpsQueryClient()}>
                     <VpsPortsContext value={ports}><VpsDashboard view={view} admins={admins} /></VpsPortsContext>

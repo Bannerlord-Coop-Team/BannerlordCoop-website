@@ -1,13 +1,14 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { saveFile } from "@/app/lib/save-file";
+import { useVpsPorts } from "./ports";
 import { buttonClass } from "./presentation";
 import type { SourceState } from "./use-reads";
 
 /** Saves the CSV a card builds from the rows it shows; disabled until every read behind those rows has loaded,
  * so an export never silently leaves out a failed or loading provider (EXP6). */
 export function CsvExportButton({ filename, csv, sources }: { filename: string; csv: () => string; sources: readonly SourceState[] }) {
+    const { saveFile } = useVpsPorts();
     const incomplete = sources.some((source) => source.error !== null || !source.hasData);
     return (
         <div className="mb-3 flex justify-end">

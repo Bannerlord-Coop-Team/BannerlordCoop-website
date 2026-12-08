@@ -20,11 +20,17 @@ export function useVpsAction<I, R>(send: (intent: I, key: string) => Promise<R>,
         setLast(null);
         const outcome = await attemptAction(() => send(intent, keys.keyFor(signature)));
         keys.settle(signature, outcome.kind);
-        // After an unknown or uncertain outcome this shows the vendor state before a new attempt is possible (UI6).
-        const reread = outcome.kind === "refused" || await refetchAffected();
+        const reread = await rereadAfter(outcome);
         setLast({ intent, outcome, reread });
         setPending(false);
         return outcome;
+    }
+
+    /** Re-reads the affected cards unless the action was refused, which changed nothing; after an unknown or uncertain
+     * outcome this shows the vendor state before a new attempt is possible (UI6). */
+    async function rereadAfter(outcome: ActionOutcome<R>): Promise<boolean> {
+        if (outcome.kind === "refused") return false;
+        return refetchAffected();
     }
 
     return { run, pending, last };

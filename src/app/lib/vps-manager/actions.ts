@@ -1,4 +1,4 @@
-import { mayHaveApplied, VpsManagerError } from "./http-client";
+import { mayHaveApplied, VpsManagerError } from "./errors";
 
 // How the website sends a VPS Manager mutation and reads its outcome (API4, UI6): one key per intent, never resent on its own.
 

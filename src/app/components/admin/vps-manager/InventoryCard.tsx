@@ -2,26 +2,30 @@
 
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
-import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
-import type { ControlPlaneHost, ProviderStatus, Vps, VpsBilling } from "@/app/lib/vps-manager/types";
+import { joinRegistration, type RegisteredVps, type Registration } from "@/app/lib/vps-manager/inventory-join";
+import type { ProviderStatus, Vps, VpsBilling } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
-import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
 import { Amount, cellClass, cycleLabel, TableHead, tableClass, vpsRegionLabel } from "./presentation";
+import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
+import { LIVE_POLL_TEXT, useLivePolling } from "./use-live-polling";
 import { mergeReads, useReads } from "./use-reads";
 import { actionPanelVisible, useVpsRowActions, VpsActionButtons, VpsActionPanel } from "./VpsActions";
 
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 
-/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5). */
+/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5);
+ * re-read every 30 s while any VPS is reinstalling, also one this page did not start (UI4). */
 export function InventoryCard({ provider }: { provider: ProviderStatus }) {
     const inventory = useReads([inventoryRead(provider)]);
     const hosts = useReads([controlPlaneHostsRead]);
     const { sources, refresh } = mergeReads(inventory, hosts);
     const [list] = inventory.data;
     const [hostList] = hosts.data;
+    const { expired } = useLivePolling(list?.items.some((vps) => vps.status === "reinstalling") ?? false, inventory.refresh);
 
     return (
         <ReadCard title={`${provider.displayName} inventory`} sources={sources} onRefresh={refresh}>
+            {expired && <p role="alert" className="mb-3 text-sm text-amber-300">Stopped re-reading after {LIVE_POLL_TEXT.limit}; the VPSs show their last state.</p>}
             {list && !list.complete && (
                 <p className="mb-3 text-sm text-amber-300">
                     The vendor listed {list.listedCount} VPSs; {list.listedCount - list.items.length} without a usable id are not shown.
@@ -32,8 +36,8 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
                     <table className={tableClass}>
                         <TableHead columns={COLUMNS} />
                         <tbody className="divide-y divide-white/10">
-                            {registrationRows(list.items, hostList).map((row) => (
-                                <VpsRow key={row.vps.id} provider={provider} row={row} hostsKnown={hostList !== undefined} refreshInventory={inventory.refresh} />
+                            {joinRegistration(list.items, hostList).map((row) => (
+                                <VpsRow key={row.vps.id} provider={provider} row={row} refreshInventory={inventory.refresh} />
                             ))}
                         </tbody>
                     </table>
@@ -44,27 +48,16 @@ export function InventoryCard({ provider }: { provider: ProviderStatus }) {
     );
 }
 
-/** Joins the inventory with CP hosts once they load; before that every row's registration is unknown. */
-function registrationRows(items: readonly Vps[], hosts: readonly ControlPlaneHost[] | undefined): RegisteredVps[] {
-    if (hosts === undefined) return items.map((vps) => ({ vps, controlPlaneHost: null }));
-    return joinRegistration(items, hosts);
-}
-
 /** One VPS row, and below it the row's open action form and action progress. */
-function VpsRow({ provider, row, hostsKnown, refreshInventory }: {
-    provider: ProviderStatus;
-    row: RegisteredVps;
-    hostsKnown: boolean;
-    refreshInventory: () => Promise<boolean>;
-}) {
+function VpsRow({ provider, row, refreshInventory }: { provider: ProviderStatus; row: RegisteredVps; refreshInventory: () => Promise<boolean> }) {
     const { vps } = row;
     const { billing } = vps;
-    const actions = useVpsRowActions({ provider, row, hostsKnown, refreshInventory });
+    const actions = useVpsRowActions({ provider, row, refreshInventory });
     return (
         <>
             <tr aria-busy={actions.busy}>
                 <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
-                <td className={cellClass}><RegistrationCell host={row.controlPlaneHost} hostsKnown={hostsKnown} /></td>
+                <td className={cellClass}><RegistrationCell registration={row.registration} /></td>
                 <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
                 <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
                 <td className={`${cellClass} text-xs`}>{specsLabel(vps)}</td>
@@ -81,10 +74,10 @@ function VpsRow({ provider, row, hostsKnown, refreshInventory }: {
 }
 
 /** Whether the CP has registered this VPS (INV2); unknown until the CP host list has loaded. */
-function RegistrationCell({ host, hostsKnown }: { host: ControlPlaneHost | null; hostsKnown: boolean }) {
-    if (!hostsKnown) return <>Unknown</>;
-    if (host === null) return <span className="text-amber-300">Not registered</span>;
-    return <>Registered ({host.occupiedSlots} occupied)</>;
+function RegistrationCell({ registration }: { registration: Registration }) {
+    if (registration === "unknown") return <>Unknown</>;
+    if (registration === "unregistered") return <span className="text-amber-300">Not registered</span>;
+    return <>Registered ({registration.occupiedSlots} occupied)</>;
 }
 
 /** The recurring price and cycle, or "Unknown" when the vendor and price table give none. */

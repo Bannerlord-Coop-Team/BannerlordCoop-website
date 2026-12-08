@@ -21,17 +21,17 @@ function hostKeys(sha256: string): HostKeys {
 test("TRM1, TRM4, TRM5: a row offers only the actions its provider declares, without a pending cancel's cancel or a settled undo", () => {
     assert.deepEqual(offeredVpsActions(["billing", "reboot", "reinstall"], vpsIn("running")), ["reboot", "reinstall"]);
     assert.deepEqual(offeredVpsActions(["term_control", "undo_cancel"], vpsIn("running", true)), ["undo_cancel"]);
-    assert.deepEqual(offeredVpsActions(["term_control", "undo_cancel"], vpsIn("running", false)), ["cancel"]);
-    assert.deepEqual(offeredVpsActions(["term_control", "undo_cancel"], vpsIn("running", null)), ["cancel", "undo_cancel"]);
+    assert.deepEqual(offeredVpsActions(["term_control", "undo_cancel"], vpsIn("running", false)), ["cancel_at_term_end"]);
+    assert.deepEqual(offeredVpsActions(["term_control", "undo_cancel"], vpsIn("running", null)), ["cancel_at_term_end", "undo_cancel"]);
 });
 
 test("TRM2: cancel and reinstall are refused for a CP-registered VPS and while the CP host list is unknown; other actions never are", () => {
     const host = { providerId: "provider-a", vendorId: "vps-1", occupiedSlots: 0 };
 
-    assert.match(destructiveActionRefusal("cancel", true, host) ?? "", /registered/u);
-    assert.match(destructiveActionRefusal("reinstall", false, null) ?? "", /has not loaded/u);
-    assert.equal(destructiveActionRefusal("reinstall", true, null), null);
-    assert.equal(destructiveActionRefusal("reboot", false, host), null);
+    assert.match(destructiveActionRefusal("cancel_at_term_end", host) ?? "", /registered/u);
+    assert.match(destructiveActionRefusal("reinstall", "unknown") ?? "", /has not loaded/u);
+    assert.equal(destructiveActionRefusal("reinstall", "unregistered"), null);
+    assert.equal(destructiveActionRefusal("reboot", "unknown"), null);
 });
 
 test("UI4: a reinstall settles only at running with host keys that differ from the baseline; reinstalling never counts", () => {

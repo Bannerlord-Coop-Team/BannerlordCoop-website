@@ -36,13 +36,13 @@ test("INV3: a provider whose inventory failed, is incomplete, is loading or is d
     ]);
 });
 
-test("INV2: a VPS is registered only when the CP has a host with the same provider id and vendor id, ignoring case", () => {
+test("INV2: a VPS is registered only when the CP has a host with the same provider id and vendor id, ignoring case, and unknown while the CP list is unread", () => {
     const hosts: ControlPlaneHost[] = [
         { providerId: "provider-a", vendorId: "Host-1.Example.com", occupiedSlots: 2 },
         { providerId: "provider-b", vendorId: "host-2", occupiedSlots: 1 },
     ];
     const joined = joinRegistration([listedVps("provider-a", "host-1.example.com", "r1"), listedVps("provider-a", "host-2", "r1")], hosts);
 
-    assert.equal(joined[0].controlPlaneHost?.occupiedSlots, 2);
-    assert.equal(joined[1].controlPlaneHost, null, "the same vendor id under another provider is a different VPS");
+    assert.deepEqual(joined.map((row) => row.registration), [hosts[0], "unregistered"], "the same vendor id under another provider is a different VPS");
+    assert.deepEqual(joinRegistration([listedVps("provider-a", "host-2", "r1")], undefined).map((row) => row.registration), ["unknown"]);
 });

@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import type { MonthRange } from "@/app/lib/vps-manager/months";
 import { formatUsdMicrocents, matchesUsdText } from "@/app/lib/vps-manager/money";
-import type { Invoice, PaymentResult } from "@/app/lib/vps-manager/types";
-import { ActionForm, actionButtonClass, OutcomeNotice } from "./ActionForm";
+import type { Invoice, PaymentResult, ProviderStatus } from "@/app/lib/vps-manager/types";
+import { ActionForm, OutcomeNotice } from "./ActionForm";
+import { useVpsPorts } from "./ports";
+import { actionButtonClass } from "./presentation";
+import { balanceRead, invoicesRead } from "./read-definitions";
 import { useVpsAction } from "./use-action";
-import { useVpsPorts } from "./use-reads";
+import { useRefreshReads, type ReadFactory } from "./use-reads";
 
 type PayIntent = { invoiceId: string; expectedAmountMicrocents: number; reason: string };
 
@@ -17,11 +21,19 @@ export function isPayable(invoice: Invoice): boolean {
     return (invoice.status === "unpaid" || invoice.status === "overdue") && invoice.amountDue.amountMicrocents > 0;
 }
 
-/** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads the invoices (UI6). */
-export function PayInvoice({ providerId, invoice, refreshInvoices }: { providerId: string; invoice: Invoice; refreshInvoices: () => Promise<boolean> }) {
+/** The reads a payment changes: the invoices, and the account credit it may be paid from (UI6, BIL4). */
+function affectedByPayment(provider: ProviderStatus, range: MonthRange): ReadFactory<unknown>[] {
+    const invoices = invoicesRead(provider, range);
+    if (!provider.capabilities.includes("account_balance")) return [invoices];
+    return [invoices, balanceRead(provider)];
+}
+
+/** Pays one unpaid invoice after typed confirmation of its amount due (BIL3), then re-reads what it changed (UI6). */
+export function PayInvoice({ provider, range, invoice }: { provider: ProviderStatus; range: MonthRange; invoice: Invoice }) {
     const { writes } = useVpsPorts();
     const [open, setOpen] = useState(false);
-    const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId, ...intent }, key), refreshInvoices);
+    const refreshAffected = useRefreshReads(affectedByPayment(provider, range));
+    const pay = useVpsAction((intent: PayIntent, key) => writes.payInvoice({ providerId: provider.id, ...intent }, key), refreshAffected);
     const amount = invoice.amountDue.amountMicrocents;
 
     /** Pays exactly the amount shown; the manager refuses it if the vendor's amount due has changed. */

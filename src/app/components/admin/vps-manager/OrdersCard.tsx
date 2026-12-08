@@ -5,10 +5,9 @@ import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { hasUnsettledOrder } from "@/app/lib/vps-manager/orders";
 import type { Order, ProviderStatus, VpsList } from "@/app/lib/vps-manager/types";
-import { actionButtonClass } from "./ActionForm";
 import { ReadCard } from "./ReadCard";
 import { hostKeysRead, inventoryRead, ordersRead } from "./read-definitions";
-import { cellClass, enumLabel, TableHead, tableClass } from "./presentation";
+import { actionButtonClass, cellClass, enumLabel, HostKeyList, TableHead, tableClass } from "./presentation";
 import { LIVE_POLL_TEXT, useLivePolling } from "./use-live-polling";
 import { mergeReads, useOnDemandRead, useReads } from "./use-reads";
 
@@ -73,14 +72,7 @@ function OrderVps({ provider, order, vpsId, ipv4 }: { provider: ProviderStatus; 
                     {hostKeys.error.message} <button type="button" className="underline" onClick={() => void hostKeys.refetch()}>Retry</button>
                 </span>
             )}
-            {hostKeys.data && (
-                <div>
-                    <span className="text-amber-300">Unverified (trust on first use)</span>
-                    {hostKeys.data.keys.map((key) => (
-                        <div key={key.sha256} className="font-mono break-all">{key.sha256}<div className="text-foreground-muted">{key.publicKey}</div></div>
-                    ))}
-                </div>
-            )}
+            {hostKeys.data && <HostKeyList hostKeys={hostKeys.data} />}
         </div>
     );
 }

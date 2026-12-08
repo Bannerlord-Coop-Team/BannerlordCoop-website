@@ -36,7 +36,7 @@ export function InvoicesCard({ provider, range }: { provider: ProviderStatus; ra
                                 <td className={`${cellClass} ${invoice.status === "overdue" ? "text-red-200" : ""}`}>{invoice.status}</td>
                                 <td className={`${cellClass} font-mono text-xs`}>{invoice.vpsIds.join(", ") || "—"}</td>
                                 {hasPdf && <td className={cellClass}><InvoicePdfButton providerId={provider.id} invoiceId={invoice.id} number={invoice.number} /></td>}
-                                {payable && <td className={cellClass}><PayInvoice providerId={provider.id} invoice={invoice} refreshInvoices={refresh} /></td>}
+                                {payable && <td className={cellClass}><PayInvoice provider={provider} range={range} invoice={invoice} /></td>}
                             </tr>
                         ))}
                     </tbody>

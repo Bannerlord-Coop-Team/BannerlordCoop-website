@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 import type { AdminName } from "@/app/lib/vps-manager/audit";
-import { VpsManagerError } from "@/app/lib/vps-manager/http-client";
+import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import type { Capability, ControlPlaneHostReads, VpsList } from "@/app/lib/vps-manager/types";
 import { AS_OF, click, controlPlaneWith, enter, fakeManager, inventory, mountDashboardRoot, provider, runningVps, settle, type FakeManager } from "./test-harness";
 
@@ -114,11 +114,8 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
     }] }));
     const pdf = new Blob(["%PDF"]);
     manager.getInvoicePdf.mockResolvedValue({ blob: pdf, filename: "INV-1.pdf" });
-    const createObjectURL = vi.fn(() => "blob:invoice");
-    vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = vi.fn(); });
-    let savedAs = "";
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { savedAs = this.download; });
-    await render(manager, "costs");
+    const saveFile = vi.fn();
+    await dashboard.render({ manager, controlPlane, saveFile }, "costs");
     const alphaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Alpha invoices"]')!;
     const betaInvoices = dashboard.container.querySelector<HTMLElement>('section[aria-label^="Beta invoices"]')!;
 
@@ -127,8 +124,7 @@ it("BIL2: invoice rows offer a PDF download only for providers declaring invoice
     await settle();
 
     expect(manager.getInvoicePdf).toHaveBeenCalledWith("alpha", "alpha-inv", expect.any(AbortSignal));
-    expect(savedAs).toBe("INV-1.pdf");
-    expect(createObjectURL).toHaveBeenCalledWith(pdf);
+    expect(saveFile).toHaveBeenCalledExactlyOnceWith(pdf, "INV-1.pdf");
 });
 
 it("INV3: the orphan card lists unregistered vendor VPSs and CP hosts missing from the vendor, and checks none for a failed provider", async () => {
