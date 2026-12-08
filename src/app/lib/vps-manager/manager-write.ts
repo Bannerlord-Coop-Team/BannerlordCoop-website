@@ -1,8 +1,11 @@
-import { VpsManagerError } from "./errors";
+import { isErrorCode, VpsManagerError, type TransportCode } from "./errors";
 
 // How the website sends a VPS Manager mutation and reads its outcome (API4, UI6): one key per intent, never resent on its own.
-// The codes a transport gives a request that may have reached the manager without a clear answer (UI6).
-const NO_CLEAR_ANSWER_CODES: ReadonlySet<VpsManagerError["code"]> = new Set(["timeout", "unreachable", "invalid_response", "server_error"]);
+// Each transport code's outcome: uncertain when the request may have reached the manager without a clear answer (UI6).
+// A record, so a new transport code fails the build until it is classified.
+const TRANSPORT_OUTCOMES: Record<TransportCode, "uncertain" | "refused"> = {
+    not_configured: "refused", timeout: "uncertain", unreachable: "uncertain", invalid_response: "uncertain", server_error: "uncertain", http_error: "refused",
+};
 
 /** What one mutation attempt ended as: applied, `outcome_unknown`, uncertain (no response or a non-problem 5xx) or refused. */
 export type WriteOutcome<R> =
@@ -21,9 +24,9 @@ export async function attemptWrite<R>(send: () => Promise<R>, log: (message: str
             log("VPS Manager write failed unexpectedly", cause);
             return { kind: "uncertain", error: cause instanceof Error ? cause : new Error("The action failed.", { cause }) };
         }
-        if (NO_CLEAR_ANSWER_CODES.has(cause.code)) return { kind: "uncertain", error: cause };
         if (cause.code === "outcome_unknown") return { kind: "unknown", error: cause };
-        return { kind: "refused", error: cause };
+        if (isErrorCode(cause.code)) return { kind: "refused", error: cause };
+        return { kind: TRANSPORT_OUTCOMES[cause.code], error: cause };
     }
 }
 

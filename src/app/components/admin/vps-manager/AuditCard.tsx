@@ -9,7 +9,7 @@ import type { ActionType, AuditQuery } from "@/app/lib/vps-manager/types";
 import { ReadCard } from "./ReadCard";
 import { auditPageRead } from "./read-definitions";
 import { buttonClass, CardTable, cellClass, compactFieldClass } from "./presentation";
-import { useReads } from "./use-reads";
+import { useReads, useRefreshReads } from "./use-reads";
 
 const COLUMNS = ["Time", "User", "Action"];
 
@@ -27,6 +27,7 @@ export function AuditCard({ admins }: { admins: readonly AdminName[] | null }) {
     // The first page has no cursor; each "Load more" adds the page after the last one loaded.
     const pageQueries: AuditQuery[] = [filters, ...cursors.map((cursor) => ({ ...filters, cursor }))];
     const pages = useReads(pageQueries.map(auditPageRead));
+    const refreshFirstPage = useRefreshReads([auditPageRead(filters)]);
     const events = pages.data.flatMap((page) => page?.items ?? []);
     const nextCursor = pages.data.at(-1)?.nextCursor ?? null;
     const fetching = pages.sources.some((source) => source.isFetching);
@@ -34,9 +35,14 @@ export function AuditCard({ admins }: { admins: readonly AdminName[] | null }) {
         setFilters(next);
         setCursors([]);
     };
+    // Later pages' cursors came from the old first page, past which newer events would push some unseen, so Refresh starts over.
+    const refresh = () => {
+        setCursors([]);
+        void refreshFirstPage();
+    };
 
     return (
-        <ReadCard title="Audit log" sources={pages.sources} onRefresh={pages.refresh}>
+        <ReadCard title="Audit log" sources={pages.sources} onRefresh={refresh}>
             <AuditFilterForm admins={admins} filters={filters} onChange={filter} />
             {admins === null && <p className="mb-3 text-sm text-amber-300">Administrator names could not be loaded; users are shown by id.</p>}
             <CardTable columns={COLUMNS}>

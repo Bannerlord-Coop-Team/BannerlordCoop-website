@@ -19,7 +19,11 @@
 - Each card owns its TanStack queries: own spinner, own error and retry, and on Refresh it keeps its rows with an "as of" time while re-reading with `refresh=true` (UI2, UI3, UI5). Cards that need the same read share one cache entry. The CP host list stays fresh for 5 minutes (CP admin read quota), so Refresh re-reads it only after that.
 - Only enabled providers get cards; invoice cards only for providers declaring `invoices`, their PDF buttons only for `invoice_pdf`, and credit rows only for `account_balance` (PRV2, PRV3; `capabilities.ts`).
 - Invoice PDFs and CSVs are handed to the browser from memory; nothing is cached or stored (BIL2).
-- Money arrives as integer USD microcents; its USD text ("$1,234.50"), cent rounding and owes-money rule live in `supabase/functions/_shared/vps-manager-money.ts`, shared by the pages and `vps-renewal-alert`; also shared are the default manager URL, month ranges and which refusal code and request id may be shown (`_shared/vps-manager-api.ts`), the `vps-hosts` paging scan with the INV2 join key, registration lookup and CP host projection (`_shared/registered-vps-inventory.ts`) and the `control-plane-admin` send (request, bounded read, envelope decode) used by the browser client and the alert (`_shared/control-plane-admin-protocol.ts`).
+- Shared with `vps-renewal-alert` (`supabase/functions/_shared/`):
+  - `vps-manager-money.ts`: money as integer USD microcents, its USD text, cent rounding and owes-money rule.
+  - `vps-manager-api.ts`: default manager URL, month ranges, which refusal code and request id are shown.
+  - `registered-vps-inventory.ts`: `vps-hosts` paging scan, INV2 join key, registration lookup, CP host projection.
+  - `control-plane-admin-protocol.ts`: the `control-plane-admin` send (request, bounded read, envelope decode).
 
 ## How it writes
 
@@ -32,12 +36,15 @@
 | Pay (BIL3) | Costs tab invoice row, unpaid with an amount due | `pay` | Typed amount due |
 
 - Read-only (PRV3): while the provider status read reports `readOnly`, none of these controls show (`canWrite` in `capabilities.ts`); the orders list and invoice PDFs stay.
-
 - Ports: `VpsManagerWrites` (`src/app/lib/vps-manager/types.ts`), implemented by `http-writes.ts` over the transport in `http-client.ts` that reads share; every write takes an optional reason (API8). Cards get the read, write, CP host and file-save ports from `VpsPortsContext` (`ports.ts`); failures are `VpsManagerError` with the API's closed code or a transport code; a problem with an unknown code reads as its HTTP status (`errors.ts`).
 - Lifecycle actions: `VPS_ACTIONS` (`vps-lifecycle.ts`), keyed by the audit `vps.<name>` suffix, holds each action's capability, label, outcome check and write; the audit log shows the same label.
 - Keys (API4): one `Idempotency-Key` per intent (same action, target and body), reused on retry; a new one after the write applied or ended `outcome_unknown` (`manager-write.ts`). The confirm form stays open with its reason until the write applied, so a retry is the same intent (`WriteForm.tsx` holds the reason; its callers close it only once applied).
 - Outcome (UI6): the card shows the write in progress, then re-reads the cards it affects with `refresh=true` (a payment also the account credit) after every response, a refusal included. After `outcome_unknown`, no response or a non-problem `5xx`, it says what to check in the re-read state; it never resends on its own.
-- Live state (UI4): one poller per card re-reads with `refresh=true` every 30 s, paused while the tab is hidden (`usePolling`), for at most 30 minutes after the last started follow or change in unsettled orders (`use-live-polling.ts`): the orders card while any order is not `ready`, re-reading the inventory after the orders so a newly ready order shows its IPv4; the inventory card while any VPS is `reinstalling` (also after a reload) or a row follows its rescue, reboot from rescue or reinstall until settled, re-reading a followed reinstall's host keys too; a reinstall of a running VPS whose host keys could not be read first is sent but not followed (the card owns its follows in `use-inventory-follows.ts`; settle, latch and polling rules in `vps-action-follow.ts` and `orders.ts`). Follows and write keys last only while their dashboard tab is shown; switching tabs drops them.
+- Live state (UI4): one poller per card, every 30 s with `refresh=true`, paused while the tab is hidden, for at most 30 minutes after the last follow or order change (`use-live-polling.ts`):
+  - Orders card: while any order is not `ready`; re-reads the inventory after the orders so a newly ready order shows its IPv4 (ORD5; `orders.ts`).
+  - Inventory card: while any VPS is `reinstalling` or a row follows its rescue, reboot from rescue or reinstall, with a reinstall's host keys (`use-inventory-follows.ts`, `vps-action-follow.ts`).
+  - Not followed: a refused action, and a reinstall of a running VPS whose host keys could not be read first (TRM5).
+  - Follows and write keys last only while their dashboard tab is shown (UI2).
 - Ready orders show VPS id, IPv4 (from the inventory) and, on request, the scanned host key marked unverified (ORD5).
 
 ## Refreshing the API contract

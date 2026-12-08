@@ -5,7 +5,7 @@ import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import type { RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, TermResult, Vps, VpsActionRequest, VpsActionResult } from "@/app/lib/vps-manager/types";
 import type { FollowState } from "@/app/lib/vps-manager/vps-action-follow";
-import { isDestructive, offeredVpsActions, sendVpsAction, VPS_ACTIONS, vpsActionRefusal, type VpsActionIntent, type VpsActionName } from "@/app/lib/vps-manager/vps-lifecycle";
+import { isDestructive, offeredVpsActions, sendVpsAction, takesImage, VPS_ACTIONS, vpsActionRefusal, type VpsActionIntent, type VpsActionName } from "@/app/lib/vps-manager/vps-lifecycle";
 import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { FollowStatus } from "./FollowStatus";
 import { useVpsPorts } from "./ports";
@@ -55,14 +55,14 @@ export function VpsActionRows({ provider, row, readOnly, follow, startFollow, co
     const { vps } = row;
     const { hostKeys, hostKeysError, prepare } = useHostKeyBaseline(provider, vps);
     const { offered, open, setOpen, submit, busy, last, baselineNote } = useVpsRowActions({ provider, vps, readOnly, prepare, startFollow });
-    const nothingBelowRow = open === null && !busy && last === null && baselineNote === null && follow === undefined;
+    const hasPanel = open !== null || busy || last !== null || baselineNote !== null || follow !== undefined;
     return (
         <>
             <tr aria-busy={busy}>
                 {cells}
                 <td className={cellClass}><VpsActionButtons offered={offered} open={open} busy={busy} onOpen={setOpen} /></td>
             </tr>
-            {!nothingBelowRow && (
+            {hasPanel && (
                 <tr>
                     <td colSpan={colSpan} className={cellClass}>
                         <div className="grid gap-2 py-1">
@@ -100,12 +100,12 @@ function ConfirmVpsAction({ name, provider, row, busy, onSubmit, onCancel }: {
     const id = useId();
     const [imageId, setImageId] = useState(provider.imageIds[0] ?? "");
     const { vps, registration } = row;
-    const { label, needsImage } = VPS_ACTIONS[name];
+    const { label } = VPS_ACTIONS[name];
     return (
         <WriteForm label={`${label} ${vps.name}`} confirm={nameConfirmation(name, vps.name)} submitLabel={label} pending={busy}
             blocked={vpsActionRefusal(name, registration, provider.imageIds)} onCancel={onCancel}
             onSubmit={(reason) => onSubmit(actionIntent(name, { providerId: provider.id, vpsId: vps.id, reason }, imageId))}>
-            {needsImage && (
+            {takesImage(name) && (
                 <label htmlFor={`${id}-image`} className="text-foreground-muted">Image (wipes the disk)
                     <select id={`${id}-image`} className={fieldClass} value={imageId} onChange={(event) => setImageId(event.target.value)}>
                         {provider.imageIds.map((image) => <option key={image} value={image}>{image}</option>)}
@@ -122,9 +122,9 @@ function nameConfirmation(action: VpsActionName, name: string) {
     return { prompt: `Type ${name} to confirm`, matches: (typed: string) => typed === name };
 }
 
-/** The intent for an action on a target; only a reinstall carries its image. */
+/** The intent for an action on a target; only an action that takes an image carries it. */
 function actionIntent(action: VpsActionName, target: VpsActionRequest, imageId: string): VpsActionIntent {
-    if (action === "reinstall") return { action, target, imageId };
+    if (takesImage(action)) return { action, target, imageId };
     return { action, target };
 }
 

@@ -43,8 +43,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     );
 }
 
-/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3), and a ready one its VPS
- * with IPv4 and host key (ORD5), else the VPS id the vendor reports. */
+/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3), and any order its VPS. */
 function OrderRow({ provider, order, ipv4Of }: { provider: ProviderStatus; order: Order; ipv4Of: IPv4s }) {
     return (
         <tr>
@@ -55,13 +54,15 @@ function OrderRow({ provider, order, ipv4Of }: { provider: ProviderStatus; order
             <td className={cellClass}>{enumLabel(order.status)}</td>
             <td className={cellClass}><LocalDateTime value={order.createdAt} empty="Unknown" /></td>
             <td className={`${cellClass} font-mono text-xs`}>{order.invoiceId ?? "—"}</td>
-            <td className={cellClass}>
-                {order.status === "ready" && order.vpsId !== null
-                    ? <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4Text(ipv4Of, order.vpsId)} sshKeyApplied={order.sshKeyApplied} />
-                    : <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>}
-            </td>
+            <td className={cellClass}><OrderVpsCell provider={provider} order={order} ipv4Of={ipv4Of} /></td>
         </tr>
     );
+}
+
+/** A ready order's VPS with IPv4 and host key (ORD5), else the VPS id the vendor reports. */
+function OrderVpsCell({ provider, order, ipv4Of }: { provider: ProviderStatus; order: Order; ipv4Of: IPv4s }) {
+    if (order.status !== "ready" || order.vpsId === null) return <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>;
+    return <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4Text(ipv4Of, order.vpsId)} sshKeyApplied={order.sshKeyApplied} />;
 }
 
 /** A ready order's IPv4 as the inventory lists it, not listed yet, or unknown while the inventory is unread (ORD5). */

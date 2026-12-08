@@ -38,7 +38,7 @@ function statusTexts(card: HTMLElement): (string | null)[] {
     return [...card.querySelectorAll('[role="status"]')].map((element) => element.textContent);
 }
 
-/** The inventory row for a VPS id plus the action panel row right below it. */
+/** The inventory row whose id cell names the VPS, without the action panel row below it. */
 function rowOf(vpsId: string): HTMLElement {
     const cell = [...dashboard.container.querySelectorAll("td")].find((candidate) => candidate.textContent?.endsWith(vpsId) && candidate.querySelector(".font-mono"));
     const row = cell?.closest("tr");
@@ -103,45 +103,52 @@ it.each([
     expect(statusTexts(dashboard.region("Alpha inventory"))).toContain(notice);
 });
 
+const REREAD_ALPHA_1 = async () => inventory("alpha", [runningVps("alpha", "alpha-1")]);
+
 it.each([
-    { reread: "succeeds", listVps: async () => inventory("alpha", [runningVps("alpha", "alpha-1")]), state: "The vendor state shown was re-read just now. A reboot" },
-    { reread: "fails", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, state: "Re-reading the vendor state failed; use Refresh before checking it. A reboot" },
-])("UI6: after outcome_unknown the inventory is re-read with refresh=true and says what to check when it $reread; a new attempt uses a new key", async ({ listVps, state }) => {
+    { action: "Reboot", write: "reboot", reread: "succeeds", listVps: REREAD_ALPHA_1, state: "The vendor state shown was re-read just now. A reboot", followed: false },
+    { action: "Reboot", write: "reboot", reread: "fails", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, state: "Re-reading the vendor state failed; use Refresh before checking it. A reboot", followed: false },
+    { action: "Rescue", write: "rescue", reread: "succeeds", listVps: REREAD_ALPHA_1, state: "The vendor state shown was re-read just now. The status reaches rescue", followed: true },
+] as const)("UI6, UI4: after outcome_unknown on a $write the inventory is re-read with refresh=true and says what to check when it $reread, a rescue is followed, and a new attempt uses a new key", async ({ action, write, listVps, state, followed }) => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
-    writes.reboot.mockRejectedValueOnce(new VpsManagerError("outcome_unknown", "Outcome unknown (outcome_unknown)")).mockResolvedValueOnce(ACCEPTED);
+    writes[write].mockRejectedValueOnce(new VpsManagerError("outcome_unknown", "Outcome unknown (outcome_unknown)")).mockResolvedValueOnce(ACCEPTED);
     await dashboard.render({ reads: manager, writes }, "inventory");
     manager.listVps.mockImplementation(listVps);
 
-    await click(rowOf("alpha-1"), "Reboot");
-    await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    await click(rowOf("alpha-1"), action);
+    await click(dashboard.region(`${action} alpha-1`), action);
 
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
-    expect(dashboard.region("Alpha inventory").textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${state}`);
-    await click(dashboard.region("Reboot alpha-1"), "Reboot");
-    const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
+    const card = dashboard.region("Alpha inventory");
+    expect(card.textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${state}`);
+    expect(card.textContent?.includes("In progress: the VPS is running"), "followed until it settles").toBe(followed);
+    await click(dashboard.region(`${action} alpha-1`), action);
+    const [[, firstKey], [, secondKey]] = writes[write].mock.calls;
     expect(secondKey).not.toBe(firstKey);
 });
 
-it("UI6, API4: a refused action is disabled while in flight, keeps its form open, re-reads the inventory with refresh=true, and its retry reuses the key", async () => {
+it("UI6, API4, UI4: a refused action is disabled while in flight, keeps its form open, re-reads the inventory with refresh=true, is not followed, and its retry reuses the key", async () => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
     const refusal = new VpsManagerError("vendor_unavailable", "Vendor unavailable (vendor_unavailable)");
     let refuse: () => void = () => undefined;
-    writes.reboot.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(refusal); })).mockRejectedValue(refusal);
+    writes.rescue.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(refusal); })).mockRejectedValue(refusal);
     await dashboard.render({ reads: manager, writes }, "inventory");
+    const card = dashboard.region("Alpha inventory");
 
-    await click(rowOf("alpha-1"), "Reboot");
-    await click(dashboard.region("Reboot alpha-1"), "Reboot");
-    expect(dashboard.region("Alpha inventory").textContent).toContain("Sending and re-reading the vendor state");
-    expect(button(rowOf("alpha-1"), "Reboot").disabled).toBe(true);
+    await click(rowOf("alpha-1"), "Rescue");
+    await click(dashboard.region("Rescue alpha-1"), "Rescue");
+    expect(card.textContent).toContain("Sending and re-reading the vendor state");
+    expect(button(rowOf("alpha-1"), "Rescue").disabled).toBe(true);
     await act(async () => refuse());
     await settle();
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
-    await click(dashboard.region("Reboot alpha-1"), "Reboot");
+    expect(card.textContent, "a refused rescue is not followed").not.toContain("In progress");
+    await click(dashboard.region("Rescue alpha-1"), "Rescue");
 
-    expect(dashboard.region("Alpha inventory").querySelector('[role="alert"]')?.textContent).toContain("vendor_unavailable");
-    const [[, firstKey], [, secondKey]] = writes.reboot.mock.calls;
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain("vendor_unavailable");
+    const [[, firstKey], [, secondKey]] = writes.rescue.mock.calls;
     expect(secondKey).toBe(firstKey);
 });
 
