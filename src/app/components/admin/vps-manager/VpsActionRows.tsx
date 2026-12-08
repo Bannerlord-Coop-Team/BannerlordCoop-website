@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import type { RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
 import type { ProviderStatus, TermResult, Vps, VpsActionRequest, VpsActionResult } from "@/app/lib/vps-manager/types";
@@ -9,7 +9,7 @@ import { isDestructive, offeredVpsActions, sendVpsAction, takesImage, VPS_ACTION
 import { WriteForm, OutcomeNotice } from "./WriteForm";
 import { FollowStatus } from "./FollowStatus";
 import { useVpsPorts } from "./ports";
-import { actionButtonClass, cellClass, fieldClass } from "./presentation";
+import { actionButtonClass, cellClass, ImageSelect } from "./presentation";
 import { inventoryRead } from "./read-definitions";
 import { useManagerWrite } from "./use-manager-write";
 import { useHostKeyBaseline, type PrepareBaseline, type StartFollow } from "./use-inventory-follows";
@@ -67,7 +67,6 @@ export function VpsActionRows({ provider, row, readOnly, follow, startFollow, co
                     <td colSpan={colSpan} className={cellClass}>
                         <div className="grid gap-2 py-1">
                             {open !== null && <ConfirmVpsAction key={open} name={open} provider={provider} row={row} busy={busy} onSubmit={(intent) => void submit(intent)} onCancel={() => setOpen(null)} />}
-                            {busy && <p role="status" className="text-xs text-foreground-muted">Sending and re-reading the vendor state…</p>}
                             {baselineNote && <p role="status" className="text-xs text-foreground-muted">{baselineNote}</p>}
                             <OutcomeNotice last={last} applied={appliedText} check={(intent) => VPS_ACTIONS[intent.action].check} />
                             <FollowStatus state={follow} hostKeys={hostKeys} hostKeysError={hostKeysError} status={vps.status} />
@@ -97,21 +96,14 @@ function VpsActionButtons({ offered, open, busy, onOpen }: { offered: VpsActionN
 function ConfirmVpsAction({ name, provider, row, busy, onSubmit, onCancel }: {
     name: VpsActionName; provider: ProviderStatus; row: RegisteredVps; busy: boolean; onSubmit: (intent: VpsActionIntent) => void; onCancel: () => void;
 }) {
-    const id = useId();
     const [imageId, setImageId] = useState(provider.imageIds[0] ?? "");
     const { vps, registration } = row;
     const { label } = VPS_ACTIONS[name];
     return (
         <WriteForm label={`${label} ${vps.name}`} confirm={nameConfirmation(name, vps.name)} submitLabel={label} pending={busy}
-            blocked={vpsActionRefusal(name, registration, provider.imageIds)} onCancel={onCancel}
+            pendingText="Sending and re-reading the vendor state…" blocked={vpsActionRefusal(name, registration, provider.imageIds)} onCancel={onCancel}
             onSubmit={(reason) => onSubmit(actionIntent(name, { providerId: provider.id, vpsId: vps.id, reason }, imageId))}>
-            {takesImage(name) && (
-                <label htmlFor={`${id}-image`} className="text-foreground-muted">Image (wipes the disk)
-                    <select id={`${id}-image`} className={fieldClass} value={imageId} onChange={(event) => setImageId(event.target.value)}>
-                        {provider.imageIds.map((image) => <option key={image} value={image}>{image}</option>)}
-                    </select>
-                </label>
-            )}
+            {takesImage(name) && <ImageSelect label="Image (wipes the disk)" imageIds={provider.imageIds} value={imageId} onChange={setImageId} />}
         </WriteForm>
     );
 }

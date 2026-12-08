@@ -10,7 +10,7 @@ import { Amount, CardTable, cellClass, cycleLabel, LivePollingStopped, specsText
 import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
 import { useInventoryFollows } from "./use-inventory-follows";
 import { mergeReads, useReads } from "./use-reads";
-import { VpsActionRows } from "./VpsActions";
+import { VpsActionRows } from "./VpsActionRows";
 
 const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
 

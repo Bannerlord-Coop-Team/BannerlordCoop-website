@@ -106,10 +106,10 @@ it.each([
 const REREAD_ALPHA_1 = async () => inventory("alpha", [runningVps("alpha", "alpha-1")]);
 
 it.each([
-    { action: "Reboot", write: "reboot", reread: "succeeds", listVps: REREAD_ALPHA_1, state: "The vendor state shown was re-read just now. A reboot", followed: false },
-    { action: "Reboot", write: "reboot", reread: "fails", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, state: "Re-reading the vendor state failed; use Refresh before checking it. A reboot", followed: false },
-    { action: "Rescue", write: "rescue", reread: "succeeds", listVps: REREAD_ALPHA_1, state: "The vendor state shown was re-read just now. The status reaches rescue", followed: true },
-] as const)("UI6, UI4: after outcome_unknown on a $write the inventory is re-read with refresh=true and says what to check when it $reread, a rescue is followed, and a new attempt uses a new key", async ({ action, write, listVps, state, followed }) => {
+    { action: "Reboot", write: "reboot", listVps: REREAD_ALPHA_1, reread: "The vendor state shown was re-read just now.", check: "A reboot", followed: false },
+    { action: "Reboot", write: "reboot", listVps: async () => { throw new VpsManagerError("vendor_unavailable", "Vendor unavailable"); }, reread: "Re-reading the vendor state failed; use Refresh before checking it.", check: "A reboot", followed: false },
+    { action: "Rescue", write: "rescue", listVps: REREAD_ALPHA_1, reread: "The vendor state shown was re-read just now.", check: "The status reaches rescue", followed: true },
+] as const)("UI6, UI4: after outcome_unknown on a $write the inventory is re-read with refresh=true and says whether that re-read worked ($reread) and what to check, a rescue is followed, and a new attempt uses a new key", async ({ action, write, listVps, reread, check, followed }) => {
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes[write].mockRejectedValueOnce(new VpsManagerError("outcome_unknown", "Outcome unknown (outcome_unknown)")).mockResolvedValueOnce(ACCEPTED);
@@ -121,7 +121,7 @@ it.each([
 
     expect(manager.listVps).toHaveBeenLastCalledWith("alpha", true, expect.any(AbortSignal));
     const card = dashboard.region("Alpha inventory");
-    expect(card.textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${state}`);
+    expect(card.textContent).toContain(`The vendor may have applied it (Outcome unknown (outcome_unknown)). ${reread} ${check}`);
     expect(card.textContent?.includes("In progress: the VPS is running"), "followed until it settles").toBe(followed);
     await click(dashboard.region(`${action} alpha-1`), action);
     const [[, firstKey], [, secondKey]] = writes[write].mock.calls;

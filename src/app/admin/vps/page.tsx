@@ -41,7 +41,8 @@ export default async function VpsAdminPage({ searchParams }: PageProps) {
                 <p className="font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">Managed hosting vendors</p>
                 <h1 className="mt-3 font-display text-4xl font-semibold text-foreground sm:text-5xl">VPS Manager</h1>
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-foreground-muted">
-                    Inventory, run-rate, spend and invoices read live from each vendor through the VPS Manager. Each card loads and fails on its own.
+                    Inventory, run-rate, spend, invoices and orders read live from each vendor through the VPS Manager, with lifecycle actions and
+                    an audit log. Each card loads and fails on its own.
                 </p>
                 <VpsManagerPage view={params.view} admins={admins} />
             </div>
