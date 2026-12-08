@@ -27,7 +27,7 @@ function hostKeys(sha256: string): HostKeys {
 
 /** Advances the fake clock past one 30 s live re-read and lets its reads settle. */
 async function nextLivePoll(milliseconds = 30_000) {
-    await act(async () => vi.advanceTimersByTime(milliseconds));
+    await act(() => vi.advanceTimersByTimeAsync(milliseconds));
     await settle();
 }
 
@@ -132,7 +132,7 @@ it("TRM5: a reinstall of a running VPS is not sent when its current host keys ca
 });
 
 it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s until the VPS is in rescue, then stops", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
@@ -153,7 +153,7 @@ it("UI4: an accepted rescue re-reads the inventory with refresh=true every 30 s 
 });
 
 it("UI4: an action accepted after the card stopped re-reading starts a new 30-minute poll", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = lifecycleManager();
     const writes = fakeWrites();
     writes.rescue.mockResolvedValue({ ...ACCEPTED, actionType: "vps.rescue" });
@@ -174,7 +174,7 @@ it("UI4: an action accepted after the card stopped re-reading starts a new 30-mi
 });
 
 it("UI4, TRM5: an accepted reinstall is followed until the host keys differ from those read before it, then shows the new keys", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const [oldKey, newKey] = [`SHA256:${"a".repeat(43)}`, `SHA256:${"b".repeat(43)}`];
     const manager = lifecycleManager();
     manager.getVpsHostKeys.mockResolvedValue(hostKeys(oldKey));
@@ -285,7 +285,7 @@ it.each([
     { what: "orders card while an order is unsettled", view: "orders", card: "Alpha orders", read: "listOrders", manager: () => orderingManager([ORDER]) },
     { what: "inventory card while a VPS is reinstalling", view: "inventory", card: "Alpha inventory", read: "listVps", manager: reinstallingManager },
 ] as const)("UI4: the $what re-reads with refresh=true every 30 s and gives up after 30 minutes", async ({ view, card, read, manager: build }) => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager: FakeManager = build();
     await dashboard.render({ reads: manager }, view);
 
@@ -300,7 +300,7 @@ it.each([
 });
 
 it("UI4: the orders card stops re-reading once every order is ready", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const manager = orderingManager([ORDER]);
     await dashboard.render({ reads: manager }, "orders");
 

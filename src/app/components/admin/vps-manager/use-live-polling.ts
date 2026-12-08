@@ -1,33 +1,27 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useState } from "react";
+import { usePolling } from "@/app/lib/use-polling";
 
-// Live state is re-read every 30 s and given up after 30 minutes (UI4).
+// Live state is re-read every 30 s and given up 30 minutes after the episode started (UI4).
 const LIVE_POLL_SECONDS = 30;
 export const LIVE_POLL_LIMIT_MINUTES = 30;
+const IGNORE_OUTCOME = () => {};
 
-/** Re-reads live state with `poll` every 30 s while `active`, giving up after 30 minutes (UI4); `expired` says it gave up.
- * A new `episode` value (a new follow or unsettled order) starts a new 30-minute poll, also after a give-up. */
+/** Re-reads live state with `poll` every 30 s while `active` and the tab is shown, giving up 30 minutes after it started (UI4);
+ * `expired` says it gave up. A new `episode` value (a new follow or unsettled order) starts a new poll, also after a give-up. */
 export function useLivePolling(active: boolean, poll: () => Promise<unknown>, episode: unknown): { expired: boolean } {
     const [expired, setExpired] = useState(false);
-    const tick = useEffectEvent(() => void poll());
 
     useEffect(() => {
         if (!active) return;
-        const startedAt = Date.now();
-        const timer = setInterval(() => {
-            if (Date.now() - startedAt < LIVE_POLL_LIMIT_MINUTES * 60_000) {
-                tick();
-                return;
-            }
-            clearInterval(timer);
-            setExpired(true);
-        }, LIVE_POLL_SECONDS * 1000);
+        const limit = setTimeout(() => setExpired(true), LIVE_POLL_LIMIT_MINUTES * 60_000);
         return () => {
-            clearInterval(timer);
+            clearTimeout(limit);
             setExpired(false);
         };
     }, [active, episode]);
+    usePolling({ interval: LIVE_POLL_SECONDS * 1000, read: poll }, IGNORE_OUTCOME, { readImmediately: false, restartKey: episode, enabled: active && !expired });
 
     return { expired: active && expired };
 }
