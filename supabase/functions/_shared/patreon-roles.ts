@@ -201,9 +201,14 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
         for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
         // Only called under the sync worker lease, so a single worker refreshes the creator token at a
         // time. A rejected token is replaced once from the store; any other failure stays a retry.
-        return json(await fetchWithCreatorToken(options.creatorToken, fetcher, url, {
+        const response = await fetchWithCreatorToken(options.creatorToken, fetcher, url, {
             headers: { "user-agent": "BannerlordCoop - website membership sync" }, redirect: "error",
-        }));
+        });
+        if (response.status === 404 && path.startsWith("members/")) {
+            void response.body?.cancel().catch(() => undefined);
+            throw new PatreonEvidenceFailure("Member not found");
+        }
+        return json(response);
     }
 
     return async (request: Request): Promise<Response> => {
@@ -248,10 +253,11 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         if (error instanceof DatabaseContention) throw error;
                         failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason });
                         // Evidence for one member can fail independently. Bound load after transport failure.
-                        if (reason === "upstream_unavailable") break;
+                        if (reason === "upstream_unavailable" && !(error instanceof PatreonEvidenceFailure)) break;
                     }
                 }
                 const withheld = await withheldLoss(token, reads);
+                let completionDeferred = false;
                 for (const read of reads) {
                     try {
                         // A withheld read completes its role sync and keeps the account's current evidence.
@@ -259,9 +265,11 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy && !withheld.has(read) ? { allocationEvidence: read.evidence, allocationFence: read.job.allocationFence ?? null } : {}),
                         });
                     } catch (error) {
-                        if (error instanceof DatabaseContention) throw error;
+                        if (error instanceof DatabaseContention) {
+                            completionDeferred = true;
+                            continue;
+                        }
                         failures.push({ job: read.job, reason: "reconciliation_failed" });
-                        break;
                     }
                 }
                 for (const failure of failures) {
@@ -276,7 +284,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     }
                 }
                 const failed = failures.length > 0;
-                if (!failed && lease.scanDue === true && now() - started < 20_000) {
+                if (!failed && !completionDeferred && lease.scanDue === true && now() - started < 20_000) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");
                     const params: Record<string, string> = { include: "campaign,user", "page[count]": "100" };
@@ -294,7 +302,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                 }
                 outcome = failed
                     ? reply(deferred ? 202 : 503, deferred ? "sync_deferred" : "sync_incomplete")
-                    : reply(200, "synced");
+                    : completionDeferred ? reply(202, "sync_deferred") : reply(200, "synced");
             } catch (error) {
                 outcome = error instanceof DatabaseContention
                     ? reply(202, "sync_deferred")

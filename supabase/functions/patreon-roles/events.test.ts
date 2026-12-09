@@ -39,10 +39,22 @@ before(async () => {
     for (const name of ["20261123000000_membership_price_and_loss_breaker", "20261207002000_patreon_role_failure_reasons"]) {
         await db.exec(await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8"));
     }
+    await db.exec(`create schema control_plane;
+        create table control_plane.managed_servers (
+            server_id text primary key, owner_discord_user_id text not null, soft_deleted_at text
+        );
+        create table control_plane.hosting_subscription_grace (
+            server_id text primary key, owner_id text not null, account_id text not null, provider text not null,
+            campaign_id text not null, patreon_user_id text not null, link_generation text not null, due_at text
+        );
+        create index hosting_subscription_grace_due on control_plane.hosting_subscription_grace(due_at, server_id);`);
+    const graceMigration = await readFile(new URL("../../migrations/20261209150000_patreon_grace_deadline_refresh.sql", import.meta.url), "utf8");
+    await db.exec(graceMigration);
+    await db.exec(graceMigration);
 });
 after(async () => { await db?.close(); });
 beforeEach(async () => {
-    await db.exec("reset role; truncate public.membership_heads,public.membership_outbox,patreon_roles.audit,patreon_roles.grants,patreon_roles.memberships,patreon_roles.sync_state,auth.users,net.requests,vault.decrypted_secrets cascade");
+    await db.exec("reset role; truncate public.membership_heads,public.membership_outbox,patreon_roles.audit,patreon_roles.grants,patreon_roles.memberships,patreon_roles.sync_state,auth.users,control_plane.hosting_subscription_grace,control_plane.managed_servers,net.requests,vault.decrypted_secrets cascade");
     await db.query("insert into vault.decrypted_secrets values ('patreon_roles_function_url',$1),('patreon_roles_sync_secret',$2)", [endpoint, syncSecret]);
     await db.query("insert into patreon_roles.sync_state(campaign_id,tier_id,scan_due) values($1,$2,now()+interval '6 hours')", [campaign, tier]);
     await db.query("insert into auth.users(id,email_confirmed_at,raw_app_meta_data) values($1,now(),'{\"role\":\"User\"}')", [user]);
@@ -86,6 +98,90 @@ test("link commit wakes the authenticated worker and grants without a cron tick"
     assert.equal((await requests()).length, 1);
     assert.equal(await dispatch(), null);
     assert.equal((await db.query<{ six_hours: boolean }>("select due_at between now()+interval '359 minutes' and now()+interval '361 minutes' as six_hours from patreon_roles.memberships")).rows[0].six_hours, true);
+});
+
+const graceTime = (offset: string) => `to_char(now() at time zone 'UTC' + interval '${offset}', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+async function scheduleGrace() {
+    const serverId = "55555555-5555-4555-8555-555555555555";
+    await db.query(`insert into public.membership_heads(account_id,patreon_user_id,link_generation,revision,link_state,evidence)
+        values ($1,$2,1,1,'linked',jsonb_build_object(
+            'memberId', $3::text, 'campaignId', $4::text, 'verifiedAt', ${graceTime("-2 hours")}, 'verification', 'nonqualifying'))`,
+        [user, patreonUser, member, campaign]);
+    await db.query("insert into control_plane.managed_servers values ($1, $2, null)", [serverId, user]);
+    await db.query(`insert into control_plane.hosting_subscription_grace
+        select $1, account_id::text, account_id::text, 'patreon', $3, patreon_user_id, link_generation::text, ${graceTime("1 hour")}
+        from public.membership_heads where account_id = $2`, [serverId, user, campaign]);
+}
+
+test("a due hosting grace wakes the idle Patreon dispatcher without routine work", async () => {
+    await known(); await link(); await runWorker();
+    await scheduleGrace();
+    await db.exec("update patreon_roles.sync_state set scan_due = now() + interval '6 hours'");
+    await enable();
+    assert.equal(await dispatch(), null);
+    await db.exec(`update control_plane.hosting_subscription_grace set due_at = ${graceTime("-1 second")}`);
+    assert.ok(await dispatch());
+    assert.equal(await dispatch(), null);
+    assert.deepEqual(await requests(), [{ url: endpoint, body: {}, headers: { "Content-Type": "application/json", "X-Patreon-Sync-Key": syncSecret }, timeout_ms: 60000 }]);
+    assert.deepEqual((await rpc("acquire") as Lease).jobs.map(job => job.memberId), [member]);
+});
+
+test("the oldest grace gets into a full batch even after pages of ineligible rows", async () => {
+    await db.exec(`with fixtures as (
+        select n, ('aaaaaaaa-aaaa-4aaa-8aaa-' || lpad(n::text, 12, '0'))::uuid as member_id,
+            ('bbbbbbbb-bbbb-4bbb-8bbb-' || lpad(n::text, 12, '0'))::uuid as account_id
+        from generate_series(1, 65) n
+    ), accounts as (
+        insert into auth.users(id,email_confirmed_at) select account_id,now() from fixtures
+    ), heads as (
+        insert into public.membership_heads(account_id,patreon_user_id,link_generation,revision,link_state,evidence)
+        select account_id,n::text,1,1,'linked',
+            jsonb_build_object('memberId',member_id,'campaignId','${campaign}','verifiedAt',${graceTime("-3 hours")})
+        from fixtures
+    ), members as (
+        insert into patreon_roles.memberships(member_id,patreon_user_id,observed_at,due_at)
+        select member_id,n::text,now()-n*interval '1 minute',now()-n*interval '1 minute'+interval '6 hours' from fixtures
+    ), servers as (
+        insert into control_plane.managed_servers
+        select account_id::text,account_id::text,case when n<=42 then ${graceTime("-1 hour")} end from fixtures
+    )
+    insert into control_plane.hosting_subscription_grace
+    select account_id::text,account_id::text,account_id::text,'patreon','${campaign}',n::text,'1',
+        to_char(now() at time zone 'UTC' - interval '2 hours' + n*interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    from fixtures`);
+    const lease = await rpc("acquire") as Lease;
+    const expected = Array.from({ length: 20 }, (_, index) =>
+        `aaaaaaaa-aaaa-4aaa-8aaa-${String(43 + index).padStart(12, "0")}`);
+    assert.deepEqual(lease.jobs.map(job => job.memberId), expected);
+});
+
+test("the Patreon worker refreshes overdue hosting funding ahead of routine jobs and respects its retry window", async () => {
+    await known(); await link(); await runWorker();
+    await rpc("queue", { memberId: otherMember });
+    await scheduleGrace();
+
+    const beforeDeadline = await rpc("acquire") as Lease;
+    assert.deepEqual(beforeDeadline.jobs.map(job => job.memberId), [otherMember]);
+    await rpc("release", { token: beforeDeadline.token });
+    await rpc("queue", { memberId: otherMember });
+    await db.exec(`update control_plane.hosting_subscription_grace set due_at = ${graceTime("-1 hour")}`);
+
+    const atDeadline = await rpc("acquire") as Lease;
+    assert.deepEqual(atDeadline.jobs.map(job => job.memberId), [member, otherMember]);
+    await rpc("failed", { token: atDeadline.token, ...atDeadline.jobs[0] });
+    await rpc("release", { token: atDeadline.token });
+    const beforeRetry = await rpc("acquire") as Lease;
+    assert.deepEqual(beforeRetry.jobs, []);
+    await rpc("release", { token: beforeRetry.token });
+
+    await db.query("update patreon_roles.memberships set due_at = now() where member_id = $1", [member]);
+    const retry = await rpc("acquire") as Lease;
+    assert.deepEqual(retry.jobs.map(job => job.memberId), [member]);
+    await rpc("complete", { token: retry.token, ...retry.jobs[0], userId: "123", eligible: false });
+    await rpc("release", { token: retry.token });
+    await db.query(`update public.membership_heads
+        set evidence = evidence || jsonb_build_object('verifiedAt', ${graceTime("0 seconds")}) where account_id = $1`, [user]);
+    assert.deepEqual((await rpc("acquire") as Lease).jobs, []);
 });
 
 test("signed membership changes wake reconciliation and revoke using current API evidence", async () => {
