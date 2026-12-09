@@ -1,3 +1,6 @@
+SET LOCAL lock_timeout = '5s';
+-- If a reader holds the table, retry the checked release after the lock clears.
+
 -- Failed checks keep the last successful role observation and record their own time.
 alter table patreon_roles.memberships add column if not exists last_failed_at timestamptz;
 
