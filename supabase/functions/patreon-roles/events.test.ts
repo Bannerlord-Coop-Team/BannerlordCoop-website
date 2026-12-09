@@ -51,6 +51,9 @@ before(async () => {
     const graceMigration = await readFile(new URL("../../migrations/20261209150000_patreon_grace_deadline_refresh.sql", import.meta.url), "utf8");
     await db.exec(graceMigration);
     await db.exec(graceMigration);
+    const fencedCheck = await readFile(new URL("../../migrations/20261209170000_patreon_grace_fenced_check_start.sql", import.meta.url), "utf8");
+    await db.exec(fencedCheck);
+    await db.exec(fencedCheck);
 });
 after(async () => { await db?.close(); });
 beforeEach(async () => {
@@ -107,7 +110,8 @@ async function scheduleGrace() {
         values ($1,$2,1,1,'linked',jsonb_build_object(
             'memberId', $3::text, 'campaignId', $4::text, 'verifiedAt', ${graceTime("-2 hours")}, 'verification', 'nonqualifying'))`,
         [user, patreonUser, member, campaign]);
-    await db.query("update patreon_roles.memberships set observed_at=now()-interval '2 hours',due_at=now()+interval '4 hours' where member_id=$1", [member]);
+    await db.query(`update patreon_roles.memberships set observed_at=now()-interval '2 hours',
+        last_check_started_at=now()-interval '2 hours',due_at=now()+interval '4 hours' where member_id=$1`, [member]);
     await db.query("insert into control_plane.managed_servers values ($1, $2, null)", [serverId, user]);
     await db.query(`insert into control_plane.hosting_subscription_grace
         select $1, account_id::text, account_id::text, 'patreon', $3, patreon_user_id, link_generation::text, ${graceTime("1 hour")}
@@ -490,6 +494,38 @@ async function acknowledgeAllocation(revision: number) {
         "select public.membership_ack_claim($1,$2,$3) as ack", [eventId, randomUUID(), claim]);
     assert.equal(result.rows[0].ack.acknowledged, true);
     assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+}
+
+for (const outcome of ["complete", "failed"] as const) {
+    test(`a routine check that starts before the deadline and records ${outcome} afterward keeps deadline priority`, async () => {
+        await known(); await link(); await runWorker(); await scheduleGrace();
+        await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
+        const lease = await rpc("acquire", { allocationPolicy }) as Lease & {
+            allocationVerifiedAt: string; jobs: (Lease["jobs"][number] & { allocationFence: unknown })[];
+        };
+        assert.equal(lease.jobs[0].memberId, member);
+        await db.query(`update control_plane.hosting_subscription_grace set due_at = to_char(
+            $1::timestamptz at time zone 'UTC' + interval '1 millisecond', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        [lease.allocationVerifiedAt]);
+        await db.exec("select pg_sleep(0.01)");
+        if (outcome === "complete") {
+            const result = await rpc("complete", { token: lease.token, ...lease.jobs[0], userId: patreonUser, eligible: true,
+                allocationEvidence: { verification: "nonqualifying", campaignId: campaign, memberId: member, tierIds: [],
+                    verifiedAt: lease.allocationVerifiedAt, paidThroughAt: null, policyVersion: allocationPolicy.policyVersion,
+                    evidenceSha256: "a".repeat(64) },
+            });
+            assert.deepEqual(result, { applied: true });
+            assert.deepEqual((await db.query(`select evidence->>'verifiedAt' as verified from public.membership_heads
+                where account_id=$1`, [user])).rows, [{ verified: lease.allocationVerifiedAt }]);
+        } else {
+            assert.deepEqual(await rpc("failed", { token: lease.token, ...lease.jobs[0] }), { retry: true });
+            await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
+        }
+        await rpc("release", { token: lease.token });
+        await rpc("queue", { memberId: otherMember });
+        const next = await rpc("acquire", { allocationPolicy }) as Lease;
+        assert.deepEqual(next.jobs.map(job => job.memberId), [member, otherMember]);
+    });
 }
 
 for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
