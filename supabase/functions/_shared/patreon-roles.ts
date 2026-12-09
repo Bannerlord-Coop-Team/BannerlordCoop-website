@@ -201,9 +201,14 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
         for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
         // Only called under the sync worker lease, so a single worker refreshes the creator token at a
         // time. A rejected token is replaced once from the store; any other failure stays a retry.
-        return json(await fetchWithCreatorToken(options.creatorToken, fetcher, url, {
+        const response = await fetchWithCreatorToken(options.creatorToken, fetcher, url, {
             headers: { "user-agent": "BannerlordCoop - website membership sync" }, redirect: "error",
-        }));
+        });
+        if (response.status === 404 && path.startsWith("members/")) {
+            void response.body?.cancel().catch(() => undefined);
+            throw new PatreonEvidenceFailure("Member not found");
+        }
+        return json(response);
     }
 
     return async (request: Request): Promise<Response> => {
@@ -224,9 +229,8 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                 if (allocationPolicy && (lease.allocationPolicyVersion !== allocationPolicy.policyVersion || !timestamp(lease.allocationVerifiedAt))) throw new Error("invalid_allocation_lease");
                 const started = now();
                 // Drain existing work before discovery, so a failing scan cannot block revocations.
-                let failed = false;
-                let deferred = false;
-                let failure: MemberFailure | null = null;
+                let deferred = true;
+                const failures: MemberFailure[] = [];
                 // Every job is read before any completes, so the breaker sees the whole run first.
                 const reads: MemberRead[] = [];
                 for (const rawJob of lease.jobs) {
@@ -247,11 +251,13 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         reads.push({ job, snapshot, evidence });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
-                        failure = { job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason };
-                        break; // Bound load after token expiry, throttling or network failure.
+                        failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason });
+                        // Evidence for one member can fail independently. Bound load after transport failure.
+                        if (reason === "upstream_unavailable" && !(error instanceof PatreonEvidenceFailure)) break;
                     }
                 }
                 const withheld = await withheldLoss(token, reads);
+                let completionDeferred = false;
                 for (const read of reads) {
                     try {
                         // A withheld read completes its role sync and keeps the account's current evidence.
@@ -259,23 +265,26 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy && !withheld.has(read) ? { allocationEvidence: read.evidence, allocationFence: read.job.allocationFence ?? null } : {}),
                         });
                     } catch (error) {
-                        if (error instanceof DatabaseContention) throw error;
-                        failure = { job: read.job, reason: "reconciliation_failed" };
-                        break;
+                        if (error instanceof DatabaseContention) {
+                            completionDeferred = true;
+                            continue;
+                        }
+                        failures.push({ job: read.job, reason: "reconciliation_failed" });
                     }
                 }
-                if (failure !== null) {
-                    failed = true;
+                for (const failure of failures) {
                     // Retry the durable job. Never interpret HTTP errors as lost membership.
                     try {
                         deferred = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
-                        })).deferred === true;
+                        })).deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;
+                        deferred = false;
                     }
                 }
-                if (!failed && lease.scanDue === true && now() - started < 20_000) {
+                const failed = failures.length > 0;
+                if (!failed && !completionDeferred && lease.scanDue === true && now() - started < 20_000) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");
                     const params: Record<string, string> = { include: "campaign,user", "page[count]": "100" };
@@ -293,7 +302,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                 }
                 outcome = failed
                     ? reply(deferred ? 202 : 503, deferred ? "sync_deferred" : "sync_incomplete")
-                    : reply(200, "synced");
+                    : completionDeferred ? reply(202, "sync_deferred") : reply(200, "synced");
             } catch (error) {
                 outcome = error instanceof DatabaseContention
                     ? reply(202, "sync_deferred")
