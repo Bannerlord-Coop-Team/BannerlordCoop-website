@@ -13,7 +13,7 @@ const member = "11111111-1111-4111-8111-111111111111";
 const secondMember = "22222222-2222-4222-8222-222222222222";
 const user = "33333333-3333-4333-8333-333333333333";
 const secondUser = "44444444-4444-4444-8444-444444444444";
-const clear = "truncate patreon_roles.audit, patreon_roles.grants, patreon_roles.memberships, patreon_roles.sync_state, auth.users cascade";
+const clear = "truncate patreon_roles.audit, patreon_roles.grants, patreon_roles.memberships, patreon_roles.sync_state, auth.users, control_plane.managed_servers, control_plane.hosting_subscription_grace cascade";
 type Job = { memberId: string; generation: number };
 let db: PGlite;
 
@@ -46,6 +46,17 @@ before(async () => {
     // This suite does not install the Boosty adapter; tests/boosty-membership.test.ts covers the real one.
     await db.exec(BOOSTY_ADAPTER_STAND_IN);
     await db.exec(await readFile(new URL("../../migrations/20261123000000_membership_price_and_loss_breaker.sql", import.meta.url), "utf8"));
+    await db.exec(`create schema control_plane;
+        create table control_plane.managed_servers (
+            server_id text primary key, owner_discord_user_id text not null, soft_deleted_at text
+        );
+        create table control_plane.hosting_subscription_grace (
+            server_id text primary key, owner_id text not null, account_id text not null, provider text not null,
+            campaign_id text not null, patreon_user_id text not null, link_generation text not null, due_at text
+        );`);
+    const graceMigration = await readFile(new URL("../../migrations/20261209150000_patreon_grace_deadline_refresh.sql", import.meta.url), "utf8");
+    await db.exec(graceMigration);
+    await db.exec(graceMigration);
     assert.equal((await metadata()).role, "Standard Server");
     assert.equal((await db.query("select * from public.patreon_accounts")).rows.length, 1);
 });
@@ -203,6 +214,42 @@ test("new webhook generations and replaced worker leases reject stale results", 
     await acquire();
     assert.deepEqual(await rpc("complete", { ...input, generation: 2 }), { stale: true });
     assert.equal((await metadata()).role, "User");
+});
+
+test("the Patreon worker refreshes overdue hosting funding ahead of routine jobs and respects its retry window", async () => {
+    await eligibleUser();
+    await rpc("queue", { memberId: secondMember });
+    const serverId = "55555555-5555-4555-8555-555555555555";
+    const iso = (offset: string) => `to_char(now() at time zone 'UTC' + interval '${offset}', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+    await db.query(`update public.membership_heads set evidence = jsonb_build_object(
+        'memberId', $2::text, 'campaignId', $3::text, 'verifiedAt', ${iso("-2 hours")}, 'verification', 'nonqualifying') where account_id = $1`, [user, member, campaign]);
+    await db.query("insert into control_plane.managed_servers values ($1, $2, null)", [serverId, user]);
+    await db.query(`insert into control_plane.hosting_subscription_grace
+        select $1, account_id::text, account_id::text, 'patreon', $3, patreon_user_id, link_generation::text, ${iso("1 hour")}
+        from public.membership_heads where account_id = $2`, [serverId, user, campaign]);
+
+    const beforeDeadline = await acquire();
+    assert.deepEqual(beforeDeadline.jobs.map(job => job.memberId), [secondMember]);
+    await rpc("release", { token: beforeDeadline.token });
+    await rpc("queue", { memberId: secondMember });
+    await db.exec(`update control_plane.hosting_subscription_grace set due_at = ${iso("-1 hour")}`);
+
+    const atDeadline = await acquire();
+    assert.deepEqual(atDeadline.jobs.map(job => job.memberId), [member, secondMember]);
+    await rpc("failed", { token: atDeadline.token, ...atDeadline.jobs[0] });
+    await rpc("release", { token: atDeadline.token });
+    const beforeRetry = await acquire();
+    assert.deepEqual(beforeRetry.jobs, []);
+    await rpc("release", { token: beforeRetry.token });
+
+    await db.query("update patreon_roles.memberships set due_at = now() where member_id = $1", [member]);
+    const retry = await acquire();
+    assert.deepEqual(retry.jobs.map(job => job.memberId), [member]);
+    await rpc("complete", { token: retry.token, ...retry.jobs[0], userId: "123", eligible: false });
+    await rpc("release", { token: retry.token });
+    await db.query(`update public.membership_heads
+        set evidence = evidence || jsonb_build_object('verifiedAt', ${iso("0 seconds")}) where account_id = $1`, [user]);
+    assert.deepEqual((await acquire()).jobs, []);
 });
 
 test("upstream failure preserves the current grant and leaves a retryable job", async () => {

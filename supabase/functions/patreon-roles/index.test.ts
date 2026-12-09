@@ -198,6 +198,30 @@ test("404, throttling, token expiry, oversized and malformed responses never bec
     }
 });
 
+test("invalid evidence for one member leaves the next member eligible for reconciliation", async () => {
+    const malformedMember = "33333333-3333-4333-8333-333333333333";
+    const { options, calls } = setup(async input => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, "https://www.patreon.com");
+        if (url.pathname === `/api/oauth2/v2/members/${malformedMember}`) return Response.json({});
+        assert.equal(url.pathname, `/api/oauth2/v2/members/${memberId}`);
+        return Response.json(membership());
+    });
+    const rpc = options.rpc;
+    options.rpc = async (operation, input) => {
+        const result = await rpc(operation, input);
+        return operation === "acquire"
+            ? { ...(result as object), jobs: [{ memberId: malformedMember, generation: 2 }, { memberId, generation: 1 }] }
+            : result;
+    };
+    assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
+    assert.deepEqual(calls.slice(1), [
+        { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
+        { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable" } },
+        { operation: "release", input: { token } },
+    ]);
+});
+
 test("unlinked upstream failures are durably deferred without reporting an operational error", async () => {
     const { options, calls } = setup(async () => new Response(null, { status: 404 }));
     const rpc = options.rpc;

@@ -224,9 +224,8 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                 if (allocationPolicy && (lease.allocationPolicyVersion !== allocationPolicy.policyVersion || !timestamp(lease.allocationVerifiedAt))) throw new Error("invalid_allocation_lease");
                 const started = now();
                 // Drain existing work before discovery, so a failing scan cannot block revocations.
-                let failed = false;
-                let deferred = false;
-                let failure: MemberFailure | null = null;
+                let deferred = true;
+                const failures: MemberFailure[] = [];
                 // Every job is read before any completes, so the breaker sees the whole run first.
                 const reads: MemberRead[] = [];
                 for (const rawJob of lease.jobs) {
@@ -247,8 +246,9 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         reads.push({ job, snapshot, evidence });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
-                        failure = { job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason };
-                        break; // Bound load after token expiry, throttling or network failure.
+                        failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason });
+                        // Evidence for one member can fail independently. Bound load after transport failure.
+                        if (reason === "upstream_unavailable") break;
                     }
                 }
                 const withheld = await withheldLoss(token, reads);
@@ -260,21 +260,22 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
-                        failure = { job: read.job, reason: "reconciliation_failed" };
+                        failures.push({ job: read.job, reason: "reconciliation_failed" });
                         break;
                     }
                 }
-                if (failure !== null) {
-                    failed = true;
+                for (const failure of failures) {
                     // Retry the durable job. Never interpret HTTP errors as lost membership.
                     try {
                         deferred = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
-                        })).deferred === true;
+                        })).deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;
+                        deferred = false;
                     }
                 }
+                const failed = failures.length > 0;
                 if (!failed && lease.scanDue === true && now() - started < 20_000) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");
