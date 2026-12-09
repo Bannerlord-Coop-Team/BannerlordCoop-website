@@ -1,3 +1,6 @@
+-- Failed checks keep the last successful role observation and record their own time.
+alter table patreon_roles.memberships add column if not exists last_failed_at timestamptz;
+
 -- The existing grace index lets the dispatcher and the worker share a deadline-ordered page walk.
 -- Stop after the requested number of distinct claimable members, including across pages with no matches.
 create or replace function patreon_roles.due_grace_checks(p_campaign text, p_limit integer)
@@ -30,7 +33,8 @@ begin
                 and h.link_state = 'linked' and h.evidence->>'campaignId' = p_campaign
                 and h.evidence->>'verifiedAt' < g.due_at
             left join patreon_roles.memberships m on m.member_id = (h.evidence->>'memberId')::uuid
-                -- Pull forward the regular six-hour recheck. A claimed job keeps its retry time.
+                -- Prioritize the first post-deadline observation; later retries follow the regular queue.
+                and coalesce(greatest(m.observed_at, m.last_failed_at), '-infinity'::timestamptz) < g.due_at::timestamptz
                 and (m.due_at <= now() or m.due_at = m.observed_at + interval '6 hours')
             order by g.due_at, g.server_id
         loop
@@ -74,6 +78,8 @@ declare
         ), claimed as ($new$, chr(13), '');
     old_order constant text := 'order by selected.priority desc, selected.due_at, claimed.member_id';
     new_order constant text := 'order by selected.grace_due, selected.grace_server, selected.priority desc, selected.due_at, claimed.member_id';
+    old_failure constant text := 'due_at = least(due_at, now() + interval ''5 minutes'') where member_id = v_id;';
+    new_failure constant text := 'last_failed_at = now(), ' || old_failure;
     old_dispatch constant text := 'or (v_state.scan_due > now() and not exists(';
     new_dispatch constant text := replace($new$or (v_state.scan_due > now()
             and not exists(select 1 from patreon_roles.due_grace_checks(v_state.campaign_id, 1))
@@ -84,8 +90,15 @@ begin
             or cardinality(string_to_array(claim_definition, old_order)) <> 2 then
             raise exception 'Expected the original Patreon worker claim and ordering';
         end if;
-        execute replace(replace(claim_definition, old_claim, new_claim), old_order, new_order);
+        claim_definition := replace(replace(claim_definition, old_claim, new_claim), old_order, new_order);
     end if;
+    if position(new_failure in claim_definition) = 0 then
+        if cardinality(string_to_array(claim_definition, old_failure)) <> 2 then
+            raise exception 'Expected the original Patreon worker failure schedule';
+        end if;
+        claim_definition := replace(claim_definition, old_failure, new_failure);
+    end if;
+    execute claim_definition;
     if position(new_dispatch in dispatch_definition) = 0 then
         if cardinality(string_to_array(dispatch_definition, old_dispatch)) <> 2 then
             raise exception 'Expected the original Patreon dispatcher condition';

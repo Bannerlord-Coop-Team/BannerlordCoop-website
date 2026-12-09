@@ -107,6 +107,7 @@ async function scheduleGrace() {
         values ($1,$2,1,1,'linked',jsonb_build_object(
             'memberId', $3::text, 'campaignId', $4::text, 'verifiedAt', ${graceTime("-2 hours")}, 'verification', 'nonqualifying'))`,
         [user, patreonUser, member, campaign]);
+    await db.query("update patreon_roles.memberships set observed_at=now()-interval '2 hours',due_at=now()+interval '4 hours' where member_id=$1", [member]);
     await db.query("insert into control_plane.managed_servers values ($1, $2, null)", [serverId, user]);
     await db.query(`insert into control_plane.hosting_subscription_grace
         select $1, account_id::text, account_id::text, 'patreon', $3, patreon_user_id, link_generation::text, ${graceTime("1 hour")}
@@ -126,13 +127,15 @@ test("a due hosting grace wakes the idle Patreon dispatcher without routine work
     assert.deepEqual((await rpc("acquire") as Lease).jobs.map(job => job.memberId), [member]);
 });
 
-test("the oldest grace gets into a full batch even after pages of ineligible rows", async () => {
-    await db.exec(`with fixtures as (
+const backlogMember = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
+async function seedGraceBacklog(total: number, deleted = 0, banned = 0) {
+    await db.query(`with fixtures as (
         select n, ('aaaaaaaa-aaaa-4aaa-8aaa-' || lpad(n::text, 12, '0'))::uuid as member_id,
             ('bbbbbbbb-bbbb-4bbb-8bbb-' || lpad(n::text, 12, '0'))::uuid as account_id
-        from generate_series(1, 65) n
+        from generate_series(1, $1::integer) n
     ), accounts as (
-        insert into auth.users(id,email_confirmed_at) select account_id,now() from fixtures
+        insert into auth.users(id,email_confirmed_at,banned_until)
+        select account_id,now(),case when n<=$3::integer then now()+interval '1 day' end from fixtures
     ), heads as (
         insert into public.membership_heads(account_id,patreon_user_id,link_generation,revision,link_state,evidence)
         select account_id,n::text,1,1,'linked',
@@ -140,18 +143,22 @@ test("the oldest grace gets into a full batch even after pages of ineligible row
         from fixtures
     ), members as (
         insert into patreon_roles.memberships(member_id,patreon_user_id,observed_at,due_at)
-        select member_id,n::text,now()-n*interval '1 minute',now()-n*interval '1 minute'+interval '6 hours' from fixtures
+        select member_id,n::text,now()-interval '2 hours'-n*interval '1 minute',
+            now()+interval '4 hours'-n*interval '1 minute' from fixtures
     ), servers as (
         insert into control_plane.managed_servers
-        select account_id::text,account_id::text,case when n<=42 then ${graceTime("-1 hour")} end from fixtures
+        select account_id::text,account_id::text,case when n<=$2::integer then ${graceTime("-1 hour")} end from fixtures
     )
     insert into control_plane.hosting_subscription_grace
     select account_id::text,account_id::text,account_id::text,'patreon','${campaign}',n::text,'1',
         to_char(now() at time zone 'UTC' - interval '2 hours' + n*interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-    from fixtures`);
+    from fixtures`, [total, deleted, banned]);
+}
+
+test("the oldest grace gets into a full batch even after pages of ineligible rows", async () => {
+    await seedGraceBacklog(65, 42);
     const lease = await rpc("acquire") as Lease;
-    const expected = Array.from({ length: 20 }, (_, index) =>
-        `aaaaaaaa-aaaa-4aaa-8aaa-${String(43 + index).padStart(12, "0")}`);
+    const expected = Array.from({ length: 20 }, (_, index) => backlogMember(43 + index));
     assert.deepEqual(lease.jobs.map(job => job.memberId), expected);
 });
 
@@ -439,8 +446,8 @@ for (const scenario of ["linked event", "unlinked event", "active claim", "aband
 }
 
 const allocationPolicy = { campaignId: campaign, qualifyingTierIds: [tier], currency: "USD" as const, minimumCents: 5000 as const, policyVersion: "patreon-paid-usd50-v1" as const };
-function allocationSnapshot(amount = 5000) {
-    const data = snapshot();
+function allocationSnapshot(amount = 5000, id = member, identity = patreonUser) {
+    const data = snapshot(id, identity);
     return { data: { ...data.data, attributes: { ...data.data.attributes,
         patron_status: "active_patron", currently_entitled_amount_cents: amount, last_charge_date: "2026-09-01T00:00:00Z" } },
         included: [
@@ -483,6 +490,40 @@ async function acknowledgeAllocation(revision: number) {
         "select public.membership_ack_claim($1,$2,$3) as ack", [eventId, randomUUID(), claim]);
     assert.equal(result.rows[0].ack.acknowledged, true);
     assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
+}
+
+for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
+    test(`a later paid patron gets refreshed after a full batch of ${earlierResult}`, async () => {
+        await seedGraceBacklog(21, 0, earlierResult === "banned accounts" ? 20 : 0);
+        await db.exec(`insert into public.patreon_accounts(user_id,patreon_user_id)
+            select account_id,patreon_user_id from public.membership_heads;
+            update patreon_roles.memberships set observed_at=now()-interval '3 hours',due_at=now()+interval '3 hours';`);
+        const checked: string[] = [];
+        const paidMember = backlogMember(21);
+        const worker = allocationHandler(async input => {
+            const url = new URL(String(input));
+            const id = url.pathname.split("/").at(-1)!;
+            assert.equal(url.origin + url.pathname, `https://www.patreon.com/api/oauth2/v2/members/${id}`);
+            checked.push(id);
+            if (earlierResult === "recorded failures" && id !== paidMember) return new Response(null, { status: 404 });
+            return Response.json(allocationSnapshot(5000, id, String(Number(id.slice(-12)))));
+        });
+        const first = await runWorker(worker);
+        assert.equal(first.status, earlierResult === "banned accounts" ? 200 : 503);
+        assert.deepEqual(checked.splice(0), Array.from({ length: 20 }, (_, index) => backlogMember(index + 1)));
+        assert.equal((await db.query("select 1 from public.membership_heads where revision <> 1")).rows.length, 0);
+
+        if (earlierResult === "recorded failures") {
+            // Advance the durable retry time to simulate the next recovery tick after the cooldown.
+            await db.exec("update patreon_roles.memberships set due_at = now() where last_error = 'evidence_unavailable'");
+        }
+        await runWorker(worker);
+        assert.equal(checked[0], paidMember);
+        const result = await db.query<{ verification: string; notified: boolean }>(`select evidence->>'verification' as verification,
+            exists (select 1 from public.membership_outbox o where o.account_id = h.account_id and o.revision = h.revision) as notified
+            from public.membership_heads h where patreon_user_id = '21'`);
+        assert.deepEqual(result.rows, [{ verification: "qualifying", notified: true }]);
+    });
 }
 
 test("a paid active Patreon read replaces acknowledged review-required evidence", async () => {
