@@ -16,7 +16,8 @@ declare
     old_failure constant text := 'last_failed_at = now(),';
     new_failure constant text := old_failure || ' ' || attempt;
     old_priority constant text := 'coalesce(greatest(m.observed_at, m.last_failed_at),';
-    new_priority constant text := 'coalesce(m.last_check_started_at, greatest(m.observed_at, m.last_failed_at),';
+    -- A legacy outcome has no fenced start; give it one priority check.
+    new_priority constant text := 'coalesce(m.last_check_started_at,';
 begin
     -- acquire writes its start to recent_runs under the same singleton lease; accepted
     -- completion and failure paths already fence the worker token and member generation.

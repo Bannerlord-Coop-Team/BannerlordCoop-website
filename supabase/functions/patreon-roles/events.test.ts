@@ -17,8 +17,7 @@ const syncSecret = "fixture-scheduler-secret", webhookSecret = "fixture-webhook-
 type Lease = { token: string; jobs: { memberId: string; generation: number }[]; scanGeneration: number; scanDue: boolean; cursor: string };
 let db: PGlite;
 
-before(async () => {
-    db = new PGlite();
+async function installRoleSchema() {
     await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
         create schema auth;
         create table auth.users(id uuid primary key,email_confirmed_at timestamptz,
@@ -51,17 +50,28 @@ before(async () => {
     const graceMigration = await readFile(new URL("../../migrations/20261209150000_patreon_grace_deadline_refresh.sql", import.meta.url), "utf8");
     await db.exec(graceMigration);
     await db.exec(graceMigration);
-    const fencedCheck = await readFile(new URL("../../migrations/20261209170000_patreon_grace_fenced_check_start.sql", import.meta.url), "utf8");
-    await db.exec(fencedCheck);
-    await db.exec(fencedCheck);
+}
+
+async function applyFencedCheckMigration() {
+    const sql = await readFile(new URL("../../migrations/20261209170000_patreon_grace_fenced_check_start.sql", import.meta.url), "utf8");
+    await db.exec(sql);
+}
+
+before(async () => {
+    db = new PGlite();
+    await installRoleSchema();
+    await applyFencedCheckMigration();
+    await applyFencedCheckMigration();
 });
 after(async () => { await db?.close(); });
-beforeEach(async () => {
+beforeEach(resetRoleFixtures);
+
+async function resetRoleFixtures() {
     await db.exec("reset role; truncate public.membership_heads,public.membership_outbox,patreon_roles.audit,patreon_roles.grants,patreon_roles.memberships,patreon_roles.sync_state,auth.users,control_plane.hosting_subscription_grace,control_plane.managed_servers,net.requests,vault.decrypted_secrets cascade");
     await db.query("insert into vault.decrypted_secrets values ('patreon_roles_function_url',$1),('patreon_roles_sync_secret',$2)", [endpoint, syncSecret]);
     await db.query("insert into patreon_roles.sync_state(campaign_id,tier_id,scan_due) values($1,$2,now()+interval '6 hours')", [campaign, tier]);
     await db.query("insert into auth.users(id,email_confirmed_at,raw_app_meta_data) values($1,now(),'{\"role\":\"User\"}')", [user]);
-});
+}
 
 async function rpc(operation: string, input: Record<string, unknown> = {}) {
     return (await db.query<{ result: unknown }>("select public.patreon_role_sync($1,$2,$3,$4::jsonb) as result",
@@ -104,14 +114,15 @@ test("link commit wakes the authenticated worker and grants without a cron tick"
 });
 
 const graceTime = (offset: string) => `to_char(now() at time zone 'UTC' + interval '${offset}', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-async function scheduleGrace() {
+async function scheduleGrace(fenced = true) {
     const serverId = "55555555-5555-4555-8555-555555555555";
     await db.query(`insert into public.membership_heads(account_id,patreon_user_id,link_generation,revision,link_state,evidence)
         values ($1,$2,1,1,'linked',jsonb_build_object(
             'memberId', $3::text, 'campaignId', $4::text, 'verifiedAt', ${graceTime("-2 hours")}, 'verification', 'nonqualifying'))`,
         [user, patreonUser, member, campaign]);
     await db.query(`update patreon_roles.memberships set observed_at=now()-interval '2 hours',
-        last_check_started_at=now()-interval '2 hours',due_at=now()+interval '4 hours' where member_id=$1`, [member]);
+        due_at=now()+interval '4 hours' where member_id=$1`, [member]);
+    if (fenced) await db.query("update patreon_roles.memberships set last_check_started_at=observed_at where member_id=$1", [member]);
     await db.query("insert into control_plane.managed_servers values ($1, $2, null)", [serverId, user]);
     await db.query(`insert into control_plane.hosting_subscription_grace
         select $1, account_id::text, account_id::text, 'patreon', $3, patreon_user_id, link_generation::text, ${graceTime("1 hour")}
@@ -496,35 +507,75 @@ async function acknowledgeAllocation(revision: number) {
     assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
 }
 
+async function recordDeadlineCrossing(outcome: "complete" | "failed", fenced: boolean) {
+    await known(); await link(); await runWorker(); await scheduleGrace(fenced);
+    await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
+    const lease = await rpc("acquire", { allocationPolicy }) as Lease & {
+        allocationVerifiedAt: string; jobs: (Lease["jobs"][number] & { allocationFence: unknown })[];
+    };
+    assert.equal(lease.jobs[0].memberId, member);
+    await db.query(`update control_plane.hosting_subscription_grace set due_at = to_char(
+        $1::timestamptz at time zone 'UTC' + interval '1 millisecond', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+    [lease.allocationVerifiedAt]);
+    await db.exec("select pg_sleep(0.01)");
+    if (outcome === "complete") {
+        const result = await rpc("complete", { token: lease.token, ...lease.jobs[0], userId: patreonUser, eligible: true,
+            allocationEvidence: { verification: "nonqualifying", campaignId: campaign, memberId: member, tierIds: [],
+                verifiedAt: lease.allocationVerifiedAt, paidThroughAt: null, policyVersion: allocationPolicy.policyVersion,
+                evidenceSha256: "a".repeat(64) },
+        });
+        assert.deepEqual(result, { applied: true });
+        assert.deepEqual((await db.query(`select evidence->>'verifiedAt' as verified from public.membership_heads
+            where account_id=$1`, [user])).rows, [{ verified: lease.allocationVerifiedAt }]);
+    } else {
+        assert.deepEqual(await rpc("failed", { token: lease.token, ...lease.jobs[0] }), { retry: true });
+        await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
+    }
+    await rpc("release", { token: lease.token });
+}
+
 for (const outcome of ["complete", "failed"] as const) {
     test(`a routine check that starts before the deadline and records ${outcome} afterward keeps deadline priority`, async () => {
-        await known(); await link(); await runWorker(); await scheduleGrace();
-        await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
-        const lease = await rpc("acquire", { allocationPolicy }) as Lease & {
-            allocationVerifiedAt: string; jobs: (Lease["jobs"][number] & { allocationFence: unknown })[];
-        };
-        assert.equal(lease.jobs[0].memberId, member);
-        await db.query(`update control_plane.hosting_subscription_grace set due_at = to_char(
-            $1::timestamptz at time zone 'UTC' + interval '1 millisecond', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
-        [lease.allocationVerifiedAt]);
-        await db.exec("select pg_sleep(0.01)");
-        if (outcome === "complete") {
-            const result = await rpc("complete", { token: lease.token, ...lease.jobs[0], userId: patreonUser, eligible: true,
-                allocationEvidence: { verification: "nonqualifying", campaignId: campaign, memberId: member, tierIds: [],
-                    verifiedAt: lease.allocationVerifiedAt, paidThroughAt: null, policyVersion: allocationPolicy.policyVersion,
-                    evidenceSha256: "a".repeat(64) },
-            });
-            assert.deepEqual(result, { applied: true });
-            assert.deepEqual((await db.query(`select evidence->>'verifiedAt' as verified from public.membership_heads
-                where account_id=$1`, [user])).rows, [{ verified: lease.allocationVerifiedAt }]);
-        } else {
-            assert.deepEqual(await rpc("failed", { token: lease.token, ...lease.jobs[0] }), { retry: true });
-            await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
-        }
-        await rpc("release", { token: lease.token });
+        await recordDeadlineCrossing(outcome, true);
         await rpc("queue", { memberId: otherMember });
         const next = await rpc("acquire", { allocationPolicy }) as Lease;
         assert.deepEqual(next.jobs.map(job => job.memberId), [member, otherMember]);
+    });
+
+    test(`an upgraded deadline-crossing ${outcome} gets one priority check when its start is unknown`, async () => {
+        const migrated = db;
+        db = new PGlite();
+        try {
+            await installRoleSchema();
+            await resetRoleFixtures();
+            await recordDeadlineCrossing(outcome, false);
+            await applyFencedCheckMigration();
+            const legacyRow = await db.query(`select last_check_started_at as started,
+                greatest(observed_at,last_failed_at) >= g.due_at::timestamptz as recorded_after_deadline
+                from patreon_roles.memberships cross join control_plane.hosting_subscription_grace g
+                where member_id=$1`, [member]);
+            assert.deepEqual(legacyRow.rows, [{ started: null, recorded_after_deadline: true }]);
+
+            await rpc("queue", { memberId: otherMember });
+            const next = await rpc("acquire", { allocationPolicy }) as Lease;
+            assert.deepEqual(next.jobs.map(job => job.memberId), [member, otherMember]);
+            if (outcome === "complete") {
+                const result = await rpc("complete", { token: next.token, ...next.jobs[0], userId: patreonUser, eligible: true });
+                assert.deepEqual(result, { applied: true });
+            } else {
+                assert.deepEqual(await rpc("failed", { token: next.token, ...next.jobs[0] }), { retry: true });
+                await db.query("update patreon_roles.memberships set due_at=now() where member_id=$1", [member]);
+            }
+            await rpc("release", { token: next.token });
+
+            await rpc("queue", { memberId: otherMember });
+            const after = await rpc("acquire", { allocationPolicy }) as Lease;
+            assert.deepEqual(after.jobs.map(job => job.memberId), outcome === "complete" ? [otherMember] : [otherMember, member]);
+        } finally {
+            const legacy = db;
+            db = migrated;
+            await legacy.close();
+        }
     });
 }
 
