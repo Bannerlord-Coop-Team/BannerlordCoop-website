@@ -519,8 +519,8 @@ it.each([true, false])("separates sleeping counts only after CP supports them: %
     expect(html.includes("Suspended (sleeping or hold)")).toBe(!supported);
     expect(html.includes("On hold")).toBe(supported);
     if (supported) {
-        expect(html).toContain('aria-label="Sleeping: 2.');
-        expect(html).toContain('aria-label="On hold: 4.');
+        expect(html).toContain('aria-label="Sleeping: 5.');
+        expect(html).toContain('aria-label="On hold: 5.');
     }
 });
 
@@ -544,11 +544,29 @@ it("renders the fleet classification from the Servers response", async () => {
     for (const name of ["Cold sleeper", "Native sleeper"]) {
         expect(rowWith(name)).toContain(">Sleeping — wakes when a player connects</span>");
     }
-    for (const name of ["Native hold", "Admin hold", "Unconfirmed sleep", "Restored checkpoint"]) {
+    for (const name of ["Native hold", "Admin hold", "Unconfirmed sleep", "Restored checkpoint", "Active payment grace"]) {
         expect(rowWith(name)).toContain(">On hold</span>");
     }
     expect(rowWith("Running")).toContain(">running</span>");
     expect(rowWith("Stopped")).toContain(">stopped</span>");
+});
+
+it("shows cold and native wakes as Waking on the Servers tab", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        return { ...captured.response, items: captured.response.items.filter(row => row.fleetStatus === "waking").map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const rows = (await new Response(stream).text()).split("</tr>");
+    for (const name of ["Cold wake", "Native restoring", "Native unresolved"]) {
+        expect(rows.find(row => row.includes(`>${name}</p>`))).toContain(">Waking</span>");
+    }
 });
 
 it("renders an empty result for a Servers search without matches", async () => {

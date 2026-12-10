@@ -19,7 +19,7 @@ async function readServer(current: ServerProgressView, accessToken: string, sign
         return serverProgressView(await requestControlPlaneAdmin<ServerDashboardResult>({ accessToken, signal, operation: "server-dashboard", input }));
     }
     return { ...current, dashboard: { ...current.dashboard,
-        server: { ...current.dashboard.server, ...progress.server,
+        server: { ...current.dashboard.server, ...progress.server, fleetStatus: progress.server.fleetStatus,
             operationState: progress.server.softDeletedAt === null ? progress.server.operationState : "deleted" }, activeJob: progress.activeJob } };
 }
 function active(value: ServerProgressView) {
@@ -27,7 +27,7 @@ function active(value: ServerProgressView) {
 }
 function fingerprint(value: ServerProgressView) {
     const { server, activeJob: job } = value.dashboard;
-    return JSON.stringify([server.operationState, server.desiredState, server.observedVmState, server.observedGameState,
+    return JSON.stringify([server.fleetStatus, server.operationState, server.desiredState, server.observedVmState, server.observedGameState,
         job?.jobId, job?.state, job?.progressStage, job?.attemptCount, job?.errorCode]);
 }
 
@@ -44,7 +44,7 @@ export function ControlPlaneServerView({ initial, accounts }: { initial: ServerP
             <ControlPlaneProgress active={progress.active} error={progress.error} />
             <section className="flex flex-col justify-between gap-5 border border-white/10 bg-surface p-5 lg:flex-row lg:items-start">
                 <div><p className="font-label text-[0.65rem] uppercase tracking-[0.14em] text-gold">Managed server</p><h2 className="mt-2 font-display text-3xl font-semibold text-foreground">{server.displayName}</h2><p className="mt-2 font-mono text-xs text-foreground-dim">{server.serverId}</p></div>
-                <State value={server.operationState} desiredState={server.desiredState} />
+                <State value={server.operationState} desiredState={server.desiredState} fleetStatus={server.fleetStatus} />
             </section>
             {activeJob && (
                 <section className="border border-gold/25 bg-gold/8 p-5" aria-live="polite">

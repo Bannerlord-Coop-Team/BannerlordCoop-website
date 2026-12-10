@@ -8,7 +8,7 @@ export type ManagedServer = {
     /** Administrator display identity; omitted by older control-plane releases. */
     ownerAccountId?: string | null;
     /** Shared with the overview counters on updated control planes. */
-    fleetStatus?: "running" | "stopped" | "sleeping" | "suspended" | "provisioning"
+    fleetStatus?: "running" | "stopped" | "sleeping" | "waking" | "suspended" | "provisioning"
         | "failed-or-degraded" | "pending-deletion" | "other";
     displayName: string;
     provider: string;
@@ -169,7 +169,7 @@ export type HostingJobProgress = Pick<HostingJob, "jobId" | "serverId" | "action
     | "progressStage" | "errorCode" | "attemptCount" | "maximumAttempts" | "updatedAt">;
 export type ServerProgress = {
     server: Pick<ManagedServer, "serverId" | "updatedAt" | "operationState" | "desiredState"
-        | "observedVmState" | "observedGameState"> & { softDeletedAt: string | null };
+        | "observedVmState" | "observedGameState" | "fleetStatus"> & { softDeletedAt: string | null };
     activeJob: HostingJobProgress | null;
 };
 
@@ -278,6 +278,7 @@ export type HostingAdminVpsHost = {
         ownerDiscordUserId: string;
         ownerAccountId?: string | null;
         operationState: string;
+        fleetStatus?: ManagedServer["fleetStatus"];
         resources?: HostingServerResources | null;
         /** Effective runner quota; absent on older control planes. */
         storage?: { usedBytes: number; quotaBytes: number | null } | null;

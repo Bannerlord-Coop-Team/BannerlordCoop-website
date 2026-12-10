@@ -150,6 +150,16 @@ it("reads compact server progress then hydrates final details once without a pag
     expect(container.textContent).toContain("Update policyFollow Public channel");
     await advance(120_000); expect(request).toHaveBeenCalledTimes(3); expect(refresh).not.toHaveBeenCalled();
 });
+it("updates the detail badge when only the fleet status changes", async () => {
+    const server = { ...dashboard.dashboard.server, operationState: "suspended", observedGameState: "unknown",
+        fleetStatus: "sleeping" as const };
+    const initial = { ...dashboard, dashboard: { ...dashboard.dashboard, server } };
+    request.mockResolvedValueOnce({ server: { ...server, fleetStatus: "waking", softDeletedAt: null }, activeJob: dashboard.dashboard.activeJob });
+    await act(async () => root.render(<ControlPlaneServerView initial={serverProgressView(initial)} accounts={[]} />));
+    expect(container.textContent).toContain("Sleeping — wakes when a player connects");
+    await advance(4_000);
+    expect(container.textContent).toContain("Waking");
+});
 it("handles server deletion without repeatedly requesting an unavailable dashboard", async () => {
     request.mockResolvedValue({ server: { ...dashboard.dashboard.server, operationState: "deleted", softDeletedAt: job.updatedAt }, activeJob: null });
     await act(async () => root.render(<ControlPlaneServerView initial={serverProgressView(dashboard)} accounts={[]} />));

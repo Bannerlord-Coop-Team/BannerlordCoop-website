@@ -13,11 +13,12 @@
     },
     "response": {
       "fleet": {
-        "usedQuota": 8,
-        "running": 1,
+        "usedQuota": 14,
+        "running": 2,
         "stopped": 1,
-        "sleeping": 2,
-        "suspended": 4
+        "sleeping": 5,
+        "suspended": 5,
+        "pendingDeletion": 1
       }
     }
   },
@@ -36,7 +37,13 @@
         {"displayName": "Native hold", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
         {"displayName": "Admin hold", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "suspended"},
         {"displayName": "Unconfirmed sleep", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
-        {"displayName": "Restored checkpoint", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"}
+        {"displayName": "Restored checkpoint", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
+        {"displayName": "Active payment grace", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "suspended"},
+        {"displayName": "Former owner grace", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "running"},
+        {"displayName": "Pending grace deletion", "operationState": "deletion-pending", "desiredState": "deleted", "observedVmState": "running", "observedGameState": "stopped", "fleetStatus": "pending-deletion"},
+        {"displayName": "Cold wake", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "starting", "fleetStatus": "waking"},
+        {"displayName": "Native restoring", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "waking"},
+        {"displayName": "Native unresolved", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "waking"}
       ]
     }
   },

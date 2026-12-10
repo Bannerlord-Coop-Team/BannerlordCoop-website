@@ -1,7 +1,6 @@
-import { COLD_SLEEP_LABEL, isColdSleeping } from "@/app/lib/hosting/cold-sleep";
 import { LocalDateTime } from "./LocalDateTime";
 import { AuditReadTable } from "./ControlPlaneReadTables";
-import { stateExplanation } from "@/app/lib/control-plane/explanations";
+import { serverStatePresentation } from "@/app/lib/control-plane/explanations";
 import { releaseVersion } from "@/app/lib/control-plane/presentation";
 import type { Backup, AuditEvent, ManagedServer, ReleaseBuild } from "@/app/lib/control-plane/types";
 
@@ -60,11 +59,7 @@ export function State({ value, desiredState, fleetStatus }: {
     desiredState?: string;
     fleetStatus?: ManagedServer["fleetStatus"];
 }) {
-    const sleeping = fleetStatus === undefined ? isColdSleeping(value, desiredState) : fleetStatus === "sleeping";
-    const onHold = fleetStatus === "suspended";
-    const state = onHold ? "suspended" : value;
-    const label = sleeping ? COLD_SLEEP_LABEL : onHold ? "On hold" : state;
-    const explanation = sleeping ? COLD_SLEEP_LABEL : stateExplanation(state);
+    const { state, label, explanation } = serverStatePresentation(value, desiredState, fleetStatus);
     const good = ["running", "succeeded", "validated", "available", "healthy"].includes(state);
     const bad = ["failed", "degraded", "revoked", "rejected", "cancelled", "unavailable"].includes(state);
     return <span title={explanation} aria-label={`${label}: ${explanation}`} className={`inline-flex cursor-help border px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] ${good ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : bad ? "border-crimson/30 bg-crimson/10 text-red-200" : "border-gold/25 bg-gold/8 text-gold"}`}>{label}</span>;

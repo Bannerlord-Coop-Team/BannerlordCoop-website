@@ -4,7 +4,7 @@ import type { HostingJobProgress, ReleaseBuild, ServerDashboardResult } from "./
 export function serverProgressView(result: ServerDashboardResult) {
     const { dashboard } = result;
     const { serverId, ownerDiscordUserId, ownerAccountId, displayName, provider, providerResourceId, friendlyRegion,
-        desiredState, observedVmState, observedGameState, operationState, releaseChannel, installedBuildId,
+        desiredState, observedVmState, observedGameState, operationState, fleetStatus, releaseChannel, installedBuildId,
         desiredBuildId, updatedAt } = dashboard.server;
     const job = dashboard.activeJob;
     const activeJob: HostingJobProgress | null = job === null ? null : {
@@ -15,7 +15,7 @@ export function serverProgressView(result: ServerDashboardResult) {
     return {
         dashboard: {
             server: { serverId, ownerDiscordUserId, ownerAccountId, displayName, provider, providerResourceId, friendlyRegion,
-                desiredState, observedVmState, observedGameState, operationState, releaseChannel, installedBuildId,
+                desiredState, observedVmState, observedGameState, operationState, fleetStatus, releaseChannel, installedBuildId,
                 desiredBuildId, updatedAt },
             activeJob,
             runtime: dashboard.runtime === null ? null : { agentHealthy: dashboard.runtime.agentHealthy },

@@ -31,6 +31,7 @@ import {
     destructiveExplanation,
     operationExplanation,
     stateExplanation,
+    serverStatePresentation,
 } from "@/app/lib/control-plane/explanations";
 import {
     adminActionOptionValue,
@@ -452,7 +453,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
     const baseStats = [
         { label: "Running", value: fleet.running, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("running") },
         { label: "Stopped", value: fleet.stopped, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("stopped") },
-        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects; retry joining in about 2 minutes." }]),
+        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects. This count includes servers already waking. Retry joining in about 2 minutes." }]),
         { label: fleet.sleeping === undefined ? "Suspended (sleeping or hold)" : "On hold", value: fleet.suspended, href: "/admin/control-plane?view=servers", destination: "servers", help: fleet.sleeping === undefined ? "This control plane combines sleeping servers and holds." : stateExplanation("suspended") },
         { label: "Provisioning", value: fleet.provisioning, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("provisioning") },
         { label: "Failed / degraded", value: fleet.failedOrDegraded, href: "/admin/control-plane?view=servers", destination: "servers", help: `${stateExplanation("failed")} ${stateExplanation("degraded")}` },
@@ -637,7 +638,7 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
         && !overview.servers.items.some((server) => server.serverId === selectedServer.serverId)
         ? [selectedServer, ...overview.servers.items]
         : overview.servers.items;
-    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${server.operationState}`, value: server.serverId, updatedAt: server.updatedAt }));
+    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${serverStatePresentation(server.operationState, server.desiredState, server.fleetStatus).label}`, value: server.serverId, updatedAt: server.updatedAt }));
     const selectedServerOption = selectedServer === null
         ? undefined
         : serverOptions.find((option) => option.value === selectedServer.serverId);
@@ -719,12 +720,12 @@ function BuildTable({ builds }: { builds: ReleaseBuild[] }) {
 
 function Stat({ label, value, href, destination, help }: { label: string; value: number; href: string; destination: string; help: string }) { return <Link href={href} className="group bg-surface px-5 py-4 outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-gold" title={help} aria-label={`${label}: ${value}. ${help} Open ${destination}.`}><p className="font-display text-3xl font-semibold text-foreground">{value}</p><p className="mt-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.13em] text-foreground-muted group-hover:text-gold">{label}</p></Link>; }
 function RuntimeObservation({ server }: { server: ManagedServer }) {
-    const suspendedWhileRunning = server.operationState === "suspended" && server.observedGameState === "running";
+    const suspendedWhileRunning = (server.fleetStatus ?? server.operationState) === "suspended" && server.observedGameState === "running";
     const runtimeHelp = `Observed VM state is ${server.observedVmState}; the shared host may remain running while a game is stopped. Observed game state is ${server.observedGameState}; this is the latest runner-confirmed game-container state.`;
     const failedStopHref = `/admin/control-plane?view=jobs&state=failed&action=stop&serverId=${encodeURIComponent(server.serverId)}`;
     const stopHelp = server.provider === "experiment-host"
         ? "This retired experiment-provider server cannot be operated by the current manual-VPS runtime. Its last Stop failed and automatic VPS reconciliation intentionally excludes it."
-        : "The administrative hold is active, but the runner has not confirmed a graceful Stop. Review the failed Stop evidence.";
+        : "The hold is active and the runner still reports the game running. Review the Stop job evidence.";
     return <div className="text-xs text-foreground-muted" title={runtimeHelp}><p className="cursor-help">VM {server.observedVmState} · Game {server.observedGameState}</p>{suspendedWhileRunning && <Link href={failedStopHref} className="mt-1 block cursor-help font-semibold text-amber-300 underline decoration-dotted underline-offset-4" title={stopHelp}>Suspended · stop not confirmed</Link>}</div>;
 }
 
