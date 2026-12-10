@@ -7,6 +7,9 @@ export type ManagedServer = {
     ownerDiscordUserId: string;
     /** Administrator display identity; omitted by older control-plane releases. */
     ownerAccountId?: string | null;
+    /** Shared with the overview counters on updated control planes. */
+    fleetStatus?: "running" | "stopped" | "sleeping" | "suspended" | "provisioning"
+        | "failed-or-degraded" | "pending-deletion" | "other";
     displayName: string;
     provider: string;
     providerResourceId: string | null;
