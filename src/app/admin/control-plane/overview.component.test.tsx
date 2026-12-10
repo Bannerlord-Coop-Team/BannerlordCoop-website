@@ -43,6 +43,7 @@ vi.mock("@/app/components/admin/ControlPlaneReadTables", async importOriginal =>
     };
 });
 import ControlPlaneAdminPage from "./page";
+import fleetStatusCapture from "../../../../tests/fixtures/hosting-admin-fleet-status-v1.json";
 import { readWebsiteOwnerLabels } from "@/app/lib/supabase/users";
 import { ControlPlaneAdminError } from "@/app/lib/control-plane/client";
 import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
@@ -508,7 +509,8 @@ it.each([true, false])("separates sleeping counts only after CP supports them: %
     const base = await mocks.request.getMockImplementation()!({ onAuthenticated: () => undefined });
     mocks.request.mockImplementation(async request => {
         request.onAuthenticated();
-        return { ...base, fleet: { ...base.fleet, suspended: 3, ...(supported ? { sleeping: 2 } : {}) } };
+        const { sleeping, ...fleet } = fleetStatusCapture.overview.response.fleet;
+        return { ...base, fleet: { ...base.fleet, ...fleet, ...(supported ? { sleeping } : {}) } };
     });
     const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "overview" }) }));
     await stream.allReady;
@@ -516,4 +518,68 @@ it.each([true, false])("separates sleeping counts only after CP supports them: %
     expect(html.includes("Sleeping servers wake")).toBe(supported);
     expect(html.includes("Suspended (sleeping or hold)")).toBe(!supported);
     expect(html.includes("On hold")).toBe(supported);
+    if (supported) {
+        expect(html).toContain('aria-label="Sleeping: 5.');
+        expect(html).toContain('aria-label="On hold: 5.');
+    }
+});
+
+
+it("renders the fleet classification from the Servers response", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return { ...captured.response, items: captured.response.items.map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    const renderedRows = html.split("</tr>");
+    const rowWith = (name: string) => renderedRows.find(row => row.includes(`>${name}</p>`));
+    for (const name of ["Cold sleeper", "Native sleeper"]) {
+        expect(rowWith(name)).toContain(">Sleeping — wakes when a player connects</span>");
+    }
+    for (const name of ["Native hold", "Admin hold", "Unconfirmed sleep", "Restored checkpoint", "Active payment grace"]) {
+        expect(rowWith(name)).toContain(">On hold</span>");
+    }
+    expect(rowWith("Running")).toContain(">running</span>");
+    expect(rowWith("Stopped")).toContain(">stopped</span>");
+});
+
+it("shows cold and native wakes as Waking on the Servers tab", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        return { ...captured.response, items: captured.response.items.filter(row => row.fleetStatus === "waking").map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const rows = (await new Response(stream).text()).split("</tr>");
+    for (const name of ["Cold wake", "Native restoring", "Native unresolved"]) {
+        expect(rows.find(row => row.includes(`>${name}</p>`))).toContain(">Waking</span>");
+    }
+});
+
+it("renders an empty result for a Servers search without matches", async () => {
+    const captured = fleetStatusCapture.emptyServers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return captured.response;
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({
+        searchParams: Promise.resolve({ view: "servers", q: captured.request.input.filter.query }),
+    }));
+    await stream.allReady;
+    expect(await new Response(stream).text()).toContain("No managed servers match this filter.");
 });

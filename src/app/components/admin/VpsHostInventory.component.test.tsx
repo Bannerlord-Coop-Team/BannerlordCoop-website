@@ -416,3 +416,11 @@ it("uses neutral suspended wording when slot desired state is unavailable", asyn
     expect(container.textContent).not.toContain("Sleeping — wakes when a player connects");
     expect(container.innerHTML).not.toContain("Check its subscription or administrator notice");
 });
+
+it("uses the fleet status in the occupied slot badge", async () => {
+    const value = host("wake-host", resources(60, 40), 0);
+    Object.assign(value.occupiedSlots[0], { operationState: "suspended", fleetStatus: "waking" });
+    await act(async () => root.render(<VpsHostInventory hosts={[value]} runnerTargetSourceCommit={null} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for wake-host"]')!.click());
+    expect(container.querySelector('[data-label="Status"]')?.textContent).toBe("Waking");
+});

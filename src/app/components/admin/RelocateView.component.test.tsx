@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { relocationRows, relocationTargets } from "@/app/lib/control-plane/relocation";
 import type { HostingAdminVpsHost, HostingJob, ManagedServer, RelocateViewData } from "@/app/lib/control-plane/types";
+import fleetStatusCapture from "../../../../tests/fixtures/hosting-admin-fleet-status-v1.json";
 import { RelocateView } from "./RelocateView";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), session: vi.fn(), refresh: vi.fn() }));
@@ -171,4 +172,14 @@ it.each(["running", "stopped"])("labels suspended relocation rows with %s intent
     expect(container.textContent).toContain(desiredState === "running" ? "Sleeping — wakes when a player connects" : "suspended");
     if (desiredState === "running") expect(container.innerHTML).not.toContain("on hold");
     else expect(container.textContent).not.toContain("Sleeping");
+});
+
+it("uses the fleet hold on Relocate when a native checkpoint still looks asleep", async () => {
+    const held = fleetStatusCapture.servers.response.items.find(row => row.displayName === "Native hold");
+    if (held?.fleetStatus !== "suspended") throw new Error("Missing native hold fixture");
+    const value: RelocateViewData = { ...data, activeJobs: [], servers: { ...data.servers, items: [
+        { ...data.servers.items[0], ...held, fleetStatus: held.fleetStatus },
+    ] } };
+    await act(async () => root.render(<RelocateView data={value} query="" accounts={[]} />));
+    expect(row("Native hold").querySelector("td:nth-child(2)")?.textContent).toBe("On hold");
 });
