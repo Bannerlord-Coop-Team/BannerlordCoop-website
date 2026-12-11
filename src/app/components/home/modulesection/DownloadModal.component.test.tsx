@@ -26,7 +26,7 @@ it("uses only common messages outside home and preserves download links and dial
             new URL("/download/server", window.location.origin).href,
             new URL("/nightly", window.location.origin).href,
             "https://steamcommunity.com/sharedfiles/filedetails/?id=3770450698",
-            "https://www.nexusmods.com/mountandblade2bannerlord/mods/2387",
+            "https://www.nexusmods.com/mountandblade2bannerlord/mods/11879",
             "https://www.moddb.com/mods/bannerlord-coop",
         ]);
         // Direct downloads stay in this tab so the browser saves the archive instead of opening a blank one.

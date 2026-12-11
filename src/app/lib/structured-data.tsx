@@ -9,7 +9,7 @@ export const PROJECT_PROFILES = [
     "https://github.com/Bannerlord-Coop-Team/BannerlordCoop",
     "https://www.patreon.com/c/bannerlordcoop",
     "https://steamcommunity.com/sharedfiles/filedetails/?id=3770450698",
-    "https://www.nexusmods.com/mountandblade2bannerlord/mods/2387",
+    "https://www.nexusmods.com/mountandblade2bannerlord/mods/11879",
     "https://www.moddb.com/mods/bannerlord-coop",
 ] as const;
 
