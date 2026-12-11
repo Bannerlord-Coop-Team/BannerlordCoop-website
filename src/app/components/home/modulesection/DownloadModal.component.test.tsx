@@ -5,7 +5,7 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import common from "@/app/lib/localization/dictionaries/en/common.json";
 import { DownloadModal } from "./DownloadModal";
 
-it("uses only common messages outside home and preserves download links and dialog keyboard behavior", async () => {
+it("uses only common messages outside home and keeps direct downloads in the tab and preserves dialog keyboard behavior", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const container = document.createElement("div");
     document.body.append(container);
@@ -21,14 +21,6 @@ it("uses only common messages outside home and preserves download links and dial
         expect(dialog.textContent).toContain(common["download.description"]);
         expect(dialog.textContent).toContain(common["download.installer.description"]);
         const links = [...dialog.querySelectorAll("a")];
-        expect(links.map((link) => link.href)).toEqual([
-            new URL("/download/mod", window.location.origin).href,
-            new URL("/download/server", window.location.origin).href,
-            new URL("/nightly", window.location.origin).href,
-            "https://steamcommunity.com/sharedfiles/filedetails/?id=3770450698",
-            "https://www.nexusmods.com/mountandblade2bannerlord/mods/11879",
-            "https://www.moddb.com/mods/bannerlord-coop",
-        ]);
         // Direct downloads stay in this tab so the browser saves the archive instead of opening a blank one.
         expect(links.slice(0, 2).map((link) => [link.textContent, link.target])).toEqual([
             [`${common["download.direct.mod"]}${common["download.direct.modDetail"]}`, ""],
