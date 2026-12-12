@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ManagedServerFiles } from "@/app/components/servers/ManagedServerFiles";
+import { ManagedServerMaintenance } from "@/app/components/servers/ManagedServerMaintenance";
 import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServerUnavailable";
 import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
@@ -420,13 +421,27 @@ it("places managed password configuration in Settings rather than the Console wo
     const tree = await page(managedId);
     const sections = (await findServerElement(tree, "ManagedServerSections"))!;
     const renderSections = sections.type as (props: unknown) => ReactElement<{ children: ReactNode }>;
-    // The panels sit inside the maintenance provider that shares Update now with the Save & config tab.
+    // The panels sit inside the maintenance provider that shares Update now with the Settings tab.
     const maintenance = renderSections(sections.props).props.children as ReactElement<{ children: ReactNode }>;
     const panels = Children.toArray(maintenance.props.children);
     const settings = panels.find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Settings");
     const consolePanel = panels.find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Console");
     expect(await findServerElement(settings, "ManagedServerPassword")).toMatchObject({ props: { serverId: managedId, accessRole: "owner" } });
     expect(await findServerElement(consolePanel, "ManagedServerPassword")).toBeNull();
+});
+
+it("opens the Settings tab with the Maintenance card above the other settings", async () => {
+    mocks.managedServers.mockResolvedValue({
+        serverId: managedId, accessRole: "manager", observedGameState: "running", operationState: "running", friendlyRegion: "europe", releaseChannel: "nightly",
+    });
+    const tree = await page(managedId);
+    const sections = (await findServerElement(tree, "ManagedServerSections"))!;
+    const renderSections = sections.type as (props: unknown) => ReactElement<{ children: ReactNode }>;
+    const maintenance = renderSections(sections.props).props.children as ReactElement<{ children: ReactNode }>;
+    const settings = Children.toArray(maintenance.props.children)
+        .find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Settings") as ReactElement<{ children: ReactNode }>;
+    const [first] = Children.toArray(settings.props.children);
+    expect(first).toMatchObject({ type: ManagedServerMaintenance, props: { serverId: managedId, canUpdate: true, releaseChannel: "nightly" } });
 });
 
 it.each([

@@ -578,7 +578,7 @@ export function ManagedServerControls({
         </div>
     ) : null;
 
-    // On the server page, Update now lives in the Save & config Maintenance card; notices move below the console bar.
+    // On the server page, Update now lives in the Settings Maintenance card; notices move below the console bar.
     const updateAction = <ControlButton
         label={t("controls.updateNow")}
         icon={Download}
