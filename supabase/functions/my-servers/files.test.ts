@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import logPartsCapture from "../../../test/fixtures/server-log-parts/capture-v1.json" with { type: "json" };
+import logPartsProvenance from "../../../test/fixtures/server-log-parts/provenance.json" with { type: "json" };
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
@@ -296,6 +298,97 @@ test("latest log download forwards server and bearer and preserves file bytes", 
     assert.deepEqual(serverLogDownloadHeaders(atLimit), { filename: "server-é.log", byteSize: 100 * 1_048_576 });
     atLimit.set("content-length", String(MAXIMUM_SERVER_LOG_BYTES + 1));
     assert.throws(() => serverLogDownloadHeaders(atLimit));
+});
+
+test("log inventory and named parts use the authenticated owner envelope", async () => {
+    const bytes = Uint8Array.of(0, 10, 255);
+    const run = handler(async (url, init) => {
+        assert.equal(String(url), "https://cp.test/v1/user/control-plane");
+        const headers = new Headers(init?.headers);
+        const upstream = JSON.parse(String(init?.body));
+        assert.equal(headers.get("authorization"), "Bearer " + token);
+        assert.equal(upstream.version, 1);
+        assert.equal(upstream.requestId, requestId);
+        if (upstream.operation === "server-log-parts") {
+            assert.deepEqual(upstream.input, { serverId: requestId });
+            return Response.json({ version: 1, requestId, ok: true, result: { filenames: ["Coop_server.log", "Coop_server.log.3"] } });
+        }
+        assert.equal(upstream.operation, "download-server-log-part");
+        assert.deepEqual(upstream.input, { serverId: requestId, filename: "Coop_server.log.3" });
+        assert.equal(headers.get("accept"), "application/octet-stream");
+        return new Response(bytes, { headers: {
+            "content-type": "application/octet-stream", "content-length": "3",
+            "content-disposition": 'attachment; filename="Coop_server.log.3"',
+        } });
+    });
+    const endpoint = new URL("https://edge.test/my-servers");
+    endpoint.search = new URLSearchParams({ resource: "server-log-parts", serverId: requestId }).toString();
+    const headers = { authorization: "Bearer " + token, "x-request-id": requestId };
+    const listed = await run(new Request(endpoint, { headers }));
+    assert.deepEqual(await listed.json(), {
+        version: 1, requestId, ok: true, result: { filenames: ["Coop_server.log", "Coop_server.log.3"] },
+    });
+
+    endpoint.searchParams.set("resource", "download-server-log-part");
+    for (const filename of ["../Coop_server.log", "Coop_server.log.8", "Coop_server.log.01", "Coop_server.log.3\n"]) {
+        endpoint.searchParams.set("filename", filename);
+        assert.equal((await run(new Request(endpoint, { headers }))).status, 400);
+    }
+    endpoint.searchParams.set("filename", "Coop_server.log.3");
+    const part = await run(new Request(endpoint, { headers }));
+    assert.equal(part.status, 200);
+    assert.deepEqual(new Uint8Array(await part.arrayBuffer()), bytes);
+
+    for (const filename of ["Coop_server.log.1", "Coop_server.log.8"]) {
+        const wrong = handler(async () => new Response(bytes, { headers: {
+            "content-type": "application/octet-stream", "content-length": "3",
+            "content-disposition": 'attachment; filename="' + filename + '"',
+        } }));
+        assert.equal((await wrong(new Request(endpoint, { headers }))).status, 502);
+    }
+});
+
+test("replays the paired server log exchanges through the Edge handler", async () => {
+    const fixture = readFileSync(new URL("../../../test/fixtures/server-log-parts/capture-v1.json", import.meta.url));
+    assert.equal(createHash("sha256").update(fixture).digest("hex"), logPartsProvenance.captureSha256);
+    for (const row of logPartsCapture.rows) {
+        let forwarded = 0;
+        const run = handler(async (url, init) => {
+            forwarded++;
+            assert.ok(row.controlPlaneRequest && row.controlPlaneResponse, row.name);
+            const requestHeaders = new Headers(init?.headers);
+            assert.equal(new URL(String(url)).pathname, row.controlPlaneRequest.path);
+            assert.equal(init?.method, row.controlPlaneRequest.method);
+            assert.equal(requestHeaders.get("authorization"), "Bearer " + token);
+            assert.equal(requestHeaders.get("accept"), row.controlPlaneRequest.accept);
+            assert.deepEqual(JSON.parse(String(init?.body)), row.controlPlaneRequest.body);
+            const upstream = row.controlPlaneResponse;
+            const headers = { "content-type": upstream.contentType };
+            if (upstream.bodyBase64 !== undefined) {
+                return new Response(new Uint8Array(Buffer.from(upstream.bodyBase64, "base64")), {
+                    status: upstream.status,
+                    headers: { ...headers, "content-disposition": upstream.contentDisposition, "content-length": upstream.contentLength },
+                });
+            }
+            return new Response(JSON.stringify(upstream.body), { status: upstream.status, headers });
+        });
+        const response = await run(new Request(new URL(row.websiteRequest.path, "https://edge.test"), {
+            headers: { authorization: "Bearer " + token, "x-request-id": row.controlPlaneRequest?.requestId ?? requestId },
+        }));
+        const expected = row.websiteResponse;
+        assert.equal(forwarded, row.controlPlaneRequest ? 1 : 0, row.name);
+        assert.equal(response.status, expected.status, row.name);
+        assert.equal(response.headers.get("content-type"), expected.contentType, row.name);
+        if (expected.bodyBase64 !== undefined) {
+            assert.equal(response.headers.get("content-disposition"), expected.contentDisposition, row.name);
+            assert.equal(response.headers.get("content-length"), expected.contentLength, row.name);
+            assert.equal(Buffer.from(await response.arrayBuffer()).toString("base64"), expected.bodyBase64, row.name);
+        } else {
+            // The edge validates the incoming request before there is an upstream request ID.
+            const body = expected.body && { ...expected.body, requestId: row.controlPlaneRequest?.requestId ?? requestId };
+            assert.deepEqual(await response.json(), body, row.name);
+        }
+    }
 });
 
 test("latest log rejects path input and reports an empty directory", async () => {

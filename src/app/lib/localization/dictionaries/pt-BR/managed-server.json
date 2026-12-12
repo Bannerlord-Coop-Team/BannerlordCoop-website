@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "Carregando jogos salvos, configurações e backups",
   "page.loadingServerManagement": "Carregando gerenciamento do servidor",
   "page.loadingServerManagement2": "Carregando gerenciamento do servidor…",
+  "log.partMissing": "Ausente",
   "log.notFound": "Nenhum arquivo .log foi encontrado no diretório de logs deste servidor.",
   "log.tooLarge": "O log mais recente excede o limite de download de 100 MiB.",
   "log.unavailable": "Não foi possível baixar o log. O servidor pode estar indisponível; tente novamente.",

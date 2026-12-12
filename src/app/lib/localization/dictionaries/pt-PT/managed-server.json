@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "A carregar jogos guardados, configurações e cópias de segurança",
   "page.loadingServerManagement": "A carregar a gestão do servidor",
   "page.loadingServerManagement2": "A carregar a gestão do servidor…",
+  "log.partMissing": "Em falta",
   "log.notFound": "Não foi encontrado nenhum ficheiro .log no diretório de registos deste servidor.",
   "log.tooLarge": "O registo mais recente excede o limite de descarga de 100 MiB.",
   "log.unavailable": "Não foi possível descarregar o registo. O servidor pode estar indisponível; tente novamente.",
