@@ -19,6 +19,8 @@
     "gateway:dry-run": "npm run gateway:sync-installer && npx --yes wrangler@4.40.2 deploy --dry-run --config nightly-gateway/wrangler.jsonc",
     "gateway:sync-installer": "node nightly-gateway/sync-installer.mjs",
     "gateway:provision-postgres": "node nightly-gateway/provision-postgres.mjs",
+    "subscription:check": "npm --prefix subscription run typecheck && npm --prefix subscription run lint && npm --prefix subscription test",
+    "subscription:deploy": "npm --prefix subscription run deploy",
     "test:components": "vitest run",
     "test:campaign-reset": "tsx --test supabase/functions/my-servers/campaigns.test.ts src/app/lib/hosting/server-campaigns.test.ts && npm run test:components -- src/app/components/servers/ManagedServerCampaigns.component.test.tsx src/app/servers/managed-server-campaign-actions.component.test.tsx",
     "test:membership:locking": "tsx --test tests/membership-role-postgres.test.ts tests/membership-gotrue.test.ts",

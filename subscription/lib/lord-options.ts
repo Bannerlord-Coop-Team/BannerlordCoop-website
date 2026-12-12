@@ -1,0 +1,72 @@
+export interface LordCatalogOption {
+  value: string;
+  label: string;
+}
+
+export interface LordArchetypeOption extends LordCatalogOption {
+  origin: string;
+  skillTemplate: string;
+}
+
+export interface LordFaceOption extends LordCatalogOption {
+  isFemale: boolean;
+}
+
+const LORD_ARCHETYPE_GROUPS = [
+  { prefix: 'spc_skolderbrotva_leader_', label: 'Skolderbroda', origin: 'Sturgia', skillSuffix: '_skills' },
+  { prefix: 'spc_ghilman_leader_', label: 'Ghilman', origin: 'Aserai', skillSuffix: '' },
+  { prefix: 'spc_legion_of_the_betrayed_leader_', label: 'Legion of the Betrayed', origin: 'Empire', skillSuffix: '' },
+  { prefix: 'spc_company_of_the_boar_leader_', label: 'Company of the Boar', origin: 'Vlandia', skillSuffix: '' },
+  { prefix: 'spc_wolfskins_leader_', label: 'Wolfskins', origin: 'Battania', skillSuffix: '' },
+  { prefix: 'spc_beni_zilal_leader_', label: 'Beni Zilal', origin: 'Aserai', skillSuffix: '' },
+  { prefix: 'spc_brotherhood_of_woods_leader_', label: 'Brotherhood of the Woods', origin: 'Vlandia', skillSuffix: '' },
+  { prefix: 'spc_chosen_of_the_sky_leader_', label: 'Chosen of the Sky', origin: 'Khuzait', skillSuffix: '' },
+  { prefix: 'spc_lakepike_leader_', label: 'Lakepike', origin: 'Sturgia', skillSuffix: '_skills' },
+  { prefix: 'spc_hidden_hand_leader_', label: 'Hidden Hand', origin: 'Empire', skillSuffix: '' },
+  { prefix: 'spc_embers_of_flame_leader_', label: 'Embers of the Flame', origin: 'Empire', skillSuffix: '' },
+  { prefix: 'spc_jawwal_leader_', label: 'Jawwal', origin: 'Aserai', skillSuffix: '_skills' },
+  { prefix: 'spc_karakhuzaits_leader_', label: 'Karakhuzaits', origin: 'Khuzait', skillSuffix: '' },
+  { prefix: 'spc_forest_people_leader_', label: 'Forest People', origin: 'Sturgia', skillSuffix: '' },
+  { prefix: 'spc_eleftheroi_leader_', label: 'Eleftheroi', origin: 'Empire', skillSuffix: '' },
+] as const;
+
+export const LORD_ARCHETYPE_OPTIONS: readonly LordArchetypeOption[] = LORD_ARCHETYPE_GROUPS.flatMap(
+  (group) => Array.from({ length: 4 }, (_, index) => {
+    const value = `${group.prefix}${index}`;
+    return {
+      value,
+      label: `${group.label} leader ${index + 1}`,
+      origin: group.origin,
+      skillTemplate: `${value}${group.skillSuffix}`,
+    };
+  }),
+);
+
+export const LORD_FACE_OPTIONS = [
+  { value: 'fighter_sturgia', label: 'Sturgian fighter', isFemale: false },
+  { value: 'fighter_lakepike', label: 'Lakepike fighter', isFemale: false },
+  { value: 'townsman_sturgia', label: 'Sturgian townsman', isFemale: false },
+  { value: 'townswoman_sturgia', label: 'Sturgian townswoman', isFemale: true },
+] as const satisfies readonly LordFaceOption[];
+
+export function isLordFaceTemplate(value: unknown, isFemale: boolean): value is string {
+  return typeof value === 'string' && LORD_FACE_OPTIONS.some(
+    (option) => option.value === value && option.isFemale === isFemale,
+  );
+}
+
+export function isLordArchetype(
+  battleEquipmentSet: unknown,
+  skillTemplate: unknown,
+): battleEquipmentSet is string {
+  return typeof battleEquipmentSet === 'string'
+    && typeof skillTemplate === 'string'
+    && LORD_ARCHETYPE_OPTIONS.some(
+      (option) => option.value === battleEquipmentSet && option.skillTemplate === skillTemplate,
+    );
+}
+
+export function isLordEquipmentSet(value: unknown): value is string {
+  return typeof value === 'string'
+    && LORD_ARCHETYPE_OPTIONS.some((option) => option.value === value);
+}

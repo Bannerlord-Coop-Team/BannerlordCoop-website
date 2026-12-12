@@ -9,6 +9,9 @@ const TEST_FILE = /\.test\.(?:ts|tsx|mjs)$/u;
 const COMPONENT_TEST_FILE = /\.component\.test\.tsx$/u;
 const SKIPPED_DIRECTORIES = new Set([".git", ".next", ".open-next", ".wrangler", "node_modules", "coverage", "dist"]);
 
+/** The character editors (subscription/) are a separate app whose vitest suites run with `npm --prefix subscription test`. */
+const SEPARATE_APP_DIRECTORY = "subscription";
+
 /** Suites that need a live Postgres or GoTrue; they run via `test:membership:postgres` and `test:membership:locking`. */
 export const LIVE_SERVICE_TESTS = Object.freeze([
     "tests/membership-gotrue.test.ts",
@@ -21,7 +24,7 @@ export function selectUnitTestFiles(root) {
     const excluded = new Set(LIVE_SERVICE_TESTS);
     return walk(root)
         .map((path) => relative(root, path).split(sep).join("/"))
-        .filter((path) => TEST_FILE.test(path) && !COMPONENT_TEST_FILE.test(path) && !excluded.has(path))
+        .filter((path) => TEST_FILE.test(path) && !COMPONENT_TEST_FILE.test(path) && !excluded.has(path) && !path.startsWith(`${SEPARATE_APP_DIRECTORY}/`))
         .sort();
 }
 

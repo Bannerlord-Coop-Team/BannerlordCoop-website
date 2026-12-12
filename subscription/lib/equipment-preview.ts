@@ -1,0 +1,38 @@
+import equipmentCatalog from './equipment-catalog.json';
+import type { NpcEquipmentKey } from './xml-client';
+
+export type EquipmentSelection = Partial<Record<NpcEquipmentKey, string>>;
+
+export interface EquipmentPreviewSet {
+  label: string;
+  equipment: EquipmentSelection;
+}
+
+interface EquipmentItemRecord {
+  name: string;
+}
+
+interface LordOutfitRecord {
+  battle: EquipmentSelection;
+  civilian: EquipmentSelection;
+}
+
+const equipmentItems = equipmentCatalog.items as Record<string, EquipmentItemRecord>;
+const lordOutfits = equipmentCatalog.lordOutfits as Record<string, LordOutfitRecord>;
+
+export function equipmentItemName(itemId: string): string {
+  return equipmentItems[itemId]?.name || itemId;
+}
+
+export function lordEquipmentPreviewSets(
+  battleEquipmentSet: string,
+  civilianEquipmentSet: string,
+): EquipmentPreviewSet[] {
+  const battleOutfit = lordOutfits[battleEquipmentSet];
+  const civilianOutfit = lordOutfits[civilianEquipmentSet];
+  if (!battleOutfit || !civilianOutfit) return [];
+  return [
+    { label: 'Battle outfit', equipment: battleOutfit.battle },
+    { label: 'Civilian outfit', equipment: civilianOutfit.civilian },
+  ];
+}
