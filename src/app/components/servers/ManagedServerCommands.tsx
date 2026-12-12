@@ -211,7 +211,7 @@ export function ManagedServerCommands({ server, userId, controls }: { server: My
         <section className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-surface" aria-labelledby={`${id}-heading`}>
             <ManagedServerStatusSlotContext.Provider value={statusSlot}>
                 <div className="border-b border-white/10">
-                    {/* Heavy lifecycle actions sit on the right; rare housekeeping lives in the Save & config Maintenance card. */}
+                    {/* Heavy lifecycle actions sit on the right; rare housekeeping lives in the Settings Maintenance card. */}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-3 p-3 sm:px-4">
                         <h2 id={`${id}-heading`} className="mr-auto flex items-center gap-2 text-sm font-semibold"><Terminal className="size-4 text-gold" aria-hidden="true" />{t("commands.gameConsole")}</h2>
                         <div className="w-full sm:w-auto">{controls}</div>

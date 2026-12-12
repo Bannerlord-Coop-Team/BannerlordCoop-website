@@ -13,7 +13,7 @@ type MaintenanceSlot = { slot: HTMLElement | null; setSlot: (slot: HTMLElement |
 /** Undefined outside a maintenance provider; otherwise the update row's mount point, null until it renders. */
 const MaintenanceSlotContext = createContext<MaintenanceSlot | undefined>(undefined);
 
-/** Shares the Maintenance card's update slot between the lifecycle controls and the Save & config tab. */
+/** Shares the Maintenance card's update slot between the lifecycle controls and the Settings tab. */
 export function ManagedServerMaintenanceProvider({ children }: { children: ReactNode }) {
     const [slot, setSlot] = useState<HTMLElement | null>(null);
     return <MaintenanceSlotContext.Provider value={{ slot, setSlot }}>{children}</MaintenanceSlotContext.Provider>;
