@@ -3,17 +3,24 @@ import test from "node:test";
 import { parseReleaseManifest } from "./release-manifest";
 import { RELEASE_BUCKET_PREFIX as BUCKET, V018_MANIFEST } from "./release-manifest.fixture";
 
+const DOWNLOADS = "https://downloads.bannerlordcoop.com/release/v0.1.8";
+
 // Returns a copy of the fixture with one file entry's fields overridden.
 function withFile(kind: "client" | "windows", fields: Record<string, unknown>) {
     return { ...V018_MANIFEST, [kind]: { ...V018_MANIFEST[kind], ...fields } };
 }
 
-test("parses the published v0.1.8 manifest into mod and server files", () => {
+test("parses the published v0.1.8 manifest into mod and server files served from the cached downloads domain", () => {
     assert.deepEqual(parseReleaseManifest(V018_MANIFEST), {
         tag: "v0.1.8",
-        mod: V018_MANIFEST.client,
-        server: V018_MANIFEST.windows,
+        mod: { ...V018_MANIFEST.client, url: `${DOWNLOADS}/BannerlordCoop-v0.1.8.zip` },
+        server: { ...V018_MANIFEST.windows, url: `${DOWNLOADS}/BannerlordCoop-DedicatedServer-Win64-v0.1.8.7z` },
     });
+});
+
+test("accepts the release bucket key on the cached downloads domain", () => {
+    const url = `${DOWNLOADS}/BannerlordCoop-v0.1.8.zip`;
+    assert.equal(parseReleaseManifest(withFile("client", { url }))?.mod.url, url);
 });
 
 test("accepts the GitHub release asset as the mod URL", () => {
@@ -27,6 +34,7 @@ test("rejects URLs outside the release bucket key or GitHub asset for that tag",
         `${BUCKET.replace("v0.1.8", "v0.1.7")}/BannerlordCoop-v0.1.8.zip`,
         `${BUCKET}/BannerlordCoop-v0.1.8.zip?x=1`,
         "http://pub-c80efa34191141fd803f8508e025f726.r2.dev/release/v0.1.8/BannerlordCoop-v0.1.8.zip",
+        `${DOWNLOADS.replace("v0.1.8", "v0.1.7")}/BannerlordCoop-v0.1.8.zip`,
     ]) {
         assert.equal(parseReleaseManifest(withFile("client", { url })), null, url);
     }
