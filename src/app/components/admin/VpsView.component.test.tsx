@@ -516,6 +516,18 @@ function resources(used: number, free: number): HostingAdminHostResources {
     };
 }
 
+it("shows a growth failure with an unknown stage separately from hosts out of admission", async () => {
+    mocks.resources.mockReturnValue(new Promise(() => {}));
+    const initial = inventory();
+    initial.hosts[0].runnerOnboarding = {
+        ...initial.hosts[0].runnerOnboarding!, progressStage: "growth-failed", errorCode: "onboarding_lease_lost",
+        failure: { kind: "growth", progressStage: null },
+    };
+    await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={initial} />));
+    expect(container.querySelector('[aria-label="Slot growth failed"]')?.textContent).toContain("host-a (OVHcloud) · Stage unknown · Error onboarding_lease_lost");
+    expect(container.textContent).not.toContain("out of admission");
+});
+
 it("opens with the out-of-admission banner when a host's onboarding failed", async () => {
     mocks.resources.mockReturnValue(new Promise(() => {}));
     mocks.billing.mockReturnValue(new Promise(() => {}));

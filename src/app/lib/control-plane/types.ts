@@ -300,6 +300,7 @@ export type HostingAdminVpsHost = {
         sourceCommit: string | null;
         updatedAt: string;
         /** Present once the control plane reports them; absent from older control planes. */
+        failure?: { kind: "growth" | "onboarding"; progressStage: string | null };
         attemptCount?: number;
         maximumAttempts?: number;
         timeoutAt?: string;
