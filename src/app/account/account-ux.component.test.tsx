@@ -58,6 +58,20 @@ it("does not claim expired qualifying verification is current", async () => {
     expect(view.textContent).not.toContain("Membership verified.");
     expect(view.textContent).toContain("Verify your membership before creating a new server.");
 });
+it("links a current qualifying Patreon member to the character editors beside Verify with Patreon", async () => {
+    const view = await render({ ...EMPTY_MEMBERSHIP, linked: true, verification: "qualifying", validUntil: "2999-01-01T00:00:00Z" });
+    const link = view.querySelector<HTMLAnchorElement>('a[href="/subscription"]');
+    expect(link?.textContent).toBe("Create your character");
+    expect(link?.parentElement?.textContent).toContain("Verify with Patreon");
+});
+it.each([
+    ["not linked", EMPTY_MEMBERSHIP],
+    ["expired", { ...EMPTY_MEMBERSHIP, linked: true, verification: "qualifying" as const, validUntil: "2000-01-01T00:00:00Z" }],
+    ["nonqualifying", { ...EMPTY_MEMBERSHIP, linked: true, verification: "nonqualifying" as const, validUntil: "2999-01-01T00:00:00Z" }],
+])("hides the character editor link when Patreon is %s", async (_label, membership) => {
+    const view = await render(membership);
+    expect(view.querySelector('a[href="/subscription"]')).toBeNull();
+});
 it.each(["confirm", "linked", "error", "confirm_error"])("query %s neither completes nor hides reconnect", async patreon => {
     const view = await render(EMPTY_MEMBERSHIP, { patreon });
     expect(view.textContent).toContain("Connect Patreon");
