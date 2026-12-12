@@ -181,6 +181,41 @@ test("member UUID survives OAuth evidence storage, completion, private snapshot 
     assert.ok(!JSON.stringify(status).includes(memberId), "private member UUID is not leaked into the public DTO");
 });
 
+test("patreon-entitlement returns the linked Patreon user and tier IDs without the private member UUID", async () => {
+    const f = fixture();
+    const { state, cookie } = await f.begin();
+    const returned = await f.returnFromPatreon(state, cookie);
+    const completion = new URL(returned.headers.get("Location")!).searchParams.get("token")!;
+    assert.equal((await f.finish(completion)).status, 200);
+    const accountId = "aaaaaaaa-1111-4111-8111-111111111111";
+    let linkState = "linked";
+    const handler = createWebsiteAccountHandler({ ...f.config, policy: f.config.policy ?? null, fetch: async input => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/rest/v1/rpc/website_session_context") return Response.json({ impersonationId: null });
+        if (path === "/auth/v1/user") return Response.json({ id: accountId, identities: [] });
+        assert.equal(path, "/rest/v1/rpc/membership_status");
+        const snapshot = parseSnapshot({ version: 1, accountId, discordUserId: null, patreonUserId: "123", linkGeneration: "1", revision: "1", linkState, ...f.evidence() });
+        return Response.json({ snapshot, pending: false, verificationPending: false });
+    } });
+    const call = async (body: unknown) => handler(new Request("https://project.supabase.co/functions/v1/website-account", { method: "POST", headers: { Authorization: "Bearer synthetic", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    const response = await call({ operation: "patreon-entitlement" });
+    assert.equal(response.status, 200);
+    const entitlement = await response.json();
+    assert.deepEqual(Object.keys(entitlement).sort(), ["accountId", "linked", "paidAccessEndedAt", "patreonUserId", "tierIds", "validUntil", "verification", "verifiedAt", "version"]);
+    assert.equal(entitlement.accountId, accountId);
+    assert.equal(entitlement.linked, true);
+    assert.equal(entitlement.patreonUserId, "123");
+    assert.equal(entitlement.verification, "qualifying");
+    assert.deepEqual(entitlement.tierIds, f.evidence()?.tierIds);
+    assert.ok(!JSON.stringify(entitlement).includes(memberId), "private member UUID is not leaked");
+    assert.equal((await call({ operation: "patreon-entitlement", accountId })).status, 400, "the account comes only from the bearer token");
+    linkState = "unlinked";
+    const unlinked = await (await call({ operation: "patreon-entitlement" })).json();
+    assert.equal(unlinked.linked, false);
+    assert.equal(unlinked.patreonUserId, null);
+    assert.deepEqual(unlinked.tierIds, []);
+});
+
 test("missing or mismatched browser cookie never exchanges the code", async () => {
     const f = fixture();
     const { state } = await f.begin();

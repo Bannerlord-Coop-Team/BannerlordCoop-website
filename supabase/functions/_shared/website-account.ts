@@ -10,6 +10,17 @@ export function websiteAccountStatus(value: unknown, user: { accountId: string; 
     if (s.accountId !== user.accountId || s.discordUserId !== user.discordUserId) throw new Error("Account status identity mismatch");
     return { version: 1, accountId: user.accountId, hasDiscord: user.discordUserId !== null, configured, verificationPending: value.verificationPending, membership: { linked: s.patreonUserId !== null, verification: s.verification, sync: value.pending ? "pending" : s.revision === "0" ? "not_needed" : "applied", verifiedAt: s.verifiedAt, validUntil: validUntil(s), retryAt: null, refreshMode: "oauth_reauthorization" } };
 }
+/**
+ * The signed-in account's own Patreon entitlement for bannerlordcoop.com/subscription (the character editors):
+ * the linked Patreon user ID and the tier IDs behind the verdict. The private member UUID stays out of it.
+ */
+export function websitePatreonEntitlement(value: unknown, user: { accountId: string; discordUserId: string | null }) {
+    if (!record(value) || typeof value.pending !== "boolean" || typeof value.verificationPending !== "boolean") throw new Error("Invalid status");
+    const s = parseSnapshot(value.snapshot);
+    if (s.accountId !== user.accountId || s.discordUserId !== user.discordUserId) throw new Error("Account status identity mismatch");
+    const linked = s.linkState === "linked" && s.patreonUserId !== null;
+    return { version: 1, accountId: user.accountId, linked, patreonUserId: linked ? s.patreonUserId : null, verification: s.verification, tierIds: linked ? s.tierIds : [], verifiedAt: s.verifiedAt, validUntil: validUntil(s), paidAccessEndedAt: s.paidAccessEndedAt ?? null };
+}
 export function createWebsiteAccountHandler(config: StoreConfig & { policy: Policy | null; boosty?: BoostyPolicy | null }) {
     const store = membershipStore(config);
     const response = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
@@ -24,6 +35,10 @@ export function createWebsiteAccountHandler(config: StoreConfig & { policy: Poli
             if (body.operation === "status" && exact(body, ["operation"])) {
                 const value = await store.rpc("membership_status", { p_account_id: user.accountId, p_discord_user_id: user.discordUserId });
                 return response(websiteAccountStatus(value, user, config.policy !== null));
+            }
+            if (body.operation === "patreon-entitlement" && exact(body, ["operation"])) {
+                const value = await store.rpc("membership_status", { p_account_id: user.accountId, p_discord_user_id: user.discordUserId });
+                return response(websitePatreonEntitlement(value, user));
             }
             if (body.operation === "boosty-status" && exact(body, ["operation"])) return response(await boostyStatus(store, user, Boolean(config.boosty)));
             if (body.operation === "unlink" && exact(body, ["operation"])) {
