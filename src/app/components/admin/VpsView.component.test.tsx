@@ -516,6 +516,34 @@ function resources(used: number, free: number): HostingAdminHostResources {
     };
 }
 
+it("omits the growth warning for legacy and ordinary onboarding failures", async () => {
+    mocks.resources.mockReturnValue(new Promise(() => {}));
+    const initial = inventory();
+    const legacy = initial.hosts[0].runnerOnboarding!;
+    legacy.progressStage = "growth-failed";
+    legacy.errorCode = "onboarding_lease_lost";
+    initial.hosts.push({ ...initial.hosts[0], name: "host-b", runnerOnboarding: {
+        ...legacy, state: "failed", failure: { kind: "onboarding", progressStage: "host-hardening" },
+    } });
+    await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={initial} />));
+    expect(container.querySelector('[aria-label="Slot growth failed"]')).toBeNull();
+    expect(container.textContent).not.toContain("Existing slots still serve");
+});
+
+it.each([null, "<b>stage</b>"])("shows a growth failure as text separately from hosts out of admission (stage %s)", async progressStage => {
+    mocks.resources.mockReturnValue(new Promise(() => {}));
+    const initial = inventory();
+    initial.hosts[0].runnerOnboarding = {
+        ...initial.hosts[0].runnerOnboarding!, progressStage: "growth-failed", errorCode: "<i>code</i>",
+        failure: { kind: "growth", progressStage },
+    };
+    await act(async () => root.render(<VpsView hostingRegions={NO_REGIONS} inventory={initial} />));
+    const alert = container.querySelector('[aria-label="Slot growth failed"]')!;
+    expect(alert.textContent).toContain(`host-a (OVHcloud) · Stage ${progressStage ?? "unknown"} · Error <i>code</i>`);
+    expect(alert.querySelector("code *")).toBeNull();
+    expect(container.textContent).not.toContain("out of admission");
+});
+
 it("opens with the out-of-admission banner when a host's onboarding failed", async () => {
     mocks.resources.mockReturnValue(new Promise(() => {}));
     mocks.billing.mockReturnValue(new Promise(() => {}));
