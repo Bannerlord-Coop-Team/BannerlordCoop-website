@@ -7,7 +7,6 @@ import {
   type EditorTabAccess,
   type EditorTabClaims,
 } from '@/lib/editor-tabs';
-import type { SubscriptionPlatform } from '@/lib/identity';
 import { BrandCrest } from '../brand-crest';
 import { LordForm } from './lord-form';
 import { NpcForm } from './npc-form';
@@ -22,14 +21,13 @@ const EDITOR_DESCRIPTIONS: Record<EditorTab, string> = {
 };
 
 interface EditorProps {
-  platform: SubscriptionPlatform;
   reference: string;
   npcIdentifier: string;
   access: EditorTabAccess;
   claimed: EditorTabClaims;
 }
 
-export function Editor({ platform, reference, npcIdentifier, access, claimed }: EditorProps) {
+export function Editor({ reference, npcIdentifier, access, claimed }: EditorProps) {
   const available: EditorTabAccess = {
     npc: access.npc && !claimed.npc,
     wanderer: access.wanderer && !claimed.wanderer,
@@ -70,7 +68,6 @@ export function Editor({ platform, reference, npcIdentifier, access, claimed }: 
           </span>
         </a>
         <div className="header-actions">
-          <span className={`platform-pill platform-${platform}`}>{platform}</span>
           {/* Sign-in and sign-out belong to bannerlordcoop.com, which shares its session with this app. */}
           <a className="text-button" href={WEBSITE_ACCOUNT_PATH}>Account</a>
         </div>

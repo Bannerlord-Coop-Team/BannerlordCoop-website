@@ -1,4 +1,16 @@
-import type { NpcEquipmentKey } from './xml-client';
+import { isNpcCulture } from './npc-options';
+import {
+  CHARACTER_NAME_MAX_LENGTH,
+  NPC_EQUIPMENT_SLOTS,
+  WANDERER_DIALOGUE_FIELDS,
+  WANDERER_MAX_AGE,
+  WANDERER_MIN_AGE,
+  WANDERER_TRAIT_IDS,
+  type NpcEquipmentKey,
+  type WandererInput,
+  type WandererTraitKey,
+  type WandererTraitValue,
+} from './xml-client';
 
 export interface WandererCatalogOption {
   value: string;
@@ -262,4 +274,31 @@ export function isWandererTrait(value: unknown): value is string {
 
 export function isWandererGearValue(slot: NpcEquipmentKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
+}
+
+/** Whether at least one personality trait is non-neutral; Wanderers and Lords both need one. */
+export function hasPersonalityTrait(traits: Record<WandererTraitKey, WandererTraitValue>): boolean {
+  return WANDERER_TRAIT_IDS.some((trait) => traits[trait] !== 0);
+}
+
+/** Whether every required field of a Wanderer holds an approved value, so it can be submitted. */
+export function isWandererComplete(wanderer: WandererInput): boolean {
+  const nameLength = wanderer.displayName.trim().length;
+  return nameLength > 0
+    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+    && Number.isInteger(wanderer.age)
+    && wanderer.age >= WANDERER_MIN_AGE
+    && wanderer.age <= WANDERER_MAX_AGE
+    && isNpcCulture(wanderer.culture)
+    && isWandererVoice(wanderer.voice)
+    && isWandererSkillTemplate(wanderer.skillTemplate, wanderer.culture)
+    && isWandererFaceTemplate(wanderer.faceTemplate, wanderer.culture, wanderer.isFemale)
+    && hasPersonalityTrait(wanderer.traits)
+    && NPC_EQUIPMENT_SLOTS.every(
+      ({ key }) => !wanderer.equipment[key] || isWandererGearValue(key, wanderer.equipment[key]),
+    )
+    && WANDERER_DIALOGUE_FIELDS.every(({ key, maxLength }) => {
+      const length = wanderer.dialogue[key].trim().length;
+      return length > 0 && length <= maxLength;
+    });
 }

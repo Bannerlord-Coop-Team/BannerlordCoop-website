@@ -35,10 +35,6 @@ describe('fixed-town NPC roster merging', () => {
     expect(() => mergeFixedTownNpcXml(ROSTER, duplicate)).toThrow(/already contains/i);
   });
 
-  it('rejects a target file that is not the shared NPCCharacters roster', () => {
-    expect(() => mergeFixedTownNpcXml('<NPCCharacter />', CONTRIBUTION)).toThrow(/NPCCharacters/i);
-  });
-
   it('reports a broken roster as 502 but a broken contribution as 409', () => {
     expect(() => mergeFixedTownNpcXml('<NPCCharacter />', CONTRIBUTION))
       .toThrow(expect.objectContaining({ status: 502, code: 'invalid_github_roster' }));
@@ -58,6 +54,16 @@ describe('fixed-town NPC roster merging', () => {
 
     expect(enabled).toContain(`coop_dialogue='The words coop_enabled="true" are dialogue.'`);
     expect(enabled).toContain('coop_enabled="true" />');
+  });
+
+  it.each([
+    ['a self-closing tag', '<NPCCharacter id="coop_fixed_npc_4a76db7c" />', '<NPCCharacter id="coop_fixed_npc_4a76db7c"  coop_enabled="true"/>'],
+    ['an open tag', '<NPCCharacter id="coop_fixed_npc_4a76db7c"><face /></NPCCharacter>', '<NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="true"><face /></NPCCharacter>'],
+  ])('adds a missing coop_enabled attribute to %s', (_label, character, expected) => {
+    const enabled = enableFixedTownNpcXml(`<NPCCharacters>\n  ${character}\n</NPCCharacters>`, 'coop_fixed_npc_4a76db7c');
+
+    expect(enabled).toBe(`<NPCCharacters>\n  ${expected}\n</NPCCharacters>`);
+    expect(XMLValidator.validate(enabled)).toBe(true);
   });
 
   it('rejects an enable request when the subscriber NPC is not in the roster', () => {

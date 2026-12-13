@@ -4,7 +4,8 @@ import fixture from '../../supabase/functions/_shared/patreon-entitlement.v1.jso
 
 vi.mock('server-only', () => ({}));
 
-import { parsePatreonEntitlement, patreonEntitlementIsCurrent, websiteMemberFromResponse } from '../lib/website-auth';
+import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
+import { isSignedOutAuthError, parsePatreonEntitlement, patreonEntitlementIsCurrent, websiteMemberFromResponse } from '../lib/website-auth';
 
 const { accountId } = fixture;
 const user = { id: accountId, email: 'member@example.com' };
@@ -75,5 +76,23 @@ describe('website member from the entitlement response', () => {
   ])('reports unavailable for %s', (_label, response) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(websiteMemberFromResponse(response, user)).toEqual({ state: 'unavailable' });
+  });
+});
+
+describe('Supabase Auth errors', () => {
+  it.each([
+    ['a missing session', new AuthSessionMissingError()],
+    ['a rejected token', new AuthApiError('invalid JWT', 401, 'bad_jwt')],
+    ['a 403 from Auth', new AuthApiError('forbidden', 403, undefined)],
+  ])('reads %s as signed out', (_label, error) => {
+    expect(isSignedOutAuthError(error)).toBe(true);
+  });
+
+  it.each([
+    ['an Auth outage', new AuthApiError('unavailable', 503, undefined)],
+    ['a rate limit', new AuthApiError('rate limited', 429, 'over_request_rate_limit')],
+    ['a network failure', new AuthRetryableFetchError('fetch failed', 0)],
+  ])('does not read %s as signed out', (_label, error) => {
+    expect(isSignedOutAuthError(error)).toBe(false);
   });
 });

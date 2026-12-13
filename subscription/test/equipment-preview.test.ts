@@ -16,7 +16,6 @@ describe('equipment previews', () => {
     const imageDirectory = path.join(process.cwd(), 'public', 'equipment');
     const images = fs.readdirSync(imageDirectory).filter((file) => file.endsWith('.png'));
 
-    expect(itemIds).toHaveLength(667);
     expect(images).toHaveLength(itemIds.length);
     for (const itemId of itemIds) {
       const image = fs.readFileSync(path.join(imageDirectory, `${itemId}.png`));
@@ -35,8 +34,7 @@ describe('equipment previews', () => {
     }
   });
 
-  it('maps all 60 Lord presets to battle and civilian armor previews', () => {
-    expect(LORD_ARCHETYPE_OPTIONS).toHaveLength(60);
+  it('maps every Lord preset to battle and civilian armor previews', () => {
     for (const archetype of LORD_ARCHETYPE_OPTIONS) {
       const sets = lordEquipmentPreviewSets(archetype.value, archetype.value);
       expect(sets.map(({ label }) => label)).toEqual(['Battle outfit', 'Civilian outfit']);

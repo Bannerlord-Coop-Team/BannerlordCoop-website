@@ -40,12 +40,14 @@ describe('Wanderer roster merging and lifecycle', () => {
   });
 
   it('sets only the matching Wanderer is_template state', () => {
-    const disabled = `<?xml version="1.0" encoding="utf-8"?>
-<NPCCharacters>
+    const disabled = `<NPCCharacters>
   <NPCCharacter id="coop_wanderer_existing" is_template="false" />
-</NPCCharacters>
-`;
-    expect(enableWandererXml(disabled, 'coop_wanderer_existing')).toBe(WANDERER_ROSTER);
+  <NPCCharacter id="coop_wanderer_other" is_template="false" />
+</NPCCharacters>`;
+    expect(enableWandererXml(disabled, 'coop_wanderer_existing')).toBe(`<NPCCharacters>
+  <NPCCharacter id="coop_wanderer_existing" is_template="true" />
+  <NPCCharacter id="coop_wanderer_other" is_template="false" />
+</NPCCharacters>`);
   });
 
   it('rejects duplicate Wanderer and string IDs', () => {

@@ -2,7 +2,7 @@ import 'server-only';
 import { EDITOR_TABS, type EditorTab } from './editor-tabs';
 import { enableCharacterPullRequest } from './github';
 import { contributorReference, subscriberNpcIdentifier } from './identity';
-import { recordEnableProcessed, type SubscriberRow } from './subscribers';
+import { editorReenableState, recordEnableProcessed, subscriberHasClaimedEditor, type SubscriberRow } from './subscribers';
 
 export interface CharacterEnableDependencies {
   submitEnable?: typeof enableCharacterPullRequest;
@@ -11,10 +11,8 @@ export interface CharacterEnableDependencies {
 
 /** A claimed character the old lapse sync disabled and that has not been re-enabled since. */
 function needsEnable(subscriber: SubscriberRow, editor: EditorTab): boolean {
-  return subscriber.is_active
-    && subscriber[`has_claimed_${editor}_editor`]
-    && subscriber[`${editor}_disable_processed_at`] !== null
-    && subscriber[`${editor}_enable_processed_at`] === null;
+  const { disabledAt, enabledAt } = editorReenableState(subscriber, editor);
+  return subscriberHasClaimedEditor(subscriber, editor) && disabledAt !== null && enabledAt === null;
 }
 
 /**
@@ -36,7 +34,7 @@ export async function reenableDisabledCharacters(
       const { pullRequestUrl } = await submitEnable(editor, {
         characterIdentifier: subscriberNpcIdentifier(subscriber.id),
         userReference: contributorReference(subscriber.platform, subscriber.subscriber_id),
-        disablePullRequestUrl: subscriber[`${editor}_disable_pr_url`],
+        disablePullRequestUrl: editorReenableState(subscriber, editor).disablePullRequestUrl,
       });
       await recordProcessed(editor, subscriber.id, pullRequestUrl);
       result.enabled.push(editor);

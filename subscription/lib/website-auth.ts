@@ -1,5 +1,6 @@
 import 'server-only';
 import { createServerClient } from '@supabase/ssr';
+import { isAuthApiError, isAuthSessionMissingError, type AuthError } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { record } from './guards';
 import { websiteSupabaseConfig } from './website-config';
@@ -95,6 +96,14 @@ export function websiteMemberFromResponse(
   }
 }
 
+/**
+ * Auth errors that mean no usable session: a missing session or a token Supabase Auth rejected (a
+ * 4xx other than 429). An outage or rate limit is not a sign-out. Same rule as the website's admin-actor.ts.
+ */
+export function isSignedOutAuthError(error: AuthError): boolean {
+  return isAuthSessionMissingError(error) || (isAuthApiError(error) && error.status < 500 && error.status !== 429);
+}
+
 /** Resolves the visitor's bannerlordcoop.com account and Patreon membership from the session cookie. */
 export async function currentWebsiteMember(): Promise<WebsiteMember> {
   const { url, publishableKey } = websiteSupabaseConfig();
@@ -116,6 +125,9 @@ export async function currentWebsiteMember(): Promise<WebsiteMember> {
   ]);
   const accessToken = sessionData.session?.access_token;
   const user = userData.user;
+  if (userError && !isSignedOutAuthError(userError)) {
+    return logUnavailable({ error: String(userError), status: 'status' in userError ? userError.status : undefined });
+  }
   if (!accessToken || !user || userError) return { state: 'signed_out' };
 
   let response: Response;

@@ -1,3 +1,6 @@
+import { hasPersonalityTrait, isWandererVoice } from './wanderer-options';
+import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from './xml-client';
+
 export interface LordCatalogOption {
   value: string;
   label: string;
@@ -69,4 +72,16 @@ export function isLordArchetype(
 export function isLordEquipmentSet(value: unknown): value is string {
   return typeof value === 'string'
     && LORD_ARCHETYPE_OPTIONS.some((option) => option.value === value);
+}
+
+/** Whether every required field of a Lord holds an approved value, so it can be submitted. */
+export function isLordComplete(lord: LordInput): boolean {
+  const nameLength = lord.displayName.trim().length;
+  return nameLength > 0
+    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+    && isWandererVoice(lord.voice)
+    && isLordFaceTemplate(lord.faceTemplate, lord.isFemale)
+    && isLordArchetype(lord.battleEquipmentSet, lord.skillTemplate)
+    && isLordEquipmentSet(lord.civilianEquipmentSet)
+    && hasPersonalityTrait(lord.traits);
 }

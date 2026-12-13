@@ -12,7 +12,6 @@ function patreonRow(overrides: Partial<SubscriberRow> = {}): SubscriberRow {
     platform: 'patreon',
     subscriber_email: 'member@example.com',
     subscriber_id: '123',
-    is_active: true,
     has_claimed_npc_editor: false,
     has_claimed_wanderer_editor: false,
     has_claimed_lord_editor: false,
@@ -74,7 +73,6 @@ describe.each(['npc', 'wanderer', 'lord'] as const)('re-enabling a disabled %s',
     ['already re-enabled', { [`${editor}_enable_processed_at`]: '2026-08-12T12:00:00.000Z' }],
     ['never disabled', { [`${editor}_disable_pr_url`]: null, [`${editor}_disable_processed_at`]: null }],
     ['not claimed', { [`has_claimed_${editor}_editor`]: false }],
-    ['inactive', { is_active: false }],
   ])('does nothing for a character that is %s', async (_label, overrides) => {
     const submitEnable = vi.fn();
     await reenableDisabledCharacters(disabled(editor, overrides), { submitEnable, recordProcessed: vi.fn() });

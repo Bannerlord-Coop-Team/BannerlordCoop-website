@@ -46,7 +46,7 @@ const PATH_VARIABLES = {
 } as const satisfies Record<keyof typeof DEFAULT_ROSTER_PATHS, string>;
 
 function githubConfig(): GitHubConfig {
-  const paths = {} as Required<RosterPaths>;
+  const paths = {} as RosterPaths;
   for (const [key, variable] of Object.entries(PATH_VARIABLES) as [keyof typeof PATH_VARIABLES, string][]) {
     const path = optionalEnv(variable, DEFAULT_ROSTER_PATHS[key]).replace(/^\/+|\/+$/g, '');
     if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.includes('..') || !path.endsWith('.xml')) {
@@ -77,6 +77,16 @@ function status(error: unknown): number | undefined {
   return (error as { status?: number }).status;
 }
 
+/** Runs a GitHub call and returns undefined when it fails with the expected status; any other failure is rethrown. */
+async function ignoreStatus<T>(expected: number, call: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await call();
+  } catch (error) {
+    if (status(error) === expected) return undefined;
+    throw error;
+  }
+}
+
 async function baseBranchSha({ octokit, config }: GitHub): Promise<string> {
   const { data } = await octokit.git.getRef({ owner: config.owner, repo: config.repo, ref: `heads/${config.baseBranch}` });
   return data.object.sha;
@@ -102,12 +112,10 @@ async function readXmlRoster({ octokit, config }: GitHub, path: string, ref: str
   return { content: Buffer.from(data.content.replace(/\s/g, ''), 'base64').toString('utf8'), sha: data.sha };
 }
 
+/** Best-effort cleanup: a branch that is already gone is fine, and any other failure is only logged. */
 async function removeFailedBranch({ octokit, config }: GitHub, branch: string): Promise<void> {
-  try {
-    await octokit.git.deleteRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` });
-  } catch (error) {
-    if (status(error) !== 404) console.error(`Could not clean up failed GitHub branch ${branch}`, error);
-  }
+  await ignoreStatus(404, () => octokit.git.deleteRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` }))
+    .catch((error: unknown) => console.error(`Could not clean up failed GitHub branch ${branch}`, error));
 }
 
 const ENABLE_PULL_REQUEST_AUTO_MERGE = `
@@ -251,14 +259,9 @@ function pullRequestNumber(pullRequestUrl: string | null | undefined, config: Gi
 async function closeOpenPullRequest({ octokit, config }: GitHub, pullRequestUrl: string | null | undefined): Promise<void> {
   const pullNumber = pullRequestNumber(pullRequestUrl, config);
   if (pullNumber === null) return;
-  try {
-    const { data } = await octokit.pulls.get({ owner: config.owner, repo: config.repo, pull_number: pullNumber });
-    if (data.state === 'open') {
-      await octokit.pulls.update({ owner: config.owner, repo: config.repo, pull_number: pullNumber, state: 'closed' });
-    }
-  } catch (error) {
-    if (status(error) !== 404) throw error;
-  }
+  const pullRequest = await ignoreStatus(404, () => octokit.pulls.get({ owner: config.owner, repo: config.repo, pull_number: pullNumber }));
+  if (pullRequest?.data.state !== 'open') return;
+  await ignoreStatus(404, () => octokit.pulls.update({ owner: config.owner, repo: config.repo, pull_number: pullNumber, state: 'closed' }));
 }
 
 /**
@@ -304,13 +307,11 @@ export async function enableCharacterPullRequest(
       return { pullRequestUrl: null, branch, path, alreadyEnabled: true };
     }
 
-    // An earlier attempt may have left the branch behind; continue from its content.
+    // A 422 means an earlier attempt left the branch behind; continue from its content.
+    const created = await ignoreStatus(422, () => octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha }));
+    branchCreated = created !== undefined;
     let current = base;
-    try {
-      await octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha });
-      branchCreated = true;
-    } catch (error) {
-      if (status(error) !== 422) throw error;
+    if (!branchCreated) {
       const { data: existingBranch } = await octokit.git.getRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` });
       current = await readXmlRoster(client, path, existingBranch.object.sha);
     }

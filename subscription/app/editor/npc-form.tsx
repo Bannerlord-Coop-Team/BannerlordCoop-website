@@ -2,11 +2,7 @@
 
 import { useState } from 'react';
 import {
-  isNpcCulture,
-  isNpcFaceTemplate,
-  isNpcGearValue,
-  isNpcLocation,
-  isNpcTown,
+  isFixedTownNpcComplete,
   NPC_CULTURE_OPTIONS,
   NPC_FACE_OPTIONS,
   NPC_GEAR_OPTIONS,
@@ -19,11 +15,10 @@ import {
   NPC_GREETING_MAX_LENGTH,
   NPC_EQUIPMENT_SLOTS,
   type FixedTownNpcInput,
-  type NpcEquipmentKey,
 } from '@/lib/xml-client';
 import { equipmentItemName } from '@/lib/equipment-preview';
 import { EquipmentPreview } from './equipment-preview';
-import { SubmissionConfirmation } from './submission-confirmation';
+import { SubmissionPanel } from './submission-panel';
 import { useCharacterSubmission } from './use-character-submission';
 
 interface NpcFormProps {
@@ -44,36 +39,16 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
     equipment: { head: '', cape: '', body: '', gloves: '', leg: '' },
   }));
 
-  const equipmentValid = NPC_EQUIPMENT_SLOTS.every(
-    ({ key }) => !npc.equipment[key] || isNpcGearValue(key, npc.equipment[key]),
-  );
-  const formValid =
-    npc.displayName.trim().length > 0 &&
-    npc.displayName.trim().length <= CHARACTER_NAME_MAX_LENGTH &&
-    isNpcCulture(npc.culture) &&
-    isNpcTown(npc.settlement) &&
-    isNpcLocation(npc.location) &&
-    npc.greeting.trim().length > 0 &&
-    npc.greeting.trim().length <= NPC_GREETING_MAX_LENGTH &&
-    isNpcFaceTemplate(npc.faceTemplate, npc.isFemale) &&
-    equipmentValid;
-  const { submission, confirmationOpen, request, confirm, cancel, reset } = useCharacterSubmission(
+  const formValid = isFixedTownNpcComplete(npc);
+  const submission = useCharacterSubmission(
     'npc',
     () => ({ xmlContent: generateFixedTownNpcXml(npc), userReference: reference }),
     { canSubmit: formValid, failureMessage: 'The pull request could not be created.' },
   );
 
-  function updateText(field: 'displayName' | 'greeting', value: string, maximumLength: number) {
-    setNpc((current) => ({ ...current, [field]: value.slice(0, maximumLength) }));
-    reset();
-  }
-
-  function updateEquipment(slot: NpcEquipmentKey, value: string) {
-    setNpc((current) => ({
-      ...current,
-      equipment: { ...current.equipment, [slot]: value },
-    }));
-    reset();
+  function update(patch: Partial<FixedTownNpcInput>) {
+    setNpc((current) => ({ ...current, ...patch }));
+    submission.reset();
   }
 
   return (
@@ -99,7 +74,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
         </div>
       </section>
 
-      <form className="editor-form" onSubmit={request}>
+      <form className="editor-form" onSubmit={submission.request}>
         <section className="editor-card form-card" aria-labelledby="details-title">
           <div className="card-heading">
             <span aria-hidden="true">I</span>
@@ -122,11 +97,9 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                   <span aria-hidden="true">{'{=!}'}</span>
                   <input
                     value={npc.displayName}
-                    onChange={(event) => updateText(
-                      'displayName',
-                      event.target.value,
-                      CHARACTER_NAME_MAX_LENGTH,
-                    )}
+                    onChange={(event) => update({
+                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
+                    })}
                     placeholder="Character name shown in game"
                     maxLength={CHARACTER_NAME_MAX_LENGTH}
                     required
@@ -141,10 +114,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>Culture</span>
                 <select
                   value={npc.culture}
-                  onChange={(event) => {
-                    setNpc((current) => ({ ...current, culture: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ culture: event.target.value })}
                   required
                 >
                   <option value="">Select a culture</option>
@@ -158,14 +128,10 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>Character sex</span>
                 <select
                   value={npc.isFemale ? 'true' : 'false'}
-                  onChange={(event) => {
-                    setNpc((current) => ({
-                      ...current,
-                      isFemale: event.target.value === 'true',
-                      faceTemplate: '',
-                    }));
-                    reset();
-                  }}
+                  onChange={(event) => update({
+                    isFemale: event.target.value === 'true',
+                    faceTemplate: '',
+                  })}
                 >
                   <option value="false">Male</option>
                   <option value="true">Female</option>
@@ -184,10 +150,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>Town</span>
                 <select
                   value={npc.settlement}
-                  onChange={(event) => {
-                    setNpc((current) => ({ ...current, settlement: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ settlement: event.target.value })}
                   required
                 >
                   <option value="">Select a town</option>
@@ -205,10 +168,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>Location</span>
                 <select
                   value={npc.location}
-                  onChange={(event) => {
-                    setNpc((current) => ({ ...current, location: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ location: event.target.value })}
                   required
                 >
                   {NPC_LOCATION_OPTIONS.map((option) => (
@@ -221,10 +181,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>Face template</span>
                 <select
                   value={npc.faceTemplate}
-                  onChange={(event) => {
-                    setNpc((current) => ({ ...current, faceTemplate: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ faceTemplate: event.target.value })}
                   required
                 >
                   <option value="">Select a face template</option>
@@ -238,11 +195,9 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                 <span>One-line greeting</span>
                 <input
                   value={npc.greeting}
-                  onChange={(event) => updateText(
-                    'greeting',
-                    event.target.value,
-                    NPC_GREETING_MAX_LENGTH,
-                  )}
+                  onChange={(event) => update({
+                    greeting: event.target.value.slice(0, NPC_GREETING_MAX_LENGTH),
+                  })}
                   placeholder="What should the NPC say when approached?"
                   maxLength={NPC_GREETING_MAX_LENGTH}
                   required
@@ -266,7 +221,9 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                   <span>{label}</span>
                   <select
                     value={npc.equipment[key]}
-                    onChange={(event) => updateEquipment(key, event.target.value)}
+                    onChange={(event) => update({
+                      equipment: { ...npc.equipment, [key]: event.target.value },
+                    })}
                   >
                     <option value="">None</option>
                     {NPC_GEAR_OPTIONS[key].map((itemId) => (
@@ -283,35 +240,17 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
             />
           </section>
 
-          <div className="form-submission-panel">
-            <div className="submission-copy">
-              <strong>Send this character to the mod team?</strong>
-              <span>This creates a pull request for review and can only be submitted once.</span>
-            </div>
-            <button className="primary-button submit-button" type="submit" disabled={!formValid || submission.kind === 'submitting'}>
-              <span>{submission.kind === 'submitting' ? 'Preparing your character…' : 'Submit character for review'}</span>
-              <span className="button-arrow" aria-hidden="true">→</span>
-            </button>
-            <div className="submission-status" aria-live="polite">
-              {submission.kind === 'error' ? <p className="form-error">{submission.message}</p> : null}
-              {submission.kind === 'success' ? (
-                <p className="success-message">
-                  Pull request created.{' '}
-                  <a href={submission.prUrl} target="_blank" rel="noreferrer">Open it on GitHub -&gt;</a>
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <SubmissionPanel
+            submission={submission}
+            formValid={formValid}
+            subject="NPC"
+            prompt="Send this character to the mod team?"
+            detail="This creates a pull request for review and can only be submitted once."
+            submitLabel="Submit character for review"
+            submittingLabel="Preparing your character…"
+          />
         </section>
       </form>
-      {confirmationOpen ? (
-        <SubmissionConfirmation
-          subject="NPC"
-          submitting={submission.kind === 'submitting'}
-          onCancel={cancel}
-          onConfirm={() => void confirm()}
-        />
-      ) : null}
     </div>
   );
 }

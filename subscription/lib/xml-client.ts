@@ -90,10 +90,6 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
-export function isNpcIdentifier(value: string): boolean {
-  return /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(value);
-}
-
 export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
   const equipmentLines = NPC_EQUIPMENT_SLOTS.flatMap(({ key, xmlSlot }) => {
     const itemId = input.equipment[key].trim();
@@ -235,5 +231,3 @@ export function generateLordXml(input: LordInput): string {
     '',
   ].join('\n');
 }
-
-export const xmlClientInternals = { escapeXml, WANDERER_DIALOGUE_XML_IDS };

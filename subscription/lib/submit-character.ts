@@ -72,7 +72,7 @@ export async function submitCharacter(
     submitPullRequest = submitCharacterPullRequest,
   } = dependencies;
 
-  const editor = body.editor ?? 'npc';
+  const { editor } = body;
   if (!isEditorTab(editor)) throw new AppError(400, 'invalid_editor', 'That editor cannot submit a pull request.');
   if (!editorTier.editors.includes(editor)) {
     throw new AppError(403, 'editor_locked', `Your membership tier cannot use the ${editorLabel(editor)} editor.`);

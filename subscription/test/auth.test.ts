@@ -1,23 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const mocks = vi.hoisted(() => ({
-  currentWebsiteMember: vi.fn(),
-  activatePatreonSubscriber: vi.fn(),
-}));
+import { describe, expect, it, vi } from 'vitest';
+import type { SubscriberRow } from '../lib/subscribers';
+import type { WebsiteMember } from '../lib/website-auth';
 
 vi.mock('server-only', () => ({}));
-vi.mock('../lib/website-auth', async () => {
-  const actual = await vi.importActual<typeof import('../lib/website-auth')>('../lib/website-auth');
-  return { ...actual, currentWebsiteMember: mocks.currentWebsiteMember };
-});
-vi.mock('../lib/subscribers', () => ({ activatePatreonSubscriber: mocks.activatePatreonSubscriber }));
 
-import { currentEditorSession } from '../lib/auth';
+import { currentEditorSession, editorAccess } from '../lib/auth';
 
-const future = new Date(Date.now() + 86_400_000).toISOString();
-const row = { id: '4a76db7c-6cf6-4698-a2e5-2d2bbf758e14', platform: 'patreon', subscriber_id: '123', is_active: true };
+const NOW = Date.parse('2026-12-13T12:00:00.000Z');
+const future = new Date(NOW + 86_400_000).toISOString();
+const row = { id: '4a76db7c-6cf6-4698-a2e5-2d2bbf758e14', platform: 'patreon', subscriber_id: '123' } as SubscriberRow;
 
-function member(patreon: Partial<{ linked: boolean; patreonUserId: string | null; verification: string; tierIds: string[]; validUntil: string | null }> = {}) {
+function member(patreon: Partial<Extract<WebsiteMember, { state: 'signed_in' }>['patreon']> = {}): WebsiteMember {
   return {
     state: 'signed_in',
     accountId: 'aaaaaaaa-1111-4111-8111-111111111111',
@@ -26,42 +19,47 @@ function member(patreon: Partial<{ linked: boolean; patreonUserId: string | null
   };
 }
 
-describe('editor session from the bannerlordcoop.com account', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.currentWebsiteMember.mockResolvedValue(member());
-    mocks.activatePatreonSubscriber.mockResolvedValue(row);
+describe('editor access from the live website member', () => {
+  it.each(['signed_out', 'impersonating', 'unavailable'] as const)('passes through %s', (state) => {
+    expect(editorAccess({ state }, NOW)).toEqual({ state });
   });
 
-  it.each(['signed_out', 'impersonating', 'unavailable'] as const)('passes through %s without touching the database', async (state) => {
-    mocks.currentWebsiteMember.mockResolvedValue({ state });
-    await expect(currentEditorSession()).resolves.toEqual({ state });
-    expect(mocks.activatePatreonSubscriber).not.toHaveBeenCalled();
-  });
-
-  it('asks for a Patreon link when the account has none', async () => {
-    mocks.currentWebsiteMember.mockResolvedValue(member({ linked: false, patreonUserId: null, tierIds: [] }));
-    await expect(currentEditorSession()).resolves.toEqual({ state: 'patreon_not_linked' });
+  it('asks for a Patreon link when the account has none', () => {
+    expect(editorAccess(member({ linked: false, patreonUserId: null, tierIds: [] }), NOW)).toEqual({ state: 'patreon_not_linked' });
   });
 
   it.each([
-    ['a non-qualifying verdict', { verification: 'nonqualifying' }],
-    ['an expired verdict', { validUntil: new Date(Date.now() - 1_000).toISOString() }],
+    ['a non-qualifying verdict', { verification: 'nonqualifying' as const }],
+    ['an expired verdict', { validUntil: new Date(NOW - 1_000).toISOString() }],
     ['no verdict expiry', { validUntil: null }],
     ['a tier below Veteran', { tierIds: ['28995943'] }],
-  ])('rejects %s without activating anything', async (_label, patreon) => {
-    mocks.currentWebsiteMember.mockResolvedValue(member(patreon));
-    await expect(currentEditorSession()).resolves.toMatchObject({ state: 'no_qualifying_membership' });
-    expect(mocks.activatePatreonSubscriber).not.toHaveBeenCalled();
+  ])('rejects %s', (_label, patreon) => {
+    expect(editorAccess(member(patreon), NOW)).toMatchObject({ state: 'no_qualifying_membership' });
   });
 
-  it('activates the Patreon row and returns the live tier that opens the most editors', async () => {
-    mocks.currentWebsiteMember.mockResolvedValue(member({ tierIds: ['28995946', '28995955'] }));
-    await expect(currentEditorSession()).resolves.toMatchObject({
-      state: 'ready',
-      subscriber: row,
+  it('grants the live tier that opens the most editors', () => {
+    expect(editorAccess(member({ tierIds: ['28995946', '28995955'] }), NOW)).toMatchObject({
+      state: 'granted',
+      patreonUserId: '123',
+      email: 'Member@Example.com',
       editorTier: { id: '28995955', name: 'Noble' },
     });
-    expect(mocks.activatePatreonSubscriber).toHaveBeenCalledWith({ subscriberId: '123', email: 'Member@Example.com' });
+  });
+});
+
+describe('editor session', () => {
+  it('activates the Patreon row for a granted member', async () => {
+    const activate = vi.fn().mockResolvedValue(row);
+    const session = await currentEditorSession({ lookupMember: async () => member(), activate });
+
+    expect(session).toMatchObject({ state: 'ready', subscriber: row, editorTier: { name: 'Elite' } });
+    expect(activate).toHaveBeenCalledWith({ subscriberId: '123', email: 'Member@Example.com' });
+  });
+
+  it('does not touch the database when access is not granted', async () => {
+    const activate = vi.fn();
+    await expect(currentEditorSession({ lookupMember: async () => ({ state: 'signed_out' }), activate }))
+      .resolves.toEqual({ state: 'signed_out' });
+    expect(activate).not.toHaveBeenCalled();
   });
 });

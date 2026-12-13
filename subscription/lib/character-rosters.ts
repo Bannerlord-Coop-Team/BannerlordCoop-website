@@ -13,10 +13,10 @@ import {
 /** Where each roster lives in the mod repository; GitHubConfig fills these from the environment. */
 export interface RosterPaths {
   xmlPath: string;
-  wandererXmlPath?: string;
-  wandererStringsPath?: string;
-  lordXmlPath?: string;
-  minorFactionsXmlPath?: string;
+  wandererXmlPath: string;
+  wandererStringsPath: string;
+  lordXmlPath: string;
+  minorFactionsXmlPath: string;
 }
 
 export const DEFAULT_ROSTER_PATHS = {
@@ -25,7 +25,10 @@ export const DEFAULT_ROSTER_PATHS = {
   wandererStringsPath: 'deploy/ModuleData/coop_wanderer_strings.xml',
   lordXmlPath: 'deploy/ModuleData/coop_minor_faction_lords.xml',
   minorFactionsXmlPath: 'deploy/ModuleData/coop_minor_factions.xml',
-} as const satisfies Required<RosterPaths>;
+} as const satisfies RosterPaths;
+
+/** Lord character IDs; the minor-faction template reference is built from the same prefix. */
+const LORD_ID_PREFIX = 'coop_team_lord_';
 
 /** A validated submission: the character XML, the Wanderer's dialogue strings, and its 8-hex identifier. */
 export interface CharacterSubmission {
@@ -57,9 +60,6 @@ export interface CharacterRoster {
   enabledAttribute: string;
 }
 
-const wandererPath = (paths: RosterPaths) => paths.wandererXmlPath || DEFAULT_ROSTER_PATHS.wandererXmlPath;
-const lordPath = (paths: RosterPaths) => paths.lordXmlPath || DEFAULT_ROSTER_PATHS.lordXmlPath;
-
 export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
   npc: {
     label: 'fixed-town NPC',
@@ -83,14 +83,14 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
     submitTitle: 'Add Wanderer',
     submitBody: 'Automated subscriber Wanderer submission. This adds the character template and its eight introduction strings. Auto-merge is enabled and will merge this after the repository requirements pass.',
     submissionChanges: (paths, { xmlContent, stringsContent }, reference) => [
-      { path: wandererPath(paths), message: `Add Wanderer ${reference}`, update: (roster) => mergeWandererXml(roster, xmlContent) },
+      { path: paths.wandererXmlPath, message: `Add Wanderer ${reference}`, update: (roster) => mergeWandererXml(roster, xmlContent) },
       {
-        path: paths.wandererStringsPath || DEFAULT_ROSTER_PATHS.wandererStringsPath,
+        path: paths.wandererStringsPath,
         message: `Add Wanderer dialogue ${reference}`,
         update: (strings) => mergeWandererStringsXml(strings, stringsContent ?? ''),
       },
     ],
-    rosterPath: wandererPath,
+    rosterPath: (paths) => paths.wandererXmlPath,
     enableBranchPrefix: 'enable-wanderer',
     enableTitle: 'Enable Wanderer',
     enable: enableWandererXml,
@@ -98,19 +98,19 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
   },
   lord: {
     label: 'Coop Team Lord',
-    idPrefix: 'coop_team_lord_',
+    idPrefix: LORD_ID_PREFIX,
     submitBranchPrefix: 'lord',
     submitTitle: 'Add Coop Team Lord',
     submitBody: 'Automated subscriber Lord submission. This adds the Lord template and registers it with the Coop Team minor faction. Auto-merge is enabled and will merge this after the repository requirements pass.',
     submissionChanges: (paths, { xmlContent, characterIdentifier }, reference) => [
-      { path: lordPath(paths), message: `Add Coop Team Lord ${reference}`, update: (roster) => mergeMinorFactionLordXml(roster, xmlContent) },
+      { path: paths.lordXmlPath, message: `Add Coop Team Lord ${reference}`, update: (roster) => mergeMinorFactionLordXml(roster, xmlContent) },
       {
-        path: paths.minorFactionsXmlPath || DEFAULT_ROSTER_PATHS.minorFactionsXmlPath,
+        path: paths.minorFactionsXmlPath,
         message: `Register Coop Team Lord ${reference}`,
-        update: (factions) => mergeMinorFactionTemplateXml(factions, `coop_team_lord_${characterIdentifier}`),
+        update: (factions) => mergeMinorFactionTemplateXml(factions, LORD_ID_PREFIX, characterIdentifier),
       },
     ],
-    rosterPath: lordPath,
+    rosterPath: (paths) => paths.lordXmlPath,
     enableBranchPrefix: 'enable-lord',
     enableTitle: 'Enable Lord',
     enable: enableMinorFactionLordXml,

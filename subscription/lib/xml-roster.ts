@@ -154,13 +154,13 @@ function mergeNpcCharacterXml(
   const npc = parseXmlDocument(npcXml, 'NPCCharacter', 'invalid_npc_contribution', CONTRIBUTION_FAULT);
   const npcId = npc['@_id'];
   if (typeof npcId !== 'string' || !npcId) {
-    throw new AppError(409, 'invalid_npc_contribution', 'The NPC contribution must have an id.');
+    throw new AppError(CONTRIBUTION_FAULT, 'invalid_npc_contribution', 'The NPC contribution must have an id.');
   }
 
   const characters = asArray(roster.NPCCharacter);
   const duplicate = characters.some((character) => record(character)?.['@_id'] === npcId);
   if (duplicate) {
-    throw new AppError(409, 'npc_already_exists', `The ${rosterLabel} already contains ${npcId}.`);
+    throw new AppError(CONTRIBUTION_FAULT, 'npc_already_exists', `The ${rosterLabel} already contains ${npcId}.`);
   }
 
   const merged = insertBeforeRootClosingTag(
@@ -186,10 +186,12 @@ export function mergeMinorFactionLordXml(rosterXml: string, lordXml: string): st
   return mergeNpcCharacterXml(rosterXml, lordXml, 'minor-faction Lord roster');
 }
 
-export function mergeMinorFactionTemplateXml(factionsXml: string, lordId: string): string {
-  if (!/^coop_team_lord_[a-f0-9]{8}$/.test(lordId)) {
+/** Registers the Lord `${idPrefix}${characterIdentifier}` as a template of the Coop Team minor faction. */
+export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: string, characterIdentifier: string): string {
+  if (!/^[a-f0-9]{8}$/.test(characterIdentifier)) {
     throw new AppError(400, 'invalid_lord_identifier', 'The Coop Team Lord ID is invalid.');
   }
+  const lordId = `${idPrefix}${characterIdentifier}`;
 
   const root = parseXmlDocument(factionsXml, 'Factions', 'invalid_github_minor_factions', ROSTER_FAULT);
   const factions = asArray(root.Faction);
@@ -201,7 +203,7 @@ export function mergeMinorFactionTemplateXml(factionsXml: string, lordId: string
   const existing = asArray(templates?.template);
   const reference = `NPCCharacter.${lordId}`;
   if (existing.some((entry) => record(entry)?.['@_id'] === reference)) {
-    throw new AppError(409, 'lord_faction_template_already_exists', `The Coop Team faction already contains ${reference}.`);
+    throw new AppError(CONTRIBUTION_FAULT, 'lord_faction_template_already_exists', `The Coop Team faction already contains ${reference}.`);
   }
 
   const merged = insertBeforeRootClosingTag(
@@ -226,17 +228,17 @@ export function mergeWandererStringsXml(rosterXml: string, contributionXml: stri
     || newIds.some((id) => typeof id !== 'string' || !id)
     || new Set(newIds).size !== newIds.length
   ) {
-    throw new AppError(409, 'invalid_wanderer_strings', 'The Wanderer string contribution has invalid IDs.');
+    throw new AppError(CONTRIBUTION_FAULT, 'invalid_wanderer_strings', 'The Wanderer string contribution has invalid IDs.');
   }
   const duplicate = newIds.find((id) => existingIds.has(id));
   if (duplicate) {
-    throw new AppError(409, 'wanderer_strings_already_exist', `The Wanderer strings already contain ${duplicate}.`);
+    throw new AppError(CONTRIBUTION_FAULT, 'wanderer_strings_already_exist', `The Wanderer strings already contain ${duplicate}.`);
   }
 
   const rootTag = openingTags(contributionXml, 'strings')[0];
   const closingIndex = contributionXml.lastIndexOf('</strings>');
   if (!rootTag || closingIndex < rootTag.end) {
-    throw new AppError(409, 'invalid_wanderer_strings', 'The Wanderer string contribution is incomplete.');
+    throw new AppError(CONTRIBUTION_FAULT, 'invalid_wanderer_strings', 'The Wanderer string contribution is incomplete.');
   }
   const innerXml = contributionXml.slice(rootTag.end, closingIndex);
   const merged = insertBeforeRootClosingTag(

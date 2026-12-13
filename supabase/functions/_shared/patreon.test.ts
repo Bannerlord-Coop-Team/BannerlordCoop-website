@@ -223,16 +223,19 @@ test("patreon-entitlement rejects a caller-supplied accountId", async () => {
     assert.equal(response.status, 400, "the account comes only from the bearer token");
 });
 
-test("patreon-entitlement reports no tiers once Patreon is unlinked", async () => {
-    const { state, call } = entitlementHandler();
-    state.snapshot.linkState = "unlinked"; // keeps its patreonUserId: the link state alone decides
-    const unlinked = await (await call({ operation: "patreon-entitlement" })).json();
-    assert.equal(unlinked.linked, false);
-    assert.equal(unlinked.patreonUserId, null);
-    assert.deepEqual(unlinked.tierIds, []);
-    const status = await (await call({ operation: "status" })).json();
-    assert.equal(status.membership.linked, false, "/account and the entitlement apply the same linked rule");
-});
+// "identity_changed" is what membership_fence writes when a new Patreon user ID arrives.
+for (const linkState of ["unlinked", "identity_changed"] as const) {
+    test(`patreon-entitlement reports no tiers while the link state is ${linkState}`, async () => {
+        const { state, call } = entitlementHandler();
+        state.snapshot.linkState = linkState; // keeps its patreonUserId: the link state alone decides
+        const entitlement = await (await call({ operation: "patreon-entitlement" })).json();
+        assert.equal(entitlement.linked, false);
+        assert.equal(entitlement.patreonUserId, null);
+        assert.deepEqual(entitlement.tierIds, []);
+        const status = await (await call({ operation: "status" })).json();
+        assert.equal(status.membership.linked, false, "/account and the entitlement apply the same linked rule");
+    });
+}
 
 test("patreon-entitlement refuses an admin impersonation session; status still answers", async () => {
     const { state, call } = entitlementHandler();

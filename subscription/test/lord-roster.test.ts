@@ -25,7 +25,7 @@ const FACTIONS = `<?xml version="1.0" encoding="utf-8"?>
 describe('minor-faction Lord roster merging and lifecycle', () => {
   it('adds the Lord and its Coop Team faction reference without replacing existing entries', () => {
     const lords = mergeMinorFactionLordXml(LORD_ROSTER, LORD);
-    const factions = mergeMinorFactionTemplateXml(FACTIONS, 'coop_team_lord_4a76db7c');
+    const factions = mergeMinorFactionTemplateXml(FACTIONS, 'coop_team_lord_', '4a76db7c');
 
     expect(XMLValidator.validate(lords)).toBe(true);
     expect(XMLValidator.validate(factions)).toBe(true);
@@ -36,12 +36,14 @@ describe('minor-faction Lord roster merging and lifecycle', () => {
   });
 
   it('sets only the matching Lord is_template state', () => {
-    const disabled = `<?xml version="1.0" encoding="utf-8"?>
-<NPCCharacters>
+    const disabled = `<NPCCharacters>
   <NPCCharacter id="coop_team_lord_deadbeef" is_template="false" />
-</NPCCharacters>
-`;
-    expect(enableMinorFactionLordXml(disabled, 'coop_team_lord_deadbeef')).toBe(LORD_ROSTER);
+  <NPCCharacter id="coop_team_lord_0badf00d" is_template="false" />
+</NPCCharacters>`;
+    expect(enableMinorFactionLordXml(disabled, 'coop_team_lord_deadbeef')).toBe(`<NPCCharacters>
+  <NPCCharacter id="coop_team_lord_deadbeef" is_template="true" />
+  <NPCCharacter id="coop_team_lord_0badf00d" is_template="false" />
+</NPCCharacters>`);
   });
 
   it('rejects duplicate Lord and faction reference IDs', () => {
@@ -51,7 +53,8 @@ describe('minor-faction Lord roster merging and lifecycle', () => {
     )).toThrow(/already contains/i);
     expect(() => mergeMinorFactionTemplateXml(
       FACTIONS,
-      'coop_team_lord_deadbeef',
+      'coop_team_lord_',
+      'deadbeef',
     )).toThrow(/already contains/i);
   });
 });

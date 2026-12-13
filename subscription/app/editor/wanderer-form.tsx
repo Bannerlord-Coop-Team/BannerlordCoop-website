@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { NPC_CULTURE_OPTIONS, isNpcCulture } from '@/lib/npc-options';
+import { NPC_CULTURE_OPTIONS } from '@/lib/npc-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
   generateWandererStringsXml,
@@ -10,26 +10,19 @@ import {
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
-  WANDERER_TRAIT_IDS,
-  type NpcEquipmentKey,
   type WandererDialogueKey,
   type WandererInput,
-  type WandererTraitKey,
-  type WandererTraitValue,
 } from '@/lib/xml-client';
 import {
-  isWandererFaceTemplate,
-  isWandererGearValue,
-  isWandererSkillTemplate,
-  isWandererVoice,
+  isWandererComplete,
   WANDERER_FACE_OPTIONS,
   WANDERER_GEAR_OPTIONS,
   WANDERER_SKILL_OPTIONS,
-  WANDERER_TRAIT_OPTIONS,
   WANDERER_VOICE_OPTIONS,
 } from '@/lib/wanderer-options';
 import { EquipmentPreview } from './equipment-preview';
-import { SubmissionConfirmation } from './submission-confirmation';
+import { SubmissionPanel } from './submission-panel';
+import { TraitSelectors } from './trait-selectors';
 import { useCharacterSubmission } from './use-character-submission';
 
 interface WandererFormProps {
@@ -83,28 +76,8 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
   const [wanderer, setWanderer] = useState<WandererInput>(
     () => initialWanderer(wandererIdentifier),
   );
-  const hasTrait = WANDERER_TRAIT_IDS.some((trait) => wanderer.traits[trait] !== 0);
-  const equipmentValid = NPC_EQUIPMENT_SLOTS.every(
-    ({ key }) => !wanderer.equipment[key]
-      || isWandererGearValue(key, wanderer.equipment[key]),
-  );
-  const dialogueValid = WANDERER_DIALOGUE_FIELDS.every(({ key, maxLength }) => {
-    const length = wanderer.dialogue[key].trim().length;
-    return length > 0 && length <= maxLength;
-  });
-  const formValid = wanderer.displayName.trim().length > 0
-    && wanderer.displayName.trim().length <= CHARACTER_NAME_MAX_LENGTH
-    && Number.isInteger(wanderer.age)
-    && wanderer.age >= WANDERER_MIN_AGE
-    && wanderer.age <= WANDERER_MAX_AGE
-    && isNpcCulture(wanderer.culture)
-    && isWandererVoice(wanderer.voice)
-    && isWandererSkillTemplate(wanderer.skillTemplate, wanderer.culture)
-    && isWandererFaceTemplate(wanderer.faceTemplate, wanderer.culture, wanderer.isFemale)
-    && hasTrait
-    && equipmentValid
-    && dialogueValid;
-  const { submission, confirmationOpen, request, confirm, cancel, reset } = useCharacterSubmission(
+  const formValid = isWandererComplete(wanderer);
+  const submission = useCharacterSubmission(
     'wanderer',
     () => ({
       xmlContent: generateWandererXml(wanderer),
@@ -114,37 +87,9 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
     { canSubmit: formValid, failureMessage: 'The Wanderer pull request could not be created.' },
   );
 
-  function updateText(field: 'displayName', value: string, maximumLength: number) {
-    setWanderer((current) => ({ ...current, [field]: value.slice(0, maximumLength) }));
-    reset();
-  }
-
-  function updateDialogue(
-    field: WandererDialogueKey,
-    value: string,
-    maximumLength: number,
-  ) {
-    setWanderer((current) => ({
-      ...current,
-      dialogue: { ...current.dialogue, [field]: value.slice(0, maximumLength) },
-    }));
-    reset();
-  }
-
-  function updateTrait(field: WandererTraitKey, value: WandererTraitValue) {
-    setWanderer((current) => ({
-      ...current,
-      traits: { ...current.traits, [field]: value },
-    }));
-    reset();
-  }
-
-  function updateEquipment(slot: NpcEquipmentKey, value: string) {
-    setWanderer((current) => ({
-      ...current,
-      equipment: { ...current.equipment, [slot]: value },
-    }));
-    reset();
+  function update(patch: Partial<WandererInput>) {
+    setWanderer((current) => ({ ...current, ...patch }));
+    submission.reset();
   }
 
   return (
@@ -170,7 +115,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
         </div>
       </section>
 
-      <form className="editor-form" onSubmit={request}>
+      <form className="editor-form" onSubmit={submission.request}>
         <section className="editor-card form-card" aria-labelledby="wanderer-details-title">
           <div className="card-heading">
             <span aria-hidden="true">II</span>
@@ -193,11 +138,9 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   <span aria-hidden="true">{'{=!}'}</span>
                   <input
                     value={wanderer.displayName}
-                    onChange={(event) => updateText(
-                      'displayName',
-                      event.target.value,
-                      CHARACTER_NAME_MAX_LENGTH,
-                    )}
+                    onChange={(event) => update({
+                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
+                    })}
                     placeholder="Companion name shown in game"
                     maxLength={CHARACTER_NAME_MAX_LENGTH}
                     required
@@ -216,10 +159,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   max={WANDERER_MAX_AGE}
                   step={1}
                   value={wanderer.age}
-                  onChange={(event) => {
-                    setWanderer((current) => ({ ...current, age: Number(event.target.value) }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ age: Number(event.target.value) })}
                   required
                 />
               </label>
@@ -228,14 +168,10 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Character sex</span>
                 <select
                   value={wanderer.isFemale ? 'true' : 'false'}
-                  onChange={(event) => {
-                    setWanderer((current) => ({
-                      ...current,
-                      isFemale: event.target.value === 'true',
-                      faceTemplate: '',
-                    }));
-                    reset();
-                  }}
+                  onChange={(event) => update({
+                    isFemale: event.target.value === 'true',
+                    faceTemplate: '',
+                  })}
                 >
                   <option value="false">Male</option>
                   <option value="true">Female</option>
@@ -246,15 +182,11 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Culture</span>
                 <select
                   value={wanderer.culture}
-                  onChange={(event) => {
-                    setWanderer((current) => ({
-                      ...current,
-                      culture: event.target.value,
-                      skillTemplate: '',
-                      faceTemplate: '',
-                    }));
-                    reset();
-                  }}
+                  onChange={(event) => update({
+                    culture: event.target.value,
+                    skillTemplate: '',
+                    faceTemplate: '',
+                  })}
                   required
                 >
                   <option value="">Select a culture</option>
@@ -268,10 +200,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Voice</span>
                 <select
                   value={wanderer.voice}
-                  onChange={(event) => {
-                    setWanderer((current) => ({ ...current, voice: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ voice: event.target.value })}
                   required
                 >
                   {WANDERER_VOICE_OPTIONS.map((option) => (
@@ -292,10 +221,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Skill archetype</span>
                 <select
                   value={wanderer.skillTemplate}
-                  onChange={(event) => {
-                    setWanderer((current) => ({ ...current, skillTemplate: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ skillTemplate: event.target.value })}
                   required
                 >
                   <option value="">Select an archetype</option>
@@ -313,10 +239,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Face template</span>
                 <select
                   value={wanderer.faceTemplate}
-                  onChange={(event) => {
-                    setWanderer((current) => ({ ...current, faceTemplate: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ faceTemplate: event.target.value })}
                   required
                 >
                   <option value="">Select a face template</option>
@@ -338,25 +261,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
               <h3 id="wanderer-personality-title">Personality</h3>
               <p>Choose at least one defining trait. Positive and negative values use Bannerlord&apos;s native scale.</p>
             </div>
-            <div className="equipment-grid">
-              {WANDERER_TRAIT_OPTIONS.map((option) => (
-                <label className="field" key={option.value}>
-                  <span>{option.label}</span>
-                  <select
-                    value={wanderer.traits[option.value]}
-                    onChange={(event) => updateTrait(
-                      option.value,
-                      Number(event.target.value) as WandererTraitValue,
-                    )}
-                  >
-                    <option value={-1}>Negative (-1)</option>
-                    <option value={0}>Neutral (omit)</option>
-                    <option value={1}>Positive (+1)</option>
-                  </select>
-                </label>
-              ))}
-            </div>
-            {!hasTrait ? <p className="field-help">Choose at least one non-neutral trait.</p> : null}
+            <TraitSelectors traits={wanderer.traits} onChange={(traits) => update({ traits })} />
           </section>
 
           <section className="form-section" aria-labelledby="wanderer-outfit-title">
@@ -373,7 +278,9 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   <span>{label}</span>
                   <select
                     value={wanderer.equipment[key]}
-                    onChange={(event) => updateEquipment(key, event.target.value)}
+                    onChange={(event) => update({
+                      equipment: { ...wanderer.equipment, [key]: event.target.value },
+                    })}
                   >
                     <option value="">None</option>
                     {WANDERER_GEAR_OPTIONS[key].map((option) => (
@@ -401,7 +308,9 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   <span>{label}</span>
                   <textarea
                     value={wanderer.dialogue[key]}
-                    onChange={(event) => updateDialogue(key, event.target.value, maxLength)}
+                    onChange={(event) => update({
+                      dialogue: { ...wanderer.dialogue, [key]: event.target.value.slice(0, maxLength) },
+                    })}
                     placeholder={DIALOGUE_PLACEHOLDERS[key]}
                     maxLength={maxLength}
                     required
@@ -414,39 +323,17 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
             </div>
           </section>
 
-          <div className="form-submission-panel">
-            <div className="submission-copy">
-              <strong>Send this Wanderer to the mod team?</strong>
-              <span>This creates one pull request for both XML files and can only be submitted once.</span>
-            </div>
-            <button
-              className="primary-button submit-button"
-              type="submit"
-              disabled={!formValid || submission.kind === 'submitting'}
-            >
-              <span>{submission.kind === 'submitting' ? 'Preparing your Wanderer…' : 'Submit Wanderer for review'}</span>
-              <span className="button-arrow" aria-hidden="true">→</span>
-            </button>
-            <div className="submission-status" aria-live="polite">
-              {submission.kind === 'error' ? <p className="form-error">{submission.message}</p> : null}
-              {submission.kind === 'success' ? (
-                <p className="success-message">
-                  Pull request created.{' '}
-                  <a href={submission.prUrl} target="_blank" rel="noreferrer">Open it on GitHub -&gt;</a>
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <SubmissionPanel
+            submission={submission}
+            formValid={formValid}
+            subject="Wanderer"
+            prompt="Send this Wanderer to the mod team?"
+            detail="This creates one pull request for both XML files and can only be submitted once."
+            submitLabel="Submit Wanderer for review"
+            submittingLabel="Preparing your Wanderer…"
+          />
         </section>
       </form>
-      {confirmationOpen ? (
-        <SubmissionConfirmation
-          subject="Wanderer"
-          submitting={submission.kind === 'submitting'}
-          onCancel={cancel}
-          onConfirm={() => void confirm()}
-        />
-      ) : null}
     </div>
   );
 }

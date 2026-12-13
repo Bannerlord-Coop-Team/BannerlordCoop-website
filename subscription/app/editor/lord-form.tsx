@@ -1,29 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  CHARACTER_NAME_MAX_LENGTH,
-  generateLordXml,
-  WANDERER_TRAIT_IDS,
-  type LordInput,
-  type WandererTraitKey,
-  type WandererTraitValue,
-} from '@/lib/xml-client';
-import {
-  isLordArchetype,
-  isLordEquipmentSet,
-  isLordFaceTemplate,
-  LORD_ARCHETYPE_OPTIONS,
-  LORD_FACE_OPTIONS,
-} from '@/lib/lord-options';
-import {
-  isWandererVoice,
-  WANDERER_TRAIT_OPTIONS,
-  WANDERER_VOICE_OPTIONS,
-} from '@/lib/wanderer-options';
+import { CHARACTER_NAME_MAX_LENGTH, generateLordXml, type LordInput } from '@/lib/xml-client';
+import { isLordComplete, LORD_ARCHETYPE_OPTIONS, LORD_FACE_OPTIONS } from '@/lib/lord-options';
+import { WANDERER_VOICE_OPTIONS } from '@/lib/wanderer-options';
 import { lordEquipmentPreviewSets } from '@/lib/equipment-preview';
 import { EquipmentPreview } from './equipment-preview';
-import { SubmissionConfirmation } from './submission-confirmation';
+import { SubmissionPanel } from './submission-panel';
+import { TraitSelectors } from './trait-selectors';
 import { useCharacterSubmission } from './use-character-submission';
 
 interface LordFormProps {
@@ -55,26 +39,16 @@ function initialLord(lordIdentifier: string): LordInput {
 
 export function LordForm({ reference, lordIdentifier }: LordFormProps) {
   const [lord, setLord] = useState<LordInput>(() => initialLord(lordIdentifier));
-  const hasTrait = WANDERER_TRAIT_IDS.some((trait) => lord.traits[trait] !== 0);
-  const formValid = lord.displayName.trim().length > 0
-    && lord.displayName.trim().length <= CHARACTER_NAME_MAX_LENGTH
-    && isWandererVoice(lord.voice)
-    && isLordFaceTemplate(lord.faceTemplate, lord.isFemale)
-    && isLordArchetype(lord.battleEquipmentSet, lord.skillTemplate)
-    && isLordEquipmentSet(lord.civilianEquipmentSet)
-    && hasTrait;
-  const { submission, confirmationOpen, request, confirm, cancel, reset } = useCharacterSubmission(
+  const formValid = isLordComplete(lord);
+  const submission = useCharacterSubmission(
     'lord',
     () => ({ xmlContent: generateLordXml(lord), userReference: reference }),
     { canSubmit: formValid, failureMessage: 'The Lord pull request could not be created.' },
   );
 
-  function updateTrait(field: WandererTraitKey, value: WandererTraitValue) {
-    setLord((current) => ({
-      ...current,
-      traits: { ...current.traits, [field]: value },
-    }));
-    reset();
+  function update(patch: Partial<LordInput>) {
+    setLord((current) => ({ ...current, ...patch }));
+    submission.reset();
   }
 
   return (
@@ -100,7 +74,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
         </div>
       </section>
 
-      <form className="editor-form" onSubmit={request}>
+      <form className="editor-form" onSubmit={submission.request}>
         <section className="editor-card form-card" aria-labelledby="lord-details-title">
           <div className="card-heading">
             <span aria-hidden="true">III</span>
@@ -126,13 +100,9 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                   <span aria-hidden="true">{'{=!}'}</span>
                   <input
                     value={lord.displayName}
-                    onChange={(event) => {
-                      setLord((current) => ({
-                        ...current,
-                        displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
-                      }));
-                      reset();
-                    }}
+                    onChange={(event) => update({
+                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
+                    })}
                     placeholder="Lord name shown in game"
                     maxLength={CHARACTER_NAME_MAX_LENGTH}
                     required
@@ -147,14 +117,10 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                 <span>Character sex</span>
                 <select
                   value={lord.isFemale ? 'true' : 'false'}
-                  onChange={(event) => {
-                    setLord((current) => ({
-                      ...current,
-                      isFemale: event.target.value === 'true',
-                      faceTemplate: '',
-                    }));
-                    reset();
-                  }}
+                  onChange={(event) => update({
+                    isFemale: event.target.value === 'true',
+                    faceTemplate: '',
+                  })}
                 >
                   <option value="false">Male</option>
                   <option value="true">Female</option>
@@ -165,10 +131,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                 <span>Voice</span>
                 <select
                   value={lord.voice}
-                  onChange={(event) => {
-                    setLord((current) => ({ ...current, voice: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ voice: event.target.value })}
                   required
                 >
                   {WANDERER_VOICE_OPTIONS.map((option) => (
@@ -181,10 +144,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                 <span>Face template</span>
                 <select
                   value={lord.faceTemplate}
-                  onChange={(event) => {
-                    setLord((current) => ({ ...current, faceTemplate: event.target.value }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ faceTemplate: event.target.value })}
                   required
                 >
                   <option value="">Select a face template</option>
@@ -218,12 +178,10 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                       (option) => option.value === event.target.value,
                     );
                     if (!archetype) return;
-                    setLord((current) => ({
-                      ...current,
+                    update({
                       battleEquipmentSet: archetype.value,
                       skillTemplate: archetype.skillTemplate,
-                    }));
-                    reset();
+                    });
                   }}
                   required
                 >
@@ -242,13 +200,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                 <span>Civilian outfit preset</span>
                 <select
                   value={lord.civilianEquipmentSet}
-                  onChange={(event) => {
-                    setLord((current) => ({
-                      ...current,
-                      civilianEquipmentSet: event.target.value,
-                    }));
-                    reset();
-                  }}
+                  onChange={(event) => update({ civilianEquipmentSet: event.target.value })}
                   required
                 >
                   {LORD_ARCHETYPE_OPTIONS.map((option) => (
@@ -278,60 +230,20 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                 added automatically from the approved template.
               </p>
             </div>
-            <div className="equipment-grid">
-              {WANDERER_TRAIT_OPTIONS.map((option) => (
-                <label className="field" key={option.value}>
-                  <span>{option.label}</span>
-                  <select
-                    value={lord.traits[option.value]}
-                    onChange={(event) => updateTrait(
-                      option.value,
-                      Number(event.target.value) as WandererTraitValue,
-                    )}
-                  >
-                    <option value={-1}>Negative (-1)</option>
-                    <option value={0}>Neutral (omit)</option>
-                    <option value={1}>Positive (+1)</option>
-                  </select>
-                </label>
-              ))}
-            </div>
-            {!hasTrait ? <p className="field-help">Choose at least one non-neutral trait.</p> : null}
+            <TraitSelectors traits={lord.traits} onChange={(traits) => update({ traits })} />
           </section>
 
-          <div className="form-submission-panel">
-            <div className="submission-copy">
-              <strong>Send this Lord to the mod team?</strong>
-              <span>This creates one pull request for both faction XML files and can only be submitted once.</span>
-            </div>
-            <button
-              className="primary-button submit-button"
-              type="submit"
-              disabled={!formValid || submission.kind === 'submitting'}
-            >
-              <span>{submission.kind === 'submitting' ? 'Preparing your Lord…' : 'Submit Lord for review'}</span>
-              <span className="button-arrow" aria-hidden="true">→</span>
-            </button>
-            <div className="submission-status" aria-live="polite">
-              {submission.kind === 'error' ? <p className="form-error">{submission.message}</p> : null}
-              {submission.kind === 'success' ? (
-                <p className="success-message">
-                  Pull request created.{' '}
-                  <a href={submission.prUrl} target="_blank" rel="noreferrer">Open it on GitHub -&gt;</a>
-                </p>
-              ) : null}
-            </div>
-          </div>
+          <SubmissionPanel
+            submission={submission}
+            formValid={formValid}
+            subject="Lord"
+            prompt="Send this Lord to the mod team?"
+            detail="This creates one pull request for both faction XML files and can only be submitted once."
+            submitLabel="Submit Lord for review"
+            submittingLabel="Preparing your Lord…"
+          />
         </section>
       </form>
-      {confirmationOpen ? (
-        <SubmissionConfirmation
-          subject="Lord"
-          submitting={submission.kind === 'submitting'}
-          onCancel={cancel}
-          onConfirm={() => void confirm()}
-        />
-      ) : null}
     </div>
   );
 }

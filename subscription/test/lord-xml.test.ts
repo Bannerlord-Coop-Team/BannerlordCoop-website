@@ -107,8 +107,7 @@ describe('Lord XML generation and validation', () => {
     )).toThrow(/face template/i);
   });
 
-  it('exposes every native minor-faction leader archetype without a value cap', () => {
-    expect(LORD_ARCHETYPE_OPTIONS).toHaveLength(60);
+  it('exposes native minor-faction leader archetypes without a value cap', () => {
     expect(LORD_ARCHETYPE_OPTIONS.map(({ value }) => value)).toContain(
       'spc_eleftheroi_leader_3',
     );

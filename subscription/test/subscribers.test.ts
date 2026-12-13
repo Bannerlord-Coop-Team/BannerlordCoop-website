@@ -4,7 +4,6 @@ import { AppError } from '../lib/errors';
 import {
   activatePatreonSubscriber,
   claimSubscriberEditor,
-  findSubscriberByIdentity,
   MISSING_SUBSCRIBER_EMAIL,
   recordEnableProcessed,
   releaseSubscriberEditorClaim,
@@ -41,7 +40,6 @@ function seed(values: StoredRow = {}): string {
     platform: 'patreon',
     subscriber_email: `member${seedCounter}@example.com`,
     subscriber_id: `patron-${seedCounter}`,
-    is_active: 1,
     created_at: `2026-08-11T00:00:${String(seedCounter % 60).padStart(2, '0')}.000Z`,
     ...values,
   };
@@ -63,7 +61,7 @@ function rowCount(): number {
 }
 
 function expectRealBooleans(row: SubscriberRow) {
-  for (const column of ['is_active', 'has_claimed_npc_editor', 'has_claimed_wanderer_editor', 'has_claimed_lord_editor'] as const) {
+  for (const column of ['has_claimed_npc_editor', 'has_claimed_wanderer_editor', 'has_claimed_lord_editor'] as const) {
     expect(typeof row[column], column).toBe('boolean');
   }
 }
@@ -89,7 +87,6 @@ describe('activatePatreonSubscriber', () => {
       platform: 'patreon',
       subscriber_id: 'patron-1',
       subscriber_email: 'member@example.com',
-      is_active: true,
       has_claimed_npc_editor: false,
     });
     expect(row.id).toMatch(UUID_PATTERN);
@@ -102,7 +99,7 @@ describe('activatePatreonSubscriber', () => {
     expect(row.subscriber_email).toBe(MISSING_SUBSCRIBER_EMAIL);
   });
 
-  it('returns an active row unchanged, keeping its UUID and claims, without writing', async () => {
+  it('returns an existing row unchanged, keeping its UUID and claims, without writing', async () => {
     const id = seed({ subscriber_id: 'patron-1', subscriber_email: 'member@example.com', has_claimed_npc_editor: 1 });
     const before = stored(id);
 
@@ -113,19 +110,20 @@ describe('activatePatreonSubscriber', () => {
     expect(rowCount()).toBe(1);
   });
 
-  it('reactivates a row the old lapse sync deactivated and records a changed email', async () => {
-    const id = seed({ subscriber_id: 'patron-1', subscriber_email: 'old@example.com', is_active: 0 });
+  it('records a changed email on the existing row', async () => {
+    const id = seed({ subscriber_id: 'patron-1', subscriber_email: 'old@example.com' });
 
     const row = await activatePatreonSubscriber({ subscriberId: 'patron-1', email: 'new@example.com' }, db);
 
-    expect(row).toMatchObject({ id, is_active: true, subscriber_email: 'new@example.com' });
-    expect(stored(id)).toMatchObject({ is_active: 1, subscriber_email: 'new@example.com' });
+    expect(row).toMatchObject({ id, subscriber_email: 'new@example.com' });
+    expect(stored(id).subscriber_email).toBe('new@example.com');
+    expectRealBooleans(row);
   });
 
   it('keeps the stored email when the account has none', async () => {
-    const id = seed({ subscriber_id: 'patron-1', subscriber_email: 'member@example.com', is_active: 0 });
+    const id = seed({ subscriber_id: 'patron-1', subscriber_email: 'member@example.com' });
     await expect(activatePatreonSubscriber({ subscriberId: 'patron-1', email: null }, db))
-      .resolves.toMatchObject({ id, subscriber_email: 'member@example.com', is_active: true });
+      .resolves.toMatchObject({ id, subscriber_email: 'member@example.com' });
   });
 
   it('never matches a Boosty or Afdian row with the same subscriber ID', async () => {
@@ -193,11 +191,7 @@ describe('editor claims', () => {
     expect(stored(id).has_claimed_lord_editor).toBe(1);
   });
 
-  it('does not claim for an inactive or unknown subscription', async () => {
-    const inactive = seed({ is_active: 0 });
-
-    await expect(claimSubscriberEditor(inactive, 'npc', db)).resolves.toBe(false);
-    expect(stored(inactive).has_claimed_npc_editor).toBe(0);
+  it('does not claim for an unknown subscription', async () => {
     await expect(claimSubscriberEditor(crypto.randomUUID(), 'npc', db)).resolves.toBe(false);
   });
 
@@ -259,19 +253,6 @@ describe('withEditorClaim', () => {
   });
 });
 
-describe('subscriber lookups', () => {
-  it('finds a Patreon row by trimmed user ID whether or not it is active, with real booleans, and keeps platforms apart', async () => {
-    const inactive = seed({ subscriber_id: 'patron-1', is_active: 0, has_claimed_npc_editor: 1 });
-    seed({ platform: 'boosty', subscriber_id: 'patron-2' });
-
-    const row = await findSubscriberByIdentity('patreon', ' patron-1 ', db);
-    expect(row).toMatchObject({ id: inactive, is_active: false, has_claimed_npc_editor: true });
-    expectRealBooleans(row!);
-    await expect(findSubscriberByIdentity('patreon', 'patron-2', db)).resolves.toBeNull();
-    await expect(findSubscriberByIdentity('patreon', 'nobody', db)).resolves.toBeNull();
-  });
-});
-
 describe('database errors', () => {
   const failure = new Error('D1 is unavailable');
   const throwingDb: SqlDatabase = {
@@ -294,7 +275,6 @@ describe('database errors', () => {
   const operations: Array<[string, (database: SqlDatabase) => Promise<unknown>]> = [
     ['activatePatreonSubscriber', (database) => activatePatreonSubscriber({ subscriberId: 'p', email: null }, database)],
     ['recordEnableProcessed', (database) => recordEnableProcessed('npc', 'id', null, database)],
-    ['findSubscriberByIdentity', (database) => findSubscriberByIdentity('patreon', 'p', database)],
     ['claimSubscriberEditor', (database) => claimSubscriberEditor('id', 'npc', database)],
     ['releaseSubscriberEditorClaim', (database) => releaseSubscriberEditorClaim('id', 'npc', database)],
   ];
@@ -311,7 +291,7 @@ describe('database errors', () => {
       prepare: (query) => db.prepare(query.replace('FROM user_subscriptions', 'FROM missing_table')),
     };
 
-    const error = await expectAppError(findSubscriberByIdentity('patreon', 'p', brokenDb), 'database_error', 500);
+    const error = await expectAppError(activatePatreonSubscriber({ subscriberId: 'p', email: null }, brokenDb), 'database_error', 500);
     expect(String((error.cause as Error).message)).toMatch(/missing_table/);
   });
 });

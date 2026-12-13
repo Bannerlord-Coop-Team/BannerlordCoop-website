@@ -11,7 +11,7 @@ export function json(data: unknown, status = 200): NextResponse {
   return NextResponse.json(data, { status, headers: RESPONSE_HEADERS });
 }
 
-export async function readJson<T>(request: Request, maximumBytes = 1_048_576): Promise<{ raw: string; body: T }> {
+export async function readJson<T>(request: Request, maximumBytes = 1_048_576): Promise<T> {
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > maximumBytes) {
     throw new AppError(413, 'payload_too_large', 'The request body is too large.');
@@ -23,7 +23,7 @@ export async function readJson<T>(request: Request, maximumBytes = 1_048_576): P
   }
 
   try {
-    return { raw, body: JSON.parse(raw) as T };
+    return JSON.parse(raw) as T;
   } catch (error) {
     throw new AppError(400, 'invalid_json', 'The request body must be valid JSON.', { cause: error });
   }

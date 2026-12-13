@@ -15,7 +15,6 @@ export interface SubscriberRow {
   platform: SubscriptionPlatform;
   subscriber_email: string;
   subscriber_id: string;
-  is_active: boolean;
   has_claimed_npc_editor: boolean;
   has_claimed_wanderer_editor: boolean;
   has_claimed_lord_editor: boolean;
@@ -31,7 +30,7 @@ export interface SubscriberRow {
 }
 
 const SUBSCRIBER_COLUMNS = [
-  'id', 'platform', 'subscriber_email', 'subscriber_id', 'is_active',
+  'id', 'platform', 'subscriber_email', 'subscriber_id',
   'has_claimed_npc_editor', 'has_claimed_wanderer_editor', 'has_claimed_lord_editor',
   'npc_disable_pr_url', 'npc_disable_processed_at', 'npc_enable_processed_at',
   'wanderer_disable_pr_url', 'wanderer_disable_processed_at', 'wanderer_enable_processed_at',
@@ -45,7 +44,20 @@ const EDITOR_CLAIM_COLUMNS = {
   lord: 'has_claimed_lord_editor',
 } as const satisfies Record<EditorTab, keyof SubscriberRow>;
 
-const BOOLEAN_COLUMNS = ['is_active', ...Object.values(EDITOR_CLAIM_COLUMNS)] as const;
+const BOOLEAN_COLUMNS = Object.values(EDITOR_CLAIM_COLUMNS);
+
+/** Where one editor's character stands in the re-enable lifecycle of the old lapse sync. */
+export interface EditorReenableState {
+  disablePullRequestUrl: string | null;
+  disabledAt: string | null;
+  enabledAt: string | null;
+}
+
+const EDITOR_REENABLE_COLUMNS = {
+  npc: { disablePullRequestUrl: 'npc_disable_pr_url', disabledAt: 'npc_disable_processed_at', enabledAt: 'npc_enable_processed_at' },
+  wanderer: { disablePullRequestUrl: 'wanderer_disable_pr_url', disabledAt: 'wanderer_disable_processed_at', enabledAt: 'wanderer_enable_processed_at' },
+  lord: { disablePullRequestUrl: 'lord_disable_pr_url', disabledAt: 'lord_disable_processed_at', enabledAt: 'lord_enable_processed_at' },
+} as const satisfies Record<EditorTab, Record<keyof EditorReenableState, keyof SubscriberRow>>;
 
 export function subscriberEditorClaims(subscriber: SubscriberRow): EditorTabClaims {
   return {
@@ -57,6 +69,15 @@ export function subscriberEditorClaims(subscriber: SubscriberRow): EditorTabClai
 
 export function subscriberHasClaimedEditor(subscriber: SubscriberRow, editor: EditorTab): boolean {
   return subscriber[EDITOR_CLAIM_COLUMNS[editor]];
+}
+
+export function editorReenableState(subscriber: SubscriberRow, editor: EditorTab): EditorReenableState {
+  const columns = EDITOR_REENABLE_COLUMNS[editor];
+  return {
+    disablePullRequestUrl: subscriber[columns.disablePullRequestUrl],
+    disabledAt: subscriber[columns.disabledAt],
+    enabledAt: subscriber[columns.enabledAt],
+  };
 }
 
 export function editorAlreadyClaimed(editor: EditorTab): AppError {
@@ -95,32 +116,19 @@ async function queryFirst<T>(
   }
 }
 
-async function findByIdentity(
-  db: SqlDatabase,
-  platform: SubscriptionPlatform,
-  subscriberId: string,
-): Promise<SubscriberRow | null> {
+async function findPatreonRow(db: SqlDatabase, subscriberId: string): Promise<SubscriberRow | null> {
   return queryFirst<SubscriberRow>(
     db,
     'Could not read subscriber access.',
-    `SELECT ${SUBSCRIBER_COLUMNS} FROM user_subscriptions WHERE platform = ? AND subscriber_id = ?`,
-    platform,
+    `SELECT ${SUBSCRIBER_COLUMNS} FROM user_subscriptions WHERE platform = 'patreon' AND subscriber_id = ?`,
     subscriberId,
   );
 }
 
-export async function findSubscriberByIdentity(
-  platform: SubscriptionPlatform,
-  subscriberId: string,
-  db: SqlDatabase = getDb(),
-): Promise<SubscriberRow | null> {
-  return findByIdentity(db, platform, subscriberId.trim());
-}
-
 /**
- * Returns the active row for a Patreon member with a current editor tier, creating it on first
- * sign-in. An existing row keyed by the same Patreon user ID keeps its UUID and claims; a row the
- * old lapse sync deactivated is reactivated. Writes only when something changes.
+ * Finds or creates the row for a Patreon member with a current editor tier. An existing row keyed by
+ * the same Patreon user ID keeps its UUID and claims; only a changed email is written. Whether the
+ * membership is current is decided live by auth.ts, never by this row.
  */
 export async function activatePatreonSubscriber(
   input: { subscriberId: string; email: string | null },
@@ -132,25 +140,25 @@ export async function activatePatreonSubscriber(
   }
   const email = normalizeSubscriberEmail(input.email);
 
-  const existing = await findByIdentity(db, 'patreon', subscriberId);
+  const existing = await findPatreonRow(db, subscriberId);
   if (existing) {
-    if (existing.is_active && (email === null || existing.subscriber_email === email)) return existing;
+    if (email === null || existing.subscriber_email === email) return existing;
     const updated = await queryFirst<SubscriberRow>(
       db,
-      'Could not activate subscriber access.',
-      `UPDATE user_subscriptions SET is_active = 1, subscriber_email = ? WHERE id = ? RETURNING ${SUBSCRIBER_COLUMNS}`,
-      email ?? existing.subscriber_email,
+      'Could not update the subscriber email.',
+      `UPDATE user_subscriptions SET subscriber_email = ? WHERE id = ? RETURNING ${SUBSCRIBER_COLUMNS}`,
+      email,
       existing.id,
     );
-    if (!updated) throw new AppError(500, 'database_error', 'Could not activate subscriber access.');
+    if (!updated) throw new AppError(500, 'database_error', 'Could not update the subscriber email.');
     return updated;
   }
 
   const inserted = await queryFirst<SubscriberRow>(
     db,
     'Could not create subscriber access.',
-    `INSERT INTO user_subscriptions (id, platform, subscriber_email, subscriber_id, is_active)
-     VALUES (?, 'patreon', ?, ?, 1)
+    `INSERT INTO user_subscriptions (id, platform, subscriber_email, subscriber_id)
+     VALUES (?, 'patreon', ?, ?)
      ON CONFLICT (platform, subscriber_id) DO NOTHING
      RETURNING ${SUBSCRIBER_COLUMNS}`,
     crypto.randomUUID(),
@@ -159,7 +167,7 @@ export async function activatePatreonSubscriber(
   );
   if (inserted) return inserted;
   // Another request created the row first.
-  const raced = await findByIdentity(db, 'patreon', subscriberId);
+  const raced = await findPatreonRow(db, subscriberId);
   if (raced) return raced;
   throw new AppError(500, 'database_error', 'Could not create subscriber access.');
 }
@@ -199,7 +207,7 @@ export async function claimSubscriberEditor(
     db,
     'Could not record the editor claim.',
     `UPDATE user_subscriptions SET ${claimColumn} = 1
-     WHERE id = ? AND is_active = 1 AND ${claimColumn} = 0
+     WHERE id = ? AND ${claimColumn} = 0
      RETURNING id`,
     id,
   );

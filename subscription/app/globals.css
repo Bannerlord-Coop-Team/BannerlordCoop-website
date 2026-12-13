@@ -772,31 +772,6 @@ a.primary-button {
   margin: 0;
 }
 
-.platform-pill {
-  padding: .42rem .68rem;
-  border: 1px solid rgb(170 151 96 / 28%);
-  border-radius: 2px;
-  color: var(--gold-pale);
-  background: rgb(170 151 96 / 8%);
-  font-size: 0.678rem;
-  font-weight: 850;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  font-family: var(--font-label);
-}
-
-.platform-afdian {
-  color: #e7b493;
-  border-color: rgb(218 126 73 / 30%);
-  background: rgb(170 69 38 / 12%);
-}
-
-.platform-boosty {
-  color: #e3c982;
-  border-color: rgb(204 162 53 / 32%);
-  background: rgb(188 138 17 / 11%);
-}
-
 .text-button {
   padding: .5rem .2rem;
   color: rgb(232 228 218 / 60%);
@@ -1685,10 +1660,6 @@ textarea:focus-visible {
 
   .editor-crest {
     width: 31px;
-  }
-
-  .platform-pill {
-    display: none;
   }
 
   .editor-tabs {

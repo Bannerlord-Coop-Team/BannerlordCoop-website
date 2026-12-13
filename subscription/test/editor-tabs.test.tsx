@@ -8,7 +8,6 @@ function renderEditor(
 ): string {
   return renderToStaticMarkup(
     <Editor
-      platform="patreon"
       reference="patreon-0123456789abcdef"
       npcIdentifier="4a76db7c"
       access={access}
@@ -36,7 +35,7 @@ describe('editor tabs', () => {
     expect(markup).toContain('<option value="prison">Prison (prison)</option>');
   });
 
-  it('renders all three tabs unlocked for Tera Supporters', () => {
+  it('unlocks all three tabs when the tier opens every editor (Noble)', () => {
     const markup = renderEditor({ npc: true, wanderer: true, lord: true });
 
     expect(tabButton(markup, 'npc')).not.toContain('disabled');

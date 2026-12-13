@@ -13,7 +13,6 @@ const subscriber = {
   id: '4a76db7c-6cf6-4698-a2e5-2d2bbf758e14',
   platform: 'patreon',
   subscriber_id: '123',
-  is_active: true,
   has_claimed_npc_editor: false,
   has_claimed_wanderer_editor: false,
   has_claimed_lord_editor: false,
@@ -51,12 +50,6 @@ describe('character submission rules', () => {
     });
   });
 
-  it('treats a missing editor as the NPC editor', async () => {
-    const { submitPullRequest, submit } = setup();
-    await submit({});
-    expect(submitPullRequest).toHaveBeenCalledWith('npc', expect.anything());
-  });
-
   it.each([
     ['a Veteran member', veteran, 'wanderer'],
     ['a Veteran member', veteran, 'lord'],
@@ -69,7 +62,7 @@ describe('character submission rules', () => {
 
   it('refuses a reference that does not match the session, before claiming', async () => {
     const { withClaim, submit } = setup();
-    await expect(submit({ userReference: 'patreon-ffffffffffffffff' })).rejects.toMatchObject({ status: 403, code: 'reference_mismatch' });
+    await expect(submit({ editor: 'npc', userReference: 'patreon-ffffffffffffffff' })).rejects.toMatchObject({ status: 403, code: 'reference_mismatch' });
     expect(withClaim).not.toHaveBeenCalled();
   });
 
@@ -79,9 +72,10 @@ describe('character submission rules', () => {
     expect(withClaim).not.toHaveBeenCalled();
   });
 
-  it('refuses an unknown editor', async () => {
-    const { submit } = setup();
-    await expect(submit({ editor: 'king' })).rejects.toMatchObject({ status: 400, code: 'invalid_editor' });
+  it.each([['an unknown', { editor: 'king' }], ['a missing', {}]])('refuses %s editor', async (_label, body) => {
+    const { withClaim, submit } = setup();
+    await expect(submit(body)).rejects.toMatchObject({ status: 400, code: 'invalid_editor' });
+    expect(withClaim).not.toHaveBeenCalled();
   });
 });
 

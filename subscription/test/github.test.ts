@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { Octokit } from '@octokit/rest';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ROSTER_PATHS } from '../lib/character-rosters';
 import { enableCharacterPullRequest, submitCharacterPullRequest, type GitHubConfig } from '../lib/github';
 
 const CONFIG: GitHubConfig = {
@@ -8,7 +9,7 @@ const CONFIG: GitHubConfig = {
   owner: 'owner',
   repo: 'repo',
   baseBranch: 'development',
-  xmlPath: 'deploy/ModuleData/coop_fixed_town_npcs.xml',
+  ...DEFAULT_ROSTER_PATHS,
 };
 const ROSTER = `<?xml version="1.0" encoding="utf-8"?>
 <NPCCharacters>
@@ -271,38 +272,33 @@ describe('GitHub pull request submission', () => {
     expect(result.paths).toEqual(commits.map(({ path }) => path));
   });
 
-  it('opens a development PR that re-enables a reactivated subscriber NPC', async () => {
-    const roster = `<?xml version="1.0" encoding="utf-8"?>
-<NPCCharacters>
-  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
-</NPCCharacters>
-`;
-    const octokit = octokitMock(roster);
+  it.each([
+    ['npc', 'coop_fixed_npc_4a76db7c', 'coop_enabled', CONFIG.xmlPath, 'enable', 'Enable fixed-town NPC'],
+    ['wanderer', 'coop_wanderer_4a76db7c', 'is_template', CONFIG.wandererXmlPath, 'enable-wanderer', 'Enable Wanderer'],
+    ['lord', 'coop_team_lord_4a76db7c', 'is_template', CONFIG.lordXmlPath, 'enable-lord', 'Enable Lord'],
+  ] as const)('opens an auto-merging PR that re-enables a disabled %s', async (editor, characterId, attribute, path, branchPrefix, title) => {
+    const octokit = octokitMock(`<NPCCharacters>
+  <NPCCharacter id="${characterId}" ${attribute}="false" />
+</NPCCharacters>`);
 
     const result = await enableCharacterPullRequest(
-      'npc',
-      {
-        characterIdentifier: '4a76db7c',
-        userReference: 'patreon-0123456789abcdef',
-      },
+      editor,
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
       { config: CONFIG, octokit: octokit as unknown as Octokit },
     );
 
-    expect(octokit.git.createRef).toHaveBeenCalledWith(expect.objectContaining({
-      ref: 'refs/heads/enable-patreon-0123456789abcdef-base-sha',
-    }));
+    const branch = `${branchPrefix}-patreon-0123456789abcdef-base-sha`;
+    expect(octokit.git.createRef).toHaveBeenCalledWith(expect.objectContaining({ ref: `refs/heads/${branch}`, sha: 'base-sha' }));
     const commit = octokit.repos.createOrUpdateFileContents.mock.calls[0][0];
-    const enabled = Buffer.from(commit.content, 'base64').toString('utf8');
-    expect(enabled).toContain('id="coop_fixed_npc_4a76db7c" coop_enabled="true"');
+    expect(commit.path).toBe(path);
+    expect(Buffer.from(commit.content, 'base64').toString('utf8')).toContain(`id="${characterId}" ${attribute}="true"`);
     expect(octokit.pulls.create).toHaveBeenCalledWith(expect.objectContaining({
       base: 'development',
-      head: 'enable-patreon-0123456789abcdef-base-sha',
-      title: 'Enable fixed-town NPC patreon-0123456789abcdef',
+      head: branch,
+      title: `${title} patreon-0123456789abcdef`,
     }));
-    expect(result).toMatchObject({
-      pullRequestUrl: 'https://github.test/pull/1',
-      alreadyEnabled: false,
-    });
+    expect(octokit.graphql).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ pullRequestUrl: 'https://github.test/pull/1', alreadyEnabled: false });
   });
 
   it('closes an unmerged disable PR when the reactivated NPC is still enabled', async () => {
@@ -333,42 +329,104 @@ describe('GitHub pull request submission', () => {
     expect(octokit.pulls.create).not.toHaveBeenCalled();
   });
 
-  it('re-enables a disabled Wanderer by setting is_template back to true', async () => {
+  it('reuses the open enable PR on retry and turns its auto-merge back on', async () => {
     const octokit = octokitMock(`<NPCCharacters>
-  <NPCCharacter id="coop_wanderer_4a76db7c" is_template="false" />
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
 </NPCCharacters>`);
-    const enabled = await enableCharacterPullRequest(
-      'wanderer',
+    octokit.pulls.list.mockResolvedValueOnce({
+      data: [{ html_url: 'https://github.test/pull/7', node_id: 'PR_open', number: 7, head: { sha: 'open-head' }, auto_merge: null }],
+    });
+
+    const result = await enableCharacterPullRequest(
+      'npc',
       { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
       { config: CONFIG, octokit: octokit as unknown as Octokit },
     );
-    const commit = octokit.repos.createOrUpdateFileContents.mock.calls[0][0];
-    expect(commit.path).toBe('deploy/ModuleData/coop_wanderers.xml');
-    expect(Buffer.from(commit.content, 'base64').toString('utf8'))
-      .toContain('id="coop_wanderer_4a76db7c" is_template="true"');
-    expect(octokit.pulls.create).toHaveBeenCalledWith(expect.objectContaining({
-      head: 'enable-wanderer-patreon-0123456789abcdef-base-sha',
+
+    expect(octokit.pulls.list).toHaveBeenCalledWith(expect.objectContaining({
+      head: 'owner:enable-patreon-0123456789abcdef-base-sha',
+      state: 'open',
     }));
-    expect(octokit.graphql).toHaveBeenCalledOnce();
-    expect(enabled.alreadyEnabled).toBe(false);
+    expect(octokit.graphql).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ pullRequestId: 'PR_open' }));
+    expect(octokit.git.createRef).not.toHaveBeenCalled();
+    expect(octokit.pulls.create).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ pullRequestUrl: 'https://github.test/pull/7', alreadyEnabled: false });
   });
-  it('re-enables a disabled Lord by setting is_template back to true', async () => {
-    const octokit = octokitMock(`<NPCCharacters>
-  <NPCCharacter id="coop_team_lord_4a76db7c" is_template="false" />
-</NPCCharacters>`);
-    const enabled = await enableCharacterPullRequest(
-      'lord',
+
+  it('leaves an open enable PR that already auto-merges alone', async () => {
+    const octokit = octokitMock();
+    octokit.pulls.list.mockResolvedValueOnce({
+      data: [{ html_url: 'https://github.test/pull/7', node_id: 'PR_open', number: 7, head: { sha: 'open-head' }, auto_merge: { merge_method: 'merge' } }],
+    });
+
+    await enableCharacterPullRequest(
+      'npc',
       { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
       { config: CONFIG, octokit: octokit as unknown as Octokit },
     );
-    const commit = octokit.repos.createOrUpdateFileContents.mock.calls[0][0];
-    expect(commit.path).toBe('deploy/ModuleData/coop_minor_faction_lords.xml');
-    expect(Buffer.from(commit.content, 'base64').toString('utf8'))
-      .toContain('id="coop_team_lord_4a76db7c" is_template="true"');
-    expect(octokit.pulls.create).toHaveBeenCalledWith(expect.objectContaining({
-      head: 'enable-lord-patreon-0123456789abcdef-base-sha',
+
+    expect(octokit.graphql).not.toHaveBeenCalled();
+  });
+
+  it('continues an enable branch left by an earlier attempt', async () => {
+    const disabled = `<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
+</NPCCharacters>`;
+    const octokit = octokitMock(disabled);
+    octokit.git.createRef.mockRejectedValueOnce(Object.assign(new Error('Reference already exists'), { status: 422 }));
+    octokit.git.getRef
+      .mockResolvedValueOnce({ data: { object: { sha: 'base-sha' } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'leftover-sha' } } });
+
+    const result = await enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    );
+
+    expect(octokit.git.getRef).toHaveBeenLastCalledWith(expect.objectContaining({ ref: 'heads/enable-patreon-0123456789abcdef-base-sha' }));
+    expect(octokit.repos.getContent).toHaveBeenLastCalledWith(expect.objectContaining({ ref: 'leftover-sha' }));
+    expect(octokit.repos.createOrUpdateFileContents).toHaveBeenCalledWith(expect.objectContaining({
+      branch: 'enable-patreon-0123456789abcdef-base-sha',
     }));
-    expect(octokit.graphql).toHaveBeenCalledOnce();
-    expect(enabled.alreadyEnabled).toBe(false);
+    expect(octokit.git.deleteRef).not.toHaveBeenCalled();
+    expect(result.pullRequestUrl).toBe('https://github.test/pull/1');
+  });
+
+  it('opens the PR without a new commit when the leftover branch already enables the character', async () => {
+    const octokit = octokitMock();
+    const disabledBase = Buffer.from(`<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
+</NPCCharacters>`).toString('base64');
+    const enabledBranch = Buffer.from(`<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="true" />
+</NPCCharacters>`).toString('base64');
+    octokit.repos.getContent
+      .mockResolvedValueOnce({ data: { type: 'file', sha: 'base-file', encoding: 'base64', content: disabledBase } })
+      .mockResolvedValueOnce({ data: { type: 'file', sha: 'branch-file', encoding: 'base64', content: enabledBranch } });
+    octokit.git.createRef.mockRejectedValueOnce(Object.assign(new Error('Reference already exists'), { status: 422 }));
+
+    await enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    );
+
+    expect(octokit.repos.createOrUpdateFileContents).not.toHaveBeenCalled();
+    expect(octokit.pulls.create).toHaveBeenCalledOnce();
+  });
+
+  it('fails the enable when creating the branch fails for another reason', async () => {
+    const octokit = octokitMock(`<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
+</NPCCharacters>`);
+    octokit.git.createRef.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+
+    await expect(enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    )).rejects.toMatchObject({ status: 502, code: 'github_enable_failed' });
+    expect(octokit.git.deleteRef).not.toHaveBeenCalled();
   });
 });

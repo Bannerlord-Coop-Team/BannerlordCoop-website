@@ -1,4 +1,10 @@
-import type { NpcEquipmentKey } from './xml-client';
+import {
+  CHARACTER_NAME_MAX_LENGTH,
+  NPC_EQUIPMENT_SLOTS,
+  NPC_GREETING_MAX_LENGTH,
+  type FixedTownNpcInput,
+  type NpcEquipmentKey,
+} from './xml-client';
 import { NPC_GEAR_OPTIONS } from './npc-gear-options';
 
 export { NPC_GEAR_OPTIONS } from './npc-gear-options';
@@ -426,4 +432,21 @@ export function isNpcFaceTemplate(value: unknown, isFemale?: boolean): value is 
 
 export function isNpcGearValue(slot: NpcEquipmentKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
+}
+
+/** Whether every required field of a fixed-town NPC holds an approved value, so it can be submitted. */
+export function isFixedTownNpcComplete(npc: FixedTownNpcInput): boolean {
+  const nameLength = npc.displayName.trim().length;
+  const greetingLength = npc.greeting.trim().length;
+  return nameLength > 0
+    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+    && isNpcCulture(npc.culture)
+    && isNpcTown(npc.settlement)
+    && isNpcLocation(npc.location)
+    && greetingLength > 0
+    && greetingLength <= NPC_GREETING_MAX_LENGTH
+    && isNpcFaceTemplate(npc.faceTemplate, npc.isFemale)
+    && NPC_EQUIPMENT_SLOTS.every(
+      ({ key }) => !npc.equipment[key] || isNpcGearValue(key, npc.equipment[key]),
+    );
 }

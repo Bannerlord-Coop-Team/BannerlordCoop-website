@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { currentEditorSession } from '@/lib/auth';
 import { reenableDisabledCharacters } from '@/lib/character-enable';
 import { editorTierAccess } from '@/lib/editor-access';
@@ -14,13 +15,12 @@ export default async function EditorPage() {
   if (session.state !== 'ready') redirect('/');
   const { subscriber, editorTier } = session;
 
-  // Characters the old lapse sync disabled come back when their member returns. Rows with nothing
-  // to re-enable return at once without calling GitHub.
-  await reenableDisabledCharacters(subscriber);
+  // Characters the old lapse sync disabled come back when their member returns. This runs after the
+  // response so the page never waits on GitHub; a failure is logged and retried on the next visit.
+  after(() => reenableDisabledCharacters(subscriber));
 
   return (
     <Editor
-      platform={subscriber.platform}
       reference={contributorReference(subscriber.platform, subscriber.subscriber_id)}
       npcIdentifier={subscriberNpcIdentifier(subscriber.id)}
       access={editorTierAccess(editorTier)}

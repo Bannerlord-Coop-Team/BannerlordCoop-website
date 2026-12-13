@@ -2,10 +2,6 @@ import { createHash } from 'node:crypto';
 
 export type SubscriptionPlatform = 'patreon' | 'afdian' | 'boosty';
 
-export function isSubscriptionPlatform(value: unknown): value is SubscriptionPlatform {
-  return value === 'patreon' || value === 'afdian' || value === 'boosty';
-}
-
 export function contributorReference(platform: SubscriptionPlatform, subscriberId: string): string {
   const digest = createHash('sha256')
     .update(`subscriber-reference:v1\0${platform}\0${subscriberId}`)
