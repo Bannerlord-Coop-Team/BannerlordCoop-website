@@ -8,9 +8,11 @@ A Next.js App Router application, served at https://bannerlordcoop.com/subscript
 
 1. The player signs in on bannerlordcoop.com and links Patreon on their account page. The website's Supabase session cookie (`Path=/`) also reaches `/subscription`.
 2. [`proxy.ts`](proxy.ts) refreshes that session when it is close to expiry, the same way the website's own middleware does, and keeps the cookie shared with the website.
-3. [`lib/website-auth.ts`](lib/website-auth.ts) validates the session with Supabase Auth (`getUser`), checks `website_session_context` (admin "view as user" sessions are refused), and calls the website's `website-account` Edge Function with `{"operation":"patreon-entitlement"}`, authorized by the player's own access token. No shared secret is involved.
-4. [`lib/auth.ts`](lib/auth.ts) requires a linked, `qualifying` membership whose `validUntil` is in the future, and a tier that opens at least one editor. It finds the D1 row by Patreon user ID, so claims and character IDs recorded before this sign-in method still apply. It creates, reactivates or updates the row's tier when needed, which also re-opens previously disabled characters.
+3. [`lib/website-auth.ts`](lib/website-auth.ts) validates the session with Supabase Auth (`getUser`) and calls the website's `website-account` Edge Function with `{"operation":"patreon-entitlement"}`, authorized by the player's own access token. No shared secret is involved. The Edge Function refuses admin "view as user" sessions with `403 impersonation_refused`, which the app shows as a refusal.
+4. [`lib/auth.ts`](lib/auth.ts) requires a linked, `qualifying` membership whose `validUntil` is in the future, and a tier that opens at least one editor. The editor tier comes from the live entitlement on every request and is never stored. The app finds the D1 row by Patreon user ID, so claims and character IDs recorded before this sign-in method still apply, and creates or reactivates the row when needed.
 5. Every page render and submission repeats this check, so a lapsed or downgraded membership loses access on its next request.
+
+The entitlement response is pinned by a shared contract file, `supabase/functions/_shared/patreon-entitlement.v1.json`, which both the website's tests and this app's tests read.
 
 | Editor | Patreon tiers |
 | --- | --- |
@@ -18,15 +20,17 @@ A Next.js App Router application, served at https://bannerlordcoop.com/subscript
 | Wanderer | Elite, Noble |
 | Lord | Noble |
 
-The `PATREON_*_EDITOR_TIER_IDS` variables override these defaults. Boosty and Afdian are not supported for now. Their imported rows stay in D1 as history and open no editor.
+The tiers are defined once in [`lib/editor-access.ts`](lib/editor-access.ts) (`PATREON_EDITOR_TIERS`); the landing page builds its tier list from the same table. Boosty and Afdian are not supported for now. Their imported rows stay in D1 as history and open no editor.
 
 It relies on the website's `patreon-entitlement` operation in `supabase/functions/_shared/website-account.ts`, which ships with `supabase functions deploy website-account`. Until it is deployed, signed-in players see "Membership check is unavailable".
 
 An active membership can create one pull request per editor available to its tier. Each submission atomically changes that editor's claim flag from `false` to `true` before contacting GitHub, so simultaneous requests cannot both proceed. A failed GitHub submission releases the claim for a retry.
 
-## No lapse handling (for now)
+## Lapsed memberships
 
-There is no scheduled job. Submitted characters stay in the game when their owner's membership lapses; a lapsed player only loses the editors, because every request rechecks the membership live. The code that opens disable PRs (`lib/*-disable.ts`, driven by `applySubscriptionEvent` with an inactive event) is kept, so a lapse sync can be added back later.
+There is no scheduled job and no disabling. Submitted characters stay in the game when their owner's membership lapses; a lapsed player only loses the editors, because every request rechecks the membership live.
+
+The old lapse sync did disable some characters. When such a member opens the editor page with a current membership, [`lib/character-enable.ts`](lib/character-enable.ts) opens a pull request that turns each of their disabled characters back on (see below).
 
 ## Hosting
 
@@ -75,25 +79,25 @@ D1 is SQLite: booleans are stored as `0`/`1` and timestamps as ISO-8601 UTC text
 | `has_claimed_npc_editor` | `integer` (0/1) | becomes `true` after the NPC submission succeeds |
 | `has_claimed_wanderer_editor` | `integer` (0/1) | becomes `true` after the Wanderer submission succeeds |
 | `has_claimed_lord_editor` | `integer` (0/1) | becomes `true` after the Lord submission succeeds |
-| `npc_disable_pr_url` | `text` | disable PR URL, or `null` if none was needed |
-| `npc_disable_processed_at` | `text` (ISO time) | set after the disable PR is opened or the NPC is already disabled |
+| `npc_disable_pr_url` | `text` | historical: disable PR URL from the old lapse sync |
+| `npc_disable_processed_at` | `text` (ISO time) | historical: set when the old lapse sync disabled the NPC |
 | `npc_enable_pr_url` | `text` | reactivation PR URL, or `null` if the NPC was already enabled |
 | `npc_enable_processed_at` | `text` (ISO time) | set after the enable PR is opened or the NPC is already enabled |
-| `wanderer_disable_pr_url` | `text` | disable PR URL, or `null` if the Wanderer was already disabled |
-| `wanderer_disable_processed_at` | `text` (ISO time) | set after the disable PR is opened or the Wanderer is already disabled |
+| `wanderer_disable_pr_url` | `text` | historical: disable PR URL from the old lapse sync |
+| `wanderer_disable_processed_at` | `text` (ISO time) | historical: set when the old lapse sync disabled the Wanderer |
 | `wanderer_enable_pr_url` | `text` | reactivation PR URL, or `null` if the Wanderer was already enabled |
 | `wanderer_enable_processed_at` | `text` (ISO time) | set after the enable PR is opened or the Wanderer is already enabled |
-| `lord_disable_pr_url` | `text` | disable PR URL, or `null` if the Lord was already disabled |
-| `lord_disable_processed_at` | `text` (ISO time) | set after the disable PR is opened or the Lord is already disabled |
+| `lord_disable_pr_url` | `text` | historical: disable PR URL from the old lapse sync |
+| `lord_disable_processed_at` | `text` (ISO time) | historical: set when the old lapse sync disabled the Lord |
 | `lord_enable_pr_url` | `text` | reactivation PR URL, or `null` if the Lord was already enabled |
 | `lord_enable_processed_at` | `text` (ISO time) | set after the enable PR is opened or the Lord is already enabled |
-| `tier_id` | `text` | highest editor-opening Patreon tier ID |
-| `tier_title` | `text` | current provider tier title, when supplied |
-| `amount_sub` | `real` | current monthly amount in the provider's billing currency; `null` when unavailable or inactive |
+| `tier_id` | `text` | historical; no longer written (the tier is read live) |
+| `tier_title` | `text` | historical; no longer written |
+| `amount_sub` | `real` | historical monthly amount from the imported data; no longer written |
 | `afdian_access_sent_at` | `text` (ISO time) | historical; no longer written |
 | `created_at` | `text` | defaults to the current UTC time |
 
-`amount_sub` is informational, kept from the imported data, and never grants editor access. Sign-in leaves it unchanged.
+None of the historical columns grants editor access.
 
 The migration also adds a unique provider-identity index so each Patreon member has one row. Only the Worker's `DB` binding can reach the database; there is no browser or public access.
 
@@ -104,23 +108,24 @@ Use a fine-grained token scoped to only the target repository with:
 - **Contents: Read and write**
 - **Pull requests: Read and write**
 
-The defaults target BannerlordCoop's `development` branch and
-`deploy/ModuleData/coop_fixed_town_npcs.xml`; override them with `GITHUB_BASE_BRANCH` and
-`GITHUB_XML_PATH` only when testing against another branch or roster.
+The defaults target BannerlordCoop's `development` branch and the rosters under
+`deploy/ModuleData/`; override them with `GITHUB_BASE_BRANCH` and the `GITHUB_*_PATH` variables in
+[`.env.example`](.env.example) only when testing against another branch or roster. Each editor's
+roster files, branch prefixes and PR text are defined in
+[`lib/character-rosters.ts`](lib/character-rosters.ts), and [`lib/github.ts`](lib/github.ts) runs
+the same pull-request flow for all three.
 
 For each valid submission, the API:
 
-1. reads `refs/heads/GITHUB_BASE_BRANCH` and the roster at that exact commit;
-2. validates that the roster has an `NPCCharacters` root and does not already contain the submitted NPC ID;
-3. inserts the generated `NPCCharacter` before the roster's closing tag;
-4. creates `update-<subscriber-reference>-<timestamp>` at the base SHA;
-5. commits the merged roster to `GITHUB_XML_PATH` using the existing file SHA;
+1. reads `refs/heads/GITHUB_BASE_BRANCH` and the editor's roster files at that exact commit;
+2. validates each roster's root element and that it does not already contain the submitted character ID;
+3. inserts the generated character (and, for Wanderers and Lords, their strings or faction entries) before each roster's closing tag;
+4. creates `update-`, `wanderer-` or `lord-<subscriber-reference>-<timestamp>` at the base SHA;
+5. commits each merged roster using its existing file SHA;
 6. opens a pull request into the base branch; and
 7. deletes the new branch if committing or PR creation fails.
 
-When a claimed NPC's subscription becomes inactive, the app derives the same NPC ID from the subscription row, reads the current base roster, and changes only that NPC's `coop_enabled` value to `false`. It uses a deterministic `disable-<subscriber-reference>-<base-sha>` branch and reuses an existing open PR, so duplicate deliveries do not intentionally create duplicates. When the member's Patreon membership is current again (at sign-in), the shared activation path creates the symmetric `enable-<subscriber-reference>-<base-sha>` PR and changes only `coop_enabled` back to `true`.
-
-Each state change stores its PR URL and completion time and clears the previous state-change tracking, allowing later lapse/reactivation cycles to run again. If the opposite PR is still open and unmerged when the subscription changes state, the app closes it first; if the base roster is already in the requested state, it records completion without creating an empty PR. GitHub failures remain pending and retry at the member's next sign-in. The claim flags are never reset.
+Re-enabling a character the old lapse sync disabled works the same way for all three editors. The app derives the character ID from the subscription row, reads the current base roster, and changes only that character's enabled flag back to `true`, on a deterministic `enable-` / `enable-wanderer-` / `enable-lord-<subscriber-reference>-<base-sha>` branch. A retry reuses an open PR or a leftover branch instead of opening a duplicate, an unmerged disable PR is closed first, and a character that is already enabled on the base branch is recorded as done without an empty PR. The PR URL and completion time are stored in the `*_enable_*` columns. A GitHub failure stays pending and is retried on the member's next visit to the editor. The claim flags are never reset.
 
 Repository CI should still validate the XML against your project's real XSD or business rules before merge. This app enforces size, well-formedness, the fixed-town `NPCCharacter` shape and defaults, no DTD/entities, a subscriber-derived NPC ID, and a server-controlled roster path, but no project-specific XSD was supplied.
 
