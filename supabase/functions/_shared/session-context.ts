@@ -30,10 +30,13 @@ export async function authenticateWebsiteUser(options: {
     return user.id;
 }
 
-/** Verify current session context against a verified identity, allowing both reads to overlap. */
+/**
+ * Verify current session context against a verified identity, allowing both reads to overlap.
+ * Returns the verified impersonation grant ID, or null for an ordinary session.
+ */
 export async function verifyWebsiteSessionContext(options: {
     supabaseUrl: string; key: string; authorization: string; userId: string | Promise<string>; action: string; fetch?: typeof fetch; requestId?: string; signal?: AbortSignal;
-}) {
+}): Promise<{ impersonationId: string | null }> {
     const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(AUTH_TIMEOUT_MS)]) : AbortSignal.timeout(AUTH_TIMEOUT_MS);
     const [context, userId] = await Promise.all([
         (async () => {
@@ -54,8 +57,9 @@ export async function verifyWebsiteSessionContext(options: {
     ]);
     options.signal?.throwIfAborted();
     if (!record(context) || !('impersonationId' in context)) throw new Error('Invalid session context');
-    if (context.impersonationId === null) return;
+    if (context.impersonationId === null) return { impersonationId: null };
     if (typeof context.impersonationId !== 'string' || !UUID.test(context.impersonationId) || !('targetId' in context) || context.targetId !== userId
         || !('actorId' in context) || typeof context.actorId !== 'string' || !UUID.test(context.actorId)
         || typeof context.expiresAt !== 'string' || !Number.isFinite(Date.parse(context.expiresAt)) || Date.parse(context.expiresAt) <= Date.now()) throw new Error('Invalid session context');
+    return { impersonationId: context.impersonationId };
 }

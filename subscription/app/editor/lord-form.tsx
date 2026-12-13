@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { useState } from 'react';
 import {
   CHARACTER_NAME_MAX_LENGTH,
   generateLordXml,
@@ -24,18 +24,12 @@ import {
 import { lordEquipmentPreviewSets } from '@/lib/equipment-preview';
 import { EquipmentPreview } from './equipment-preview';
 import { SubmissionConfirmation } from './submission-confirmation';
-import { withBasePath } from '@/lib/base-path';
+import { useCharacterSubmission } from './use-character-submission';
 
 interface LordFormProps {
   reference: string;
   lordIdentifier: string;
 }
-
-type SubmissionState =
-  | { kind: 'idle' }
-  | { kind: 'submitting' }
-  | { kind: 'error'; message: string }
-  | { kind: 'success'; prUrl: string };
 
 const DEFAULT_ARCHETYPE = LORD_ARCHETYPE_OPTIONS[0];
 
@@ -61,8 +55,6 @@ function initialLord(lordIdentifier: string): LordInput {
 
 export function LordForm({ reference, lordIdentifier }: LordFormProps) {
   const [lord, setLord] = useState<LordInput>(() => initialLord(lordIdentifier));
-  const [submission, setSubmission] = useState<SubmissionState>({ kind: 'idle' });
-  const [confirmationOpen, setConfirmationOpen] = useState(false);
   const hasTrait = WANDERER_TRAIT_IDS.some((trait) => lord.traits[trait] !== 0);
   const formValid = lord.displayName.trim().length > 0
     && lord.displayName.trim().length <= CHARACTER_NAME_MAX_LENGTH
@@ -71,51 +63,18 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
     && isLordArchetype(lord.battleEquipmentSet, lord.skillTemplate)
     && isLordEquipmentSet(lord.civilianEquipmentSet)
     && hasTrait;
+  const { submission, confirmationOpen, request, confirm, cancel, reset } = useCharacterSubmission(
+    'lord',
+    () => ({ xmlContent: generateLordXml(lord), userReference: reference }),
+    { canSubmit: formValid, failureMessage: 'The Lord pull request could not be created.' },
+  );
 
   function updateTrait(field: WandererTraitKey, value: WandererTraitValue) {
     setLord((current) => ({
       ...current,
       traits: { ...current.traits, [field]: value },
     }));
-    setSubmission({ kind: 'idle' });
-  }
-
-  function requestSubmission(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!formValid) return;
-    setConfirmationOpen(true);
-  }
-
-  async function confirmSubmission() {
-    if (!formValid) return;
-    setConfirmationOpen(false);
-    setSubmission({ kind: 'submitting' });
-
-    try {
-      const response = await fetch(withBasePath('/api/submit-pr'), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          editor: 'lord',
-          xmlContent: generateLordXml(lord),
-          userReference: reference,
-        }),
-      });
-      const result = (await response.json()) as { error?: string; prUrl?: string };
-      if (!response.ok || !result.prUrl) {
-        setSubmission({
-          kind: 'error',
-          message: result.error || 'The Lord pull request could not be created.',
-        });
-        return;
-      }
-      setSubmission({ kind: 'success', prUrl: result.prUrl });
-    } catch {
-      setSubmission({
-        kind: 'error',
-        message: 'The Lord pull request could not be created. Please try again.',
-      });
-    }
+    reset();
   }
 
   return (
@@ -141,7 +100,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
         </div>
       </section>
 
-      <form className="editor-form" onSubmit={requestSubmission}>
+      <form className="editor-form" onSubmit={request}>
         <section className="editor-card form-card" aria-labelledby="lord-details-title">
           <div className="card-heading">
             <span aria-hidden="true">III</span>
@@ -172,7 +131,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                         ...current,
                         displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
                       }));
-                      setSubmission({ kind: 'idle' });
+                      reset();
                     }}
                     placeholder="Lord name shown in game"
                     maxLength={CHARACTER_NAME_MAX_LENGTH}
@@ -194,7 +153,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                       isFemale: event.target.value === 'true',
                       faceTemplate: '',
                     }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                 >
                   <option value="false">Male</option>
@@ -208,7 +167,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                   value={lord.voice}
                   onChange={(event) => {
                     setLord((current) => ({ ...current, voice: event.target.value }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -224,7 +183,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                   value={lord.faceTemplate}
                   onChange={(event) => {
                     setLord((current) => ({ ...current, faceTemplate: event.target.value }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -264,7 +223,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                       battleEquipmentSet: archetype.value,
                       skillTemplate: archetype.skillTemplate,
                     }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -288,7 +247,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                       ...current,
                       civilianEquipmentSet: event.target.value,
                     }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -369,8 +328,8 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
         <SubmissionConfirmation
           subject="Lord"
           submitting={submission.kind === 'submitting'}
-          onCancel={() => setConfirmationOpen(false)}
-          onConfirm={() => void confirmSubmission()}
+          onCancel={cancel}
+          onConfirm={() => void confirm()}
         />
       ) : null}
     </div>

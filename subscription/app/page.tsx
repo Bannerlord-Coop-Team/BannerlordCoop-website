@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation';
 import { currentEditorSession, type EditorSession } from '@/lib/auth';
+import { PATREON_EDITOR_TIERS, type PatreonEditorTier } from '@/lib/editor-access';
+import { editorLabel } from '@/lib/editor-tabs';
 import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
 import { BrandCrest } from './brand-crest';
 
@@ -10,6 +12,15 @@ const JOURNEY_STEPS = [
   ['02', 'Forge', 'Shape your character'],
   ['03', 'Deploy', 'Send them to the mod team'],
 ] as const;
+
+/** "NPC editor", "NPC and Wanderer editors", "NPC, Wanderer and Lord editors". */
+function editorList({ editors }: PatreonEditorTier): string {
+  const labels = editors.map(editorLabel);
+  if (labels.length === 1) return `${labels[0]} editor`;
+  return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)} editors`;
+}
+
+const TIER_NAMES = PATREON_EDITOR_TIERS.map(({ name }) => name);
 
 type PanelState = Exclude<EditorSession['state'], 'ready'>;
 
@@ -29,7 +40,7 @@ const PANEL_COPY: Record<PanelState, { step: string; title: string; body: string
   no_qualifying_membership: {
     step: 'Membership required',
     title: 'No qualifying membership found.',
-    body: 'Character editors open with an active Veteran, Elite or Noble membership on Patreon. If you just joined or changed tier, refresh your Patreon status on your account page.',
+    body: `Character editors open with an active ${TIER_NAMES.slice(0, -1).join(', ')} or ${TIER_NAMES.at(-1)} membership on Patreon. If you just joined or changed tier, refresh your Patreon status on your account page.`,
     action: { href: WEBSITE_ACCOUNT_PATH, label: 'Open account page' },
   },
   impersonating: {
@@ -124,18 +135,12 @@ export default async function AccessPage() {
           ) : null}
 
           <dl className="credential-methods" aria-label="Editors by Patreon tier">
-            <div>
-              <dt>Veteran</dt>
-              <dd>NPC editor</dd>
-            </div>
-            <div>
-              <dt>Elite</dt>
-              <dd>NPC and Wanderer editors</dd>
-            </div>
-            <div>
-              <dt>Noble</dt>
-              <dd>NPC, Wanderer and Lord editors</dd>
-            </div>
+            {PATREON_EDITOR_TIERS.map((tier) => (
+              <div key={tier.id}>
+                <dt>{tier.name}</dt>
+                <dd>{editorList(tier)}</dd>
+              </div>
+            ))}
           </dl>
 
           <p className="privacy-note">

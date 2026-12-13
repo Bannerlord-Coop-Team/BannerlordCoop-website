@@ -36,13 +36,8 @@ export function assertSameOrigin(request: NextRequest): void {
     throw new AppError(403, 'invalid_origin', 'The request origin is not allowed.');
   }
 
-  try {
-    if (new URL(origin).host !== host) {
-      throw new AppError(403, 'invalid_origin', 'The request origin is not allowed.');
-    }
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    throw new AppError(403, 'invalid_origin', 'The request origin is not allowed.', { cause: error });
+  if (!URL.canParse(origin) || new URL(origin).host !== host) {
+    throw new AppError(403, 'invalid_origin', 'The request origin is not allowed.');
   }
 }
 

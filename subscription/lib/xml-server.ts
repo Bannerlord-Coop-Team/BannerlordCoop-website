@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { integerEnv } from './env';
 import { AppError } from './errors';
+import { asArray, record } from './guards';
 import { isContributorReference } from './identity';
 import {
   isNpcCulture,
@@ -12,10 +13,13 @@ import {
 } from './npc-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
+  LORD_FIXED_TRAITS,
   NPC_GREETING_MAX_LENGTH,
   WANDERER_DIALOGUE_FIELDS,
+  WANDERER_DIALOGUE_XML_IDS,
+  WANDERER_MAX_AGE,
+  WANDERER_MIN_AGE,
   type NpcEquipmentKey,
-  type WandererDialogueKey,
 } from './xml-client';
 import {
   isWandererFaceTemplate,
@@ -26,11 +30,6 @@ import {
 } from './wanderer-options';
 import { isLordArchetype, isLordEquipmentSet, isLordFaceTemplate } from './lord-options';
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined;
-}
 
 function visibleXmlText(value: string): string {
   return value
@@ -140,11 +139,7 @@ export function validateSubmittedXml(
     throw new AppError(400, 'invalid_npc_structure', 'The NPC XML structure does not match the approved template.');
   }
 
-  const equipment = roster.equipment === undefined
-    ? []
-    : Array.isArray(roster.equipment)
-      ? roster.equipment
-      : [roster.equipment];
+  const equipment = asArray(roster.equipment);
   const equipmentKeys: Record<string, NpcEquipmentKey> = {
     Head: 'head',
     Cape: 'cape',
@@ -174,17 +169,6 @@ export function validateSubmittedXml(
 
   return xmlContent;
 }
-
-const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
-  prebackstory: 'prebackstory',
-  backstoryA: 'backstory_a',
-  backstoryB: 'backstory_b',
-  backstoryC: 'backstory_c',
-  response1: 'response_1',
-  response2: 'response_2',
-  backstoryD: 'backstory_d',
-  genericBackstory: 'generic_backstory',
-};
 
 function parseSubmittedDocument(
   xmlContent: unknown,
@@ -271,8 +255,8 @@ export function validateSubmittedWandererXml(
     || displayName.length > CHARACTER_NAME_MAX_LENGTH
     || !isWandererVoice(wanderer['@_voice'])
     || !Number.isInteger(age)
-    || age < 18
-    || age > 60
+    || age < WANDERER_MIN_AGE
+    || age > WANDERER_MAX_AGE
     || !['true', 'false'].includes(String(wanderer['@_is_female']))
     || !isNpcCulture(culture)
     || !isWandererSkillTemplate(skillTemplate, culture)
@@ -289,11 +273,7 @@ export function validateSubmittedWandererXml(
   }
 
   const traits = record(wanderer.Traits);
-  const traitEntries = traits?.Trait === undefined
-    ? []
-    : Array.isArray(traits.Trait)
-      ? traits.Trait
-      : [traits.Trait];
+  const traitEntries = asArray(traits?.Trait);
   const traitIds = new Set<string>();
   const invalidTrait = traitEntries.length === 0 || traitEntries.some((entry) => {
     const trait = record(entry);
@@ -309,16 +289,8 @@ export function validateSubmittedWandererXml(
   }
 
   const equipments = record(wanderer.Equipments);
-  const rosterValues = equipments?.EquipmentRoster === undefined
-    ? []
-    : Array.isArray(equipments.EquipmentRoster)
-      ? equipments.EquipmentRoster
-      : [equipments.EquipmentRoster];
-  const setValues = equipments?.EquipmentSet === undefined
-    ? []
-    : Array.isArray(equipments.EquipmentSet)
-      ? equipments.EquipmentSet
-      : [equipments.EquipmentSet];
+  const rosterValues = asArray(equipments?.EquipmentRoster);
+  const setValues = asArray(equipments?.EquipmentSet);
   const roster = rosterValues.length === 1 ? record(rosterValues[0]) : undefined;
   const equipmentSet = setValues.length === 1 ? record(setValues[0]) : undefined;
   if (
@@ -329,11 +301,7 @@ export function validateSubmittedWandererXml(
     throw new AppError(400, 'invalid_wanderer_equipment', 'The Wanderer equipment structure is invalid.');
   }
 
-  const equipment = roster.equipment === undefined
-    ? []
-    : Array.isArray(roster.equipment)
-      ? roster.equipment
-      : [roster.equipment];
+  const equipment = asArray(roster.equipment);
   const equipmentKeys: Record<string, NpcEquipmentKey> = {
     Head: 'head',
     Cape: 'cape',
@@ -374,11 +342,7 @@ export function validateSubmittedWandererStrings(
     expectedNpcIdentifier,
     'strings',
   );
-  const entries = root.string === undefined
-    ? []
-    : Array.isArray(root.string)
-      ? root.string
-      : [root.string];
+  const entries = asArray(root.string);
   const wandererId = `coop_wanderer_${expectedNpcIdentifier}`;
   const expectedEntries = new Map(
     WANDERER_DIALOGUE_FIELDS.map(({ key, maxLength }) => [
@@ -461,11 +425,7 @@ export function validateSubmittedLordXml(
   }
 
   const traits = record(lord.Traits);
-  const traitEntries = traits?.Trait === undefined
-    ? []
-    : Array.isArray(traits.Trait)
-      ? traits.Trait
-      : [traits.Trait];
+  const traitEntries = asArray(traits?.Trait);
   const traitIds = new Set<string>();
   let personalityTraits = 0;
   const invalidTrait = traitEntries.some((entry) => {
@@ -478,27 +438,19 @@ export function validateSubmittedLordXml(
       personalityTraits += 1;
       return false;
     }
-    return !(
-      (id === 'Commander' && value === '12')
-      || (id === 'KnightFightingSkills' && value === '7')
-    );
+    return !LORD_FIXED_TRAITS.some((fixed) => fixed.id === id && fixed.value === value);
   });
   if (
     invalidTrait
     || personalityTraits === 0
-    || !traitIds.has('Commander')
-    || !traitIds.has('KnightFightingSkills')
-    || traitEntries.length !== personalityTraits + 2
+    || LORD_FIXED_TRAITS.some(({ id }) => !traitIds.has(id))
+    || traitEntries.length !== personalityTraits + LORD_FIXED_TRAITS.length
   ) {
     throw new AppError(400, 'invalid_lord_traits', 'The Lord must include approved personality and command traits.');
   }
 
   const equipments = record(lord.Equipments);
-  const equipmentSets = equipments?.EquipmentSet === undefined
-    ? []
-    : Array.isArray(equipments.EquipmentSet)
-      ? equipments.EquipmentSet
-      : [equipments.EquipmentSet];
+  const equipmentSets = asArray(equipments?.EquipmentSet);
   const combatSet = equipmentSets.find(
     (entry) => record(entry)?.['@_equipmentType'] === undefined,
   );

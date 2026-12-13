@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createPatreonHandler, type PatreonConfig } from "./patreon.ts";
 import { parseSnapshot, POLICY_VERSION, type Evidence } from "./membership.ts";
 import { createWebsiteAccountHandler } from "./website-account.ts";
+import entitlementFixture from "./patreon-entitlement.v1.json" with { type: "json" };
 
 const memberId = "03ca69c3-ebea-4b9a-8fac-e4a837873254";
 
@@ -181,39 +182,67 @@ test("member UUID survives OAuth evidence storage, completion, private snapshot 
     assert.ok(!JSON.stringify(status).includes(memberId), "private member UUID is not leaked into the public DTO");
 });
 
-test("patreon-entitlement returns the linked Patreon user and tier IDs without the private member UUID", async () => {
-    const f = fixture();
-    const { state, cookie } = await f.begin();
-    const returned = await f.returnFromPatreon(state, cookie);
-    const completion = new URL(returned.headers.get("Location")!).searchParams.get("token")!;
-    assert.equal((await f.finish(completion)).status, 200);
-    const accountId = "aaaaaaaa-1111-4111-8111-111111111111";
-    let linkState = "linked";
-    const handler = createWebsiteAccountHandler({ ...f.config, policy: f.config.policy ?? null, fetch: async input => {
+/** A website-account handler over one synthetic account whose snapshot and session context each test can change. */
+function entitlementHandler() {
+    const accountId = entitlementFixture.accountId;
+    const state = {
+        impersonationId: null as string | null,
+        // Obviously fake IDs and fixed far-future times: the checked-in contract fixture is derived from this snapshot.
+        snapshot: { version: 1, accountId, discordUserId: null, patreonUserId: "900000001", linkGeneration: "1", revision: "1", linkState: "linked",
+            verification: "qualifying", campaignId: "10", memberId, tierIds: ["20"], verifiedAt: "2099-01-01T00:00:00.000Z", paidThroughAt: "2099-01-01T12:00:00.000Z",
+            paidAccessEndedAt: null, policyVersion: POLICY_VERSION, evidenceSha256: "e".repeat(64) } as Record<string, unknown>,
+    };
+    const handler = createWebsiteAccountHandler({ supabaseUrl: "https://project.supabase.co", serviceRoleKey: "service-secret", policy: null, fetch: async input => {
         const path = new URL(String(input)).pathname;
-        if (path === "/rest/v1/rpc/website_session_context") return Response.json({ impersonationId: null });
+        if (path === "/rest/v1/rpc/website_session_context") return Response.json(state.impersonationId === null ? { impersonationId: null }
+            : { impersonationId: state.impersonationId, targetId: accountId, actorId: "bbbbbbbb-2222-4222-8222-222222222222", expiresAt: new Date(Date.now() + 600_000).toISOString() });
         if (path === "/auth/v1/user") return Response.json({ id: accountId, identities: [] });
         assert.equal(path, "/rest/v1/rpc/membership_status");
-        const snapshot = parseSnapshot({ version: 1, accountId, discordUserId: null, patreonUserId: "123", linkGeneration: "1", revision: "1", linkState, ...f.evidence() });
-        return Response.json({ snapshot, pending: false, verificationPending: false });
+        return Response.json({ snapshot: parseSnapshot(state.snapshot), pending: false, verificationPending: false });
     } });
-    const call = async (body: unknown) => handler(new Request("https://project.supabase.co/functions/v1/website-account", { method: "POST", headers: { Authorization: "Bearer synthetic", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    const call = (body: unknown) => handler(new Request("https://project.supabase.co/functions/v1/website-account", { method: "POST", headers: { Authorization: "Bearer synthetic", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    return { state, call };
+}
+
+test("patreon-entitlement matches the checked-in contract fixture for a linked, qualifying member", async () => {
+    const { call } = entitlementHandler();
     const response = await call({ operation: "patreon-entitlement" });
     assert.equal(response.status, 200);
-    const entitlement = await response.json();
-    assert.deepEqual(Object.keys(entitlement).sort(), ["accountId", "linked", "paidAccessEndedAt", "patreonUserId", "tierIds", "validUntil", "verification", "verifiedAt", "version"]);
-    assert.equal(entitlement.accountId, accountId);
-    assert.equal(entitlement.linked, true);
-    assert.equal(entitlement.patreonUserId, "123");
-    assert.equal(entitlement.verification, "qualifying");
-    assert.deepEqual(entitlement.tierIds, f.evidence()?.tierIds);
-    assert.ok(!JSON.stringify(entitlement).includes(memberId), "private member UUID is not leaked");
-    assert.equal((await call({ operation: "patreon-entitlement", accountId })).status, 400, "the account comes only from the bearer token");
-    linkState = "unlinked";
+    assert.deepEqual(await response.json(), entitlementFixture);
+});
+
+test("patreon-entitlement never leaks the private member UUID", async () => {
+    const { call } = entitlementHandler();
+    const text = await (await call({ operation: "patreon-entitlement" })).text();
+    assert.ok(!text.includes(memberId), "private member UUID is not leaked");
+});
+
+test("patreon-entitlement rejects a caller-supplied accountId", async () => {
+    const { call } = entitlementHandler();
+    const response = await call({ operation: "patreon-entitlement", accountId: entitlementFixture.accountId });
+    assert.equal(response.status, 400, "the account comes only from the bearer token");
+});
+
+test("patreon-entitlement reports no tiers once Patreon is unlinked", async () => {
+    const { state, call } = entitlementHandler();
+    state.snapshot.linkState = "unlinked"; // keeps its patreonUserId: the link state alone decides
     const unlinked = await (await call({ operation: "patreon-entitlement" })).json();
     assert.equal(unlinked.linked, false);
     assert.equal(unlinked.patreonUserId, null);
     assert.deepEqual(unlinked.tierIds, []);
+    const status = await (await call({ operation: "status" })).json();
+    assert.equal(status.membership.linked, false, "/account and the entitlement apply the same linked rule");
+});
+
+test("patreon-entitlement refuses an admin impersonation session; status still answers", async () => {
+    const { state, call } = entitlementHandler();
+    state.impersonationId = "cccccccc-3333-4333-8333-333333333333";
+    const refused = await call({ operation: "patreon-entitlement" });
+    assert.equal(refused.status, 403);
+    assert.deepEqual(await refused.json(), { error: "impersonation_refused" });
+    const status = await call({ operation: "status" });
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).membership.linked, true);
 });
 
 test("missing or mismatched browser cookie never exchanges the code", async () => {

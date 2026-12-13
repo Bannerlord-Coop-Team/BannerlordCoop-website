@@ -1,8 +1,6 @@
 import 'server-only';
-import { bestPatreonEditorTier } from './editor-access';
-import { normalizeSubscriberEmail } from './email-address';
-import { findSubscriberByIdentity, type SubscriberEditorAccessRow } from './subscribers';
-import { applySubscriptionEvent } from './webhooks/persist';
+import { bestPatreonEditorTier, type PatreonEditorTier } from './editor-access';
+import { activatePatreonSubscriber, type SubscriberRow } from './subscribers';
 import { currentWebsiteMember, patreonEntitlementIsCurrent, type PatreonEntitlement } from './website-auth';
 
 export type EditorSession =
@@ -11,13 +9,14 @@ export type EditorSession =
   | { state: 'unavailable' }
   | { state: 'patreon_not_linked' }
   | { state: 'no_qualifying_membership'; patreon: PatreonEntitlement }
-  | { state: 'ready'; subscriber: SubscriberEditorAccessRow };
+  | { state: 'ready'; subscriber: SubscriberRow; editorTier: PatreonEditorTier };
 
 /**
- * Resolves the signed-in bannerlordcoop.com member to their Patreon subscription row. The row is keyed
- * by Patreon user ID, so editor claims and character IDs recorded before this sign-in method still apply.
- * A current membership activates or updates the row (which also re-enables previously disabled
- * characters); a lapsed one is left to the daily Patreon reconciliation, which disables characters.
+ * Resolves the signed-in bannerlordcoop.com member to their subscription row and current editor
+ * tier. The tier comes from the live Patreon entitlement on every request and is never stored, so a
+ * lapsed or downgraded membership loses editor access on its next request; characters it already
+ * submitted stay enabled. The row is keyed by Patreon user ID, so editor claims and character IDs
+ * recorded before this sign-in method still apply.
  */
 export async function currentEditorSession(): Promise<EditorSession> {
   const member = await currentWebsiteMember();
@@ -25,26 +24,9 @@ export async function currentEditorSession(): Promise<EditorSession> {
   const { patreon } = member;
   if (!patreon.linked || !patreon.patreonUserId) return { state: 'patreon_not_linked' };
 
-  const tierId = bestPatreonEditorTier(patreon.tierIds);
-  if (!patreonEntitlementIsCurrent(patreon) || !tierId) return { state: 'no_qualifying_membership', patreon };
+  const editorTier = bestPatreonEditorTier(patreon.tierIds);
+  if (!patreonEntitlementIsCurrent(patreon) || !editorTier) return { state: 'no_qualifying_membership', patreon };
 
-  const email = normalizeSubscriberEmail(member.email);
-  let subscriber = await findSubscriberByIdentity('patreon', patreon.patreonUserId);
-  if (
-    !subscriber
-    || !subscriber.is_active
-    || subscriber.tier_id !== tierId
-    || (email !== null && subscriber.subscriber_email !== email)
-  ) {
-    await applySubscriptionEvent({
-      platform: 'patreon',
-      subscriberId: patreon.patreonUserId,
-      subscriberEmail: email,
-      active: true,
-      tierId,
-    });
-    subscriber = await findSubscriberByIdentity('patreon', patreon.patreonUserId);
-  }
-  if (!subscriber?.is_active) return { state: 'unavailable' };
-  return { state: 'ready', subscriber };
+  const subscriber = await activatePatreonSubscriber({ subscriberId: patreon.patreonUserId, email: member.email });
+  return { state: 'ready', subscriber, editorTier };
 }

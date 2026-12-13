@@ -1,7 +1,6 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  disableMinorFactionLordXml,
   enableMinorFactionLordXml,
   mergeMinorFactionLordXml,
   mergeMinorFactionTemplateXml,
@@ -37,8 +36,11 @@ describe('minor-faction Lord roster merging and lifecycle', () => {
   });
 
   it('sets only the matching Lord is_template state', () => {
-    const disabled = disableMinorFactionLordXml(LORD_ROSTER, 'coop_team_lord_deadbeef');
-    expect(disabled).toContain('id="coop_team_lord_deadbeef" is_template="false"');
+    const disabled = `<?xml version="1.0" encoding="utf-8"?>
+<NPCCharacters>
+  <NPCCharacter id="coop_team_lord_deadbeef" is_template="false" />
+</NPCCharacters>
+`;
     expect(enableMinorFactionLordXml(disabled, 'coop_team_lord_deadbeef')).toBe(LORD_ROSTER);
   });
 

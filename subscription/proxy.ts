@@ -1,6 +1,6 @@
 import { createServerClient, serializeCookieHeader, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { websiteSupabaseConfig } from '@/lib/website-auth';
+import { websiteSupabaseConfig } from '@/lib/website-config';
 
 /**
  * Refreshes the bannerlordcoop.com Supabase session before pages and routes read it, mirroring the
@@ -35,13 +35,12 @@ export async function proxy(request: NextRequest) {
   try {
     const before = writes;
     const { data: { session } } = await client.auth.getSession();
-    if (
-      writes === before
-      && session?.expires_at !== undefined
-      && session.expires_at - Date.now() / 1000 < REFRESH_BEFORE_EXPIRY_SECONDS
-    ) {
-      await client.auth.refreshSession();
-    }
+    // getSession refreshes an already-expired token itself and writes cookies when it does; the write
+    // counter tells us it did, so the token is not refreshed twice.
+    const alreadyRefreshed = writes !== before;
+    const expiresSoon = session?.expires_at !== undefined
+      && session.expires_at - Date.now() / 1000 < REFRESH_BEFORE_EXPIRY_SECONDS;
+    if (!alreadyRefreshed && expiresSoon) await client.auth.refreshSession();
   } catch { /* Pages and routes authenticate independently and treat a failure as signed out. */ }
   if (written.size === 0) return NextResponse.next();
 

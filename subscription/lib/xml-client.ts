@@ -10,6 +10,8 @@ export type NpcEquipmentKey = (typeof NPC_EQUIPMENT_SLOTS)[number]['key'];
 
 export const CHARACTER_NAME_MAX_LENGTH = 50;
 export const NPC_GREETING_MAX_LENGTH = 220;
+export const WANDERER_MIN_AGE = 18;
+export const WANDERER_MAX_AGE = 60;
 
 export interface FixedTownNpcInput {
   uniqueId: string;
@@ -33,6 +35,12 @@ export const WANDERER_TRAIT_IDS = [
 
 export type WandererTraitKey = (typeof WANDERER_TRAIT_IDS)[number];
 export type WandererTraitValue = -1 | 0 | 1;
+
+/** Command traits every Coop Team Lord gets on top of the chosen personality traits. */
+export const LORD_FIXED_TRAITS = [
+  { id: 'Commander', value: '12' },
+  { id: 'KnightFightingSkills', value: '7' },
+] as const;
 
 export const WANDERER_DIALOGUE_FIELDS = [
   { key: 'prebackstory', label: 'Opening line', maxLength: 220 },
@@ -169,7 +177,7 @@ export function generateWandererXml(input: WandererInput): string {
   ].join('\n');
 }
 
-const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
+export const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
   prebackstory: 'prebackstory',
   backstoryA: 'backstory_a',
   backstoryB: 'backstory_b',
@@ -215,8 +223,7 @@ export function generateLordXml(input: LordInput): string {
     '  </face>',
     '  <Traits>',
     ...traitLines,
-    '    <Trait id="Commander" value="12" />',
-    '    <Trait id="KnightFightingSkills" value="7" />',
+    ...LORD_FIXED_TRAITS.map(({ id, value }) => `    <Trait id="${id}" value="${value}" />`),
     '  </Traits>',
     '  <Equipments>',
     `    <EquipmentSet id="${escapeXml(input.battleEquipmentSet.trim())}" />`,

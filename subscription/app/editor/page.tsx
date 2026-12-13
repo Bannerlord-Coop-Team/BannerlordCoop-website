@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { currentEditorSession } from '@/lib/auth';
-import { subscriberEditorAccess } from '@/lib/editor-access';
+import { reenableDisabledCharacters } from '@/lib/character-enable';
+import { editorTierAccess } from '@/lib/editor-access';
 import { contributorReference, subscriberNpcIdentifier } from '@/lib/identity';
 import { subscriberEditorClaims } from '@/lib/subscribers';
 import { Editor } from './editor';
@@ -10,19 +11,19 @@ export const dynamic = 'force-dynamic';
 export default async function EditorPage() {
   const session = await currentEditorSession();
   // The landing page explains every other state (signed out, Patreon not linked, no qualifying tier...).
-  if (session.state !== 'ready' || !session.subscriber.subscriber_id) redirect('/');
-  const { subscriber } = session;
-  const subscriberId = session.subscriber.subscriber_id;
+  if (session.state !== 'ready') redirect('/');
+  const { subscriber, editorTier } = session;
 
-  const reference = contributorReference(subscriber.platform, subscriberId);
-  const npcIdentifier = subscriberNpcIdentifier(subscriber.id);
-  const access = subscriberEditorAccess(subscriber);
+  // Characters the old lapse sync disabled come back when their member returns. Rows with nothing
+  // to re-enable return at once without calling GitHub.
+  await reenableDisabledCharacters(subscriber);
+
   return (
     <Editor
       platform={subscriber.platform}
-      reference={reference}
-      npcIdentifier={npcIdentifier}
-      access={access}
+      reference={contributorReference(subscriber.platform, subscriber.subscriber_id)}
+      npcIdentifier={subscriberNpcIdentifier(subscriber.id)}
+      access={editorTierAccess(editorTier)}
       claimed={subscriberEditorClaims(subscriber)}
     />
   );

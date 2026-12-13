@@ -1,7 +1,6 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  disableWandererXml,
   enableWandererXml,
   mergeWandererStringsXml,
   mergeWandererXml,
@@ -41,8 +40,11 @@ describe('Wanderer roster merging and lifecycle', () => {
   });
 
   it('sets only the matching Wanderer is_template state', () => {
-    const disabled = disableWandererXml(WANDERER_ROSTER, 'coop_wanderer_existing');
-    expect(disabled).toContain('id="coop_wanderer_existing" is_template="false"');
+    const disabled = `<?xml version="1.0" encoding="utf-8"?>
+<NPCCharacters>
+  <NPCCharacter id="coop_wanderer_existing" is_template="false" />
+</NPCCharacters>
+`;
     expect(enableWandererXml(disabled, 'coop_wanderer_existing')).toBe(WANDERER_ROSTER);
   });
 

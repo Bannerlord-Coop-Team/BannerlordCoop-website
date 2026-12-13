@@ -1,30 +1,22 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+// The website's patreon-entitlement test asserts its handler output deep-equals this same file.
+import fixture from '../../supabase/functions/_shared/patreon-entitlement.v1.json';
 
 vi.mock('server-only', () => ({}));
 
-import { parsePatreonEntitlement, patreonEntitlementIsCurrent } from '../lib/website-auth';
+import { parsePatreonEntitlement, patreonEntitlementIsCurrent, websiteMemberFromResponse } from '../lib/website-auth';
 
-const accountId = 'aaaaaaaa-1111-4111-8111-111111111111';
-const valid = {
-  version: 1,
-  accountId,
-  linked: true,
-  patreonUserId: '123',
-  verification: 'qualifying',
-  tierIds: ['28995952'],
-  verifiedAt: '2026-12-12T10:00:00.000Z',
-  validUntil: '2026-12-13T10:00:00.000Z',
-  paidAccessEndedAt: null,
-};
+const { accountId } = fixture;
+const user = { id: accountId, email: 'member@example.com' };
 
 describe('website Patreon entitlement', () => {
-  it('parses the website-account patreon-entitlement response', () => {
-    expect(parsePatreonEntitlement(valid, accountId)).toEqual({
+  it('parses the shared patreon-entitlement contract fixture', () => {
+    expect(parsePatreonEntitlement(fixture, accountId)).toEqual({
       linked: true,
-      patreonUserId: '123',
+      patreonUserId: fixture.patreonUserId,
       verification: 'qualifying',
-      tierIds: ['28995952'],
-      validUntil: '2026-12-13T10:00:00.000Z',
+      tierIds: fixture.tierIds,
+      validUntil: fixture.validUntil,
     });
   });
 
@@ -36,20 +28,52 @@ describe('website Patreon entitlement', () => {
     ['a malformed Patreon user ID', { patreonUserId: 'abc' }],
     ['an unparseable expiry', { validUntil: 'soon' }],
   ])('rejects a response for %s', (_label, change) => {
-    expect(() => parsePatreonEntitlement({ ...valid, ...change }, accountId)).toThrow();
+    expect(() => parsePatreonEntitlement({ ...fixture, ...change }, accountId)).toThrow();
   });
 
   it('treats a link without a Patreon user ID as unlinked', () => {
-    expect(parsePatreonEntitlement({ ...valid, patreonUserId: null }, accountId).linked).toBe(false);
+    expect(parsePatreonEntitlement({ ...fixture, patreonUserId: null }, accountId).linked).toBe(false);
   });
 
   it('is current only while linked, qualifying and before validUntil', () => {
-    const entitlement = parsePatreonEntitlement(valid, accountId);
-    const now = Date.parse('2026-12-12T12:00:00.000Z');
+    const entitlement = parsePatreonEntitlement(fixture, accountId);
+    const now = Date.parse(fixture.validUntil) - 60_000;
     expect(patreonEntitlementIsCurrent(entitlement, now)).toBe(true);
-    expect(patreonEntitlementIsCurrent(entitlement, Date.parse(valid.validUntil))).toBe(false);
+    expect(patreonEntitlementIsCurrent(entitlement, Date.parse(fixture.validUntil))).toBe(false);
     expect(patreonEntitlementIsCurrent({ ...entitlement, verification: 'unknown' }, now)).toBe(false);
     expect(patreonEntitlementIsCurrent({ ...entitlement, linked: false }, now)).toBe(false);
     expect(patreonEntitlementIsCurrent({ ...entitlement, validUntil: null }, now)).toBe(false);
+  });
+});
+
+describe('website member from the entitlement response', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('signs the member in with the parsed entitlement', () => {
+    expect(websiteMemberFromResponse({ status: 200, body: fixture }, user)).toMatchObject({
+      state: 'signed_in',
+      accountId,
+      email: 'member@example.com',
+      patreon: { linked: true, patreonUserId: fixture.patreonUserId },
+    });
+  });
+
+  it('refuses an admin "view as user" session', () => {
+    expect(websiteMemberFromResponse({ status: 403, body: { error: 'impersonation_refused' } }, user))
+      .toEqual({ state: 'impersonating' });
+  });
+
+  it('treats a 401 as signed out', () => {
+    expect(websiteMemberFromResponse({ status: 401, body: null }, user)).toEqual({ state: 'signed_out' });
+  });
+
+  it.each([
+    ['a server error', { status: 500, body: null }],
+    ['some other 403', { status: 403, body: { error: 'forbidden' } }],
+    ['a response that is not JSON', { status: 200, body: null }],
+    ['an entitlement for another account', { status: 200, body: { ...fixture, accountId: 'bbbbbbbb-1111-4111-8111-111111111111' } }],
+  ])('reports unavailable for %s', (_label, response) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(websiteMemberFromResponse(response, user)).toEqual({ state: 'unavailable' });
   });
 });

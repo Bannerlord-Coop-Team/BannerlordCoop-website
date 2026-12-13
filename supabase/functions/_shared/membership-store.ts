@@ -52,11 +52,12 @@ export function membershipStore(config: StoreConfig) {
                 if (!record(user) || typeof user.id !== "string" || !UUID.test(user.id)) throw new Error("Unauthorized");
                 return { ...user, id: user.id };
             });
-            const [user] = await Promise.all([
+            const [user, session] = await Promise.all([
                 userRead,
                 verifyWebsiteSessionContext({ supabaseUrl: config.supabaseUrl, key: config.serviceRoleKey, authorization, userId: userRead.then(value => value.id), action: "membership", fetch: requestFetch }),
             ]);
-            return { accountId: user.id, discordUserId: optionalDiscord(user) };
+            // impersonationId is non-null only for a verified admin "view as user" session.
+            return { accountId: user.id, discordUserId: optionalDiscord(user), impersonationId: session.impersonationId };
         },
         async binding(accountId: string) {
             if (!UUID.test(accountId)) throw new Error("Invalid account");

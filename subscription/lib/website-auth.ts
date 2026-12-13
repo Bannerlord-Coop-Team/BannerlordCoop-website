@@ -1,9 +1,8 @@
 import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { record } from './guards';
 import { websiteSupabaseConfig } from './website-config';
-
-export { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH, websiteSupabaseConfig } from './website-config';
 
 const REQUEST_TIMEOUT_MS = 8_000;
 
@@ -28,13 +27,10 @@ export type WebsiteMember =
 
 const VERIFICATIONS = new Set(['qualifying', 'nonqualifying', 'unknown', 'review_required', 'unverified']);
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function parsePatreonEntitlement(value: unknown, accountId: string): PatreonEntitlement {
+export function parsePatreonEntitlement(input: unknown, accountId: string): PatreonEntitlement {
+  const value = record(input);
   if (
-    !record(value)
+    !value
     || value.version !== 1
     || value.accountId !== accountId
     || typeof value.linked !== 'boolean'
@@ -64,25 +60,42 @@ export function patreonEntitlementIsCurrent(patreon: PatreonEntitlement, now = D
     && Date.parse(patreon.validUntil) > now;
 }
 
-async function postJson(url: string, body: unknown, accessToken: string, publishableKey: string): Promise<Response> {
-  return fetch(url, {
-    method: 'POST',
-    cache: 'no-store',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: {
-      apikey: publishableKey,
-      authorization: `Bearer ${accessToken}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+/** What the website-account `patreon-entitlement` operation answered. `body` is null when it was not JSON. */
+export interface EntitlementResponse {
+  status: number;
+  body: unknown;
+}
+
+function logUnavailable(details: Record<string, unknown>): { state: 'unavailable' } {
+  console.error(JSON.stringify({ event: 'website_member_unavailable', ...details }));
+  return { state: 'unavailable' };
 }
 
 /**
- * Resolves the visitor's bannerlordcoop.com account and Patreon membership. Admin "view as user"
- * sessions are reported as `impersonating` so nobody can submit a character for someone else.
+ * Decides the member's state from the entitlement response. A 401 means the session is no longer
+ * valid. The website refuses admin "view as user" sessions with 403 impersonation_refused, so nobody
+ * can submit a character for someone else. Anything else unexpected means the check is unavailable.
  */
+export function websiteMemberFromResponse(
+  response: EntitlementResponse,
+  user: { id: string; email?: string | null },
+): WebsiteMember {
+  if (response.status === 401) return { state: 'signed_out' };
+  if (response.status === 403 && record(response.body)?.error === 'impersonation_refused') return { state: 'impersonating' };
+  if (response.status !== 200) return logUnavailable({ entitlementStatus: response.status });
+  try {
+    return {
+      state: 'signed_in',
+      accountId: user.id,
+      email: user.email ?? null,
+      patreon: parsePatreonEntitlement(response.body, user.id),
+    };
+  } catch (error) {
+    return logUnavailable({ error: String(error) });
+  }
+}
+
+/** Resolves the visitor's bannerlordcoop.com account and Patreon membership from the session cookie. */
 export async function currentWebsiteMember(): Promise<WebsiteMember> {
   const { url, publishableKey } = websiteSupabaseConfig();
   const cookieStore = await cookies();
@@ -105,32 +118,23 @@ export async function currentWebsiteMember(): Promise<WebsiteMember> {
   const user = userData.user;
   if (!accessToken || !user || userError) return { state: 'signed_out' };
 
+  let response: Response;
   try {
-    const [contextResponse, entitlementResponse] = await Promise.all([
-      postJson(`${url}/rest/v1/rpc/website_session_context`, { p_action: 'membership', p_request_id: crypto.randomUUID() }, accessToken, publishableKey),
-      postJson(`${url}/functions/v1/website-account`, { operation: 'patreon-entitlement' }, accessToken, publishableKey),
-    ]);
-    if (contextResponse.status === 401 || entitlementResponse.status === 401) return { state: 'signed_out' };
-    if (!contextResponse.ok || !entitlementResponse.ok) {
-      console.error(JSON.stringify({
-        event: 'website_member_unavailable',
-        sessionContextStatus: contextResponse.status,
-        entitlementStatus: entitlementResponse.status,
-      }));
-      return { state: 'unavailable' };
-    }
-    const context: unknown = await contextResponse.json();
-    if (!record(context) || !('impersonationId' in context)) throw new Error('Invalid session context');
-    if (context.impersonationId !== null) return { state: 'impersonating' };
-
-    return {
-      state: 'signed_in',
-      accountId: user.id,
-      email: user.email ?? null,
-      patreon: parsePatreonEntitlement(await entitlementResponse.json(), user.id),
-    };
+    response = await fetch(`${url}/functions/v1/website-account`, {
+      method: 'POST',
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        apikey: publishableKey,
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ operation: 'patreon-entitlement' }),
+    });
   } catch (error) {
-    console.error(JSON.stringify({ event: 'website_member_unavailable', error: String(error) }));
-    return { state: 'unavailable' };
+    return logUnavailable({ error: String(error), stack: error instanceof Error ? error.stack : undefined });
   }
+  const body: unknown = await response.json().catch(() => null);
+  return websiteMemberFromResponse({ status: response.status, body }, user);
 }

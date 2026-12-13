@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { NPC_CULTURE_OPTIONS, isNpcCulture } from '@/lib/npc-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
@@ -8,6 +8,8 @@ import {
   generateWandererXml,
   NPC_EQUIPMENT_SLOTS,
   WANDERER_DIALOGUE_FIELDS,
+  WANDERER_MAX_AGE,
+  WANDERER_MIN_AGE,
   WANDERER_TRAIT_IDS,
   type NpcEquipmentKey,
   type WandererDialogueKey,
@@ -28,18 +30,12 @@ import {
 } from '@/lib/wanderer-options';
 import { EquipmentPreview } from './equipment-preview';
 import { SubmissionConfirmation } from './submission-confirmation';
-import { withBasePath } from '@/lib/base-path';
+import { useCharacterSubmission } from './use-character-submission';
 
 interface WandererFormProps {
   reference: string;
   wandererIdentifier: string;
 }
-
-type SubmissionState =
-  | { kind: 'idle' }
-  | { kind: 'submitting' }
-  | { kind: 'error'; message: string }
-  | { kind: 'success'; prUrl: string };
 
 const DIALOGUE_PLACEHOLDERS: Record<WandererDialogueKey, string> = {
   prebackstory: 'How does the Wanderer begin their introduction?',
@@ -87,8 +83,6 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
   const [wanderer, setWanderer] = useState<WandererInput>(
     () => initialWanderer(wandererIdentifier),
   );
-  const [submission, setSubmission] = useState<SubmissionState>({ kind: 'idle' });
-  const [confirmationOpen, setConfirmationOpen] = useState(false);
   const hasTrait = WANDERER_TRAIT_IDS.some((trait) => wanderer.traits[trait] !== 0);
   const equipmentValid = NPC_EQUIPMENT_SLOTS.every(
     ({ key }) => !wanderer.equipment[key]
@@ -101,8 +95,8 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
   const formValid = wanderer.displayName.trim().length > 0
     && wanderer.displayName.trim().length <= CHARACTER_NAME_MAX_LENGTH
     && Number.isInteger(wanderer.age)
-    && wanderer.age >= 18
-    && wanderer.age <= 60
+    && wanderer.age >= WANDERER_MIN_AGE
+    && wanderer.age <= WANDERER_MAX_AGE
     && isNpcCulture(wanderer.culture)
     && isWandererVoice(wanderer.voice)
     && isWandererSkillTemplate(wanderer.skillTemplate, wanderer.culture)
@@ -110,10 +104,19 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
     && hasTrait
     && equipmentValid
     && dialogueValid;
+  const { submission, confirmationOpen, request, confirm, cancel, reset } = useCharacterSubmission(
+    'wanderer',
+    () => ({
+      xmlContent: generateWandererXml(wanderer),
+      stringsContent: generateWandererStringsXml(wanderer),
+      userReference: reference,
+    }),
+    { canSubmit: formValid, failureMessage: 'The Wanderer pull request could not be created.' },
+  );
 
   function updateText(field: 'displayName', value: string, maximumLength: number) {
     setWanderer((current) => ({ ...current, [field]: value.slice(0, maximumLength) }));
-    setSubmission({ kind: 'idle' });
+    reset();
   }
 
   function updateDialogue(
@@ -125,7 +128,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
       ...current,
       dialogue: { ...current.dialogue, [field]: value.slice(0, maximumLength) },
     }));
-    setSubmission({ kind: 'idle' });
+    reset();
   }
 
   function updateTrait(field: WandererTraitKey, value: WandererTraitValue) {
@@ -133,7 +136,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
       ...current,
       traits: { ...current.traits, [field]: value },
     }));
-    setSubmission({ kind: 'idle' });
+    reset();
   }
 
   function updateEquipment(slot: NpcEquipmentKey, value: string) {
@@ -141,46 +144,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
       ...current,
       equipment: { ...current.equipment, [slot]: value },
     }));
-    setSubmission({ kind: 'idle' });
-  }
-
-  function requestSubmission(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!formValid) return;
-    setConfirmationOpen(true);
-  }
-
-  async function confirmSubmission() {
-    if (!formValid) return;
-    setConfirmationOpen(false);
-    setSubmission({ kind: 'submitting' });
-
-    try {
-      const response = await fetch(withBasePath('/api/submit-pr'), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          editor: 'wanderer',
-          xmlContent: generateWandererXml(wanderer),
-          stringsContent: generateWandererStringsXml(wanderer),
-          userReference: reference,
-        }),
-      });
-      const result = (await response.json()) as { error?: string; prUrl?: string };
-      if (!response.ok || !result.prUrl) {
-        setSubmission({
-          kind: 'error',
-          message: result.error || 'The Wanderer pull request could not be created.',
-        });
-        return;
-      }
-      setSubmission({ kind: 'success', prUrl: result.prUrl });
-    } catch {
-      setSubmission({
-        kind: 'error',
-        message: 'The Wanderer pull request could not be created. Please try again.',
-      });
-    }
+    reset();
   }
 
   return (
@@ -206,7 +170,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
         </div>
       </section>
 
-      <form className="editor-form" onSubmit={requestSubmission}>
+      <form className="editor-form" onSubmit={request}>
         <section className="editor-card form-card" aria-labelledby="wanderer-details-title">
           <div className="card-heading">
             <span aria-hidden="true">II</span>
@@ -248,13 +212,13 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 <span>Age</span>
                 <input
                   type="number"
-                  min={18}
-                  max={60}
+                  min={WANDERER_MIN_AGE}
+                  max={WANDERER_MAX_AGE}
                   step={1}
                   value={wanderer.age}
                   onChange={(event) => {
                     setWanderer((current) => ({ ...current, age: Number(event.target.value) }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 />
@@ -270,7 +234,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                       isFemale: event.target.value === 'true',
                       faceTemplate: '',
                     }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                 >
                   <option value="false">Male</option>
@@ -289,7 +253,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                       skillTemplate: '',
                       faceTemplate: '',
                     }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -306,7 +270,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   value={wanderer.voice}
                   onChange={(event) => {
                     setWanderer((current) => ({ ...current, voice: event.target.value }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -330,7 +294,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   value={wanderer.skillTemplate}
                   onChange={(event) => {
                     setWanderer((current) => ({ ...current, skillTemplate: event.target.value }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -351,7 +315,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   value={wanderer.faceTemplate}
                   onChange={(event) => {
                     setWanderer((current) => ({ ...current, faceTemplate: event.target.value }));
-                    setSubmission({ kind: 'idle' });
+                    reset();
                   }}
                   required
                 >
@@ -479,8 +443,8 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
         <SubmissionConfirmation
           subject="Wanderer"
           submitting={submission.kind === 'submitting'}
-          onCancel={() => setConfirmationOpen(false)}
-          onConfirm={() => void confirmSubmission()}
+          onCancel={cancel}
+          onConfirm={() => void confirm()}
         />
       ) : null}
     </div>

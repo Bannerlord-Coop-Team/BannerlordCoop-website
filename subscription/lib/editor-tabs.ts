@@ -7,3 +7,11 @@ export const EDITOR_TABS = [
 export type EditorTab = (typeof EDITOR_TABS)[number]['id'];
 export type EditorTabAccess = Record<EditorTab, boolean>;
 export type EditorTabClaims = Record<EditorTab, boolean>;
+
+export function isEditorTab(value: unknown): value is EditorTab {
+  return EDITOR_TABS.some(({ id }) => id === value);
+}
+
+export function editorLabel(editor: EditorTab): string {
+  return EDITOR_TABS.find(({ id }) => id === editor)!.label;
+}

@@ -1,7 +1,6 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  disableFixedTownNpcXml,
   enableFixedTownNpcXml,
   mergeFixedTownNpcXml,
 } from '../lib/xml-roster';
@@ -40,24 +39,11 @@ describe('fixed-town NPC roster merging', () => {
     expect(() => mergeFixedTownNpcXml('<NPCCharacter />', CONTRIBUTION)).toThrow(/NPCCharacters/i);
   });
 
-  it('changes only the matching NPC coop_enabled attribute to false', () => {
-    const roster = `<?xml version="1.0" encoding="utf-8"?>
-<NPCCharacters>
-  <NPCCharacter
-    id="coop_fixed_npc_4a76db7c"
-    name="{=!}Member NPC"
-    coop_enabled="true">
-    <skills />
-  </NPCCharacter>
-  <NPCCharacter id="coop_fixed_npc_other" coop_enabled="true" />
-</NPCCharacters>
-`;
-
-    const disabled = disableFixedTownNpcXml(roster, 'coop_fixed_npc_4a76db7c');
-
-    expect(XMLValidator.validate(disabled)).toBe(true);
-    expect(disabled).toContain('id="coop_fixed_npc_4a76db7c"\n    name="{=!}Member NPC"\n    coop_enabled="false"');
-    expect(disabled).toContain('id="coop_fixed_npc_other" coop_enabled="true"');
+  it('reports a broken roster as 502 but a broken contribution as 409', () => {
+    expect(() => mergeFixedTownNpcXml('<NPCCharacter />', CONTRIBUTION))
+      .toThrow(expect.objectContaining({ status: 502, code: 'invalid_github_roster' }));
+    expect(() => mergeFixedTownNpcXml(ROSTER, '<Other />'))
+      .toThrow(expect.objectContaining({ status: 409, code: 'invalid_npc_contribution' }));
   });
 
   it('does not mistake attribute-like dialogue text for coop_enabled', () => {
@@ -65,17 +51,17 @@ describe('fixed-town NPC roster merging', () => {
   <NPCCharacter
     id='coop_fixed_npc_4a76db7c'
     coop_dialogue='The words coop_enabled="true" are dialogue.'
-    coop_enabled="true" />
+    coop_enabled="false" />
 </NPCCharacters>`;
 
-    const disabled = disableFixedTownNpcXml(roster, 'coop_fixed_npc_4a76db7c');
+    const enabled = enableFixedTownNpcXml(roster, 'coop_fixed_npc_4a76db7c');
 
-    expect(disabled).toContain(`coop_dialogue='The words coop_enabled="true" are dialogue.'`);
-    expect(disabled).toContain('coop_enabled="false" />');
+    expect(enabled).toContain(`coop_dialogue='The words coop_enabled="true" are dialogue.'`);
+    expect(enabled).toContain('coop_enabled="true" />');
   });
 
-  it('rejects a disable request when the subscriber NPC is not in the roster', () => {
-    expect(() => disableFixedTownNpcXml(ROSTER, 'coop_fixed_npc_missing')).toThrow(/could not find/i);
+  it('rejects an enable request when the subscriber NPC is not in the roster', () => {
+    expect(() => enableFixedTownNpcXml(ROSTER, 'coop_fixed_npc_missing')).toThrow(/could not find/i);
   });
 
   it('changes only the matching NPC coop_enabled attribute back to true', () => {

@@ -116,29 +116,29 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
                     {status && (
                         <div className="mt-4 flex flex-wrap items-center gap-3">
-                        <form action={linkPatreonAccount}>
-                            <input type="hidden" name="returnPath" value="/account" />
-                            <LoadingButton
-                                pendingText={
-                                    status.membership.linked
-                                        ? t("patreon.verifyPending")
-                                        : t("patreon.connectPending")
-                                }
-                                className={primaryButton}
-                            >
-                                {status.membership.linked
-                                    ? t("patreon.verify")
-                                    : t("patreon.connect")}
-                            </LoadingButton>
-                        </form>
-                        {/* The character editors are a separate app at /subscription, so this is a full page load, not a Link.
-                            It checks the exact tier itself and explains when a qualifying tier opens no editor. */}
-                        {patreonQualifies && (
-                            <a href="/subscription" className={secondaryButton}>
-                                <UserRoundPen aria-hidden="true" className="size-4 shrink-0" />
-                                {t("patreon.characters")}
-                            </a>
-                        )}
+                            <form action={linkPatreonAccount}>
+                                <input type="hidden" name="returnPath" value="/account" />
+                                <LoadingButton
+                                    pendingText={
+                                        status.membership.linked
+                                            ? t("patreon.verifyPending")
+                                            : t("patreon.connectPending")
+                                    }
+                                    className={primaryButton}
+                                >
+                                    {status.membership.linked
+                                        ? t("patreon.verify")
+                                        : t("patreon.connect")}
+                                </LoadingButton>
+                            </form>
+                            {/* The character editors are a separate app at /subscription, so this is a full page load, not a Link.
+                                It checks the exact tier itself and explains when a qualifying tier opens no editor. */}
+                            {patreonQualifies && (
+                                <a href="/subscription" className={secondaryButton}>
+                                    <UserRoundPen aria-hidden="true" className="size-4 shrink-0" />
+                                    {t("patreon.characters")}
+                                </a>
+                            )}
                         </div>
                     )}
                     {status?.membership.linked && <DisconnectAccount provider="Patreon" action={disconnectPatreonAccount.bind(null, user.id)} />}
