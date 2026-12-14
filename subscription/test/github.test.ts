@@ -354,6 +354,27 @@ describe('GitHub pull request submission', () => {
     expect(octokit.pulls.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['another repository', 'https://github.com/other/repo/pull/42'],
+    ['another host', 'https://gitlab.com/owner/repo/pull/42'],
+    ['a longer path', 'https://github.com/owner/repo/pull/42/files'],
+    ['a pull number that is not a positive integer', 'https://github.com/owner/repo/pull/0'],
+    ['text that is not a URL', 'not a url'],
+  ])('never touches a stored disable PR URL pointing at %s', async (_label, disablePullRequestUrl) => {
+    const octokit = octokitMock(`<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="true" />
+</NPCCharacters>`);
+
+    await enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef', disablePullRequestUrl },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    );
+
+    expect(octokit.pulls.get).not.toHaveBeenCalled();
+    expect(octokit.pulls.update).not.toHaveBeenCalled();
+  });
+
   it('reuses the open enable PR on retry and turns its auto-merge back on', async () => {
     const octokit = octokitMock(`<NPCCharacters>
   <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
