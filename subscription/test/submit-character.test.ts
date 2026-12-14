@@ -84,6 +84,7 @@ describe('ready session requirement', () => {
     ['signed_out', 401, 'unauthorized'],
     ['patreon_not_linked', 401, 'unauthorized'],
     ['impersonating', 401, 'unauthorized'],
+    ['no_qualifying_membership', 401, 'unauthorized'],
     ['unavailable', 503, 'membership_unavailable'],
   ] as const)('refuses a %s visitor', (state, status, code) => {
     expect(() => requireReadySession({ state } as never)).toThrow(expect.objectContaining({ status, code }));

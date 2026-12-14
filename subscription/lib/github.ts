@@ -186,16 +186,11 @@ async function enablePullRequestAutoMerge({ octokit }: GitHub, pullRequest: Open
   }
 }
 
-/**
- * Commits each changed file to the branch, opens the pull request against the base branch, records
- * its number in `opened` for the caller's rollback, and enables auto-merge.
- */
+/** Commits each changed file to the branch and opens the pull request against the base branch. */
 async function commitAndOpenPullRequest(
-  client: GitHub,
+  { octokit, config }: GitHub,
   request: { branch: string; files: RosterFile[]; title: string; body: string },
-  opened: OpenedOnGitHub,
-): Promise<string> {
-  const { octokit, config } = client;
+): Promise<OpenedPullRequest> {
   for (const file of request.files) {
     await octokit.repos.createOrUpdateFileContents({
       owner: config.owner,
@@ -216,9 +211,7 @@ async function commitAndOpenPullRequest(
     body: request.body,
     maintainer_can_modify: true,
   });
-  opened.pullRequestNumber = pullRequest.number;
-  await enablePullRequestAutoMerge(client, pullRequest);
-  return pullRequest.html_url;
+  return pullRequest;
 }
 
 /** Turns anything that is not already an AppError into a 502 naming what GitHub failed to do. */
@@ -229,7 +222,8 @@ function githubFailure(error: unknown, code: string, message: string): AppError 
 /**
  * Opens one auto-merging pull request that adds a submitted character: it reads every roster the
  * editor touches from the base branch, applies the editor's changes, and commits them to a new
- * branch. The branch is deleted again if anything after its creation fails.
+ * branch. If anything after the branch is created fails, it closes the pull request it opened and
+ * deletes the branch it created.
  */
 export async function submitCharacterPullRequest(
   editor: EditorTab,
@@ -253,13 +247,15 @@ export async function submitCharacterPullRequest(
     }));
     await octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha });
     opened.branchCreated = true;
-    const pullRequestUrl = await commitAndOpenPullRequest(client, {
+    const pullRequest = await commitAndOpenPullRequest(client, {
       branch,
       files,
       title: `${roster.submitTitle} ${userReference}`,
       body: roster.submitBody,
-    }, opened);
-    return { pullRequestUrl, branch, paths: changes.map(({ path }) => path) };
+    });
+    opened.pullRequestNumber = pullRequest.number;
+    await enablePullRequestAutoMerge(client, pullRequest);
+    return { pullRequestUrl: pullRequest.html_url, branch, paths: changes.map(({ path }) => path) };
   } catch (error) {
     await rollBackFailedAttempt(client, opened);
     throw githubFailure(error, 'github_submission_failed', `GitHub could not create the ${roster.label} pull request.`);
@@ -346,14 +342,13 @@ export async function enableCharacterPullRequest(
   const path = roster.rosterPath(client.config);
   const characterId = `${roster.idPrefix}${input.characterIdentifier}`;
   const enable = (xml: string) => enableNpcCharacterAttribute(xml, characterId, roster.enabledAttributeName, `${roster.label} roster`);
-  let branch = '';
-  const opened: OpenedOnGitHub = { branch, branchCreated: false, pullRequestNumber: null };
+  const opened: OpenedOnGitHub = { branch: '', branchCreated: false, pullRequestNumber: null };
 
   try {
     await closeOpenPullRequest(client, input.disablePullRequestUrl);
     const baseSha = await baseBranchSha(client);
-    branch = `${roster.enableBranchPrefix}-${input.userReference}-${baseSha.slice(0, 8)}`;
-    opened.branch = branch;
+    opened.branch = `${roster.enableBranchPrefix}-${input.userReference}-${baseSha.slice(0, 8)}`;
+    const { branch } = opened;
 
     const openPullRequest = await findOpenEnablePullRequest(client, branch);
     if (openPullRequest) {
@@ -373,13 +368,15 @@ export async function enableCharacterPullRequest(
     const files = enabled === current.content
       ? []
       : [{ path, sha: current.sha, message: `${roster.enableTitle} ${input.userReference}`, content: enabled }];
-    const pullRequestUrl = await commitAndOpenPullRequest(client, {
+    const pullRequest = await commitAndOpenPullRequest(client, {
       branch,
       files,
       title: `${roster.enableTitle} ${input.userReference}`,
       body: `Automated subscriber-reactivation update. This changes only ${characterId} to ${roster.enabledAttributeName}="true" in ${path}. Auto-merge will merge this after the repository requirements pass.`,
-    }, opened);
-    return { pullRequestUrl, branch, path, alreadyEnabled: false };
+    });
+    opened.pullRequestNumber = pullRequest.number;
+    await enablePullRequestAutoMerge(client, pullRequest);
+    return { pullRequestUrl: pullRequest.html_url, branch, path, alreadyEnabled: false };
   } catch (error) {
     await rollBackFailedAttempt(client, opened);
     throw githubFailure(error, 'github_enable_failed', `GitHub could not create the ${roster.label} enable pull request.`);

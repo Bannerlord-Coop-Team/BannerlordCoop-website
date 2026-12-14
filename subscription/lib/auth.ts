@@ -1,6 +1,6 @@
 import 'server-only';
 import { editorAccess, type EditorAccess, type PatreonEditorTier } from './editor-access';
-import { activatePatreonSubscriber, type SubscriberRow } from './subscribers';
+import { findOrCreatePatreonSubscriber, type SubscriberRow } from './subscribers';
 import { currentWebsiteMember } from './website-auth';
 
 /** Editor access after the database: the member's subscription row once access is granted. */
@@ -10,7 +10,9 @@ export type EditorSession =
 
 export interface EditorSessionDependencies {
   lookupMember?: typeof currentWebsiteMember;
-  activate?: typeof activatePatreonSubscriber;
+  findOrCreate?: typeof findOrCreatePatreonSubscriber;
+  /** The clock the membership's `validUntil` is checked against. */
+  now?: () => number;
 }
 
 /**
@@ -19,9 +21,9 @@ export interface EditorSessionDependencies {
  * sign-in method still apply.
  */
 export async function currentEditorSession(dependencies: EditorSessionDependencies = {}): Promise<EditorSession> {
-  const { lookupMember = currentWebsiteMember, activate = activatePatreonSubscriber } = dependencies;
-  const access = editorAccess(await lookupMember());
+  const { lookupMember = currentWebsiteMember, findOrCreate = findOrCreatePatreonSubscriber, now = Date.now } = dependencies;
+  const access = editorAccess(await lookupMember(), now());
   if (access.state !== 'granted') return access;
-  const subscriber = await activate({ subscriberId: access.patreonUserId, email: access.email });
+  const subscriber = await findOrCreate({ subscriberId: access.patreonUserId, email: access.email });
   return { state: 'ready', subscriber, editorTier: access.editorTier };
 }

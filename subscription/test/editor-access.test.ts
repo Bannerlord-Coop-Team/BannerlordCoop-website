@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { bestPatreonEditorTier, editorStatuses, PATREON_EDITOR_TIERS } from '../lib/editor-access';
+import { bestPatreonEditorTier, editorAccess, editorStatuses, PATREON_EDITOR_TIERS } from '../lib/editor-access';
+import type { PatreonEntitlement, WebsiteMember } from '../lib/patreon-entitlement';
+
+const NOW = Date.parse('2026-12-13T12:00:00.000Z');
+const LATER = new Date(NOW + 60_000).toISOString();
+
+function member(overrides: Partial<Record<keyof PatreonEntitlement | 'patreonUserId', unknown>> = {}): WebsiteMember {
+  const patreon = { linked: true, patreonUserId: '123', verification: 'qualifying', tierIds: ['28995952'], validUntil: LATER, ...overrides };
+  return { state: 'signed_in', email: 'Member@Example.com', patreon: patreon as PatreonEntitlement };
+}
 
 describe('Patreon editor tiers', () => {
   it.each([
@@ -32,5 +41,35 @@ describe('Patreon editor tiers', () => {
       expect(PATREON_EDITOR_TIERS[index].editors).toEqual(expect.arrayContaining([...lower]));
       expect(PATREON_EDITOR_TIERS[index].editors.length).toBeGreaterThan(lower.length);
     }
+  });
+});
+
+describe('editor access from the live website member', () => {
+  it.each(['signed_out', 'impersonating', 'unavailable'] as const)('passes through %s', (state) => {
+    expect(editorAccess({ state }, NOW)).toEqual({ state });
+  });
+
+  it('asks for a Patreon link when the account has none', () => {
+    expect(editorAccess(member({ linked: false, patreonUserId: undefined, tierIds: [] }), NOW)).toEqual({ state: 'patreon_not_linked' });
+  });
+
+  it.each([
+    ['a non-qualifying verdict', { verification: 'nonqualifying' }],
+    ['a verdict still being checked', { verification: 'unknown' }],
+    ['a verdict that expires exactly now', { validUntil: new Date(NOW).toISOString() }],
+    ['an expired verdict', { validUntil: new Date(NOW - 1_000).toISOString() }],
+    ['no verdict expiry', { validUntil: null }],
+    ['a tier below Veteran', { tierIds: ['28995943'] }],
+  ])('refuses %s', (_label, patreon) => {
+    expect(editorAccess(member(patreon), NOW)).toEqual({ state: 'no_qualifying_membership' });
+  });
+
+  it('grants a current member with an editor tier', () => {
+    expect(editorAccess(member({ tierIds: ['28995955'] }), NOW)).toMatchObject({
+      state: 'granted',
+      patreonUserId: '123',
+      email: 'Member@Example.com',
+      editorTier: { id: '28995955', name: 'Noble' },
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../lib/errors';
-import { assertSameOrigin, readJson } from '../lib/http';
+import { assertSameOrigin, readJson, routeError } from '../lib/http';
 
 const SUBMIT_URL = 'https://bannerlordcoop.com/subscription/api/submit-pr';
 
@@ -50,5 +50,40 @@ describe('JSON body guard', () => {
 
   it('rejects a body that is not JSON', async () => {
     await expect(readJson(submission({}, 'not json'))).rejects.toMatchObject({ status: 400, code: 'invalid_json' });
+  });
+});
+
+describe('routeError', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const GENERIC = 'The service could not complete the request.';
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps a 4xx message, because it is written for the player', async () => {
+    const response = routeError(new AppError(409, 'editor_already_claimed', 'This editor was already used.'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: 'This editor was already used.',
+      code: 'editor_already_claimed',
+      requestId: expect.stringMatching(UUID),
+    });
+  });
+
+  it('hides a 5xx message behind a generic one and logs it under the request ID', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = routeError(new AppError(502, 'github_read_failed', 'secret path'));
+    const body = await response.json() as { requestId: string };
+    expect(response.status).toBe(502);
+    expect(body).toEqual({ error: GENERIC, code: 'github_read_failed', requestId: expect.stringMatching(UUID) });
+    expect(JSON.stringify(body)).not.toContain('secret path');
+    expect(consoleError).toHaveBeenCalledWith(`[${body.requestId}] github_read_failed`, expect.any(AppError));
+  });
+
+  it('turns any other error into a generic 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = routeError(new Error('D1 said something internal'));
+    const body = await response.json();
+    expect(response.status).toBe(500);
+    expect(body).toEqual({ error: GENERIC, code: 'unexpected_error', requestId: expect.stringMatching(UUID) });
   });
 });

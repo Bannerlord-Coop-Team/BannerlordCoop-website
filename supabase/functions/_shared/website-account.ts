@@ -5,7 +5,7 @@ import { boostyStatus } from "./boosty-account.ts";
 import type { BoostyPolicy } from "./boosty-policy.ts";
 type AccountUser = { accountId: string; discordUserId: string | null };
 /** Validates a membership_status result and its snapshot against the signed-in account. Both projections start here. */
-export function membershipSnapshot(value: unknown, user: AccountUser) {
+function membershipSnapshot(value: unknown, user: AccountUser) {
     if (!record(value) || typeof value.pending !== "boolean" || typeof value.verificationPending !== "boolean") throw new Error("Invalid status");
     const s = parseSnapshot(value.snapshot);
     if (s.accountId !== user.accountId || s.discordUserId !== user.discordUserId) throw new Error("Account status identity mismatch");
@@ -15,7 +15,7 @@ export function membershipSnapshot(value: unknown, user: AccountUser) {
  * The one "Patreon is linked" rule. membership_unlink and membership_fence write link_state and patreon_user_id together,
  * but only link_state says the link is current: a snapshot that is not "linked" never counts, whatever user ID it keeps.
  */
-export function isLinked(s: Snapshot) { return s.linkState === "linked" && s.patreonUserId !== null; }
+function isLinked(s: Snapshot) { return s.linkState === "linked" && s.patreonUserId !== null; }
 /** The Edge Function and website server share the same bounded public status projection. */
 export function websiteAccountStatus(value: unknown, user: AccountUser, configured: boolean) {
     const { s, pending, verificationPending } = membershipSnapshot(value, user);
@@ -24,7 +24,8 @@ export function websiteAccountStatus(value: unknown, user: AccountUser, configur
 /**
  * The signed-in account's own Patreon entitlement for bannerlordcoop.com/subscription (the character editors):
  * the linked Patreon user ID and the tier IDs behind the verdict. The private member UUID stays out of it.
- * The contract is pinned by patreon-entitlement.v1.json, which the subscription app also parses.
+ * The contract is pinned by patreon-entitlement.v1.json (and the 403 refusal by patreon-entitlement-refused.v1.json),
+ * which the subscription app also parses.
  */
 export function websitePatreonEntitlement(value: unknown, user: AccountUser) {
     const { s } = membershipSnapshot(value, user);

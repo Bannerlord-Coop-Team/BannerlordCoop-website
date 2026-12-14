@@ -1,6 +1,7 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { AppError } from './errors';
 import { asArray, record } from './guards';
+import { assertCharacterIdentifier } from './identity';
 
 
 const parser = new XMLParser({
@@ -217,9 +218,7 @@ export function mergeMinorFactionLordXml(rosterXml: string, lordXml: string): st
 
 /** Registers the Lord `${idPrefix}${characterIdentifier}` as a template of the Coop Team minor faction. */
 export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: string, characterIdentifier: string): string {
-  if (!/^[a-f0-9]{8}$/.test(characterIdentifier)) {
-    throw new AppError(400, 'invalid_lord_identifier', 'The Coop Team Lord ID is invalid.');
-  }
+  assertCharacterIdentifier(characterIdentifier);
   const lordId = `${idPrefix}${characterIdentifier}`;
 
   const root = parseXmlDocument(factionsXml, 'Factions', 'invalid_github_minor_factions', ROSTER_FAULT);

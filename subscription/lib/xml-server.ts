@@ -366,7 +366,6 @@ export function validateSubmittedWandererXml(
   if (
     roster?.['@_civilian'] !== 'true'
     || equipmentSet?.['@_id'] !== `npc_companion_equipment_template_${culture}`
-    || Object.hasOwn(equipmentSet || {}, '@_equipmentType')
   ) {
     throw new AppError(400, 'invalid_wanderer_equipment', 'The Wanderer equipment structure is invalid.');
   }
@@ -542,7 +541,6 @@ export function validateSubmittedLordXml(
   const civilianSetId = record(civilianSet)?.['@_id'];
   if (
     !equipments
-    || Object.keys(equipments).some((key) => key !== 'EquipmentSet' && key !== '#text')
     || equipmentSets.length !== 2
     || !isLordArchetype(combatSetId, skillTemplate)
     || !isLordEquipmentSet(civilianSetId)

@@ -43,13 +43,18 @@ const armorFiles = [
 const slotNames = ['Head', 'Cape', 'Body', 'Gloves', 'Leg'];
 // Must match LEADER_PRESETS_PER_GROUP in lib/lord-options.ts.
 const LEADER_PRESETS_PER_GROUP = 4;
+// Must match the number of entries in LORD_ARCHETYPE_GROUPS in lib/lord-options.ts.
+const LORD_ARCHETYPE_GROUP_COUNT = 15;
+const EXPECTED_LORD_ARCHETYPE_COUNT = LORD_ARCHETYPE_GROUP_COUNT * LEADER_PRESETS_PER_GROUP;
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
 
+/** Wraps a parsed XML value in an array: undefined becomes [], a single node becomes [node]. */
 function array(value) {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
 }
 
+/** Reads a file as UTF-8 text, throwing a clear error if it does not exist. */
 function read(filePath) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Required Bannerlord file was not found: ${filePath}`);
@@ -57,11 +62,13 @@ function read(filePath) {
   return fs.readFileSync(filePath, 'utf8');
 }
 
+/** Strips a leading {=key} localization tag from an item name, using fallback if nothing is left. */
 function displayName(value, fallback) {
   const withoutLocalizationKey = String(value || '').replace(/^\{=[^}]+\}/, '').trim();
   return withoutLocalizationKey || fallback;
 }
 
+/** Returns every item ID from the fixed-NPC gear lists in lib/npc-gear/<slot>.ts, in slot order. */
 function npcGearIds() {
   const slots = ['head', 'cape', 'body', 'gloves', 'leg'];
   return slots.flatMap((slot) => {
@@ -72,6 +79,7 @@ function npcGearIds() {
   });
 }
 
+/** Returns the quoted IDs in WANDERER_GEAR_OPTIONS (lib/wanderer-options.ts) that are known items. */
 function wandererGearIds(itemIds) {
   const source = read(path.join(projectRoot, 'lib', 'wanderer-options.ts'));
   const gearSection = source.match(
@@ -84,6 +92,7 @@ function wandererGearIds(itemIds) {
     .filter((id) => itemIds.has(id));
 }
 
+/** Builds every Lord preset roster ID (group prefix plus index) from lib/lord-options.ts and checks the total. */
 function lordArchetypeIds() {
   const source = read(path.join(projectRoot, 'lib', 'lord-options.ts'));
   const prefixes = [...source.matchAll(/\bprefix:\s*'([^']+)'/g)].map((match) => match[1]);
@@ -91,10 +100,13 @@ function lordArchetypeIds() {
     { length: LEADER_PRESETS_PER_GROUP },
     (_, index) => `${prefix}${index}`,
   ));
-  if (ids.length !== 60) throw new Error(`Expected 60 Lord archetypes, found ${ids.length}.`);
+  if (ids.length !== EXPECTED_LORD_ARCHETYPE_COUNT) {
+    throw new Error(`Expected ${EXPECTED_LORD_ARCHETYPE_COUNT} Lord archetypes, found ${ids.length}.`);
+  }
   return ids;
 }
 
+/** Maps an equipment set's armour slots to item IDs (keyed by lowercase slot), throwing on unknown items. */
 function selectedArmor(equipmentSet, itemIds, rosterId, kind) {
   const result = {};
   for (const equipment of array(equipmentSet?.Equipment)) {

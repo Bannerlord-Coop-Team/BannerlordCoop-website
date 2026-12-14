@@ -26,6 +26,13 @@ export function isContributorReference(value: unknown): value is string {
   return typeof value === 'string' && /^(patreon|afdian|boosty)-[a-f0-9]{16}$/.test(value);
 }
 
+/** Rejects a character identifier that is not the 8 lowercase hex characters this module derives. */
+export function assertCharacterIdentifier(characterIdentifier: unknown): asserts characterIdentifier is string {
+  if (typeof characterIdentifier !== 'string' || !CHARACTER_IDENTIFIER.test(characterIdentifier)) {
+    throw new AppError(400, 'invalid_character_identifier', 'The subscriber character identifier is invalid.');
+  }
+}
+
 /**
  * Rejects a contributor reference or character identifier that is not in the format this module
  * derives. Every path that builds a character ID or a branch name from them checks here first.
@@ -34,9 +41,7 @@ export function assertCharacterInput(userReference: unknown, characterIdentifier
   if (!isContributorReference(userReference)) {
     throw new AppError(400, 'invalid_user_reference', 'userReference is invalid.');
   }
-  if (typeof characterIdentifier !== 'string' || !CHARACTER_IDENTIFIER.test(characterIdentifier)) {
-    throw new AppError(400, 'invalid_character_identifier', 'The subscriber character identifier is invalid.');
-  }
+  assertCharacterIdentifier(characterIdentifier);
 }
 
 /** The 8-hex identifier inside every character ID of a subscription (NPC, Wanderer and Lord alike). */

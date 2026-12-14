@@ -412,6 +412,10 @@ a {
   border-bottom: 1px solid var(--line-dark);
 }
 
+.editor-error {
+  min-height: calc(100vh - 4rem);
+}
+
 .access-panel-inner {
   position: relative;
   z-index: 1;

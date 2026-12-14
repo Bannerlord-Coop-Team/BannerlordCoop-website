@@ -1,5 +1,5 @@
 import { EDITOR_TABS, type EditorStatus, type EditorStatuses, type EditorTab } from './editor-tabs';
-import type { PatreonEntitlement, WebsiteMember } from './website-auth';
+import type { PatreonEntitlement, WebsiteMember } from './patreon-entitlement';
 
 export interface PatreonEditorTier {
   id: string;
@@ -34,7 +34,7 @@ export function editorStatuses(tier: PatreonEditorTier, claimed: (editor: Editor
 }
 
 /** A qualifying, still-valid, linked Patreon membership. Tier IDs then decide which editors open. */
-export function patreonEntitlementIsCurrent(patreon: PatreonEntitlement, now = Date.now()): boolean {
+function patreonEntitlementIsCurrent(patreon: PatreonEntitlement, now = Date.now()): boolean {
   return patreon.linked
     && patreon.verification === 'qualifying'
     && patreon.validUntil !== null

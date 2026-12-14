@@ -19,8 +19,10 @@ D1 and deployment.
   added to that editor's shape there, with a tamper test.
 - The Patreon entitlement response is a contract with the `website-account`
   Edge Function: keep [`patreon-entitlement.v1.json`](../supabase/functions/_shared/patreon-entitlement.v1.json)
-  in step with `supabase/functions/_shared/website-account.ts`, which produces
-  it, and `lib/website-auth.ts`, which parses it. Both sides test against it.
+  and `patreon-entitlement-refused.v1.json` in step with
+  `supabase/functions/_shared/website-account.ts`, which produces them, and
+  [`lib/patreon-entitlement.ts`](lib/patreon-entitlement.ts), which parses them.
+  Both sides test against them.
 - This Next.js version differs from older releases. Read the relevant guide in
   `node_modules/next/dist/docs/` before writing Next.js code. `next dev` may
   re-add a generated rules block to this file; leave it out of commits.

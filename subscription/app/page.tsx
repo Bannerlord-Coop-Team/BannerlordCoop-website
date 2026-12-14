@@ -1,10 +1,10 @@
 import { redirect } from 'next/navigation';
-import { withBasePath } from '@/lib/base-path';
 import { editorAccess, PATREON_EDITOR_TIERS, type EditorAccess, type PatreonEditorTier } from '@/lib/editor-access';
 import { editorLabel } from '@/lib/editor-tabs';
 import { currentWebsiteMember } from '@/lib/website-auth';
 import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
 import { BrandCrest } from './brand-crest';
+import { UNAVAILABLE_COPY } from './unavailable-copy';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,12 +49,7 @@ const PANEL_COPY: Record<PanelState, { step: string; title: string; body: string
     title: 'Editors are closed while viewing as another user.',
     body: 'Stop viewing as this user on bannerlordcoop.com to use the editors with your own account.',
   },
-  unavailable: {
-    step: 'Try again',
-    title: 'Membership check is unavailable.',
-    body: 'We could not reach bannerlordcoop.com to confirm your membership. Please try again in a moment.',
-    action: { href: withBasePath('/'), label: 'Try again' },
-  },
+  unavailable: UNAVAILABLE_COPY,
 };
 
 /**

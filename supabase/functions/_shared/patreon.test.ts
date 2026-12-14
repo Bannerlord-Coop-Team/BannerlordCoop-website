@@ -4,6 +4,7 @@ import { createPatreonHandler, type PatreonConfig } from "./patreon.ts";
 import { parseSnapshot, POLICY_VERSION, type Evidence } from "./membership.ts";
 import { createWebsiteAccountHandler } from "./website-account.ts";
 import entitlementFixture from "./patreon-entitlement.v1.json" with { type: "json" };
+import refusedFixture from "./patreon-entitlement-refused.v1.json" with { type: "json" };
 
 const memberId = "03ca69c3-ebea-4b9a-8fac-e4a837873254";
 
@@ -242,7 +243,7 @@ test("patreon-entitlement refuses an admin impersonation session; status still a
     state.impersonationId = "cccccccc-3333-4333-8333-333333333333";
     const refused = await call({ operation: "patreon-entitlement" });
     assert.equal(refused.status, 403);
-    assert.deepEqual(await refused.json(), { error: "impersonation_refused" });
+    assert.deepEqual(await refused.json(), refusedFixture, "matches the checked-in refusal contract fixture");
     const status = await call({ operation: "status" });
     assert.equal(status.status, 200);
     assert.equal((await status.json()).membership.linked, true);

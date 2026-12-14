@@ -5,8 +5,8 @@ import {
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
 } from '../lib/xml-client';
-import { AppError } from '../lib/errors';
 import { validateSubmittedXml } from '../lib/xml-server';
+import { thrownCode } from './helpers/app-error';
 
 const REFERENCE = 'patreon-0123456789abcdef';
 const NPC_IDENTIFIER = '4a76db7c';
@@ -28,21 +28,12 @@ const NPC: FixedTownNpcInput = {
   },
 };
 
-function thrownCode(run: () => unknown): string | undefined {
-  try {
-    run();
-  } catch (error) {
-    if (error instanceof AppError) return error.code;
-    throw error;
-  }
-  return undefined;
-}
-
 const NAME = 'name="{=!}Alexa &amp; the Brave"';
 const GREETING = 'coop_dialogue="Welcome to &quot;my&quot; tavern &amp; stay awhile."';
 const HEAD = '<equipment slot="Head" id="Item.leather_cap" />';
 
 const NPC_TAMPERS: [string, (xml: string) => string, string][] = [
+  ['DTD with an external entity prepended', (xml) => `<!DOCTYPE NPCCharacter [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>${xml}`, 'unsafe_xml'],
   ['default_group changed', (xml) => xml.replace('default_group="Infantry"', 'default_group="Cavalry"'), 'invalid_npc_template'],
   ['level raised', (xml) => xml.replace('level="1"', 'level="30"'), 'invalid_npc_template'],
   ['level removed', (xml) => xml.replace('level="1"', ''), 'invalid_npc_template'],
@@ -89,7 +80,6 @@ describe('fixed-town NPC XML generation and validation', () => {
     expect(thrownCode(() => validateSubmittedXml(tampered, REFERENCE, NPC_IDENTIFIER))).toBe(expectedCode);
   });
 
-
   it('replaces the template fields, escapes values, and omits empty armor slots', () => {
     const xml = generateFixedTownNpcXml(NPC);
 
@@ -105,52 +95,6 @@ describe('fixed-town NPC XML generation and validation', () => {
     expect(xml).not.toContain('REPLACE_ME');
     expect(xml).not.toContain('FIXED-TOWN NPC FORM');
     expect(validateSubmittedXml(xml, REFERENCE, NPC_IDENTIFIER)).toBe(xml);
-  });
-
-  it('rejects unsafe XML and changes to fixed template values', () => {
-    const valid = generateFixedTownNpcXml(NPC);
-
-    expect(() => validateSubmittedXml(
-      valid.replace('coop_location="arena"', 'coop_location="market"'),
-      REFERENCE,
-      NPC_IDENTIFIER,
-    ))
-      .toThrow(/invalid required field/i);
-    expect(() => validateSubmittedXml(valid, REFERENCE, 'deadbeef')).toThrow(/required field/i);
-    expect(() => validateSubmittedXml(
-      valid.replace('Item.leather_cap', 'Item.not_a_real_head_item'),
-      REFERENCE,
-      NPC_IDENTIFIER,
-    )).toThrow(/equipment/i);
-    expect(() =>
-      validateSubmittedXml(
-        `<!DOCTYPE NPCCharacter [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>${valid}`,
-        REFERENCE,
-        NPC_IDENTIFIER,
-      ),
-    ).toThrow(/DTD|entity/i);
-  });
-
-  it('rejects names and greetings over their editor limits', () => {
-    const overlongName = generateFixedTownNpcXml({
-      ...NPC,
-      displayName: 'A'.repeat(CHARACTER_NAME_MAX_LENGTH + 1),
-    });
-    const overlongGreeting = generateFixedTownNpcXml({
-      ...NPC,
-      greeting: 'A'.repeat(NPC_GREETING_MAX_LENGTH + 1),
-    });
-
-    expect(() => validateSubmittedXml(
-      overlongName,
-      REFERENCE,
-      NPC_IDENTIFIER,
-    )).toThrow(/invalid required field/i);
-    expect(() => validateSubmittedXml(
-      overlongGreeting,
-      REFERENCE,
-      NPC_IDENTIFIER,
-    )).toThrow(/invalid required field/i);
   });
 
   it('counts escaped XML characters by their visible length', () => {

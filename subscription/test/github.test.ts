@@ -176,6 +176,31 @@ describe('GitHub pull request submission', () => {
     }));
   });
 
+  it('still reports the auto-merge failure when closing the PR and deleting the branch both fail', async () => {
+    const octokit = octokitMock();
+    octokit.graphql.mockRejectedValueOnce(new Error('Auto-merge is disabled'));
+    octokit.pulls.update.mockRejectedValueOnce(new Error('GitHub unavailable'));
+    octokit.git.deleteRef.mockRejectedValueOnce(new Error('GitHub unavailable'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        submitCharacterPullRequest(
+          'npc',
+          { submission: npcSubmission, userReference: 'patreon-0123456789abcdef' },
+          { config: CONFIG, octokit: octokit as unknown as Octokit, now: () => 3 },
+        ),
+      ).rejects.toMatchObject({ code: 'github_auto_merge_failed' });
+      expect(octokit.pulls.update).toHaveBeenCalledWith(expect.objectContaining({ pull_number: 1, state: 'closed' }));
+      expect(octokit.git.deleteRef).toHaveBeenCalledWith(expect.objectContaining({
+        ref: 'heads/update-patreon-0123456789abcdef-3',
+      }));
+      expect(consoleError).toHaveBeenCalledTimes(2);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('updates the Wanderer roster and strings together on one development PR', async () => {
     const octokit = octokitMock();
     octokit.repos.getContent
@@ -351,6 +376,23 @@ describe('GitHub pull request submission', () => {
     expect(octokit.git.createRef).not.toHaveBeenCalled();
     expect(octokit.pulls.create).not.toHaveBeenCalled();
     expect(result).toMatchObject({ pullRequestUrl: 'https://github.test/pull/7', alreadyEnabled: false });
+  });
+
+  it('closes a reused enable PR whose auto-merge fails, but keeps the branch an earlier attempt created', async () => {
+    const octokit = octokitMock();
+    octokit.pulls.list.mockResolvedValueOnce({
+      data: [{ html_url: 'https://github.test/pull/7', node_id: 'PR_open', number: 7, head: { sha: 'open-head' }, auto_merge: null }],
+    });
+    octokit.graphql.mockRejectedValueOnce(new Error('Auto-merge is disabled'));
+
+    await expect(enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    )).rejects.toMatchObject({ code: 'github_auto_merge_failed' });
+
+    expect(octokit.pulls.update).toHaveBeenCalledWith(expect.objectContaining({ pull_number: 7, state: 'closed' }));
+    expect(octokit.git.deleteRef).not.toHaveBeenCalled();
   });
 
   it('leaves an open enable PR that already auto-merges alone', async () => {

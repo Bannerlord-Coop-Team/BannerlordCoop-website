@@ -1,6 +1,5 @@
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
-import { AppError } from '../lib/errors';
 import {
   CHARACTER_NAME_MAX_LENGTH,
   generateWandererStringsXml,
@@ -14,6 +13,7 @@ import {
   validateSubmittedWandererStrings,
   validateSubmittedWandererXml,
 } from '../lib/xml-server';
+import { thrownCode } from './helpers/app-error';
 
 const input: WandererInput = {
   uniqueId: '4a76db7c',
@@ -49,16 +49,6 @@ const input: WandererInput = {
     genericBackstory: 'A Sturgian scout looking for a capable company.',
   },
 };
-
-function thrownCode(run: () => unknown): string | undefined {
-  try {
-    run();
-  } catch (error) {
-    if (error instanceof AppError) return error.code;
-    throw error;
-  }
-  return undefined;
-}
 
 const HEAD = '<equipment slot="Head" id="Item.nordic_fur_cap" />';
 const VALOR = '<Trait id="Valor" value="1" />';
@@ -96,6 +86,7 @@ const WANDERER_TAMPERS: [string, (xml: string) => string, string][] = [
   ['duplicated slot="Head"', (xml) => xml.replace(HEAD, `${HEAD}\n      ${HEAD}`), 'invalid_wanderer_equipment'],
   ['unknown equipment slot', (xml) => xml.replace('slot="Head"', 'slot="Weapon0"'), 'invalid_wanderer_equipment'],
   ['unapproved gear item', (xml) => xml.replace('Item.nordic_fur_cap', 'Item.not_a_real_head_item'), 'invalid_wanderer_equipment'],
+  ['expensive gear outside the allow-list', (xml) => xml.replace('Item.leather_gloves', 'Item.decorated_imperial_gauntlets'), 'invalid_wanderer_equipment'],
   ['battle roster instead of civilian', (xml) => xml.replace('civilian="true"', 'civilian="false"'), 'invalid_wanderer_equipment'],
   ['equipment template from another culture', (xml) => xml.replace('npc_companion_equipment_template_sturgia', 'npc_companion_equipment_template_vlandia'), 'invalid_wanderer_equipment'],
   ['equipment template marked civilian', (xml) => xml.replace('id="npc_companion_equipment_template_sturgia"', 'id="npc_companion_equipment_template_sturgia" equipmentType="Civilian"'), 'unexpected_xml_content'],
@@ -139,7 +130,6 @@ describe('Wanderer XML generation and validation', () => {
     ))).toBe('invalid_wanderer_strings');
   });
 
-
   it('creates an approved native Wanderer template and eight dialogue entries', () => {
     const wandererXml = generateWandererXml(input);
     const stringsXml = generateWandererStringsXml(input);
@@ -169,19 +159,6 @@ describe('Wanderer XML generation and validation', () => {
     )).toBe(stringsXml);
   });
 
-  it('rejects expensive gear outside the Wanderer allow-list', () => {
-    const expensive = generateWandererXml({
-      ...input,
-      equipment: { ...input.equipment, gloves: 'decorated_imperial_gauntlets' },
-    });
-
-    expect(() => validateSubmittedWandererXml(
-      expensive,
-      'boosty-0123456789abcdef',
-      '4a76db7c',
-    )).toThrow(/expensive or invalid/i);
-  });
-
   it('allows the optional civilian outfit to be left empty', () => {
     const withoutManualGear = generateWandererXml({
       ...input,
@@ -195,42 +172,7 @@ describe('Wanderer XML generation and validation', () => {
     )).toBe(withoutManualGear);
   });
 
-  it('rejects a skill template from a different culture', () => {
-    const mismatched = generateWandererXml({
-      ...input,
-      skillTemplate: 'spc_wanderer_vlandia_11_skills',
-    });
-
-    expect(() => validateSubmittedWandererXml(
-      mismatched,
-      'afdian-0123456789abcdef',
-      '4a76db7c',
-    )).toThrow(/invalid required field/i);
-  });
-
-  it('requires every template-specific dialogue ID', () => {
-    const incomplete = generateWandererStringsXml(input)
-      .replace(/  <string\n    id="response_2[\s\S]*?" \/>\n/, '');
-
-    expect(() => validateSubmittedWandererStrings(
-      incomplete,
-      'patreon-0123456789abcdef',
-      '4a76db7c',
-    )).toThrow(/all eight/i);
-  });
-
-  it('enforces the purpose-sized name and dialogue limits', () => {
-    const overlongName = generateWandererXml({
-      ...input,
-      displayName: 'A'.repeat(CHARACTER_NAME_MAX_LENGTH + 1),
-    });
-
-    expect(() => validateSubmittedWandererXml(
-      overlongName,
-      'patreon-0123456789abcdef',
-      '4a76db7c',
-    )).toThrow(/invalid required field/i);
-
+  it('enforces the purpose-sized dialogue limits', () => {
     for (const { key, maxLength } of WANDERER_DIALOGUE_FIELDS) {
       const overlongDialogue = generateWandererStringsXml({
         ...input,

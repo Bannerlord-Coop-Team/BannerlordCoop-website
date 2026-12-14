@@ -53,7 +53,6 @@ const BOOLEAN_COLUMNS = Object.values(EDITOR_CLAIM_COLUMNS);
 export interface EditorReenableState {
   disablePullRequestUrl: string | null;
   disabledAt: string | null;
-  enablePullRequestUrl: string | null;
   enabledAt: string | null;
 }
 
@@ -76,20 +75,19 @@ const EDITOR_REENABLE_COLUMNS = {
     enablePullRequestUrl: 'lord_enable_pr_url',
     enabledAt: 'lord_enable_processed_at',
   },
-} as const satisfies Record<EditorTab, Record<keyof EditorReenableState, keyof SubscriberRow>>;
+} as const satisfies Record<EditorTab, Record<keyof EditorReenableState | 'enablePullRequestUrl', keyof SubscriberRow>>;
 
 /** Whether this subscription has already used its one submission in the editor. */
 export function subscriberHasClaimedEditor(subscriber: SubscriberRow, editor: EditorTab): boolean {
   return subscriber[EDITOR_CLAIM_COLUMNS[editor]];
 }
 
-/** The editor's disable and re-enable pull request URLs and timestamps, read from its own columns of the row. */
+/** The editor's disable pull request URL and its disable and re-enable timestamps, read from its own columns of the row. */
 export function editorReenableState(subscriber: SubscriberRow, editor: EditorTab): EditorReenableState {
   const columns = EDITOR_REENABLE_COLUMNS[editor];
   return {
     disablePullRequestUrl: subscriber[columns.disablePullRequestUrl],
     disabledAt: subscriber[columns.disabledAt],
-    enablePullRequestUrl: subscriber[columns.enablePullRequestUrl],
     enabledAt: subscriber[columns.enabledAt],
   };
 }
@@ -149,10 +147,11 @@ async function findPatreonRow(db: SqlDatabase, subscriberId: string): Promise<Su
 
 /**
  * Finds or creates the row for a Patreon member with a current editor tier. An existing row keyed by
- * the same Patreon user ID keeps its UUID and claims; only a changed email is written. Whether the
- * membership is current is decided live by auth.ts, never by this row.
+ * the same Patreon user ID keeps its UUID and claims and is never written; the email is stored only
+ * when the row is created, as an informational copy. Whether the membership is current is decided
+ * live by auth.ts, never by this row.
  */
-export async function activatePatreonSubscriber(
+export async function findOrCreatePatreonSubscriber(
   input: { subscriberId: string; email: string | null },
   db: SqlDatabase = getDb(),
 ): Promise<SubscriberRow> {
@@ -163,18 +162,7 @@ export async function activatePatreonSubscriber(
   const email = normalizeSubscriberEmail(input.email);
 
   const existing = await findPatreonRow(db, subscriberId);
-  if (existing) {
-    if (email === null || existing.subscriber_email === email) return existing;
-    const updated = await queryFirst<SubscriberRow>(
-      db,
-      'Could not update the subscriber email.',
-      `UPDATE user_subscriptions SET subscriber_email = ? WHERE id = ? RETURNING ${SUBSCRIBER_COLUMNS}`,
-      email,
-      existing.id,
-    );
-    if (!updated) throw new AppError(500, 'database_error', 'Could not update the subscriber email.');
-    return updated;
-  }
+  if (existing) return existing;
 
   const inserted = await queryFirst<SubscriberRow>(
     db,
@@ -275,7 +263,7 @@ export async function withEditorClaim<T>(
     return await submit();
   } catch (error) {
     await releaseSubscriberEditorClaim(id, editor, db).catch((releaseError: unknown) => {
-      console.error('Could not release a failed subscriber editor claim.', releaseError);
+      console.error(`Could not release the ${editor} claim for subscription ${id}.`, releaseError);
     });
     throw error;
   }
