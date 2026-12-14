@@ -3,7 +3,7 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { integerEnv } from './env';
 import { AppError } from './errors';
 import { asArray, record } from './guards';
-import { isContributorReference } from './identity';
+import { assertCharacterInput } from './identity';
 import {
   isCulture,
   isPersonalityTrait,
@@ -34,6 +34,64 @@ import {
 import { isLordArchetype, isLordEquipmentSet, isLordFaceTemplate } from './lord-options';
 
 
+/**
+ * The elements and attributes an editor produces. Attribute names are listed without the parser's
+ * `@_` prefix; `EMPTY` marks an element with no attributes or content. Repeated elements are checked
+ * item by item; counts and values are the validators' job.
+ */
+const EMPTY = 'empty';
+interface XmlShape {
+  attributes?: readonly string[];
+  children?: Readonly<Record<string, XmlShape | typeof EMPTY>>;
+}
+
+const FACE_SHAPE: XmlShape = { children: { face_key_template: { attributes: ['value'] } } };
+const TRAITS_SHAPE: XmlShape = { children: { Trait: { attributes: ['id', 'value'] } } };
+const EQUIPMENT_ROSTER_SHAPE: XmlShape = { attributes: ['civilian'], children: { equipment: { attributes: ['slot', 'id'] } } };
+
+const NPC_SHAPE: XmlShape = {
+  attributes: ['id', 'name', 'default_group', 'level', 'is_female', 'is_hero', 'is_template', 'occupation', 'culture',
+    'is_hidden_encyclopedia', 'coop_settlement', 'coop_location', 'coop_spawn_tag', 'coop_dialogue', 'coop_enabled'],
+  children: { face: FACE_SHAPE, skills: EMPTY, Equipments: { children: { EquipmentRoster: EQUIPMENT_ROSTER_SHAPE } } },
+};
+const WANDERER_SHAPE: XmlShape = {
+  attributes: ['id', 'name', 'voice', 'age', 'default_group', 'is_template', 'is_hero', 'is_female', 'culture', 'occupation', 'skill_template'],
+  children: {
+    face: FACE_SHAPE,
+    Traits: TRAITS_SHAPE,
+    Equipments: { children: { EquipmentRoster: EQUIPMENT_ROSTER_SHAPE, EquipmentSet: { attributes: ['id'] } } },
+  },
+};
+const LORD_SHAPE: XmlShape = {
+  attributes: ['id', 'name', 'voice', 'is_template', 'default_group', 'is_hero', 'is_female', 'culture', 'skill_template', 'occupation'],
+  children: { face: FACE_SHAPE, Traits: TRAITS_SHAPE, Equipments: { children: { EquipmentSet: { attributes: ['id', 'equipmentType'] } } } },
+};
+
+/** True when a parsed node holds only what `shape` allows, with whitespace as its only text. */
+function matchesShape(node: unknown, shape: XmlShape | typeof EMPTY): boolean {
+  if (typeof node === 'string') return node.trim() === '';
+  const element = record(node);
+  if (!element) return false;
+  if (shape === EMPTY) return Object.keys(element).length === 0;
+  return Object.entries(element).every(([key, value]) => {
+    if (key === '#text') return typeof value === 'string' && value.trim() === '';
+    if (key.startsWith('@_')) return shape.attributes?.includes(key.slice(2)) ?? false;
+    const child = shape.children?.[key];
+    return child !== undefined && asArray(value).every((item) => matchesShape(item, child));
+  });
+}
+
+/**
+ * Rejects any element or attribute the editor does not produce, such as injected skills or an extra
+ * equipment set, before the field checks read the values they know about.
+ */
+function assertCharacterShape(root: Record<string, unknown>, shape: XmlShape): void {
+  if (!matchesShape(root, shape)) {
+    throw new AppError(400, 'unexpected_xml_content', 'The XML contains elements or attributes the editor does not produce.');
+  }
+}
+
+/** Strips markup-like text so length limits count what the player sees. */
 function visibleXmlText(value: string): string {
   return value
     .replaceAll('&quot;', '"')
@@ -43,6 +101,12 @@ function visibleXmlText(value: string): string {
     .replaceAll('&amp;', '&');
 }
 
+/**
+ * Server re-check of a fixed-town NPC submission, the only gate before its pull request is opened; the
+ * editor's own checks are not trusted. Returns the XML unchanged or throws 400 (invalid_xml, unsafe_xml,
+ * invalid_xml_root, unexpected_xml_content, invalid_npc_template, invalid_npc_fields, invalid_npc_structure,
+ * invalid_npc_equipment, or assertCharacterInput's codes) or 413 xml_too_large past XML_MAX_BYTES.
+ */
 export function validateSubmittedXml(
   xmlContent: unknown,
   expectedReference: string,
@@ -58,12 +122,7 @@ export function validateSubmittedXml(
   if (/<!DOCTYPE|<!ENTITY/i.test(xmlContent)) {
     throw new AppError(400, 'unsafe_xml', 'DTD and entity declarations are not allowed.');
   }
-  if (!isContributorReference(expectedReference)) {
-    throw new AppError(400, 'invalid_user_reference', 'userReference is invalid.');
-  }
-  if (!/^[a-f0-9]{8}$/.test(expectedNpcIdentifier)) {
-    throw new AppError(400, 'invalid_npc_identifier', 'The subscriber NPC identifier is invalid.');
-  }
+  assertCharacterInput(expectedReference, expectedNpcIdentifier);
 
   const validation = XMLValidator.validate(xmlContent, { allowBooleanAttributes: false });
   if (validation !== true) {
@@ -84,6 +143,7 @@ export function validateSubmittedXml(
   if (rootKeys.length !== 1 || rootKeys[0] !== 'NPCCharacter' || !npc) {
     throw new AppError(400, 'invalid_xml_root', 'The XML root element must be NPCCharacter.');
   }
+  assertCharacterShape(npc, NPC_SHAPE);
 
   const fixedAttributes: Record<string, string> = {
     '@_default_group': 'Infantry',
@@ -173,6 +233,11 @@ export function validateSubmittedXml(
   return xmlContent;
 }
 
+/**
+ * The checks every Wanderer and Lord document shares: a string within XML_MAX_BYTES (else 413 xml_too_large),
+ * no DTD or entity declarations (400 unsafe_xml), assertCharacterInput's checks, well-formed XML (400
+ * invalid_xml) and the expected root (400 invalid_xml_root). Returns the original text and the parsed root.
+ */
 function parseSubmittedDocument(
   xmlContent: unknown,
   expectedReference: string,
@@ -189,12 +254,7 @@ function parseSubmittedDocument(
   if (/<!DOCTYPE|<!ENTITY/i.test(xmlContent)) {
     throw new AppError(400, 'unsafe_xml', 'DTD and entity declarations are not allowed.');
   }
-  if (!isContributorReference(expectedReference)) {
-    throw new AppError(400, 'invalid_user_reference', 'userReference is invalid.');
-  }
-  if (!/^[a-f0-9]{8}$/.test(expectedNpcIdentifier)) {
-    throw new AppError(400, 'invalid_npc_identifier', 'The subscriber character identifier is invalid.');
-  }
+  assertCharacterInput(expectedReference, expectedNpcIdentifier);
   if (XMLValidator.validate(xmlContent, { allowBooleanAttributes: false }) !== true) {
     throw new AppError(400, 'invalid_xml', 'Submitted XML content must be well-formed XML.');
   }
@@ -216,6 +276,11 @@ function parseSubmittedDocument(
   return { content: xmlContent, root };
 }
 
+/**
+ * Server re-check of a Wanderer submission, the only gate before its pull request is opened. Returns the XML
+ * unchanged or throws parseSubmittedDocument's errors, or 400 unexpected_xml_content, invalid_wanderer_template,
+ * invalid_wanderer_fields, invalid_wanderer_face, invalid_wanderer_traits or invalid_wanderer_equipment.
+ */
 export function validateSubmittedWandererXml(
   xmlContent: unknown,
   expectedReference: string,
@@ -227,6 +292,7 @@ export function validateSubmittedWandererXml(
     expectedNpcIdentifier,
     'NPCCharacter',
   );
+  assertCharacterShape(wanderer, WANDERER_SHAPE);
   const fixedAttributes: Record<string, string> = {
     '@_default_group': 'Infantry',
     '@_is_template': 'true',
@@ -241,7 +307,8 @@ export function validateSubmittedWandererXml(
   const displayName = typeof name === 'string' && name.startsWith('{=!}')
     ? visibleXmlText(name.slice(4)).trim()
     : '';
-  const age = Number(wanderer['@_age']);
+  // Whole decimal digits only: the raw attribute goes into the PR, so "27.0" or "0x1B" must not pass.
+  const age = typeof wanderer['@_age'] === 'string' && /^\d{1,3}$/.test(wanderer['@_age']) ? Number(wanderer['@_age']) : Number.NaN;
   const isFemale = wanderer['@_is_female'] === 'true';
   const culture = typeof wanderer['@_culture'] === 'string' && wanderer['@_culture'].startsWith('Culture.')
     ? wanderer['@_culture'].slice('Culture.'.length)
@@ -334,6 +401,11 @@ export function validateSubmittedWandererXml(
   return content;
 }
 
+/**
+ * Server re-check of a Wanderer's dialogue strings, the only gate before its pull request is opened: exactly
+ * the eight expected IDs, each non-empty and within its length limit. Returns the XML unchanged or throws
+ * parseSubmittedDocument's errors or 400 invalid_wanderer_strings.
+ */
 export function validateSubmittedWandererStrings(
   stringsContent: unknown,
   expectedReference: string,
@@ -376,6 +448,11 @@ export function validateSubmittedWandererStrings(
   return content;
 }
 
+/**
+ * Server re-check of a Coop Team Lord submission, the only gate before its pull request is opened. Returns
+ * the XML unchanged or throws parseSubmittedDocument's errors, or 400 unexpected_xml_content,
+ * invalid_lord_template, invalid_lord_fields, invalid_lord_face, invalid_lord_traits or invalid_lord_equipment.
+ */
 export function validateSubmittedLordXml(
   xmlContent: unknown,
   expectedReference: string,
@@ -387,6 +464,7 @@ export function validateSubmittedLordXml(
     expectedNpcIdentifier,
     'NPCCharacter',
   );
+  assertCharacterShape(lord, LORD_SHAPE);
   const fixedAttributes: Record<string, string> = {
     '@_is_template': 'true',
     '@_default_group': 'Infantry',

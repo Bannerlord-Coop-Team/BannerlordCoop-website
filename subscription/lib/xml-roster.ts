@@ -18,6 +18,10 @@ const parser = new XMLParser({
 const ROSTER_FAULT = 502;
 const CONTRIBUTION_FAULT = 409;
 
+/**
+ * Validates that `xml` is well-formed with exactly one root named `expectedRoot` and returns that root;
+ * otherwise throws an AppError with the given `status` and `code`, so callers choose roster vs contribution fault.
+ */
 function parseXmlDocument(
   xml: string,
   expectedRoot: string,
@@ -118,6 +122,7 @@ function openingTagAttributes(tag: string): OpeningTagAttribute[] {
   return attributes;
 }
 
+/** The named attribute of one opening tag with its value range, or undefined; throws a 502 if the tag is malformed. */
 function openingTagAttribute(tag: string, attributeName: string): OpeningTagAttribute | undefined {
   return openingTagAttributes(tag).find(({ name }) => name === attributeName);
 }
@@ -162,6 +167,10 @@ function insertBeforeRootClosingTag(
   return `${prefix}${separator}${contribution}${newline}${rosterXml.slice(insertionIndex)}`;
 }
 
+/**
+ * Appends one NPCCharacter to an NPCCharacters roster by text splicing. Throws 409 when the contribution
+ * is malformed, has no id or repeats an id already in the roster, and 502 when the roster itself is malformed.
+ */
 function mergeNpcCharacterXml(
   rosterXml: string,
   npcXml: string,
@@ -191,14 +200,17 @@ function mergeNpcCharacterXml(
   return merged;
 }
 
+/** Appends a fixed-town NPC to the fixed-town roster; see mergeNpcCharacterXml for errors. */
 export function mergeFixedTownNpcXml(rosterXml: string, npcXml: string): string {
   return mergeNpcCharacterXml(rosterXml, npcXml, 'fixed-town roster');
 }
 
+/** Appends a Wanderer to the Wanderer roster; see mergeNpcCharacterXml for errors. */
 export function mergeWandererXml(rosterXml: string, wandererXml: string): string {
   return mergeNpcCharacterXml(rosterXml, wandererXml, 'Wanderer roster');
 }
 
+/** Appends a Coop Team Lord to the minor-faction Lord roster; see mergeNpcCharacterXml for errors. */
 export function mergeMinorFactionLordXml(rosterXml: string, lordXml: string): string {
   return mergeNpcCharacterXml(rosterXml, lordXml, 'minor-faction Lord roster');
 }
@@ -233,6 +245,10 @@ export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: stri
   return merged;
 }
 
+/**
+ * Appends the contribution's `<string>` entries to the Wanderer strings file. Throws 409 when the
+ * contribution has no entries, missing or repeated IDs, or an ID the file already has; 502 for a bad file.
+ */
 export function mergeWandererStringsXml(rosterXml: string, contributionXml: string): string {
   const roster = parseXmlDocument(rosterXml, 'strings', 'invalid_github_wanderer_strings', ROSTER_FAULT);
   const contribution = parseXmlDocument(contributionXml, 'strings', 'invalid_wanderer_strings', CONTRIBUTION_FAULT);

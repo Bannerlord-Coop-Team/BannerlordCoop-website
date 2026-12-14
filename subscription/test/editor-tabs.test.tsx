@@ -62,7 +62,6 @@ describe('editor tabs', () => {
     const markup = renderEditor({ npc: 'locked', wanderer: 'locked', lord: 'open' });
 
     expect(tabButton(markup, 'lord')).toContain('aria-selected="true"');
-    expect(markup).not.toContain('This editor is coming soon.');
   });
 
   it('shows a completion message when no editor is open', () => {

@@ -14,6 +14,7 @@ const DEFAULT_WEBSITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tseZMeJ-RYeSHI0
 export const WEBSITE_LOGIN_PATH = `/login?next=${encodeURIComponent(BASE_PATH)}`;
 export const WEBSITE_ACCOUNT_PATH = '/account';
 
+/** The website's Supabase URL and publishable key, overridable by environment variables; defaults are the website's public values. */
 export function websiteSupabaseConfig(): { url: string; publishableKey: string } {
   return {
     url: optionalEnv('WEBSITE_SUPABASE_URL', DEFAULT_WEBSITE_SUPABASE_URL),

@@ -45,6 +45,7 @@ const DIALOGUE_PLACEHOLDERS: Record<WandererDialogueKey, string> = {
   genericBackstory: 'A short summary used when their full story is not shown.',
 };
 
+/** A new Wanderer with no culture, skill, face, gear or dialogue chosen yet, aged 27 and Calculating and Valorous. */
 function initialWanderer(characterIdentifier: string): WandererInput {
   return {
     uniqueId: characterIdentifier,
@@ -76,6 +77,7 @@ function initialWanderer(characterIdentifier: string): WandererInput {
   };
 }
 
+/** The Wanderer editor: builds the character and strings XML client-side and submits both through useCharacterSubmission. */
 export function WandererForm({ reference, characterIdentifier }: WandererFormProps) {
   const [wanderer, setWanderer] = useState<WandererInput>(
     () => initialWanderer(characterIdentifier),

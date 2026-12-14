@@ -2,14 +2,15 @@ import { createServerClient, serializeCookieHeader, type CookieOptions } from '@
 import { NextResponse, type NextRequest } from 'next/server';
 import { websiteSupabaseConfig } from '@/lib/website-config';
 
+/** Refresh a session this close to expiry, the same margin as the website's own middleware. */
+const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60;
+
 /**
  * Refreshes the bannerlordcoop.com Supabase session before pages and routes read it, mirroring the
  * website's own middleware: the website's middleware never runs for /subscription, so an expired
  * access token would otherwise look signed out here. Refreshed cookies keep the website's name and
  * Path=/, so the website and this app keep sharing one session.
  */
-const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60;
-
 export async function proxy(request: NextRequest) {
   if (!request.cookies.getAll().some(({ name }) => name.startsWith('sb-'))) return NextResponse.next();
 

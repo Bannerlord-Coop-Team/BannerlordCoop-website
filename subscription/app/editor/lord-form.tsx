@@ -18,6 +18,7 @@ interface LordFormProps {
 
 const DEFAULT_ARCHETYPE = LORD_ARCHETYPE_OPTIONS[0];
 
+/** A new Lord with the first archetype's gear and skills, a Sturgian fighter face and a default trait spread. */
 function initialLord(characterIdentifier: string): LordInput {
   return {
     uniqueId: characterIdentifier,
@@ -38,6 +39,7 @@ function initialLord(characterIdentifier: string): LordInput {
   };
 }
 
+/** The Lord editor: builds the Lord XML client-side and submits it through useCharacterSubmission. */
 export function LordForm({ reference, characterIdentifier }: LordFormProps) {
   const [lord, setLord] = useState<LordInput>(() => initialLord(characterIdentifier));
   const formValid = isLordComplete(lord);

@@ -240,6 +240,7 @@ export function wandererFaceOptions(culture: string, isFemale: boolean): readonl
   );
 }
 
+/** Whether `value` is an approved Wanderer face template for this culture and sex. */
 export function isWandererFaceTemplate(
   value: unknown,
   culture: unknown,
@@ -249,11 +250,13 @@ export function isWandererFaceTemplate(
     && wandererFaceOptions(culture, isFemale).some((option) => option.value === value);
 }
 
+/** Whether `value` is an approved Wanderer skill archetype for this culture. */
 export function isWandererSkillTemplate(value: unknown, culture: unknown): value is string {
   return typeof value === 'string' && typeof culture === 'string'
     && wandererSkillOptions(culture).some((option) => option.value === value);
 }
 
+/** Whether `value` is an approved Wanderer item ID (without the `Item.` prefix) for this equipment slot. */
 export function isWandererGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
 }

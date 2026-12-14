@@ -1,5 +1,9 @@
 import { AppError } from './errors';
 
+/**
+ * The trimmed value of a required environment variable. Missing, blank or shorter than `minimumLength`
+ * throws a 500 configuration_error, so a misconfigured deployment fails loudly instead of running with a default.
+ */
 export function requiredEnv(name: string, minimumLength = 1): string {
   const value = process.env[name]?.trim();
   if (!value || value.length < minimumLength) {
@@ -8,10 +12,15 @@ export function requiredEnv(name: string, minimumLength = 1): string {
   return value;
 }
 
+/** The trimmed value of an environment variable, or `fallback` when it is unset or blank. */
 export function optionalEnv(name: string, fallback = ''): string {
   return process.env[name]?.trim() || fallback;
 }
 
+/**
+ * An integer environment variable, or `fallback` when unset or empty. A non-integer or a value outside
+ * `minimum`..`maximum` (inclusive) throws a 500 configuration_error rather than silently using the fallback.
+ */
 export function integerEnv(name: string, fallback: number, minimum: number, maximum: number): number {
   const raw = process.env[name];
   if (!raw) return fallback;

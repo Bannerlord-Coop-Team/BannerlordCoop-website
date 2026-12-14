@@ -61,11 +61,16 @@ export function lordFaceOptions(isFemale: boolean): readonly LordFaceOption[] {
   return LORD_FACE_OPTIONS.filter((option) => option.isFemale === isFemale);
 }
 
+/** Whether `value` is an approved Lord face template for this sex. */
 export function isLordFaceTemplate(value: unknown, isFemale: boolean): value is string {
   return typeof value === 'string'
     && lordFaceOptions(isFemale).some((option) => option.value === value);
 }
 
+/**
+ * Whether the battle equipment set is a Lord archetype and `skillTemplate` is that same archetype's
+ * skill template, so a submission cannot pair one preset's gear with another's skills.
+ */
 export function isLordArchetype(
   battleEquipmentSet: unknown,
   skillTemplate: unknown,
@@ -77,6 +82,7 @@ export function isLordArchetype(
     );
 }
 
+/** Whether `value` is any Lord archetype preset; the civilian outfit may come from a different archetype than the battle one. */
 export function isLordEquipmentSet(value: unknown): value is string {
   return typeof value === 'string'
     && LORD_ARCHETYPE_OPTIONS.some((option) => option.value === value);

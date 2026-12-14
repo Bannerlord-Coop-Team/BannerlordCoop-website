@@ -30,6 +30,7 @@ interface NpcFormProps {
   characterIdentifier: string;
 }
 
+/** The fixed-town NPC editor: builds the NPC XML client-side and submits it through useCharacterSubmission. */
 export function NpcForm({ reference, characterIdentifier }: NpcFormProps) {
   const [npc, setNpc] = useState<FixedTownNpcInput>(() => ({
     uniqueId: characterIdentifier,

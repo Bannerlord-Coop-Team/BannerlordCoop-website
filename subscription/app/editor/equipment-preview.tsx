@@ -7,6 +7,7 @@ interface EquipmentPreviewProps {
   sets: EquipmentPreviewSet[];
 }
 
+/** Inventory images and names for the chosen items of each set, read from /public/equipment and the catalog. */
 export function EquipmentPreview({ sets }: EquipmentPreviewProps) {
   return (
     <div className="outfit-preview" aria-label="Selected outfit preview">

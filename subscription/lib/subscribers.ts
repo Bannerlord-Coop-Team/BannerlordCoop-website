@@ -78,10 +78,12 @@ const EDITOR_REENABLE_COLUMNS = {
   },
 } as const satisfies Record<EditorTab, Record<keyof EditorReenableState, keyof SubscriberRow>>;
 
+/** Whether this subscription has already used its one submission in the editor. */
 export function subscriberHasClaimedEditor(subscriber: SubscriberRow, editor: EditorTab): boolean {
   return subscriber[EDITOR_CLAIM_COLUMNS[editor]];
 }
 
+/** The editor's disable and re-enable pull request URLs and timestamps, read from its own columns of the row. */
 export function editorReenableState(subscriber: SubscriberRow, editor: EditorTab): EditorReenableState {
   const columns = EDITOR_REENABLE_COLUMNS[editor];
   return {
@@ -92,6 +94,7 @@ export function editorReenableState(subscriber: SubscriberRow, editor: EditorTab
   };
 }
 
+/** The 409 editor_already_claimed error for a membership that already submitted in this editor. */
 export function editorAlreadyClaimed(editor: EditorTab): AppError {
   return new AppError(
     409,
@@ -102,6 +105,7 @@ export function editorAlreadyClaimed(editor: EditorTab): AppError {
 
 type DatabaseRow = Record<string, unknown>;
 
+/** Casts a raw row to `T`, turning the claim columns into booleans because SQLite/D1 returns them as 0/1. */
 function fromDatabaseRow<T>(row: DatabaseRow): T {
   const converted: DatabaseRow = { ...row };
   for (const column of BOOLEAN_COLUMNS) {
@@ -110,10 +114,15 @@ function fromDatabaseRow<T>(row: DatabaseRow): T {
   return converted as T;
 }
 
+/** A 500 database_error with `message`, keeping the driver error as its cause. */
 function databaseError(message: string, cause: unknown): AppError {
   return new AppError(500, 'database_error', message, { cause });
 }
 
+/**
+ * Runs one statement and returns its first row converted by fromDatabaseRow, or null when there is none.
+ * Any driver failure becomes a 500 database_error with `message`.
+ */
 async function queryFirst<T>(
   db: SqlDatabase,
   message: string,
@@ -128,6 +137,7 @@ async function queryFirst<T>(
   }
 }
 
+/** The subscription row for this Patreon user ID, or null when there is none. */
 async function findPatreonRow(db: SqlDatabase, subscriberId: string): Promise<SubscriberRow | null> {
   return queryFirst<SubscriberRow>(
     db,
@@ -193,6 +203,7 @@ export async function recordEnableProcessed(
   id: string,
   pullRequestUrl: string | null,
   db: SqlDatabase = getDb(),
+  now: () => Date = () => new Date(),
 ): Promise<boolean> {
   const columns = EDITOR_REENABLE_COLUMNS[editor];
   const row = await queryFirst<{ id: string }>(
@@ -204,12 +215,16 @@ export async function recordEnableProcessed(
      WHERE id = ? AND ${columns.enabledAt} IS NULL AND ${columns.disabledAt} IS NOT NULL
      RETURNING id`,
     pullRequestUrl,
-    new Date().toISOString(),
+    now().toISOString(),
     id,
   );
   return row !== null;
 }
 
+/**
+ * Atomically marks the editor as claimed. False means it was already claimed (or the row does not exist);
+ * the conditional UPDATE is what stops two concurrent submissions from both getting through.
+ */
 export async function claimSubscriberEditor(
   id: string,
   editor: EditorTab,
@@ -227,6 +242,7 @@ export async function claimSubscriberEditor(
   return row !== null;
 }
 
+/** Clears the editor's claim so the member can submit again; a no-op when unclaimed. Throws a 500 database_error on failure. */
 export async function releaseSubscriberEditorClaim(
   id: string,
   editor: EditorTab,

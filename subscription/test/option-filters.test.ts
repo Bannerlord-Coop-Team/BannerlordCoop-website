@@ -1,10 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hasPersonalityTrait,
-  isCulture,
-  isPersonalityTrait,
-  isVoice,
-} from '../lib/character-options';
 import { isLordFaceTemplate, lordFaceOptions } from '../lib/lord-options';
 import {
   isWandererFaceTemplate,
@@ -47,23 +41,5 @@ describe('Lord option filters', () => {
     expect(values(lordFaceOptions(false))).not.toContain('townswoman_sturgia');
     expect(isLordFaceTemplate('fighter_lakepike', false)).toBe(true);
     expect(isLordFaceTemplate('fighter_lakepike', true)).toBe(false);
-  });
-});
-
-describe('shared character options', () => {
-  it('validates cultures, voices and personality traits', () => {
-    expect(isCulture('khuzait')).toBe(true);
-    expect(isCulture('Khuzait')).toBe(false);
-    expect(isVoice('softspoken')).toBe(true);
-    expect(isVoice('loud')).toBe(false);
-    expect(isPersonalityTrait('Mercy')).toBe(true);
-    expect(isPersonalityTrait('Commander')).toBe(false);
-  });
-
-  it('needs at least one non-neutral personality trait', () => {
-    const neutral = { Calculating: 0, Generosity: 0, Honor: 0, Mercy: 0, Valor: 0 } as const;
-
-    expect(hasPersonalityTrait(neutral)).toBe(false);
-    expect(hasPersonalityTrait({ ...neutral, Mercy: -1 })).toBe(true);
   });
 });

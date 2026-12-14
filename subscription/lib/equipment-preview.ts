@@ -20,10 +20,15 @@ interface LordOutfitRecord {
 const equipmentItems = equipmentCatalog.items as Record<string, EquipmentItemRecord>;
 const lordOutfits = equipmentCatalog.lordOutfits as Record<string, LordOutfitRecord>;
 
+/** The item's in-game name from the equipment catalog, or the item ID itself when the catalog lacks it. */
 export function equipmentItemName(itemId: string): string {
   return equipmentItems[itemId]?.name || itemId;
 }
 
+/**
+ * The preview sets for a Lord: the battle outfit of the battle preset and the civilian outfit of the
+ * civilian preset. Empty when either preset is missing from the catalog.
+ */
 export function lordEquipmentPreviewSets(
   battleEquipmentSet: string,
   civilianEquipmentSet: string,

@@ -5,12 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { withBasePath } from '@/lib/base-path';
 import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
 
-/**
- * The bannerlordcoop.com top bar, rebuilt for this app. /subscription is a separate Worker on the same
- * host, so every link is a plain <a> (a full page load into the main site), never a Next.js Link, which
- * would prefix this app's base path. Keep the links in step with the website's Navbar.tsx and
- * MobileNavigation.tsx.
- */
+/** The main site's top-level links, in step with the website's Navbar.tsx and MobileNavigation.tsx. */
 const PRIMARY_LINKS = [
   { label: 'Home', href: '/' },
   { label: 'Servers', href: '/servers', Icon: Server },
@@ -32,10 +27,17 @@ const DOWNLOAD_LINKS = [
 
 type MenuId = 'community' | 'download' | 'account';
 
+/** The Discord logo as a CSS mask, so it takes the menu's text colour; decorative only. */
 function DiscordIcon() {
   return <span aria-hidden="true" className="site-menu-icon site-discord-icon" style={{ maskImage: `url('${withBasePath('/discordlogo.svg')}')`, WebkitMaskImage: `url('${withBasePath('/discordlogo.svg')}')` }} />;
 }
 
+/**
+ * The bannerlordcoop.com top bar, rebuilt for this app. /subscription is a separate Worker on the same
+ * host, so every link is a plain <a> (a full page load into the main site), never a Next.js Link, which
+ * would prefix this app's base path. Keep the links in step with the website's Navbar.tsx and
+ * MobileNavigation.tsx.
+ */
 export function SiteHeader({ signedIn }: { signedIn: boolean }) {
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);

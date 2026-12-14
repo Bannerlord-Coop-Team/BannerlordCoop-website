@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   description: 'Subscriber character creation for the Bannerlord Coop multiplayer mod.',
 };
 
+/** The root HTML shell: fonts, global styles and the site top bar above every page. */
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // Only decides between "Sign in" and the account menu in the top bar; pages verify the session themselves.
   const signedIn = (await cookies()).getAll().some(({ name }) => /^sb-[a-z0-9]+-auth-token(\.\d+)?$/.test(name));

@@ -31,6 +31,10 @@ interface EditorProps {
   editors: EditorStatuses;
 }
 
+/**
+ * The editor shell: header, one tab per editor and the active form. Tabs that are claimed or need a higher
+ * tier are disabled with the reason; the first open tab is selected initially.
+ */
 export function Editor({ reference, characterIdentifier, editors }: EditorProps) {
   const [activeTab, setActiveTab] = useState<EditorTab>(
     () => EDITOR_TABS.find(({ id }) => editors[id] === 'open')?.id || 'npc',

@@ -75,6 +75,7 @@ export interface LordInput {
   traits: PersonalityTraits;
 }
 
+/** Escapes the five XML special characters so player text is safe inside a double-quoted attribute. */
 function escapeXml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -84,6 +85,7 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
+/** One `<equipment>` line per slot with an item chosen; empty slots are left out of the XML. */
 function equipmentXmlLines(equipment: Record<EquipmentSlotKey, string>): string[] {
   return EQUIPMENT_SLOTS.flatMap(({ key, xmlSlot }) => {
     const itemId = equipment[key].trim();
@@ -103,6 +105,10 @@ function traitXmlLines(traits: PersonalityTraits): string[] {
   });
 }
 
+/**
+ * Builds the fixed-town NPC XML the editor submits. The fixed attributes must match what
+ * validateSubmittedXml requires, since the server rejects any other value.
+ */
 export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
   return [
     '<NPCCharacter',
@@ -135,6 +141,10 @@ export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
   ].join('\n');
 }
 
+/**
+ * Builds the Wanderer NPCCharacter XML the editor submits. `is_template="true"` is the attribute that
+ * enables a Wanderer in the roster; the fixed attributes must match validateSubmittedWandererXml.
+ */
 export function generateWandererXml(input: WandererInput): string {
   return [
     '<NPCCharacter',
@@ -177,6 +187,7 @@ export const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
   genericBackstory: 'generic_backstory',
 };
 
+/** Builds the Wanderer's `<strings>` file: one entry per dialogue field, IDed `<dialogue id>.<wanderer id>`. */
 export function generateWandererStringsXml(input: WandererInput): string {
   const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${escapeXml(input.uniqueId.trim())}`;
   const entries = WANDERER_DIALOGUE_FIELDS.flatMap(({ key }) => [
@@ -187,6 +198,11 @@ export function generateWandererStringsXml(input: WandererInput): string {
   return ['<strings>', ...entries, '</strings>', ''].join('\n');
 }
 
+/**
+ * Builds the Coop Team Lord XML the editor submits: always Culture.sturgia, the player's personality
+ * traits plus LORD_FIXED_TRAITS, and separate battle and civilian equipment sets. The fixed attributes
+ * must match validateSubmittedLordXml.
+ */
 export function generateLordXml(input: LordInput): string {
   return [
     '<NPCCharacter',

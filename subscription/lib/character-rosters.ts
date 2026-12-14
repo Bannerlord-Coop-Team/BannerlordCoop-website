@@ -1,4 +1,5 @@
 import type { EditorTab } from './editor-tabs';
+import { AppError } from './errors';
 import { CHARACTER_ID_PREFIXES } from './xml-client';
 import {
   mergeFixedTownNpcXml,
@@ -82,7 +83,11 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
       {
         path: paths.wandererStringsPath,
         message: `Add Wanderer dialogue ${reference}`,
-        update: (strings) => mergeWandererStringsXml(strings, stringsContent ?? ''),
+        update: (strings) => {
+          // validateSubmittedWandererStrings always returns the strings, so null here is a server bug.
+          if (stringsContent === null) throw new AppError(500, 'missing_wanderer_strings', 'The Wanderer dialogue strings are missing.');
+          return mergeWandererStringsXml(strings, stringsContent);
+        },
       },
     ],
     rosterPath: (paths) => paths.wandererXmlPath,

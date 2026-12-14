@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
-import { editorAccess, type EditorAccess } from '@/lib/auth';
 import { withBasePath } from '@/lib/base-path';
-import { PATREON_EDITOR_TIERS, type PatreonEditorTier } from '@/lib/editor-access';
+import { editorAccess, PATREON_EDITOR_TIERS, type EditorAccess, type PatreonEditorTier } from '@/lib/editor-access';
 import { editorLabel } from '@/lib/editor-tabs';
 import { currentWebsiteMember } from '@/lib/website-auth';
 import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
@@ -58,6 +57,10 @@ const PANEL_COPY: Record<PanelState, { step: string; title: string; body: string
   },
 };
 
+/**
+ * The landing page. Members with editor access are redirected to /editor; everyone else sees why not
+ * (signed out, Patreon not linked, no qualifying tier, viewing as another user, check unavailable) and the next step.
+ */
 export default async function AccessPage() {
   // Only the access decision is needed here; /editor finds or creates the subscription row.
   const access = editorAccess(await currentWebsiteMember());

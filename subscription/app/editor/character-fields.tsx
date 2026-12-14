@@ -49,6 +49,7 @@ interface SexSelectProps {
   onChange: (isFemale: boolean) => void;
 }
 
+/** The Male/Female select shared by every editor, mapped to the XML's `is_female` boolean. */
 export function SexSelect({ isFemale, onChange }: SexSelectProps) {
   return (
     <label className="field">

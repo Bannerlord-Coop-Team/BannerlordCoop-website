@@ -9,10 +9,12 @@ export type EditorTab = (typeof EDITOR_TABS)[number]['id'];
 export type EditorStatus = 'open' | 'claimed' | 'locked';
 export type EditorStatuses = Record<EditorTab, EditorStatus>;
 
+/** Whether `value` is the ID of one of the three editors (npc, wanderer, lord). */
 export function isEditorTab(value: unknown): value is EditorTab {
   return EDITOR_TABS.some(({ id }) => id === value);
 }
 
+/** The display label of an editor ("NPC", "Wanderer", "Lord"). */
 export function editorLabel(editor: EditorTab): string {
   return EDITOR_TABS.find(({ id }) => id === editor)!.label;
 }

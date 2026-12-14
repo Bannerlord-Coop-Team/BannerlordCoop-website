@@ -383,20 +383,24 @@ const gearValues: Record<EquipmentSlotKey, Set<string>> = {
   leg: new Set(NPC_GEAR_OPTIONS.leg),
 };
 
+/** Whether `value` is one of the approved town IDs in NPC_TOWN_OPTIONS. */
 export function isNpcTown(value: unknown): value is string {
   return typeof value === 'string' && townValues.has(value);
 }
 
+/** Whether `value` is one of the approved spawn locations in NPC_LOCATION_OPTIONS. */
 export function isNpcLocation(value: unknown): value is string {
   return typeof value === 'string' && locationValues.has(value);
 }
 
+/** Whether `value` is an approved NPC face template; when `isFemale` is given it must also match that sex. */
 export function isNpcFaceTemplate(value: unknown, isFemale?: boolean): value is string {
   return typeof value === 'string' && NPC_FACE_OPTIONS.some(
     (option) => option.value === value && (isFemale === undefined || option.isFemale === isFemale),
   );
 }
 
+/** Whether `value` is an approved NPC item ID (without the `Item.` prefix) for this equipment slot. */
 export function isNpcGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
 }

@@ -416,6 +416,22 @@ describe('GitHub pull request submission', () => {
     expect(octokit.pulls.create).toHaveBeenCalledOnce();
   });
 
+  it('removes the enable branch it created when opening the PR fails', async () => {
+    const octokit = octokitMock(`<NPCCharacters>
+  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
+</NPCCharacters>`);
+    octokit.pulls.create.mockRejectedValueOnce(new Error('GitHub unavailable'));
+
+    await expect(enableCharacterPullRequest(
+      'npc',
+      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
+      { config: CONFIG, octokit: octokit as unknown as Octokit },
+    )).rejects.toMatchObject({ code: 'github_enable_failed' });
+    expect(octokit.git.deleteRef).toHaveBeenCalledWith(expect.objectContaining({
+      ref: 'heads/enable-patreon-0123456789abcdef-base-sha',
+    }));
+  });
+
   it('fails the enable when creating the branch fails for another reason', async () => {
     const octokit = octokitMock(`<NPCCharacters>
   <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />

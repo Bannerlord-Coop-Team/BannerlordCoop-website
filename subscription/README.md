@@ -14,13 +14,7 @@ A Next.js App Router application, served at https://bannerlordcoop.com/subscript
 
 The entitlement response is pinned by a shared contract file, `supabase/functions/_shared/patreon-entitlement.v1.json`, which both the website's tests and this app's tests read.
 
-| Editor | Patreon tiers |
-| --- | --- |
-| NPC | Veteran (`28995946`), Elite (`28995952`), Noble (`28995955`) |
-| Wanderer | Elite, Noble |
-| Lord | Noble |
-
-The tiers are defined once in [`lib/editor-access.ts`](lib/editor-access.ts) (`PATREON_EDITOR_TIERS`); the landing page builds its tier list from the same table. Boosty and Afdian are not supported for now. Their imported rows stay in D1 as history and open no editor.
+Veteran opens the NPC editor, Elite adds the Wanderer editor and Noble adds the Lord editor. The tier IDs and this mapping are defined once in [`lib/editor-access.ts`](lib/editor-access.ts) (`PATREON_EDITOR_TIERS`); the landing page builds its tier list from the same table. Boosty and Afdian are not supported for now. Their imported rows stay in D1 as history and open no editor.
 
 It relies on the website's `patreon-entitlement` operation in `supabase/functions/_shared/website-account.ts`, which ships with `supabase functions deploy website-account`. Until it is deployed, signed-in players see "Membership check is unavailable".
 
@@ -129,7 +123,7 @@ For each valid submission, the API:
 
 Re-enabling a character the old lapse sync disabled works the same way for all three editors. The app derives the character ID from the subscription row, reads the current base roster, and changes only that character's enabled flag back to `true`, on a deterministic `enable-` / `enable-wanderer-` / `enable-lord-<subscriber-reference>-<base-sha>` branch. A retry reuses an open PR or a leftover branch instead of opening a duplicate, an unmerged disable PR is closed first, and a character that is already enabled on the base branch is recorded as done without an empty PR. The PR URL and completion time are stored in the `*_enable_*` columns. A GitHub failure stays pending and is retried on the member's next visit to the editor. The claim flags are never reset.
 
-Repository CI should still validate the XML against your project's real XSD or business rules before merge. This app enforces size, well-formedness, the fixed-town `NPCCharacter` shape and defaults, no DTD/entities, a subscriber-derived NPC ID, and a server-controlled roster path, but no project-specific XSD was supplied.
+The server re-checks everything the browser built before opening a PR ([`lib/xml-server.ts`](lib/xml-server.ts)): for every editor, size, well-formedness, no DTD or entities, no element or attribute the editor does not produce, a character ID derived from the subscription row, and a server-controlled roster path. Per editor it also pins the fixed template attributes and checks the NPC's name, culture, town, location, greeting, face and gear; the Wanderer's name, voice, age, culture, skill template, face, personality traits, gear and its eight dialogue strings; and the Lord's name, voice, face, archetype presets and traits.
 
 ## Verification
 

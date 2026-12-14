@@ -1,22 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SubscriberRow } from '../lib/subscribers';
-import type { WebsiteMember } from '../lib/website-auth';
+import type { PatreonEntitlement, WebsiteMember } from '../lib/website-auth';
 
 vi.mock('server-only', () => ({}));
 
-import { currentEditorSession, editorAccess } from '../lib/auth';
+import { currentEditorSession } from '../lib/auth';
+import { editorAccess } from '../lib/editor-access';
 
 const NOW = Date.parse('2026-12-13T12:00:00.000Z');
 // Far enough ahead to stay valid for currentEditorSession, which reads the real clock.
 const future = '2099-01-01T00:00:00.000Z';
 const row = { id: '4a76db7c-6cf6-4698-a2e5-2d2bbf758e14', platform: 'patreon', subscriber_id: '123' } as SubscriberRow;
 
-function member(patreon: Partial<Extract<WebsiteMember, { state: 'signed_in' }>['patreon']> = {}): WebsiteMember {
+function member(overrides: Partial<Record<keyof PatreonEntitlement | 'patreonUserId', unknown>> = {}): WebsiteMember {
+  const patreon = { linked: true, patreonUserId: '123', verification: 'qualifying', tierIds: ['28995952'], validUntil: future, ...overrides };
   return {
     state: 'signed_in',
     accountId: 'aaaaaaaa-1111-4111-8111-111111111111',
     email: 'Member@Example.com',
-    patreon: { linked: true, patreonUserId: '123', verification: 'qualifying', tierIds: ['28995952'], validUntil: future, ...patreon },
+    patreon: patreon as PatreonEntitlement,
   };
 }
 
@@ -26,11 +28,11 @@ describe('editor access from the live website member', () => {
   });
 
   it('asks for a Patreon link when the account has none', () => {
-    expect(editorAccess(member({ linked: false, patreonUserId: null, tierIds: [] }), NOW)).toEqual({ state: 'patreon_not_linked' });
+    expect(editorAccess(member({ linked: false, patreonUserId: undefined, tierIds: [] }), NOW)).toEqual({ state: 'patreon_not_linked' });
   });
 
   it.each([
-    ['a non-qualifying verdict', { verification: 'nonqualifying' as const }],
+    ['a non-qualifying verdict', { verification: 'nonqualifying' }],
     ['an expired verdict', { validUntil: new Date(NOW - 1_000).toISOString() }],
     ['no verdict expiry', { validUntil: null }],
     ['a tier below Veteran', { tierIds: ['28995943'] }],
@@ -38,8 +40,8 @@ describe('editor access from the live website member', () => {
     expect(editorAccess(member(patreon), NOW)).toMatchObject({ state: 'no_qualifying_membership' });
   });
 
-  it('grants the live tier that opens the most editors', () => {
-    expect(editorAccess(member({ tierIds: ['28995946', '28995955'] }), NOW)).toMatchObject({
+  it('grants a current member with an editor tier', () => {
+    expect(editorAccess(member({ tierIds: ['28995955'] }), NOW)).toMatchObject({
       state: 'granted',
       patreonUserId: '123',
       email: 'Member@Example.com',

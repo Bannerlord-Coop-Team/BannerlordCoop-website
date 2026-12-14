@@ -51,14 +51,17 @@ const cultureValues = new Set<string>(CULTURE_OPTIONS.map(({ value }) => value))
 const voiceValues = new Set<string>(VOICE_OPTIONS.map(({ value }) => value));
 const traitValues = new Set<string>(PERSONALITY_TRAIT_IDS);
 
+/** Whether `value` is one of the six CULTURE_OPTIONS values (lowercase, without the `Culture.` prefix). */
 export function isCulture(value: unknown): value is string {
   return typeof value === 'string' && cultureValues.has(value);
 }
 
+/** Whether `value` is one of the VOICE_OPTIONS values. */
 export function isVoice(value: unknown): value is string {
   return typeof value === 'string' && voiceValues.has(value);
 }
 
+/** Whether `value` is one of the five personality trait IDs; says nothing about the trait's value. */
 export function isPersonalityTrait(value: unknown): value is PersonalityTraitKey {
   return typeof value === 'string' && traitValues.has(value);
 }

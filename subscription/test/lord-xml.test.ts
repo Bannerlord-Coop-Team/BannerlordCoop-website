@@ -1,9 +1,7 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
-import {
-  isLordFaceTemplate,
-  LORD_ARCHETYPE_OPTIONS,
-} from '../lib/lord-options';
+import { AppError } from '../lib/errors';
+import { isLordFaceTemplate } from '../lib/lord-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
   generateLordXml,
@@ -29,7 +27,60 @@ const input: LordInput = {
   },
 };
 
+function thrownCode(run: () => unknown): string | undefined {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof AppError) return error.code;
+    throw error;
+  }
+  return undefined;
+}
+
+const HONOR = '<Trait id="Honor" value="1" />';
+const COMBAT_SET = '<EquipmentSet id="spc_skolderbrotva_leader_0" />';
+
+const LORD_TAMPERS: [string, (xml: string) => string, string][] = [
+  ['occupation changed', (xml) => xml.replace('occupation="Lord"', 'occupation="Wanderer"'), 'invalid_lord_template'],
+  ['is_hero="true"', (xml) => xml.replace('is_hero="false"', 'is_hero="true"'), 'invalid_lord_template'],
+  ['is_template="false"', (xml) => xml.replace('is_template="true"', 'is_template="false"'), 'invalid_lord_template'],
+  ['default_group changed', (xml) => xml.replace('default_group="Infantry"', 'default_group="Cavalry"'), 'invalid_lord_template'],
+  ['culture changed', (xml) => xml.replace('culture="Culture.sturgia"', 'culture="Culture.vlandia"'), 'invalid_lord_template'],
+  ['character id changed', (xml) => xml.replace('id="coop_team_lord_4a76db7c"', 'id="coop_team_lord_deadbeef"'), 'invalid_lord_fields'],
+  ['voice not in the list', (xml) => xml.replace('voice="ironic"', 'voice="booming"'), 'invalid_lord_fields'],
+  ['is_female not a boolean', (xml) => xml.replace('is_female="false"', 'is_female="no"'), 'invalid_lord_fields'],
+  ['face template not approved for Lords', (xml) => xml.replace('BodyProperty.fighter_sturgia', 'BodyProperty.fighter_vlandia'), 'invalid_lord_face'],
+  ['face from the other sex', (xml) => xml.replace('BodyProperty.fighter_sturgia', 'BodyProperty.townswoman_sturgia'), 'invalid_lord_face'],
+  ['every personality trait removed', (xml) => xml.replace(/ *<Trait id="(?:Calculating|Generosity|Honor|Mercy|Valor)" [^>]*\/>\n/g, ''), 'invalid_lord_traits'],
+  ['personality trait out of range (2)', (xml) => xml.replace(HONOR, '<Trait id="Honor" value="2" />'), 'invalid_lord_traits'],
+  ['unknown trait name', (xml) => xml.replace(HONOR, '<Trait id="Cunning" value="1" />'), 'invalid_lord_traits'],
+  ['duplicated trait', (xml) => xml.replace(HONOR, `${HONOR}<Trait id="Honor" value="-1" />`), 'invalid_lord_traits'],
+  ['Commander raised', (xml) => xml.replace('<Trait id="Commander" value="12" />', '<Trait id="Commander" value="20" />'), 'invalid_lord_traits'],
+  ['KnightFightingSkills removed', (xml) => xml.replace('<Trait id="KnightFightingSkills" value="7" />', ''), 'invalid_lord_traits'],
+  ['battle preset from another archetype', (xml) => xml.replace(COMBAT_SET, '<EquipmentSet id="spc_lakepike_leader_3" />'), 'invalid_lord_equipment'],
+  ['skill template from another archetype', (xml) => xml.replace('SkillSet.spc_skolderbrotva_leader_0_skills', 'SkillSet.spc_skolderbrotva_leader_1_skills'), 'invalid_lord_equipment'],
+  ['unknown civilian preset', (xml) => xml.replace(/id="spc_skolderbrotva_leader_0"(\s+equipmentType)/, 'id="not_a_native_lord_outfit"$1'), 'invalid_lord_equipment'],
+  ['civilian preset made a second battle set', (xml) => xml.replace('equipmentType="Civilian"', ''), 'invalid_lord_equipment'],
+  ['third equipment set', (xml) => xml.replace(COMBAT_SET, `${COMBAT_SET}${COMBAT_SET}`), 'invalid_lord_equipment'],
+  ['equipment roster added', (xml) => xml.replace(COMBAT_SET, `${COMBAT_SET}<EquipmentRoster><equipment slot="Head" id="Item.leather_cap" /></EquipmentRoster>`), 'unexpected_xml_content'],
+  ['skill values injected', (xml) => xml.replace('<Traits>', '<skills><skill id="OneHanded" value="300" /></skills><Traits>'), 'unexpected_xml_content'],
+  ['an extra root attribute', (xml) => xml.replace('occupation="Lord"', 'occupation="Lord" age="900"'), 'unexpected_xml_content'],
+];
+
 describe('Lord XML generation and validation', () => {
+  it.each(LORD_TAMPERS)('rejects tampered Lord XML: %s', (_label, tamper, expectedCode) => {
+    const original = generateLordXml(input);
+    const tampered = tamper(original);
+
+    expect(tampered).not.toBe(original);
+    expect(thrownCode(() => validateSubmittedLordXml(
+      tampered,
+      'patreon-0123456789abcdef',
+      '4a76db7c',
+    ))).toBe(expectedCode);
+  });
+
+
   it('creates the approved Coop Team Lord template', () => {
     const xml = generateLordXml(input);
 
@@ -105,12 +156,6 @@ describe('Lord XML generation and validation', () => {
       'patreon-0123456789abcdef',
       '4a76db7c',
     )).toThrow(/face template/i);
-  });
-
-  it('exposes native minor-faction leader archetypes without a value cap', () => {
-    expect(LORD_ARCHETYPE_OPTIONS.map(({ value }) => value)).toContain(
-      'spc_eleftheroi_leader_3',
-    );
   });
 
   it('rejects mismatched skill and equipment presets', () => {

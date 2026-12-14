@@ -9,6 +9,10 @@ interface SubmissionConfirmationProps {
   onConfirm: () => void;
 }
 
+/**
+ * The modal "are you sure" dialog before a one-time submission. Escape and backdrop clicks cancel, except
+ * while submitting, when the dialog cannot be dismissed.
+ */
 export function SubmissionConfirmation({
   subject,
   submitting,

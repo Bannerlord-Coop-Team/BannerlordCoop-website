@@ -1,8 +1,18 @@
 import { createHash } from 'node:crypto';
+import { AppError } from './errors';
 import type { SubscriberRow } from './subscribers';
+
+/** The 8 lowercase hex characters subscriberCharacterIdentifier takes from the row UUID. */
+const CHARACTER_IDENTIFIER = /^[a-f0-9]{8}$/;
 
 export type SubscriptionPlatform = 'patreon' | 'afdian' | 'boosty';
 
+/**
+ * The public reference for a subscriber: `<platform>-` plus the first 16 hex characters of a SHA-256 over
+ * a versioned prefix, the platform and the subscriber ID. It appears in branch names and PR titles, so it
+ * is hashed rather than exposing the platform's own ID; the `v1` prefix means changing the scheme changes
+ * every reference, so it must stay fixed for existing members.
+ */
 export function contributorReference(platform: SubscriptionPlatform, subscriberId: string): string {
   const digest = createHash('sha256')
     .update(`subscriber-reference:v1\0${platform}\0${subscriberId}`)
@@ -11,8 +21,22 @@ export function contributorReference(platform: SubscriptionPlatform, subscriberI
   return `${platform}-${digest}`;
 }
 
+/** Whether `value` has the exact shape contributorReference produces: a known platform, a dash and 16 lowercase hex. */
 export function isContributorReference(value: unknown): value is string {
   return typeof value === 'string' && /^(patreon|afdian|boosty)-[a-f0-9]{16}$/.test(value);
+}
+
+/**
+ * Rejects a contributor reference or character identifier that is not in the format this module
+ * derives. Every path that builds a character ID or a branch name from them checks here first.
+ */
+export function assertCharacterInput(userReference: unknown, characterIdentifier: unknown): void {
+  if (!isContributorReference(userReference)) {
+    throw new AppError(400, 'invalid_user_reference', 'userReference is invalid.');
+  }
+  if (typeof characterIdentifier !== 'string' || !CHARACTER_IDENTIFIER.test(characterIdentifier)) {
+    throw new AppError(400, 'invalid_character_identifier', 'The subscriber character identifier is invalid.');
+  }
 }
 
 /** The 8-hex identifier inside every character ID of a subscription (NPC, Wanderer and Lord alike). */

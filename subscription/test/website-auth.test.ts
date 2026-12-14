@@ -5,7 +5,8 @@ import fixture from '../../supabase/functions/_shared/patreon-entitlement.v1.jso
 vi.mock('server-only', () => ({}));
 
 import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
-import { isSignedOutAuthError, parsePatreonEntitlement, patreonEntitlementIsCurrent, websiteMemberFromResponse } from '../lib/website-auth';
+import { patreonEntitlementIsCurrent } from '../lib/editor-access';
+import { isSignedOutAuthError, memberFromAuthResult, parsePatreonEntitlement, websiteMemberFromResponse, type PatreonEntitlement } from '../lib/website-auth';
 
 const { accountId } = fixture;
 const user = { id: accountId, email: 'member@example.com' };
@@ -42,7 +43,7 @@ describe('website Patreon entitlement', () => {
     expect(patreonEntitlementIsCurrent(entitlement, now)).toBe(true);
     expect(patreonEntitlementIsCurrent(entitlement, Date.parse(fixture.validUntil))).toBe(false);
     expect(patreonEntitlementIsCurrent({ ...entitlement, verification: 'unknown' }, now)).toBe(false);
-    expect(patreonEntitlementIsCurrent({ ...entitlement, linked: false }, now)).toBe(false);
+    expect(patreonEntitlementIsCurrent({ ...entitlement, linked: false } as PatreonEntitlement, now)).toBe(false);
     expect(patreonEntitlementIsCurrent({ ...entitlement, validUntil: null }, now)).toBe(false);
   });
 });
@@ -71,7 +72,8 @@ describe('website member from the entitlement response', () => {
   it.each([
     ['a server error', { status: 500, body: null }, { entitlementStatus: 500 }],
     ['some other 403', { status: 403, body: { error: 'forbidden' } }, { entitlementStatus: 403, errorCode: 'forbidden' }],
-    ['a response that is not JSON', { status: 200, body: null }, { reason: 'entitlement_not_json' }],
+    ['a response that is not JSON', { status: 200, body: null, bodyError: 'SyntaxError: Unexpected token' }, { reason: 'entitlement_not_json', bodyError: 'SyntaxError: Unexpected token' }],
+    ['a body read that timed out', { status: 502, body: null, bodyError: 'TimeoutError: signal timed out' }, { entitlementStatus: 502, bodyError: 'TimeoutError: signal timed out' }],
     ['an entitlement for another account', { status: 200, body: { ...fixture, accountId: 'bbbbbbbb-1111-4111-8111-111111111111' } }, { reason: 'entitlement_schema_mismatch' }],
   ])('reports unavailable for %s and logs why', (_label, response, logged) => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -95,5 +97,29 @@ describe('Supabase Auth errors', () => {
     ['a network failure', new AuthRetryableFetchError('fetch failed', 0)],
   ])('does not read %s as signed out', (_label, error) => {
     expect(isSignedOutAuthError(error)).toBe(false);
+  });
+});
+
+describe('member from the Supabase Auth result', () => {
+  const authUser = { id: accountId };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('goes on to the entitlement for a validated session', () => {
+    expect(memberFromAuthResult({ accessToken: 'token', user: authUser, userError: null })).toBeNull();
+  });
+
+  it.each([
+    ['no session', { accessToken: undefined, user: null, userError: new AuthSessionMissingError() }],
+    ['a token Auth rejected', { accessToken: 'token', user: null, userError: new AuthApiError('invalid JWT', 401, 'bad_jwt') }],
+    ['a session without a user', { accessToken: 'token', user: null, userError: null }],
+  ])('signs out for %s', (_label, result) => {
+    expect(memberFromAuthResult(result)).toEqual({ state: 'signed_out' });
+  });
+
+  it('keeps the player signed in as unavailable during an Auth outage', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const userError = new AuthApiError('unavailable', 503, undefined);
+    expect(memberFromAuthResult({ accessToken: 'token', user: null, userError })).toEqual({ state: 'unavailable' });
+    expect(JSON.parse(String(consoleError.mock.calls[0][0]))).toMatchObject({ event: 'website_member_unavailable', status: 503 });
   });
 });

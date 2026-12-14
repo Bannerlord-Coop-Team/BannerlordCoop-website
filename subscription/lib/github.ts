@@ -9,7 +9,7 @@ import {
 import type { EditorTab } from './editor-tabs';
 import { optionalEnv, requiredEnv } from './env';
 import { AppError } from './errors';
-import { isContributorReference } from './identity';
+import { assertCharacterInput } from './identity';
 import { enableNpcCharacterAttribute } from './xml-roster';
 
 interface GitHubConfig extends RosterPaths {
@@ -46,6 +46,11 @@ const PATH_VARIABLES = {
   minorFactionsXmlPath: 'GITHUB_MINOR_FACTIONS_XML_PATH',
 } as const satisfies Record<keyof typeof DEFAULT_ROSTER_PATHS, string>;
 
+/**
+ * Reads the GitHub settings from the environment. GITHUB_PAT, GITHUB_OWNER and GITHUB_REPO are required;
+ * roster paths and the base branch fall back to defaults. A path that is not a plain relative `.xml` path,
+ * or a branch name with `..` or other characters, throws a 500 configuration_error.
+ */
 function githubConfig(): GitHubConfig {
   const paths = {} as RosterPaths;
   for (const [key, variable] of Object.entries(PATH_VARIABLES) as [keyof typeof PATH_VARIABLES, string][]) {
@@ -68,12 +73,14 @@ function githubConfig(): GitHubConfig {
   };
 }
 
+/** The config and Octokit client to use: the injected ones when given (as tests do), otherwise built from the environment. */
 function github(options: GitHubSubmissionOptions): GitHub {
   const config = options.config || githubConfig();
-  const octokit = options.octokit || new Octokit({ auth: config.token, userAgent: 'subscriber-xml-studio/1.0.0' });
+  const octokit = options.octokit || new Octokit({ auth: config.token, userAgent: 'bannerlordcoop-subscription/1.0.0' });
   return { config, octokit };
 }
 
+/** The HTTP status Octokit attached to a failed request, or undefined when the error has none. */
 function status(error: unknown): number | undefined {
   return (error as { status?: number }).status;
 }
@@ -88,6 +95,7 @@ async function ignoreStatus<T>(expected: number, call: () => Promise<T>): Promis
   }
 }
 
+/** The commit SHA the configured base branch points at; GitHub errors propagate unchanged. */
 async function baseBranchSha({ octokit, config }: GitHub): Promise<string> {
   const { data } = await octokit.git.getRef({ owner: config.owner, repo: config.repo, ref: `heads/${config.baseBranch}` });
   return data.object.sha;
@@ -113,10 +121,28 @@ async function readXmlRoster({ octokit, config }: GitHub, path: string, ref: str
   return { content: Buffer.from(data.content.replace(/\s/g, ''), 'base64').toString('utf8'), sha: data.sha };
 }
 
-/** Best-effort cleanup: a branch that is already gone is fine, and any other failure is only logged. */
-async function removeFailedBranch({ octokit, config }: GitHub, branch: string): Promise<void> {
-  await ignoreStatus(404, () => octokit.git.deleteRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` }))
-    .catch((error: unknown) => console.error(`Could not clean up failed GitHub branch ${branch}`, error));
+/** What a failed submission or re-enable has created on GitHub so far, so one catch can undo it. */
+interface OpenedOnGitHub {
+  branch: string;
+  branchCreated: boolean;
+  pullRequestNumber: number | null;
+}
+
+/**
+ * Best-effort rollback of a failed attempt: closes the pull request it opened, then deletes the branch
+ * it created. Anything already gone is fine, and any other failure is only logged, so the caller can
+ * still report the original error.
+ */
+async function rollBackFailedAttempt({ octokit, config }: GitHub, opened: OpenedOnGitHub): Promise<void> {
+  const { branch, branchCreated, pullRequestNumber } = opened;
+  if (pullRequestNumber !== null) {
+    await ignoreStatus(404, () => octokit.pulls.update({ owner: config.owner, repo: config.repo, pull_number: pullRequestNumber, state: 'closed' }))
+      .catch((error: unknown) => console.error(`Could not close failed pull request #${pullRequestNumber}`, error));
+  }
+  if (branchCreated) {
+    await ignoreStatus(404, () => octokit.git.deleteRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` }))
+      .catch((error: unknown) => console.error(`Could not clean up failed GitHub branch ${branch}`, error));
+  }
 }
 
 const ENABLE_PULL_REQUEST_AUTO_MERGE = `
@@ -135,11 +161,18 @@ const ENABLE_PULL_REQUEST_AUTO_MERGE = `
   }
 `;
 
-/** Enables auto-merge, or closes the pull request when GitHub refuses, so nothing waits for a manual merge. */
-async function enablePullRequestAutoMerge(
-  { octokit, config }: GitHub,
-  pullRequest: { node_id: string; number: number; head: { sha: string } },
-): Promise<void> {
+interface OpenedPullRequest {
+  node_id: string;
+  number: number;
+  html_url: string;
+  head: { sha: string };
+}
+
+/**
+ * Enables auto-merge so nothing waits for a manual merge. A refusal becomes github_auto_merge_failed;
+ * the caller's rollback then closes the pull request.
+ */
+async function enablePullRequestAutoMerge({ octokit }: GitHub, pullRequest: OpenedPullRequest): Promise<void> {
   try {
     await octokit.graphql(ENABLE_PULL_REQUEST_AUTO_MERGE, {
       pullRequestId: pullRequest.node_id,
@@ -147,21 +180,20 @@ async function enablePullRequestAutoMerge(
       mergeMethod: 'MERGE',
     });
   } catch (error) {
-    await octokit.pulls
-      .update({ owner: config.owner, repo: config.repo, pull_number: pullRequest.number, state: 'closed' })
-      .catch((closeError: unknown) => {
-        console.error(`Could not close pull request #${pullRequest.number} after auto-merge failed`, closeError);
-      });
     throw new AppError(502, 'github_auto_merge_failed', 'GitHub could not enable auto-merge for the new pull request.', {
       cause: error,
     });
   }
 }
 
-/** Commits each changed file to the branch, opens the pull request against the base branch and enables auto-merge. */
+/**
+ * Commits each changed file to the branch, opens the pull request against the base branch, records
+ * its number in `opened` for the caller's rollback, and enables auto-merge.
+ */
 async function commitAndOpenPullRequest(
   client: GitHub,
   request: { branch: string; files: RosterFile[]; title: string; body: string },
+  opened: OpenedOnGitHub,
 ): Promise<string> {
   const { octokit, config } = client;
   for (const file of request.files) {
@@ -184,6 +216,7 @@ async function commitAndOpenPullRequest(
     body: request.body,
     maintainer_can_modify: true,
   });
+  opened.pullRequestNumber = pullRequest.number;
   await enablePullRequestAutoMerge(client, pullRequest);
   return pullRequest.html_url;
 }
@@ -191,15 +224,6 @@ async function commitAndOpenPullRequest(
 /** Turns anything that is not already an AppError into a 502 naming what GitHub failed to do. */
 function githubFailure(error: unknown, code: string, message: string): AppError {
   return error instanceof AppError ? error : new AppError(502, code, message, { cause: error });
-}
-
-function assertCharacterInput(userReference: string, characterIdentifier: string): void {
-  if (!isContributorReference(userReference)) {
-    throw new AppError(400, 'invalid_user_reference', 'userReference is invalid.');
-  }
-  if (!/^[a-f0-9]{8}$/.test(characterIdentifier)) {
-    throw new AppError(400, 'invalid_character_identifier', 'The subscriber character identifier is invalid.');
-  }
 }
 
 /**
@@ -219,7 +243,7 @@ export async function submitCharacterPullRequest(
   const { octokit, config } = client;
   const branch = `${roster.submitBranchPrefix}-${userReference}-${(options.now || Date.now)()}`;
   const changes = roster.submissionChanges(config, submission, userReference);
-  let branchCreated = false;
+  const opened: OpenedOnGitHub = { branch, branchCreated: false, pullRequestNumber: null };
 
   try {
     const baseSha = await baseBranchSha(client);
@@ -228,20 +252,24 @@ export async function submitCharacterPullRequest(
       return { path, message, sha: current.sha, content: update(current.content) };
     }));
     await octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha });
-    branchCreated = true;
+    opened.branchCreated = true;
     const pullRequestUrl = await commitAndOpenPullRequest(client, {
       branch,
       files,
       title: `${roster.submitTitle} ${userReference}`,
       body: roster.submitBody,
-    });
+    }, opened);
     return { pullRequestUrl, branch, paths: changes.map(({ path }) => path) };
   } catch (error) {
-    if (branchCreated) await removeFailedBranch(client, branch);
+    await rollBackFailedAttempt(client, opened);
     throw githubFailure(error, 'github_submission_failed', `GitHub could not create the ${roster.label} pull request.`);
   }
 }
 
+/**
+ * The number from a `https://github.com/<owner>/<repo>/pull/<n>` URL of the configured repository, or null
+ * for anything else, so a stored URL can never make us close a pull request in another repository.
+ */
 function pullRequestNumber(pullRequestUrl: string | null | undefined, config: GitHubConfig): number | null {
   if (!pullRequestUrl || !URL.canParse(pullRequestUrl)) return null;
   const url = new URL(pullRequestUrl);
@@ -257,6 +285,10 @@ function pullRequestNumber(pullRequestUrl: string | null | undefined, config: Gi
   return matches ? number : null;
 }
 
+/**
+ * Closes the pull request at `pullRequestUrl` if it is still open. Does nothing for a missing or foreign URL,
+ * or a pull request that is gone (404), merged or already closed; other GitHub errors propagate.
+ */
 async function closeOpenPullRequest({ octokit, config }: GitHub, pullRequestUrl: string | null | undefined): Promise<void> {
   const pullNumber = pullRequestNumber(pullRequestUrl, config);
   if (pullNumber === null) return;
@@ -315,15 +347,18 @@ export async function enableCharacterPullRequest(
   const characterId = `${roster.idPrefix}${input.characterIdentifier}`;
   const enable = (xml: string) => enableNpcCharacterAttribute(xml, characterId, roster.enabledAttributeName, `${roster.label} roster`);
   let branch = '';
-  let branchCreated = false;
+  const opened: OpenedOnGitHub = { branch, branchCreated: false, pullRequestNumber: null };
 
   try {
     await closeOpenPullRequest(client, input.disablePullRequestUrl);
     const baseSha = await baseBranchSha(client);
     branch = `${roster.enableBranchPrefix}-${input.userReference}-${baseSha.slice(0, 8)}`;
+    opened.branch = branch;
 
     const openPullRequest = await findOpenEnablePullRequest(client, branch);
     if (openPullRequest) {
+      // An open PR that cannot auto-merge is closed by the rollback, as a new one would be.
+      opened.pullRequestNumber = openPullRequest.number;
       if (!openPullRequest.auto_merge) await enablePullRequestAutoMerge(client, openPullRequest);
       return { pullRequestUrl: openPullRequest.html_url, branch, path, alreadyEnabled: false };
     }
@@ -332,7 +367,7 @@ export async function enableCharacterPullRequest(
     if (enable(base.content) === base.content) return { pullRequestUrl: null, branch, path, alreadyEnabled: true };
 
     const { current, created } = await prepareEnableBranch(client, branch, baseSha, path, base);
-    branchCreated = created;
+    opened.branchCreated = created;
     const enabled = enable(current.content);
     // A leftover branch may already carry the change; then the PR opens without a new commit.
     const files = enabled === current.content
@@ -343,10 +378,10 @@ export async function enableCharacterPullRequest(
       files,
       title: `${roster.enableTitle} ${input.userReference}`,
       body: `Automated subscriber-reactivation update. This changes only ${characterId} to ${roster.enabledAttributeName}="true" in ${path}. Auto-merge will merge this after the repository requirements pass.`,
-    });
+    }, opened);
     return { pullRequestUrl, branch, path, alreadyEnabled: false };
   } catch (error) {
-    if (branchCreated) await removeFailedBranch(client, branch);
+    await rollBackFailedAttempt(client, opened);
     throw githubFailure(error, 'github_enable_failed', `GitHub could not create the ${roster.label} enable pull request.`);
   }
 }

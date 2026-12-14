@@ -5,6 +5,7 @@ import {
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
 } from '../lib/xml-client';
+import { AppError } from '../lib/errors';
 import { validateSubmittedXml } from '../lib/xml-server';
 
 const REFERENCE = 'patreon-0123456789abcdef';
@@ -27,7 +28,68 @@ const NPC: FixedTownNpcInput = {
   },
 };
 
+function thrownCode(run: () => unknown): string | undefined {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof AppError) return error.code;
+    throw error;
+  }
+  return undefined;
+}
+
+const NAME = 'name="{=!}Alexa &amp; the Brave"';
+const GREETING = 'coop_dialogue="Welcome to &quot;my&quot; tavern &amp; stay awhile."';
+const HEAD = '<equipment slot="Head" id="Item.leather_cap" />';
+
+const NPC_TAMPERS: [string, (xml: string) => string, string][] = [
+  ['default_group changed', (xml) => xml.replace('default_group="Infantry"', 'default_group="Cavalry"'), 'invalid_npc_template'],
+  ['level raised', (xml) => xml.replace('level="1"', 'level="30"'), 'invalid_npc_template'],
+  ['level removed', (xml) => xml.replace('level="1"', ''), 'invalid_npc_template'],
+  ['is_hero="true"', (xml) => xml.replace('is_hero="false"', 'is_hero="true"'), 'invalid_npc_template'],
+  ['is_template="true"', (xml) => xml.replace('is_template="false"', 'is_template="true"'), 'invalid_npc_template'],
+  ['occupation changed', (xml) => xml.replace('occupation="Townsfolk"', 'occupation="Wanderer"'), 'invalid_npc_template'],
+  ['shown in the encyclopedia', (xml) => xml.replace('is_hidden_encyclopedia="true"', 'is_hidden_encyclopedia="false"'), 'invalid_npc_template'],
+  ['spawn tag changed', (xml) => xml.replace('coop_spawn_tag="npc_common"', 'coop_spawn_tag="npc_special"'), 'invalid_npc_template'],
+  ['coop_enabled="false"', (xml) => xml.replace('coop_enabled="true"', 'coop_enabled="false"'), 'invalid_npc_template'],
+  ['character id changed', (xml) => xml.replace('id="coop_fixed_npc_4a76db7c"', 'id="coop_fixed_npc_deadbeef"'), 'invalid_npc_fields'],
+  ['character id prefix changed', (xml) => xml.replace('id="coop_fixed_npc_4a76db7c"', 'id="coop_wanderer_4a76db7c"'), 'invalid_npc_fields'],
+  ['name without the {=!} prefix', (xml) => xml.replace(NAME, 'name="Alexa"'), 'invalid_npc_fields'],
+  ['blank name', (xml) => xml.replace(NAME, 'name="{=!}   "'), 'invalid_npc_fields'],
+  ['over-long name', (xml) => xml.replace(NAME, `name="{=!}${'A'.repeat(CHARACTER_NAME_MAX_LENGTH + 1)}"`), 'invalid_npc_fields'],
+  ['is_female not a boolean', (xml) => xml.replace('is_female="true"', 'is_female="yes"'), 'invalid_npc_fields'],
+  ['culture not in the catalog', (xml) => xml.replace('culture="Culture.empire"', 'culture="Culture.nord"'), 'invalid_npc_fields'],
+  ['culture without the Culture. prefix', (xml) => xml.replace('culture="Culture.empire"', 'culture="empire"'), 'invalid_npc_fields'],
+  ['settlement not in the catalog', (xml) => xml.replace('coop_settlement="town_ES1"', 'coop_settlement="town_XX9"'), 'invalid_npc_fields'],
+  ['location not in the catalog', (xml) => xml.replace('coop_location="arena"', 'coop_location="market"'), 'invalid_npc_fields'],
+  ['blank greeting', (xml) => xml.replace(GREETING, 'coop_dialogue=" "'), 'invalid_npc_fields'],
+  ['over-long greeting', (xml) => xml.replace(GREETING, `coop_dialogue="${'A'.repeat(NPC_GREETING_MAX_LENGTH + 1)}"`), 'invalid_npc_fields'],
+  ['face template from the other sex', (xml) => xml.replace('BodyProperty.townswoman_empire', 'BodyProperty.townsman_empire'), 'invalid_npc_structure'],
+  ['sex flipped under a female face', (xml) => xml.replace('is_female="true"', 'is_female="false"'), 'invalid_npc_structure'],
+  ['face template not in the catalog', (xml) => xml.replace('BodyProperty.townswoman_empire', 'BodyProperty.lord_empire'), 'invalid_npc_structure'],
+  ['skills element removed', (xml) => xml.replace('<skills />', ''), 'invalid_npc_structure'],
+  ['battle roster instead of civilian', (xml) => xml.replace('civilian="true"', 'civilian="false"'), 'invalid_npc_structure'],
+  ['duplicated slot="Head"', (xml) => xml.replace(HEAD, `${HEAD}\n      ${HEAD}`), 'invalid_npc_equipment'],
+  ['unknown equipment slot', (xml) => xml.replace('slot="Head"', 'slot="Weapon0"'), 'invalid_npc_equipment'],
+  ['unapproved gear item', (xml) => xml.replace('Item.leather_cap', 'Item.not_a_real_head_item'), 'invalid_npc_equipment'],
+  ['gear item in the wrong slot', (xml) => xml.replace('Item.leather_cap', 'Item.wrapped_shoes'), 'invalid_npc_equipment'],
+  ['gear item without the Item. prefix', (xml) => xml.replace('Item.leather_cap', 'leather_cap'), 'invalid_npc_equipment'],
+  ['skill values injected', (xml) => xml.replace('<skills />', '<skills><skill id="OneHanded" value="300" /></skills>'), 'unexpected_xml_content'],
+  ['an extra root attribute', (xml) => xml.replace('coop_enabled="true"', 'coop_enabled="true" is_clan_leader="true"'), 'unexpected_xml_content'],
+  ['an extra Traits element', (xml) => xml.replace('<skills />', '<skills /><Traits><Trait id="Commander" value="20" /></Traits>'), 'unexpected_xml_content'],
+  ['an extra EquipmentSet', (xml) => xml.replace('</Equipments>', '<EquipmentSet id="lord_set" /></Equipments>'), 'unexpected_xml_content'],
+];
+
 describe('fixed-town NPC XML generation and validation', () => {
+  it.each(NPC_TAMPERS)('rejects tampered NPC XML: %s', (_label, tamper, expectedCode) => {
+    const original = generateFixedTownNpcXml(NPC);
+    const tampered = tamper(original);
+
+    expect(tampered).not.toBe(original);
+    expect(thrownCode(() => validateSubmittedXml(tampered, REFERENCE, NPC_IDENTIFIER))).toBe(expectedCode);
+  });
+
+
   it('replaces the template fields, escapes values, and omits empty armor slots', () => {
     const xml = generateFixedTownNpcXml(NPC);
 

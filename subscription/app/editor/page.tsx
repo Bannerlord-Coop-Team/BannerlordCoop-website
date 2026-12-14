@@ -9,6 +9,10 @@ import { Editor } from './editor';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * The editor page for a member with a ready session (anyone else goes back to /). Schedules the
+ * re-enable of lapsed characters after the response and renders the editors with each one's status.
+ */
 export default async function EditorPage() {
   const session = await currentEditorSession();
   // The landing page explains every other state (signed out, Patreon not linked, no qualifying tier...).

@@ -158,13 +158,14 @@ describe('recordEnableProcessed', () => {
     const neverDisabled = seed();
 
     await expect(recordEnableProcessed('npc', neverDisabled, 'https://github.com/o/r/pull/2', db)).resolves.toBe(false);
-    await expect(recordEnableProcessed('npc', id, 'https://github.com/o/r/pull/2', db)).resolves.toBe(true);
+    const enabledAt = new Date('2026-12-14T09:30:00.000Z');
+    await expect(recordEnableProcessed('npc', id, 'https://github.com/o/r/pull/2', db, () => enabledAt)).resolves.toBe(true);
     expect(stored(id)).toMatchObject({
       npc_enable_pr_url: 'https://github.com/o/r/pull/2',
+      npc_enable_processed_at: '2026-12-14T09:30:00.000Z',
       npc_disable_pr_url: null,
       npc_disable_processed_at: null,
     });
-    expect(stored(id).npc_enable_processed_at).toMatch(ISO_TIMESTAMP_PATTERN);
     await expect(recordEnableProcessed('npc', id, 'https://github.com/o/r/pull/3', db)).resolves.toBe(false);
   });
 
@@ -195,7 +196,7 @@ describe('editor claims', () => {
     await expect(claimSubscriberEditor(crypto.randomUUID(), 'npc', db)).resolves.toBe(false);
   });
 
-  it('releases the claim when submission fails', async () => {
+  it('releases only the named editor claim, and releasing an unclaimed editor is a no-op', async () => {
     const id = seed({ has_claimed_wanderer_editor: 1, has_claimed_npc_editor: 1 });
 
     await expect(releaseSubscriberEditorClaim(id, 'wanderer', db)).resolves.toBeUndefined();

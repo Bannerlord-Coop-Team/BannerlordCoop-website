@@ -2,6 +2,7 @@ interface BrandCrestProps {
   className?: string;
 }
 
+/** The decorative Bannerlord Coop shield SVG; hidden from assistive technology. */
 export function BrandCrest({ className = '' }: BrandCrestProps) {
   return (
     <svg

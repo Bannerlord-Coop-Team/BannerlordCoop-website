@@ -7,10 +7,16 @@ const RESPONSE_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 
+/** A JSON response with `cache-control: no-store` and `nosniff`, which every API route uses. */
 export function json(data: unknown, status = 200): NextResponse {
   return NextResponse.json(data, { status, headers: RESPONSE_HEADERS });
 }
 
+/**
+ * Parses the request body as JSON, capped at `maximumBytes` (1 MiB by default): a larger Content-Length or
+ * body throws 413 payload_too_large, and invalid JSON throws 400 invalid_json. The body is checked again
+ * after reading because Content-Length can be absent or wrong. The result is not validated against `T`.
+ */
 export async function readJson<T>(request: Request, maximumBytes = 1_048_576): Promise<T> {
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > maximumBytes) {
@@ -29,6 +35,10 @@ export async function readJson<T>(request: Request, maximumBytes = 1_048_576): P
   }
 }
 
+/**
+ * CSRF guard for state-changing routes: throws 403 invalid_origin unless the Origin header is present and
+ * its host equals the Host header.
+ */
 export function assertSameOrigin(request: NextRequest): void {
   const origin = request.headers.get('origin');
   const host = request.headers.get('host');
@@ -41,6 +51,11 @@ export function assertSameOrigin(request: NextRequest): void {
   }
 }
 
+/**
+ * Turns a thrown error into the JSON error response, tagged with a fresh requestId. An AppError below 500
+ * shows its message; a 5xx AppError or any other error is logged with the requestId and answered with a
+ * generic message, so internal details never reach the client.
+ */
 export function routeError(error: unknown): NextResponse {
   const requestId = randomUUID();
   if (error instanceof AppError) {
