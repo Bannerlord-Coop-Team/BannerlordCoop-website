@@ -37,6 +37,14 @@ function parseXmlDocument(
   return root;
 }
 
+/*
+ * The roster files live in the mod repository, and the pull request diff should show only the new or
+ * changed lines. Parsing and re-serializing would rewrite the whole file (attribute order, quotes,
+ * comments, line endings), so the helpers below find tags in the original text and splice into it,
+ * leaving every other byte as it was. parseXmlDocument still validates the result afterwards.
+ */
+
+/** Every opening tag of `elementName` outside comments, with its range in the text; quoted `>` do not end a tag. */
 function openingTags(xml: string, elementName: string): Array<{ start: number; end: number; tag: string }> {
   const ranges: Array<{ start: number; end: number; tag: string }> = [];
   const tokenPattern = new RegExp(`<!--[\\s\\S]*?-->|<${elementName}(?=[\\s>])`, 'g');
@@ -73,6 +81,7 @@ interface OpeningTagAttribute {
   valueEnd: number;
 }
 
+/** The attributes of one opening tag, with the value's range so it can be replaced in place. */
 function openingTagAttributes(tag: string): OpeningTagAttribute[] {
   const attributes: OpeningTagAttribute[] = [];
   let index = 1;
@@ -113,6 +122,22 @@ function openingTagAttribute(tag: string, attributeName: string): OpeningTagAttr
   return openingTagAttributes(tag).find(({ name }) => name === attributeName);
 }
 
+/**
+ * Re-indents a contribution as children at `childIndent`: blank edge lines are dropped, the common
+ * leading indent removed, and lines joined with the roster's own newline style.
+ */
+function reindent(contributionXml: string, childIndent: string, newline: string): string {
+  const lines = contributionXml.replace(/\r\n?/g, '\n').split('\n');
+  while (lines[0]?.trim().length === 0) lines.shift();
+  while (lines.at(-1)?.trim().length === 0) lines.pop();
+  const indents = lines
+    .filter((line) => line.trim().length > 0)
+    .map((line) => line.match(/^[\t ]*/)?.[0].length || 0);
+  const commonIndent = indents.length > 0 ? Math.min(...indents) : 0;
+  return lines.map((line) => `${childIndent}${line.slice(commonIndent)}`).join(newline);
+}
+
+/** Inserts the contribution as the root's last children, matching the roster's indentation and newlines. */
 function insertBeforeRootClosingTag(
   rosterXml: string,
   rootName: string,
@@ -128,18 +153,10 @@ function insertBeforeRootClosingTag(
   const newline = rosterXml.includes('\r\n') ? '\r\n' : '\n';
   const lineStart = rosterXml.lastIndexOf('\n', closingIndex - 1) + 1;
   const closingIndent = rosterXml.slice(lineStart, closingIndex);
-  const insertionIndex = /^[\t ]*$/.test(closingIndent) ? lineStart : closingIndex;
-  const childIndent = /^[\t ]*$/.test(closingIndent) ? `${closingIndent}  ` : '  ';
-  const normalizedLines = contributionXml.replace(/\r\n?/g, '\n').split('\n');
-  while (normalizedLines[0]?.trim().length === 0) normalizedLines.shift();
-  while (normalizedLines.at(-1)?.trim().length === 0) normalizedLines.pop();
-  const nonEmptyIndents = normalizedLines
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.match(/^[\t ]*/)?.[0].length || 0);
-  const commonIndent = nonEmptyIndents.length > 0 ? Math.min(...nonEmptyIndents) : 0;
-  const contribution = normalizedLines
-    .map((line) => `${childIndent}${line.slice(commonIndent)}`)
-    .join(newline);
+  const closingTagOnOwnLine = /^[\t ]*$/.test(closingIndent);
+  const insertionIndex = closingTagOnOwnLine ? lineStart : closingIndex;
+  const childIndent = closingTagOnOwnLine ? `${closingIndent}  ` : '  ';
+  const contribution = reindent(contributionXml, childIndent, newline);
   const prefix = rosterXml.slice(0, insertionIndex);
   const separator = prefix.endsWith('\n') ? '' : newline;
   return `${prefix}${separator}${contribution}${newline}${rosterXml.slice(insertionIndex)}`;
@@ -251,11 +268,17 @@ export function mergeWandererStringsXml(rosterXml: string, contributionXml: stri
   return merged;
 }
 
-/** Sets one boolean attribute of the matching NPCCharacter to true, leaving the rest of the file as is. */
-function enableNpcCharacterAttribute(
+/** The attribute that switches a character on: fixed-town NPCs use coop_enabled, templates is_template. */
+export type EnabledAttributeName = 'coop_enabled' | 'is_template';
+
+/**
+ * Sets one boolean attribute of the matching NPCCharacter to true, leaving the rest of the file as is.
+ * Returns the roster unchanged when the character is already enabled.
+ */
+export function enableNpcCharacterAttribute(
   rosterXml: string,
   npcId: string,
-  attributeName: 'coop_enabled' | 'is_template',
+  attributeName: EnabledAttributeName,
   rosterLabel: string,
 ): string {
   const roster = parseXmlDocument(rosterXml, 'NPCCharacters', 'invalid_github_roster', ROSTER_FAULT);
@@ -292,16 +315,4 @@ function enableNpcCharacterAttribute(
   const updated = `${rosterXml.slice(0, target.start)}${updatedTag}${rosterXml.slice(target.end)}`;
   parseXmlDocument(updated, 'NPCCharacters', 'xml_enable_failed', ROSTER_FAULT);
   return updated;
-}
-
-export function enableFixedTownNpcXml(rosterXml: string, npcId: string): string {
-  return enableNpcCharacterAttribute(rosterXml, npcId, 'coop_enabled', 'fixed-town roster');
-}
-
-export function enableWandererXml(rosterXml: string, wandererId: string): string {
-  return enableNpcCharacterAttribute(rosterXml, wandererId, 'is_template', 'Wanderer roster');
-}
-
-export function enableMinorFactionLordXml(rosterXml: string, lordId: string): string {
-  return enableNpcCharacterAttribute(rosterXml, lordId, 'is_template', 'minor-faction Lord roster');
 }

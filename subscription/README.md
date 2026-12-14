@@ -9,7 +9,7 @@ A Next.js App Router application, served at https://bannerlordcoop.com/subscript
 1. The player signs in on bannerlordcoop.com and links Patreon on their account page. The website's Supabase session cookie (`Path=/`) also reaches `/subscription`.
 2. [`proxy.ts`](proxy.ts) refreshes that session when it is close to expiry, the same way the website's own middleware does, and keeps the cookie shared with the website.
 3. [`lib/website-auth.ts`](lib/website-auth.ts) validates the session with Supabase Auth (`getUser`) and calls the website's `website-account` Edge Function with `{"operation":"patreon-entitlement"}`, authorized by the player's own access token. No shared secret is involved. The Edge Function refuses admin "view as user" sessions with `403 impersonation_refused`, which the app shows as a refusal.
-4. [`lib/auth.ts`](lib/auth.ts) requires a linked, `qualifying` membership whose `validUntil` is in the future, and a tier that opens at least one editor. The editor tier comes from the live entitlement on every request and is never stored. The app finds the D1 row by Patreon user ID, so claims and character IDs recorded before this sign-in method still apply, and creates or reactivates the row when needed.
+4. [`lib/auth.ts`](lib/auth.ts) requires a linked, `qualifying` membership whose `validUntil` is in the future, and a tier that opens at least one editor. The editor tier comes from the live entitlement on every request and is never stored. The app finds the D1 row by Patreon user ID, so claims and character IDs recorded before this sign-in method still apply. The editor page and the submit route find or create that row; the landing page needs only the access decision and never touches D1.
 5. Every page render and submission repeats this check, so a lapsed or downgraded membership loses access on its next request.
 
 The entitlement response is pinned by a shared contract file, `supabase/functions/_shared/patreon-entitlement.v1.json`, which both the website's tests and this app's tests read.
@@ -67,6 +67,8 @@ The schema is in [`migrations/0001_user_subscriptions.sql`](migrations/0001_user
 npm run db:migrate:remote
 ```
 
+The rows imported from the old Supabase table kept their original UUIDs, so character IDs derived from them did not change.
+
 D1 is SQLite: booleans are stored as `0`/`1` and timestamps as ISO-8601 UTC text. The application generates each row's UUID `id`, because subscriber-derived NPC, Wanderer, and Lord IDs are built from it.
 
 | Column | Type | Notes |
@@ -75,7 +77,7 @@ D1 is SQLite: booleans are stored as `0`/`1` and timestamps as ISO-8601 UTC text
 | `platform` | `text` | `patreon` for every row the app writes now; `afdian` and `boosty` rows are imported history and open no editor |
 | `subscriber_email` | `text` | normalized email from the website account or Patreon, or `no email`; informational only |
 | `subscriber_id` | `text` | Patreon user ID (the link between a website account and its row) |
-| `is_active` | `integer` (0/1) | defaults to `1` |
+| `is_active` | `integer` (0/1) | historical; no longer read or written |
 | `has_claimed_npc_editor` | `integer` (0/1) | becomes `true` after the NPC submission succeeds |
 | `has_claimed_wanderer_editor` | `integer` (0/1) | becomes `true` after the Wanderer submission succeeds |
 | `has_claimed_lord_editor` | `integer` (0/1) | becomes `true` after the Lord submission succeeds |

@@ -1,9 +1,8 @@
+import { EQUIPMENT_SLOTS, isCulture, type EquipmentSlotKey } from './character-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
-  NPC_EQUIPMENT_SLOTS,
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
-  type NpcEquipmentKey,
 } from './xml-client';
 import { NPC_GEAR_OPTIONS } from './npc-gear-options';
 
@@ -18,33 +17,6 @@ export interface NpcCatalogOption {
 export interface NpcFaceOption extends NpcCatalogOption {
   isFemale: boolean;
 }
-
-export const NPC_CULTURE_OPTIONS = [
-  {
-    "value": "aserai",
-    "label": "Aserai"
-  },
-  {
-    "value": "battania",
-    "label": "Battania"
-  },
-  {
-    "value": "empire",
-    "label": "Empire"
-  },
-  {
-    "value": "khuzait",
-    "label": "Khuzait"
-  },
-  {
-    "value": "sturgia",
-    "label": "Sturgia"
-  },
-  {
-    "value": "vlandia",
-    "label": "Vlandia"
-  }
-] as const;
 
 export const NPC_LOCATION_OPTIONS = [
   { value: 'tavern', label: 'Tavern (tavern)' },
@@ -401,20 +373,15 @@ export const NPC_TOWN_OPTIONS = [
   }
 ] as const satisfies readonly NpcCatalogOption[];
 
-const cultureValues = new Set<string>(NPC_CULTURE_OPTIONS.map((option) => option.value));
 const locationValues = new Set<string>(NPC_LOCATION_OPTIONS.map((option) => option.value));
 const townValues = new Set<string>(NPC_TOWN_OPTIONS.map((option) => option.value));
-const gearValues: Record<NpcEquipmentKey, Set<string>> = {
+const gearValues: Record<EquipmentSlotKey, Set<string>> = {
   head: new Set(NPC_GEAR_OPTIONS.head),
   cape: new Set(NPC_GEAR_OPTIONS.cape),
   body: new Set(NPC_GEAR_OPTIONS.body),
   gloves: new Set(NPC_GEAR_OPTIONS.gloves),
   leg: new Set(NPC_GEAR_OPTIONS.leg),
 };
-
-export function isNpcCulture(value: unknown): value is string {
-  return typeof value === 'string' && cultureValues.has(value);
-}
 
 export function isNpcTown(value: unknown): value is string {
   return typeof value === 'string' && townValues.has(value);
@@ -430,7 +397,7 @@ export function isNpcFaceTemplate(value: unknown, isFemale?: boolean): value is 
   );
 }
 
-export function isNpcGearValue(slot: NpcEquipmentKey, value: unknown): value is string {
+export function isNpcGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
 }
 
@@ -440,13 +407,13 @@ export function isFixedTownNpcComplete(npc: FixedTownNpcInput): boolean {
   const greetingLength = npc.greeting.trim().length;
   return nameLength > 0
     && nameLength <= CHARACTER_NAME_MAX_LENGTH
-    && isNpcCulture(npc.culture)
+    && isCulture(npc.culture)
     && isNpcTown(npc.settlement)
     && isNpcLocation(npc.location)
     && greetingLength > 0
     && greetingLength <= NPC_GREETING_MAX_LENGTH
     && isNpcFaceTemplate(npc.faceTemplate, npc.isFemale)
-    && NPC_EQUIPMENT_SLOTS.every(
+    && EQUIPMENT_SLOTS.every(
       ({ key }) => !npc.equipment[key] || isNpcGearValue(key, npc.equipment[key]),
     );
 }

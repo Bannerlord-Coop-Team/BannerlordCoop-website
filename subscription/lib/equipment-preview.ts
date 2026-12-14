@@ -1,7 +1,7 @@
 import equipmentCatalog from './equipment-catalog.json';
-import type { NpcEquipmentKey } from './xml-client';
+import type { EquipmentSlotKey } from './character-options';
 
-export type EquipmentSelection = Partial<Record<NpcEquipmentKey, string>>;
+export type EquipmentSelection = Partial<Record<EquipmentSlotKey, string>>;
 
 export interface EquipmentPreviewSet {
   label: string;

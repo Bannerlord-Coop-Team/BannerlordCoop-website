@@ -1,4 +1,4 @@
-import { hasPersonalityTrait, isWandererVoice } from './wanderer-options';
+import { hasPersonalityTrait, isVoice } from './character-options';
 import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from './xml-client';
 
 export interface LordCatalogOption {
@@ -33,8 +33,12 @@ const LORD_ARCHETYPE_GROUPS = [
   { prefix: 'spc_eleftheroi_leader_', label: 'Eleftheroi', origin: 'Empire', skillSuffix: '' },
 ] as const;
 
+// Every native minor faction has leader presets numbered 0-3; scripts/generate-equipment-catalog.mjs
+// repeats this count because it cannot import TypeScript.
+const LEADER_PRESETS_PER_GROUP = 4;
+
 export const LORD_ARCHETYPE_OPTIONS: readonly LordArchetypeOption[] = LORD_ARCHETYPE_GROUPS.flatMap(
-  (group) => Array.from({ length: 4 }, (_, index) => {
+  (group) => Array.from({ length: LEADER_PRESETS_PER_GROUP }, (_, index) => {
     const value = `${group.prefix}${index}`;
     return {
       value,
@@ -52,10 +56,14 @@ export const LORD_FACE_OPTIONS = [
   { value: 'townswoman_sturgia', label: 'Sturgian townswoman', isFemale: true },
 ] as const satisfies readonly LordFaceOption[];
 
+/** The face templates for a Lord of this sex. */
+export function lordFaceOptions(isFemale: boolean): readonly LordFaceOption[] {
+  return LORD_FACE_OPTIONS.filter((option) => option.isFemale === isFemale);
+}
+
 export function isLordFaceTemplate(value: unknown, isFemale: boolean): value is string {
-  return typeof value === 'string' && LORD_FACE_OPTIONS.some(
-    (option) => option.value === value && option.isFemale === isFemale,
-  );
+  return typeof value === 'string'
+    && lordFaceOptions(isFemale).some((option) => option.value === value);
 }
 
 export function isLordArchetype(
@@ -79,7 +87,7 @@ export function isLordComplete(lord: LordInput): boolean {
   const nameLength = lord.displayName.trim().length;
   return nameLength > 0
     && nameLength <= CHARACTER_NAME_MAX_LENGTH
-    && isWandererVoice(lord.voice)
+    && isVoice(lord.voice)
     && isLordFaceTemplate(lord.faceTemplate, lord.isFemale)
     && isLordArchetype(lord.battleEquipmentSet, lord.skillTemplate)
     && isLordEquipmentSet(lord.civilianEquipmentSet)

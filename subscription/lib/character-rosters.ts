@@ -1,13 +1,12 @@
 import type { EditorTab } from './editor-tabs';
+import { CHARACTER_ID_PREFIXES } from './xml-client';
 import {
-  enableFixedTownNpcXml,
-  enableMinorFactionLordXml,
-  enableWandererXml,
   mergeFixedTownNpcXml,
   mergeMinorFactionLordXml,
   mergeMinorFactionTemplateXml,
   mergeWandererStringsXml,
   mergeWandererXml,
+  type EnabledAttributeName,
 } from './xml-roster';
 
 /** Where each roster lives in the mod repository; GitHubConfig fills these from the environment. */
@@ -26,9 +25,6 @@ export const DEFAULT_ROSTER_PATHS = {
   lordXmlPath: 'deploy/ModuleData/coop_minor_faction_lords.xml',
   minorFactionsXmlPath: 'deploy/ModuleData/coop_minor_factions.xml',
 } as const satisfies RosterPaths;
-
-/** Lord character IDs; the minor-faction template reference is built from the same prefix. */
-const LORD_ID_PREFIX = 'coop_team_lord_';
 
 /** A validated submission: the character XML, the Wanderer's dialogue strings, and its 8-hex identifier. */
 export interface CharacterSubmission {
@@ -56,14 +52,14 @@ export interface CharacterRoster {
   rosterPath(paths: RosterPaths): string;
   enableBranchPrefix: string;
   enableTitle: string;
-  enable(roster: string, characterId: string): string;
-  enabledAttribute: string;
+  /** The attribute a re-enable sets back to true; github.ts flips it and names it in the PR body. */
+  enabledAttributeName: EnabledAttributeName;
 }
 
 export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
   npc: {
     label: 'fixed-town NPC',
-    idPrefix: 'coop_fixed_npc_',
+    idPrefix: CHARACTER_ID_PREFIXES.npc,
     submitBranchPrefix: 'update',
     submitTitle: 'Add fixed-town NPC',
     submitBody: 'Automated subscriber submission merged into the fixed-town NPC roster. Auto-merge is enabled and will merge this after the repository requirements pass.',
@@ -73,12 +69,11 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
     rosterPath: (paths) => paths.xmlPath,
     enableBranchPrefix: 'enable',
     enableTitle: 'Enable fixed-town NPC',
-    enable: enableFixedTownNpcXml,
-    enabledAttribute: 'coop_enabled="true"',
+    enabledAttributeName: 'coop_enabled',
   },
   wanderer: {
     label: 'Wanderer',
-    idPrefix: 'coop_wanderer_',
+    idPrefix: CHARACTER_ID_PREFIXES.wanderer,
     submitBranchPrefix: 'wanderer',
     submitTitle: 'Add Wanderer',
     submitBody: 'Automated subscriber Wanderer submission. This adds the character template and its eight introduction strings. Auto-merge is enabled and will merge this after the repository requirements pass.',
@@ -93,12 +88,11 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
     rosterPath: (paths) => paths.wandererXmlPath,
     enableBranchPrefix: 'enable-wanderer',
     enableTitle: 'Enable Wanderer',
-    enable: enableWandererXml,
-    enabledAttribute: 'is_template="true"',
+    enabledAttributeName: 'is_template',
   },
   lord: {
     label: 'Coop Team Lord',
-    idPrefix: LORD_ID_PREFIX,
+    idPrefix: CHARACTER_ID_PREFIXES.lord,
     submitBranchPrefix: 'lord',
     submitTitle: 'Add Coop Team Lord',
     submitBody: 'Automated subscriber Lord submission. This adds the Lord template and registers it with the Coop Team minor faction. Auto-merge is enabled and will merge this after the repository requirements pass.',
@@ -107,13 +101,12 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
       {
         path: paths.minorFactionsXmlPath,
         message: `Register Coop Team Lord ${reference}`,
-        update: (factions) => mergeMinorFactionTemplateXml(factions, LORD_ID_PREFIX, characterIdentifier),
+        update: (factions) => mergeMinorFactionTemplateXml(factions, CHARACTER_ID_PREFIXES.lord, characterIdentifier),
       },
     ],
     rosterPath: (paths) => paths.lordXmlPath,
     enableBranchPrefix: 'enable-lord',
     enableTitle: 'Enable Lord',
-    enable: enableMinorFactionLordXml,
-    enabledAttribute: 'is_template="true"',
+    enabledAttributeName: 'is_template',
   },
 };

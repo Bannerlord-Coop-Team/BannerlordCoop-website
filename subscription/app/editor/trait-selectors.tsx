@@ -1,13 +1,15 @@
 'use client';
 
-import { hasPersonalityTrait, WANDERER_TRAIT_OPTIONS } from '@/lib/wanderer-options';
-import type { WandererTraitKey, WandererTraitValue } from '@/lib/xml-client';
-
-type Traits = Record<WandererTraitKey, WandererTraitValue>;
+import {
+  hasPersonalityTrait,
+  PERSONALITY_TRAIT_OPTIONS,
+  type PersonalityTraits,
+  type PersonalityTraitValue,
+} from '@/lib/character-options';
 
 interface TraitSelectorsProps {
-  traits: Traits;
-  onChange: (traits: Traits) => void;
+  traits: PersonalityTraits;
+  onChange: (traits: PersonalityTraits) => void;
 }
 
 /** One -1/0/+1 selector per personality trait, with a hint until one is non-neutral. */
@@ -15,14 +17,14 @@ export function TraitSelectors({ traits, onChange }: TraitSelectorsProps) {
   return (
     <>
       <div className="equipment-grid">
-        {WANDERER_TRAIT_OPTIONS.map((option) => (
+        {PERSONALITY_TRAIT_OPTIONS.map((option) => (
           <label className="field" key={option.value}>
             <span>{option.label}</span>
             <select
               value={traits[option.value]}
               onChange={(event) => onChange({
                 ...traits,
-                [option.value]: Number(event.target.value) as WandererTraitValue,
+                [option.value]: Number(event.target.value) as PersonalityTraitValue,
               })}
             >
               <option value={-1}>Negative (-1)</option>

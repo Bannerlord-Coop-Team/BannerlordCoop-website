@@ -1,7 +1,9 @@
 import { redirect } from 'next/navigation';
-import { currentEditorSession, type EditorSession } from '@/lib/auth';
+import { editorAccess, type EditorAccess } from '@/lib/auth';
+import { withBasePath } from '@/lib/base-path';
 import { PATREON_EDITOR_TIERS, type PatreonEditorTier } from '@/lib/editor-access';
 import { editorLabel } from '@/lib/editor-tabs';
+import { currentWebsiteMember } from '@/lib/website-auth';
 import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
 import { BrandCrest } from './brand-crest';
 
@@ -22,7 +24,7 @@ function editorList({ editors }: PatreonEditorTier): string {
 
 const TIER_NAMES = PATREON_EDITOR_TIERS.map(({ name }) => name);
 
-type PanelState = Exclude<EditorSession['state'], 'ready'>;
+type PanelState = Exclude<EditorAccess['state'], 'granted'>;
 
 const PANEL_COPY: Record<PanelState, { step: string; title: string; body: string; action?: { href: string; label: string } }> = {
   signed_out: {
@@ -52,14 +54,15 @@ const PANEL_COPY: Record<PanelState, { step: string; title: string; body: string
     step: 'Try again',
     title: 'Membership check is unavailable.',
     body: 'We could not reach bannerlordcoop.com to confirm your membership. Please try again in a moment.',
-    action: { href: '/subscription', label: 'Try again' },
+    action: { href: withBasePath('/'), label: 'Try again' },
   },
 };
 
 export default async function AccessPage() {
-  const session = await currentEditorSession();
-  if (session.state === 'ready') redirect('/editor');
-  const panel = PANEL_COPY[session.state];
+  // Only the access decision is needed here; /editor finds or creates the subscription row.
+  const access = editorAccess(await currentWebsiteMember());
+  if (access.state === 'granted') redirect('/editor');
+  const panel = PANEL_COPY[access.state];
 
   return (
     <main className="access-shell">

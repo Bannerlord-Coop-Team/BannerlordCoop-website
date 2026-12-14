@@ -41,7 +41,7 @@ describe('character submission rules', () => {
   it.each(['npc', 'wanderer', 'lord'] as const)('validates, claims and submits a %s', async (editor) => {
     const { validators, withClaim, submitPullRequest, submit } = setup();
 
-    await expect(submit({ editor })).resolves.toEqual({ prUrl: 'https://github.test/pull/1', branch: 'b', paths: ['p'] });
+    await expect(submit({ editor })).resolves.toEqual({ prUrl: 'https://github.test/pull/1' });
     expect(validators[editor]).toHaveBeenCalledWith(expect.objectContaining({ editor }), reference, '4a76db7c');
     expect(withClaim).toHaveBeenCalledWith(subscriber.id, editor, expect.any(Function));
     expect(submitPullRequest).toHaveBeenCalledWith(editor, {

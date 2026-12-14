@@ -5,13 +5,19 @@ import { AppError } from './errors';
 import { asArray, record } from './guards';
 import { isContributorReference } from './identity';
 import {
-  isNpcCulture,
+  isCulture,
+  isPersonalityTrait,
+  isVoice,
+  type EquipmentSlotKey,
+} from './character-options';
+import {
   isNpcFaceTemplate,
   isNpcGearValue,
   isNpcLocation,
   isNpcTown,
 } from './npc-options';
 import {
+  CHARACTER_ID_PREFIXES,
   CHARACTER_NAME_MAX_LENGTH,
   LORD_FIXED_TRAITS,
   NPC_GREETING_MAX_LENGTH,
@@ -19,14 +25,11 @@ import {
   WANDERER_DIALOGUE_XML_IDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
-  type NpcEquipmentKey,
 } from './xml-client';
 import {
   isWandererFaceTemplate,
   isWandererGearValue,
   isWandererSkillTemplate,
-  isWandererTrait,
-  isWandererVoice,
 } from './wanderer-options';
 import { isLordArchetype, isLordEquipmentSet, isLordFaceTemplate } from './lord-options';
 
@@ -108,13 +111,13 @@ export function validateSubmittedXml(
     ? npc['@_culture'].slice('Culture.'.length)
     : null;
   if (
-    npc['@_id'] !== `coop_fixed_npc_${expectedNpcIdentifier}` ||
+    npc['@_id'] !== `${CHARACTER_ID_PREFIXES.npc}${expectedNpcIdentifier}` ||
     typeof name !== 'string' ||
     !name.startsWith('{=!}') ||
     displayName.length === 0 ||
     displayName.length > CHARACTER_NAME_MAX_LENGTH ||
     !['true', 'false'].includes(String(npc['@_is_female'])) ||
-    !isNpcCulture(culture) ||
+    !isCulture(culture) ||
     !isNpcTown(npc['@_coop_settlement']) ||
     !isNpcLocation(location) ||
     typeof dialogue !== 'string' ||
@@ -140,7 +143,7 @@ export function validateSubmittedXml(
   }
 
   const equipment = asArray(roster.equipment);
-  const equipmentKeys: Record<string, NpcEquipmentKey> = {
+  const equipmentKeys: Record<string, EquipmentSlotKey> = {
     Head: 'head',
     Cape: 'cape',
     Body: 'body',
@@ -248,17 +251,17 @@ export function validateSubmittedWandererXml(
     ? wanderer['@_skill_template'].slice('SkillSet.'.length)
     : null;
   if (
-    wanderer['@_id'] !== `coop_wanderer_${expectedNpcIdentifier}`
+    wanderer['@_id'] !== `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`
     || typeof name !== 'string'
     || !name.startsWith('{=!}')
     || displayName.length === 0
     || displayName.length > CHARACTER_NAME_MAX_LENGTH
-    || !isWandererVoice(wanderer['@_voice'])
+    || !isVoice(wanderer['@_voice'])
     || !Number.isInteger(age)
     || age < WANDERER_MIN_AGE
     || age > WANDERER_MAX_AGE
     || !['true', 'false'].includes(String(wanderer['@_is_female']))
-    || !isNpcCulture(culture)
+    || !isCulture(culture)
     || !isWandererSkillTemplate(skillTemplate, culture)
   ) {
     throw new AppError(400, 'invalid_wanderer_fields', 'The Wanderer XML contains an invalid required field.');
@@ -278,7 +281,7 @@ export function validateSubmittedWandererXml(
   const invalidTrait = traitEntries.length === 0 || traitEntries.some((entry) => {
     const trait = record(entry);
     const id = trait?.['@_id'];
-    const valid = isWandererTrait(id)
+    const valid = isPersonalityTrait(id)
       && !traitIds.has(id)
       && ['-1', '1'].includes(String(trait?.['@_value']));
     if (valid) traitIds.add(id);
@@ -302,7 +305,7 @@ export function validateSubmittedWandererXml(
   }
 
   const equipment = asArray(roster.equipment);
-  const equipmentKeys: Record<string, NpcEquipmentKey> = {
+  const equipmentKeys: Record<string, EquipmentSlotKey> = {
     Head: 'head',
     Cape: 'cape',
     Body: 'body',
@@ -343,7 +346,7 @@ export function validateSubmittedWandererStrings(
     'strings',
   );
   const entries = asArray(root.string);
-  const wandererId = `coop_wanderer_${expectedNpcIdentifier}`;
+  const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`;
   const expectedEntries = new Map(
     WANDERER_DIALOGUE_FIELDS.map(({ key, maxLength }) => [
       `${WANDERER_DIALOGUE_XML_IDS[key]}.${wandererId}`,
@@ -405,13 +408,13 @@ export function validateSubmittedLordXml(
     ? lord['@_skill_template'].slice('SkillSet.'.length)
     : null;
   if (
-    lord['@_id'] !== `coop_team_lord_${expectedNpcIdentifier}`
+    lord['@_id'] !== `${CHARACTER_ID_PREFIXES.lord}${expectedNpcIdentifier}`
     || typeof name !== 'string'
     || !name.startsWith('{=!}')
     || displayName.length === 0
     || displayName.length > CHARACTER_NAME_MAX_LENGTH
     || !['true', 'false'].includes(String(lord['@_is_female']))
-    || !isWandererVoice(lord['@_voice'])
+    || !isVoice(lord['@_voice'])
   ) {
     throw new AppError(400, 'invalid_lord_fields', 'The Lord XML contains an invalid required field.');
   }
@@ -434,7 +437,7 @@ export function validateSubmittedLordXml(
     const value = String(trait?.['@_value']);
     if (typeof id !== 'string' || traitIds.has(id)) return true;
     traitIds.add(id);
-    if (isWandererTrait(id) && ['-1', '1'].includes(value)) {
+    if (isPersonalityTrait(id) && ['-1', '1'].includes(value)) {
       personalityTraits += 1;
       return false;
     }

@@ -29,8 +29,8 @@ describe('equipment previews', () => {
     for (const itemIds of Object.values(NPC_GEAR_OPTIONS)) {
       itemIds.forEach((itemId) => expect(equipmentItemName(itemId)).not.toBe(itemId));
     }
-    for (const options of Object.values(WANDERER_GEAR_OPTIONS)) {
-      options.forEach(({ value }) => expect(equipmentCatalog.items).toHaveProperty(value));
+    for (const itemIds of Object.values(WANDERER_GEAR_OPTIONS)) {
+      itemIds.forEach((itemId) => expect(equipmentCatalog.items).toHaveProperty(itemId));
     }
   });
 

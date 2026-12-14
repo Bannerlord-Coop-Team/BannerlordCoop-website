@@ -3,12 +3,10 @@
 import { type FormEvent, useState } from 'react';
 import { withBasePath } from '@/lib/base-path';
 import type { EditorTab } from '@/lib/editor-tabs';
+import type { SubmitPrRequest, SubmitPrResponse } from '@/lib/submit-character';
+import { submissionOutcome, type SubmissionState } from './submission-outcome';
 
-export type SubmissionState =
-  | { kind: 'idle' }
-  | { kind: 'submitting' }
-  | { kind: 'error'; message: string }
-  | { kind: 'success'; prUrl: string };
+export type { SubmissionState } from './submission-outcome';
 
 interface CharacterSubmissionOptions {
   /** Whether the form is complete; request and confirm do nothing while it is false. */
@@ -23,7 +21,7 @@ interface CharacterSubmissionOptions {
  */
 export function useCharacterSubmission(
   editor: EditorTab,
-  buildPayload: () => Record<string, string>,
+  buildPayload: () => Omit<SubmitPrRequest, 'editor'>,
   { canSubmit, failureMessage }: CharacterSubmissionOptions,
 ) {
   const [submission, setSubmission] = useState<SubmissionState>({ kind: 'idle' });
@@ -40,25 +38,21 @@ export function useCharacterSubmission(
     setConfirmationOpen(false);
     setSubmission({ kind: 'submitting' });
 
-    let response: Response;
-    let result: { error?: string; prUrl?: string };
+    const payload: SubmitPrRequest = { editor, ...buildPayload() };
+    let status = 0;
+    let body: SubmitPrResponse | undefined;
     try {
-      response = await fetch(withBasePath('/api/submit-pr'), {
+      const response = await fetch(withBasePath('/api/submit-pr'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ editor, ...buildPayload() }),
+        body: JSON.stringify(payload),
       });
-      result = (await response.json()) as { error?: string; prUrl?: string };
+      status = response.status;
+      body = (await response.json()) as SubmitPrResponse;
     } catch {
-      setSubmission({ kind: 'error', message: `${failureMessage} Please try again.` });
-      return;
+      // A network failure or an unparseable body leaves body undefined, so the form asks for a retry.
     }
-
-    if (!response.ok || !result.prUrl) {
-      setSubmission({ kind: 'error', message: result.error || failureMessage });
-      return;
-    }
-    setSubmission({ kind: 'success', prUrl: result.prUrl });
+    setSubmission(submissionOutcome(status, body, failureMessage));
   }
 
   return {

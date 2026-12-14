@@ -1,4 +1,4 @@
-import { EDITOR_TABS, type EditorTab, type EditorTabAccess } from './editor-tabs';
+import { EDITOR_TABS, type EditorStatus, type EditorStatuses, type EditorTab } from './editor-tabs';
 
 export interface PatreonEditorTier {
   id: string;
@@ -21,6 +21,11 @@ export function bestPatreonEditorTier(tierIds: readonly string[]): PatreonEditor
   return [...PATREON_EDITOR_TIERS].reverse().find(({ id }) => tierIds.includes(id)) ?? null;
 }
 
-export function editorTierAccess(tier: PatreonEditorTier): EditorTabAccess {
-  return Object.fromEntries(EDITOR_TABS.map(({ id }) => [id, tier.editors.includes(id)])) as EditorTabAccess;
+/** Each editor's status for a member: locked above their tier, claimed once submitted, otherwise open. */
+export function editorStatuses(tier: PatreonEditorTier, claimed: (editor: EditorTab) => boolean): EditorStatuses {
+  const status = (editor: EditorTab): EditorStatus => {
+    if (!tier.editors.includes(editor)) return 'locked';
+    return claimed(editor) ? 'claimed' : 'open';
+  };
+  return Object.fromEntries(EDITOR_TABS.map(({ id }) => [id, status(id)])) as EditorStatuses;
 }

@@ -1,36 +1,26 @@
-import { isNpcCulture } from './npc-options';
+import {
+  EQUIPMENT_SLOTS,
+  hasPersonalityTrait,
+  isCulture,
+  isVoice,
+  type CharacterOption,
+  type EquipmentSlotKey,
+} from './character-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
-  NPC_EQUIPMENT_SLOTS,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
-  WANDERER_TRAIT_IDS,
-  type NpcEquipmentKey,
   type WandererInput,
-  type WandererTraitKey,
-  type WandererTraitValue,
 } from './xml-client';
 
-export interface WandererCatalogOption {
-  value: string;
-  label: string;
-}
-
-export interface WandererCultureOption extends WandererCatalogOption {
+export interface WandererCultureOption extends CharacterOption {
   culture: string;
 }
 
 export interface WandererFaceOption extends WandererCultureOption {
   isFemale: boolean;
 }
-
-export const WANDERER_VOICE_OPTIONS = [
-  { value: 'curt', label: 'Curt' },
-  { value: 'earnest', label: 'Earnest' },
-  { value: 'ironic', label: 'Ironic' },
-  { value: 'softspoken', label: 'Soft-spoken' },
-] as const satisfies readonly WandererCatalogOption[];
 
 export const WANDERER_FACE_OPTIONS = [
   { value: 'fighter_aserai', label: 'Aserai fighter', culture: 'aserai', isFemale: false },
@@ -123,133 +113,131 @@ export const WANDERER_SKILL_OPTIONS = [
   { value: 'spc_wanderer_vlandia_12_skills', label: 'Tracker - scout', culture: 'vlandia' },
 ] as const satisfies readonly WandererCultureOption[];
 
-export const WANDERER_TRAIT_OPTIONS = [
-  { value: 'Calculating', label: 'Calculating' },
-  { value: 'Generosity', label: 'Generosity' },
-  { value: 'Honor', label: 'Honor' },
-  { value: 'Mercy', label: 'Mercy' },
-  { value: 'Valor', label: 'Valor' },
-] as const satisfies readonly WandererCatalogOption[];
-
 // This is deliberately narrower than the fixed-NPC catalogue. Every entry is a
 // civilian cloth or leather piece with low armour, and high-status or plate gear
 // is excluded so recruiting a submitted wanderer is not an equipment-farming shortcut.
-export const WANDERER_GEAR_OPTIONS: Record<NpcEquipmentKey, readonly WandererCatalogOption[]> = {
+export const WANDERER_GEAR_OPTIONS: Record<EquipmentSlotKey, readonly string[]> = {
   head: [
-    { value: 'headscarf_d', label: 'Hijab' },
-    { value: 'open_head_scarf', label: 'Open Head Scarf' },
-    { value: 'desert_cap', label: 'Wrapped Cap' },
-    { value: 'tuareg', label: 'Tribal Turban' },
-    { value: 'tied_head_wrapping', label: 'Tied Head Wrapping' },
-    { value: 'wrapped_headcloth', label: 'Wrapped Headcloth' },
-    { value: 'fur_hat', label: 'Nomad Fur Cap' },
-    { value: 'cloth_headwrap', label: 'Cloth Headwrap' },
-    { value: 'nordic_leather_cap', label: 'Fur Cap with Ear Flaps' },
-    { value: 'nordic_fur_cap', label: 'Fur Rimmed Cap' },
-    { value: 'roughhide_cap', label: 'Roughhide Cap' },
-    { value: 'laced_cloth_coif', label: 'Laced Cloth Coif' },
-    { value: 'imperial_leather_coif', label: 'Leather Coif' },
-    { value: 'imperial_cloth_coif', label: 'Cloth Coif' },
-    { value: 'leather_cap', label: 'Leather Cap' },
-    { value: 'pilgrim_hood', label: 'Pilgrim Hood' },
-    { value: 'head_wrapping', label: 'Peasant Head Wrapping' },
-    { value: 'womens_headwrap_b', label: 'Head Scarf' },
+    'headscarf_d',
+    'open_head_scarf',
+    'desert_cap',
+    'tuareg',
+    'tied_head_wrapping',
+    'wrapped_headcloth',
+    'fur_hat',
+    'cloth_headwrap',
+    'nordic_leather_cap',
+    'nordic_fur_cap',
+    'roughhide_cap',
+    'laced_cloth_coif',
+    'imperial_leather_coif',
+    'imperial_cloth_coif',
+    'leather_cap',
+    'pilgrim_hood',
+    'head_wrapping',
+    'womens_headwrap_b',
   ],
   cape: [
-    { value: 'desert_fabric_shoulderpad', label: 'Woven Shoulder Pad' },
-    { value: 'battania_cloak', label: 'Tartan Cloak' },
-    { value: 'a_battania_cloak_a', label: 'Simple Cape' },
-    { value: 'green_hood', label: 'Green Hood' },
-    { value: 'female_hood', label: 'Cotton Hood' },
-    { value: 'female_scarf', label: 'Thick Scarf' },
-    { value: 'scarf', label: 'Scarf' },
-    { value: 'wrapped_scarf', label: 'Shawl' },
-    { value: 'empire_cape_a', label: 'Heavy Cloak' },
+    'desert_fabric_shoulderpad',
+    'battania_cloak',
+    'a_battania_cloak_a',
+    'green_hood',
+    'female_hood',
+    'female_scarf',
+    'scarf',
+    'wrapped_scarf',
+    'empire_cape_a',
   ],
   body: [
-    { value: 'long_desert_robe', label: 'Long Simple Robe' },
-    { value: 'layered_robe', label: 'Layered Robe' },
-    { value: 'desert_robe', label: 'Simple Kaftan' },
-    { value: 'aserai_civil_b', label: 'Kaftan with Leather Belt' },
-    { value: 'aserai_civil_e', label: 'Thawb' },
-    { value: 'aserai_civil_f', label: 'Simple Peasant Robe' },
-    { value: 'tassled_southern_robes', label: 'Tassled Robes' },
-    { value: 'burlap_waistcoat', label: 'Burlap Waistcoat' },
-    { value: 'battania_dress_a', label: 'Plaid Dress' },
-    { value: 'battania_dress_b', label: 'Woodland Commoner Dress' },
-    { value: 'battania_civil_a', label: 'Tartan Tunic' },
-    { value: 'battania_female_civil_a', label: 'Tartan Dress' },
-    { value: 'battania_light_armor_e', label: 'Tartan Toga' },
-    { value: 'steppe_armor', label: 'Striped Coat' },
-    { value: 'steppe_robe', label: 'Steppe Robe' },
-    { value: 'khuzait_dress', label: 'Aproned Feminine Coat' },
-    { value: 'steppe_dress', label: 'Envelope Dress' },
-    { value: 'sackcloth_tunic', label: 'Sackcloth Tunic' },
-    { value: 'cloth_tunic', label: 'Simple Cloth Tunic' },
-    { value: 'long_hemp_tunic', label: 'Long Hemp Tunic' },
-    { value: 'long_woolen_tunic', label: 'Long Woolen Tunic' },
-    { value: 'monk_robe', label: 'Scholar Robe' },
-    { value: 'northern_tunic', label: 'Varyag Tunic' },
-    { value: 'tundra_tunic', label: 'Belted Tunic' },
-    { value: 'roughcloth_shortcoat', label: 'Roughcloth Shortcoat' },
-    { value: 'northern_dress', label: 'Cold Weather Dress' },
-    { value: 'plain_dress', label: 'Plain Dress' },
-    { value: 'heavy_nordic_tunic', label: 'Heavy Tunic' },
-    { value: 'sturgia_light_tunic', label: 'Long Tunic' },
-    { value: 'peasant_costume', label: 'Commoner Clothes' },
-    { value: 'hemp_tunic', label: 'Hemp Tunic' },
-    { value: 'tied_cloth_tunic', label: 'Tied Cloth Tunic' },
-    { value: 'empire_dress_b', label: 'Red Dress' },
-    { value: 'footmans_tunic', label: 'Military Tunic' },
-    { value: 'tunic_with_shoulder_pads', label: 'Tunic with Shoulder Pads' },
-    { value: 'imperial_robes', label: 'Toga' },
-    { value: 'burlap_sack_dress', label: 'Burlap Tunic' },
-    { value: 'tattered_rags', label: 'Tattered Rags' },
-    { value: 'ragged_robes', label: 'Ragged Robes' },
+    'long_desert_robe',
+    'layered_robe',
+    'desert_robe',
+    'aserai_civil_b',
+    'aserai_civil_e',
+    'aserai_civil_f',
+    'tassled_southern_robes',
+    'burlap_waistcoat',
+    'battania_dress_a',
+    'battania_dress_b',
+    'battania_civil_a',
+    'battania_female_civil_a',
+    'battania_light_armor_e',
+    'steppe_armor',
+    'steppe_robe',
+    'khuzait_dress',
+    'steppe_dress',
+    'sackcloth_tunic',
+    'cloth_tunic',
+    'long_hemp_tunic',
+    'long_woolen_tunic',
+    'monk_robe',
+    'northern_tunic',
+    'tundra_tunic',
+    'roughcloth_shortcoat',
+    'northern_dress',
+    'plain_dress',
+    'heavy_nordic_tunic',
+    'sturgia_light_tunic',
+    'peasant_costume',
+    'hemp_tunic',
+    'tied_cloth_tunic',
+    'empire_dress_b',
+    'footmans_tunic',
+    'tunic_with_shoulder_pads',
+    'imperial_robes',
+    'burlap_sack_dress',
+    'tattered_rags',
+    'ragged_robes',
   ],
   gloves: [
-    { value: 'ragged_armwraps', label: 'Ragged Armwraps' },
-    { value: 'armwraps', label: 'Armwraps' },
-    { value: 'buttoned_leather_bracers', label: 'Buttoned Leather Bracers' },
-    { value: 'strapped_leather_bracers', label: 'Strapped Leather Bracers' },
-    { value: 'roughtied_leather_bracers', label: 'Roughtied Leather Bracers' },
-    { value: 'eastern_wrapped_armguards', label: 'Wrapped Armguards' },
-    { value: 'leather_gloves', label: 'Leather Gloves' },
+    'ragged_armwraps',
+    'armwraps',
+    'buttoned_leather_bracers',
+    'strapped_leather_bracers',
+    'roughtied_leather_bracers',
+    'eastern_wrapped_armguards',
+    'leather_gloves',
   ],
   leg: [
-    { value: 'southern_moccasins', label: 'Moccasins' },
-    { value: 'wrapped_shoes', label: 'Wrapped Shoes' },
-    { value: 'rough_tied_boots', label: 'Rough Tied Boots' },
-    { value: 'battania_woodland_boots', label: 'Woodland Boots' },
-    { value: 'battania_fur_boots', label: 'Fur Boots' },
-    { value: 'highland_boots', label: 'Forester Boots' },
-    { value: 'wrapped_leather_boots', label: 'Wrapped Leather Boots' },
-    { value: 'eastern_leather_boots', label: 'Leather Riding Boots' },
-    { value: 'khuzait_curved_boots', label: 'Curved Boots' },
-    { value: 'steppe_leather_boots', label: 'Sturdy Leather Boots' },
-    { value: 'leather_boots', label: 'Fur Rimmed Curved Boots' },
-    { value: 'sturgia_boots_a', label: 'Simple Leather Boots' },
-    { value: 'sturgia_boots_b', label: 'Tied Leather Boots' },
-    { value: 'sturgia_boots_c', label: 'Tied Boots' },
-    { value: 'sturgia_boots_d', label: 'Wrapped Boots' },
-    { value: 'folded_town_boots', label: 'Folded Town Boots' },
-    { value: 'leather_shoes', label: 'Leather Shoes' },
-    { value: 'ragged_boots', label: 'Ragged Boots' },
+    'southern_moccasins',
+    'wrapped_shoes',
+    'rough_tied_boots',
+    'battania_woodland_boots',
+    'battania_fur_boots',
+    'highland_boots',
+    'wrapped_leather_boots',
+    'eastern_leather_boots',
+    'khuzait_curved_boots',
+    'steppe_leather_boots',
+    'leather_boots',
+    'sturgia_boots_a',
+    'sturgia_boots_b',
+    'sturgia_boots_c',
+    'sturgia_boots_d',
+    'folded_town_boots',
+    'leather_shoes',
+    'ragged_boots',
   ],
 };
 
-const voiceValues = new Set<string>(WANDERER_VOICE_OPTIONS.map(({ value }) => value));
-const traitValues = new Set<string>(WANDERER_TRAIT_OPTIONS.map(({ value }) => value));
-const gearValues: Record<NpcEquipmentKey, Set<string>> = {
-  head: new Set(WANDERER_GEAR_OPTIONS.head.map(({ value }) => value)),
-  cape: new Set(WANDERER_GEAR_OPTIONS.cape.map(({ value }) => value)),
-  body: new Set(WANDERER_GEAR_OPTIONS.body.map(({ value }) => value)),
-  gloves: new Set(WANDERER_GEAR_OPTIONS.gloves.map(({ value }) => value)),
-  leg: new Set(WANDERER_GEAR_OPTIONS.leg.map(({ value }) => value)),
+const gearValues: Record<EquipmentSlotKey, Set<string>> = {
+  head: new Set(WANDERER_GEAR_OPTIONS.head),
+  cape: new Set(WANDERER_GEAR_OPTIONS.cape),
+  body: new Set(WANDERER_GEAR_OPTIONS.body),
+  gloves: new Set(WANDERER_GEAR_OPTIONS.gloves),
+  leg: new Set(WANDERER_GEAR_OPTIONS.leg),
 };
 
-export function isWandererVoice(value: unknown): value is string {
-  return typeof value === 'string' && voiceValues.has(value);
+/** The skill archetypes a Wanderer of this culture can take. */
+export function wandererSkillOptions(culture: string): readonly WandererCultureOption[] {
+  return WANDERER_SKILL_OPTIONS.filter((option) => option.culture === culture);
+}
+
+/** The face templates for a Wanderer of this culture and sex. */
+export function wandererFaceOptions(culture: string, isFemale: boolean): readonly WandererFaceOption[] {
+  return WANDERER_FACE_OPTIONS.filter(
+    (option) => option.culture === culture && option.isFemale === isFemale,
+  );
 }
 
 export function isWandererFaceTemplate(
@@ -257,28 +245,17 @@ export function isWandererFaceTemplate(
   culture: unknown,
   isFemale: boolean,
 ): value is string {
-  return typeof value === 'string' && typeof culture === 'string' && WANDERER_FACE_OPTIONS.some(
-    (option) => option.value === value && option.culture === culture && option.isFemale === isFemale,
-  );
+  return typeof value === 'string' && typeof culture === 'string'
+    && wandererFaceOptions(culture, isFemale).some((option) => option.value === value);
 }
 
 export function isWandererSkillTemplate(value: unknown, culture: unknown): value is string {
-  return typeof value === 'string' && typeof culture === 'string' && WANDERER_SKILL_OPTIONS.some(
-    (option) => option.value === value && option.culture === culture,
-  );
+  return typeof value === 'string' && typeof culture === 'string'
+    && wandererSkillOptions(culture).some((option) => option.value === value);
 }
 
-export function isWandererTrait(value: unknown): value is string {
-  return typeof value === 'string' && traitValues.has(value);
-}
-
-export function isWandererGearValue(slot: NpcEquipmentKey, value: unknown): value is string {
+export function isWandererGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
   return typeof value === 'string' && gearValues[slot].has(value);
-}
-
-/** Whether at least one personality trait is non-neutral; Wanderers and Lords both need one. */
-export function hasPersonalityTrait(traits: Record<WandererTraitKey, WandererTraitValue>): boolean {
-  return WANDERER_TRAIT_IDS.some((trait) => traits[trait] !== 0);
 }
 
 /** Whether every required field of a Wanderer holds an approved value, so it can be submitted. */
@@ -289,12 +266,12 @@ export function isWandererComplete(wanderer: WandererInput): boolean {
     && Number.isInteger(wanderer.age)
     && wanderer.age >= WANDERER_MIN_AGE
     && wanderer.age <= WANDERER_MAX_AGE
-    && isNpcCulture(wanderer.culture)
-    && isWandererVoice(wanderer.voice)
+    && isCulture(wanderer.culture)
+    && isVoice(wanderer.voice)
     && isWandererSkillTemplate(wanderer.skillTemplate, wanderer.culture)
     && isWandererFaceTemplate(wanderer.faceTemplate, wanderer.culture, wanderer.isFemale)
     && hasPersonalityTrait(wanderer.traits)
-    && NPC_EQUIPMENT_SLOTS.every(
+    && EQUIPMENT_SLOTS.every(
       ({ key }) => !wanderer.equipment[key] || isWandererGearValue(key, wanderer.equipment[key]),
     )
     && WANDERER_DIALOGUE_FIELDS.every(({ key, maxLength }) => {

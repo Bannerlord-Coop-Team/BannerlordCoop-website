@@ -1,7 +1,7 @@
 import 'server-only';
 import { EDITOR_TABS, type EditorTab } from './editor-tabs';
 import { enableCharacterPullRequest } from './github';
-import { contributorReference, subscriberNpcIdentifier } from './identity';
+import { subscriberCharacterIds } from './identity';
 import { editorReenableState, recordEnableProcessed, subscriberHasClaimedEditor, type SubscriberRow } from './subscribers';
 
 export interface CharacterEnableDependencies {
@@ -32,8 +32,7 @@ export async function reenableDisabledCharacters(
     if (!needsEnable(subscriber, editor)) continue;
     try {
       const { pullRequestUrl } = await submitEnable(editor, {
-        characterIdentifier: subscriberNpcIdentifier(subscriber.id),
-        userReference: contributorReference(subscriber.platform, subscriber.subscriber_id),
+        ...subscriberCharacterIds(subscriber),
         disablePullRequestUrl: editorReenableState(subscriber, editor).disablePullRequestUrl,
       });
       await recordProcessed(editor, subscriber.id, pullRequestUrl);

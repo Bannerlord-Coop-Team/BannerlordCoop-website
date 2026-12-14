@@ -3,6 +3,7 @@
 import { ChevronDown, Download, HandHeart, History, Server, Swords, TerminalSquare, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { withBasePath } from '@/lib/base-path';
+import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
 
 /**
  * The bannerlordcoop.com top bar, rebuilt for this app. /subscription is a separate Worker on the same
@@ -135,14 +136,14 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
               {openMenu === 'account' ? (
                 <div id="site-account-menu" className="site-menu-panel is-right">
                   <div className="site-menu-card">
-                    <a href="/account" className="site-menu-item is-plain">Account</a>
+                    <a href={WEBSITE_ACCOUNT_PATH} className="site-menu-item is-plain">Account</a>
                     <a href="/servers" className="site-menu-item is-plain">My Servers</a>
                   </div>
                 </div>
               ) : null}
             </div>
           ) : (
-            <a href="/login?next=%2Fsubscription" className="site-sign-in">Sign in</a>
+            <a href={WEBSITE_LOGIN_PATH} className="site-sign-in">Sign in</a>
           )}
         </div>
 
@@ -172,8 +173,8 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
             <div className="site-mobile-actions">
               <a href="https://discord.gg/bannerlordcoop" target="_blank" rel="noopener noreferrer" className="site-mobile-button">Discord</a>
               {signedIn
-                ? <a href="/account" className="site-mobile-button">Account</a>
-                : <a href="/login?next=%2Fsubscription" className="site-mobile-button is-crimson">Sign in</a>}
+                ? <a href={WEBSITE_ACCOUNT_PATH} className="site-mobile-button">Account</a>
+                : <a href={WEBSITE_LOGIN_PATH} className="site-mobile-button is-crimson">Sign in</a>}
             </div>
           </div>
         </div>

@@ -1,12 +1,17 @@
-export const NPC_EQUIPMENT_SLOTS = [
-  { key: 'head', label: 'Head', xmlSlot: 'Head' },
-  { key: 'cape', label: 'Cape', xmlSlot: 'Cape' },
-  { key: 'body', label: 'Body', xmlSlot: 'Body' },
-  { key: 'gloves', label: 'Gloves', xmlSlot: 'Gloves' },
-  { key: 'leg', label: 'Leg', xmlSlot: 'Leg' },
-] as const;
+import {
+  EQUIPMENT_SLOTS,
+  PERSONALITY_TRAIT_IDS,
+  type EquipmentSlotKey,
+  type PersonalityTraits,
+} from './character-options';
+import type { EditorTab } from './editor-tabs';
 
-export type NpcEquipmentKey = (typeof NPC_EQUIPMENT_SLOTS)[number]['key'];
+/** Prefixes the generated character IDs with the editor that made them. */
+export const CHARACTER_ID_PREFIXES: Record<EditorTab, string> = {
+  npc: 'coop_fixed_npc_',
+  wanderer: 'coop_wanderer_',
+  lord: 'coop_team_lord_',
+};
 
 export const CHARACTER_NAME_MAX_LENGTH = 50;
 export const NPC_GREETING_MAX_LENGTH = 220;
@@ -22,19 +27,8 @@ export interface FixedTownNpcInput {
   location: string;
   greeting: string;
   faceTemplate: string;
-  equipment: Record<NpcEquipmentKey, string>;
+  equipment: Record<EquipmentSlotKey, string>;
 }
-
-export const WANDERER_TRAIT_IDS = [
-  'Calculating',
-  'Generosity',
-  'Honor',
-  'Mercy',
-  'Valor',
-] as const;
-
-export type WandererTraitKey = (typeof WANDERER_TRAIT_IDS)[number];
-export type WandererTraitValue = -1 | 0 | 1;
 
 /** Command traits every Coop Team Lord gets on top of the chosen personality traits. */
 export const LORD_FIXED_TRAITS = [
@@ -64,8 +58,8 @@ export interface WandererInput {
   culture: string;
   skillTemplate: string;
   faceTemplate: string;
-  traits: Record<WandererTraitKey, WandererTraitValue>;
-  equipment: Record<NpcEquipmentKey, string>;
+  traits: PersonalityTraits;
+  equipment: Record<EquipmentSlotKey, string>;
   dialogue: Record<WandererDialogueKey, string>;
 }
 
@@ -78,7 +72,7 @@ export interface LordInput {
   skillTemplate: string;
   battleEquipmentSet: string;
   civilianEquipmentSet: string;
-  traits: Record<WandererTraitKey, WandererTraitValue>;
+  traits: PersonalityTraits;
 }
 
 function escapeXml(value: string): string {
@@ -90,17 +84,29 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;');
 }
 
-export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
-  const equipmentLines = NPC_EQUIPMENT_SLOTS.flatMap(({ key, xmlSlot }) => {
-    const itemId = input.equipment[key].trim();
+function equipmentXmlLines(equipment: Record<EquipmentSlotKey, string>): string[] {
+  return EQUIPMENT_SLOTS.flatMap(({ key, xmlSlot }) => {
+    const itemId = equipment[key].trim();
     return itemId
       ? [`      <equipment slot="${xmlSlot}" id="Item.${escapeXml(itemId)}" />`]
       : [];
   });
+}
 
+/** Neutral traits are left out of the XML. */
+function traitXmlLines(traits: PersonalityTraits): string[] {
+  return PERSONALITY_TRAIT_IDS.flatMap((traitId) => {
+    const value = traits[traitId];
+    return value === 0
+      ? []
+      : [`    <Trait id="${traitId}" value="${value}" />`];
+  });
+}
+
+export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
   return [
     '<NPCCharacter',
-    `  id="coop_fixed_npc_${escapeXml(input.uniqueId.trim())}"`,
+    `  id="${CHARACTER_ID_PREFIXES.npc}${escapeXml(input.uniqueId.trim())}"`,
     `  name="{=!}${escapeXml(input.displayName.trim())}"`,
     '  default_group="Infantry"',
     '  level="1"',
@@ -121,7 +127,7 @@ export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
     '  <skills />',
     '  <Equipments>',
     '    <EquipmentRoster civilian="true">',
-    ...equipmentLines,
+    ...equipmentXmlLines(input.equipment),
     '    </EquipmentRoster>',
     '  </Equipments>',
     '</NPCCharacter>',
@@ -130,22 +136,9 @@ export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
 }
 
 export function generateWandererXml(input: WandererInput): string {
-  const traitLines = WANDERER_TRAIT_IDS.flatMap((traitId) => {
-    const value = input.traits[traitId];
-    return value === 0
-      ? []
-      : [`    <Trait id="${traitId}" value="${value}" />`];
-  });
-  const equipmentLines = NPC_EQUIPMENT_SLOTS.flatMap(({ key, xmlSlot }) => {
-    const itemId = input.equipment[key].trim();
-    return itemId
-      ? [`      <equipment slot="${xmlSlot}" id="Item.${escapeXml(itemId)}" />`]
-      : [];
-  });
-
   return [
     '<NPCCharacter',
-    `  id="coop_wanderer_${escapeXml(input.uniqueId.trim())}"`,
+    `  id="${CHARACTER_ID_PREFIXES.wanderer}${escapeXml(input.uniqueId.trim())}"`,
     `  name="{=!}${escapeXml(input.displayName.trim())}"`,
     `  voice="${escapeXml(input.voice.trim())}"`,
     `  age="${input.age}"`,
@@ -160,11 +153,11 @@ export function generateWandererXml(input: WandererInput): string {
     `    <face_key_template value="BodyProperty.${escapeXml(input.faceTemplate.trim())}" />`,
     '  </face>',
     '  <Traits>',
-    ...traitLines,
+    ...traitXmlLines(input.traits),
     '  </Traits>',
     '  <Equipments>',
     '    <EquipmentRoster civilian="true">',
-    ...equipmentLines,
+    ...equipmentXmlLines(input.equipment),
     '    </EquipmentRoster>',
     `    <EquipmentSet id="npc_companion_equipment_template_${escapeXml(input.culture.trim())}" />`,
     '  </Equipments>',
@@ -185,7 +178,7 @@ export const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
 };
 
 export function generateWandererStringsXml(input: WandererInput): string {
-  const wandererId = `coop_wanderer_${escapeXml(input.uniqueId.trim())}`;
+  const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${escapeXml(input.uniqueId.trim())}`;
   const entries = WANDERER_DIALOGUE_FIELDS.flatMap(({ key }) => [
     '  <string',
     `    id="${WANDERER_DIALOGUE_XML_IDS[key]}.${wandererId}"`,
@@ -195,16 +188,9 @@ export function generateWandererStringsXml(input: WandererInput): string {
 }
 
 export function generateLordXml(input: LordInput): string {
-  const traitLines = WANDERER_TRAIT_IDS.flatMap((traitId) => {
-    const value = input.traits[traitId];
-    return value === 0
-      ? []
-      : [`    <Trait id="${traitId}" value="${value}" />`];
-  });
-
   return [
     '<NPCCharacter',
-    `  id="coop_team_lord_${escapeXml(input.uniqueId.trim())}"`,
+    `  id="${CHARACTER_ID_PREFIXES.lord}${escapeXml(input.uniqueId.trim())}"`,
     `  name="{=!}${escapeXml(input.displayName.trim())}"`,
     `  voice="${escapeXml(input.voice.trim())}"`,
     '  is_template="true"',
@@ -218,7 +204,7 @@ export function generateLordXml(input: LordInput): string {
     `    <face_key_template value="BodyProperty.${escapeXml(input.faceTemplate.trim())}" />`,
     '  </face>',
     '  <Traits>',
-    ...traitLines,
+    ...traitXmlLines(input.traits),
     ...LORD_FIXED_TRAITS.map(({ id, value }) => `    <Trait id="${id}" value="${value}" />`),
     '  </Traits>',
     '  <Equipments>',

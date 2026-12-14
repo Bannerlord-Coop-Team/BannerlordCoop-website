@@ -7,7 +7,8 @@ vi.mock('server-only', () => ({}));
 import { currentEditorSession, editorAccess } from '../lib/auth';
 
 const NOW = Date.parse('2026-12-13T12:00:00.000Z');
-const future = new Date(NOW + 86_400_000).toISOString();
+// Far enough ahead to stay valid for currentEditorSession, which reads the real clock.
+const future = '2099-01-01T00:00:00.000Z';
 const row = { id: '4a76db7c-6cf6-4698-a2e5-2d2bbf758e14', platform: 'patreon', subscriber_id: '123' } as SubscriberRow;
 
 function member(patreon: Partial<Extract<WebsiteMember, { state: 'signed_in' }>['patreon']> = {}): WebsiteMember {

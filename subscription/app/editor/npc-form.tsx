@@ -1,34 +1,38 @@
 'use client';
 
 import { useState } from 'react';
+import { CULTURE_OPTIONS } from '@/lib/character-options';
 import {
   isFixedTownNpcComplete,
-  NPC_CULTURE_OPTIONS,
   NPC_FACE_OPTIONS,
   NPC_GEAR_OPTIONS,
   NPC_LOCATION_OPTIONS,
   NPC_TOWN_OPTIONS,
 } from '@/lib/npc-options';
 import {
-  CHARACTER_NAME_MAX_LENGTH,
   generateFixedTownNpcXml,
   NPC_GREETING_MAX_LENGTH,
-  NPC_EQUIPMENT_SLOTS,
   type FixedTownNpcInput,
 } from '@/lib/xml-client';
 import { equipmentItemName } from '@/lib/equipment-preview';
+import {
+  DisplayNameField,
+  EquipmentSlotSelects,
+  ReferenceCard,
+  SexSelect,
+} from './character-fields';
 import { EquipmentPreview } from './equipment-preview';
 import { SubmissionPanel } from './submission-panel';
 import { useCharacterSubmission } from './use-character-submission';
 
 interface NpcFormProps {
   reference: string;
-  npcIdentifier: string;
+  characterIdentifier: string;
 }
 
-export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
+export function NpcForm({ reference, characterIdentifier }: NpcFormProps) {
   const [npc, setNpc] = useState<FixedTownNpcInput>(() => ({
-    uniqueId: npcIdentifier,
+    uniqueId: characterIdentifier,
     displayName: '',
     isFemale: false,
     culture: '',
@@ -67,11 +71,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
             and civilian equipment. We&apos;ll prepare the game data for review.
           </p>
         </div>
-        <div className="reference-card">
-          <span>Campaign record</span>
-          <code>{reference}</code>
-          <small>Assigned from your subscriber record</small>
-        </div>
+        <ReferenceCard reference={reference} />
       </section>
 
       <form className="editor-form" onSubmit={submission.request}>
@@ -91,24 +91,11 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
               <p>Your NPC&apos;s internal ID is assigned automatically from your subscriber record.</p>
             </div>
             <div className="field-grid">
-              <label className="field field-wide">
-                <span>Display name</span>
-                <div className="prefixed-input">
-                  <span aria-hidden="true">{'{=!}'}</span>
-                  <input
-                    value={npc.displayName}
-                    onChange={(event) => update({
-                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
-                    })}
-                    placeholder="Character name shown in game"
-                    maxLength={CHARACTER_NAME_MAX_LENGTH}
-                    required
-                  />
-                </div>
-                <p className="field-help">
-                  {npc.displayName.length}/{CHARACTER_NAME_MAX_LENGTH} characters
-                </p>
-              </label>
+              <DisplayNameField
+                value={npc.displayName}
+                placeholder="Character name shown in game"
+                onChange={(displayName) => update({ displayName })}
+              />
 
               <label className="field">
                 <span>Culture</span>
@@ -118,25 +105,16 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                   required
                 >
                   <option value="">Select a culture</option>
-                  {NPC_CULTURE_OPTIONS.map((option) => (
+                  {CULTURE_OPTIONS.map((option) => (
                     <option value={option.value} key={option.value}>{option.label}</option>
                   ))}
                 </select>
               </label>
 
-              <label className="field">
-                <span>Character sex</span>
-                <select
-                  value={npc.isFemale ? 'true' : 'false'}
-                  onChange={(event) => update({
-                    isFemale: event.target.value === 'true',
-                    faceTemplate: '',
-                  })}
-                >
-                  <option value="false">Male</option>
-                  <option value="true">Female</option>
-                </select>
-              </label>
+              <SexSelect
+                isFemale={npc.isFemale}
+                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+              />
             </div>
           </section>
 
@@ -154,7 +132,7 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
                   required
                 >
                   <option value="">Select a town</option>
-                  {NPC_CULTURE_OPTIONS.map((culture) => (
+                  {CULTURE_OPTIONS.map((culture) => (
                     <optgroup label={culture.label} key={culture.value}>
                       {NPC_TOWN_OPTIONS.filter((town) => town.culture === culture.value).map((town) => (
                         <option value={town.value} key={town.value}>{town.label}</option>
@@ -215,26 +193,12 @@ export function NpcForm({ reference, npcIdentifier }: NpcFormProps) {
               <h3 id="outfit-title">Civilian outfit</h3>
               <p>Optional. Choose None to omit that equipment slot from the XML.</p>
             </div>
-            <div className="equipment-grid">
-              {NPC_EQUIPMENT_SLOTS.map(({ key, label }) => (
-                <label className="field" key={key}>
-                  <span>{label}</span>
-                  <select
-                    value={npc.equipment[key]}
-                    onChange={(event) => update({
-                      equipment: { ...npc.equipment, [key]: event.target.value },
-                    })}
-                  >
-                    <option value="">None</option>
-                    {NPC_GEAR_OPTIONS[key].map((itemId) => (
-                      <option value={itemId} key={itemId}>
-                        {equipmentItemName(itemId)} ({itemId})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
+            <EquipmentSlotSelects
+              equipment={npc.equipment}
+              options={NPC_GEAR_OPTIONS}
+              renderLabel={(itemId) => `${equipmentItemName(itemId)} (${itemId})`}
+              onChange={(equipment) => update({ equipment })}
+            />
             <EquipmentPreview
               sets={[{ label: 'Civilian outfit', equipment: npc.equipment }]}
             />

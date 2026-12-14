@@ -4,7 +4,7 @@ import type { CharacterSubmission } from './character-rosters';
 import { editorLabel, isEditorTab, type EditorTab } from './editor-tabs';
 import { AppError } from './errors';
 import { submitCharacterPullRequest } from './github';
-import { contributorReference, subscriberNpcIdentifier } from './identity';
+import { subscriberCharacterIds } from './identity';
 import { editorAlreadyClaimed, subscriberHasClaimedEditor, withEditorClaim } from './subscribers';
 import {
   validateSubmittedLordXml,
@@ -15,6 +15,20 @@ import {
 
 export type ReadySession = Extract<EditorSession, { state: 'ready' }>;
 
+/** What the editor posts to /api/submit-pr; `stringsContent` is the Wanderer's dialogue strings. */
+export interface SubmitPrRequest {
+  editor: EditorTab;
+  xmlContent: string;
+  stringsContent?: string;
+  userReference: string;
+}
+
+/** What /api/submit-pr answers: the pull request on success, otherwise routeError's body. */
+export type SubmitPrResponse =
+  | { ok: true; prUrl: string }
+  | { error: string; code: string; requestId: string };
+
+/** The parsed request body before validation: any field may be missing or of the wrong type. */
 export interface SubmissionBody {
   editor?: unknown;
   xmlContent?: unknown;
@@ -65,7 +79,7 @@ export async function submitCharacter(
   { subscriber, editorTier }: ReadySession,
   body: SubmissionBody,
   dependencies: SubmitCharacterDependencies = {},
-): Promise<{ prUrl: string; branch: string; paths: string[] }> {
+): Promise<{ prUrl: string }> {
   const {
     validators = SUBMISSION_VALIDATORS,
     withClaim = withEditorClaim,
@@ -79,16 +93,15 @@ export async function submitCharacter(
   }
   if (subscriberHasClaimedEditor(subscriber, editor)) throw editorAlreadyClaimed(editor);
 
-  const userReference = contributorReference(subscriber.platform, subscriber.subscriber_id);
+  const { userReference, characterIdentifier } = subscriberCharacterIds(subscriber);
   if (body.userReference !== userReference) {
     throw new AppError(403, 'reference_mismatch', 'The submission reference does not match your session.');
   }
-  const characterIdentifier = subscriberNpcIdentifier(subscriber.id);
   const content = validators[editor](body, userReference, characterIdentifier);
 
   const result = await withClaim(subscriber.id, editor, () => submitPullRequest(editor, {
     submission: { ...content, characterIdentifier },
     userReference,
   }));
-  return { prUrl: result.pullRequestUrl, branch: result.branch, paths: result.paths };
+  return { prUrl: result.pullRequestUrl };
 }

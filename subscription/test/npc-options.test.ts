@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { isCulture } from '../lib/character-options';
 import {
-  isNpcCulture,
   isNpcFaceTemplate,
   isNpcGearValue,
   isNpcLocation,
@@ -9,8 +9,8 @@ import {
 
 describe('fixed-town NPC option catalogs', () => {
   it('validates catalog values and keeps face templates sex-specific', () => {
-    expect(isNpcCulture('sturgia')).toBe(true);
-    expect(isNpcCulture('not_a_culture')).toBe(false);
+    expect(isCulture('sturgia')).toBe(true);
+    expect(isCulture('not_a_culture')).toBe(false);
     expect(isNpcTown('town_S7')).toBe(true);
     expect(isNpcTown('town_V4')).toBe(false);
     expect(isNpcLocation('lordshall')).toBe(true);

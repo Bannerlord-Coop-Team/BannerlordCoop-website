@@ -10,6 +10,7 @@ import type { EditorTab } from './editor-tabs';
 import { optionalEnv, requiredEnv } from './env';
 import { AppError } from './errors';
 import { isContributorReference } from './identity';
+import { enableNpcCharacterAttribute } from './xml-roster';
 
 interface GitHubConfig extends RosterPaths {
   token: string;
@@ -264,6 +265,38 @@ async function closeOpenPullRequest({ octokit, config }: GitHub, pullRequestUrl:
   await ignoreStatus(404, () => octokit.pulls.update({ owner: config.owner, repo: config.repo, pull_number: pullNumber, state: 'closed' }));
 }
 
+/** The open re-enable pull request an earlier attempt opened from this branch, if any. */
+async function findOpenEnablePullRequest({ octokit, config }: GitHub, branch: string) {
+  const { data: [pullRequest] } = await octokit.pulls.list({
+    owner: config.owner,
+    repo: config.repo,
+    head: `${config.owner}:${branch}`,
+    base: config.baseBranch,
+    state: 'open',
+    per_page: 1,
+  });
+  return pullRequest;
+}
+
+/**
+ * Creates the re-enable branch at the base commit, or, when an earlier attempt already created it
+ * (GitHub answers 422), continues from the roster on that branch. `created` says whether a failure
+ * later on should delete the branch again.
+ */
+async function prepareEnableBranch(
+  client: GitHub,
+  branch: string,
+  baseSha: string,
+  path: string,
+  base: { content: string; sha: string },
+): Promise<{ current: { content: string; sha: string }; created: boolean }> {
+  const { octokit, config } = client;
+  const created = await ignoreStatus(422, () => octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha }));
+  if (created !== undefined) return { current: base, created: true };
+  const { data: existingBranch } = await octokit.git.getRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` });
+  return { current: await readXmlRoster(client, path, existingBranch.object.sha), created: false };
+}
+
 /**
  * Re-enables a character the old lapse sync disabled. The branch name depends only on the member and
  * the base commit, so a retry reuses an open pull request or an existing branch instead of opening a
@@ -278,9 +311,9 @@ export async function enableCharacterPullRequest(
   assertCharacterInput(input.userReference, input.characterIdentifier);
   const roster = CHARACTER_ROSTERS[editor];
   const client = github(options);
-  const { octokit, config } = client;
-  const path = roster.rosterPath(config);
+  const path = roster.rosterPath(client.config);
   const characterId = `${roster.idPrefix}${input.characterIdentifier}`;
+  const enable = (xml: string) => enableNpcCharacterAttribute(xml, characterId, roster.enabledAttributeName, `${roster.label} roster`);
   let branch = '';
   let branchCreated = false;
 
@@ -289,38 +322,27 @@ export async function enableCharacterPullRequest(
     const baseSha = await baseBranchSha(client);
     branch = `${roster.enableBranchPrefix}-${input.userReference}-${baseSha.slice(0, 8)}`;
 
-    const { data: [existingPull] } = await octokit.pulls.list({
-      owner: config.owner,
-      repo: config.repo,
-      head: `${config.owner}:${branch}`,
-      base: config.baseBranch,
-      state: 'open',
-      per_page: 1,
-    });
-    if (existingPull) {
-      if (!existingPull.auto_merge) await enablePullRequestAutoMerge(client, existingPull);
-      return { pullRequestUrl: existingPull.html_url, branch, path, alreadyEnabled: false };
+    const openPullRequest = await findOpenEnablePullRequest(client, branch);
+    if (openPullRequest) {
+      if (!openPullRequest.auto_merge) await enablePullRequestAutoMerge(client, openPullRequest);
+      return { pullRequestUrl: openPullRequest.html_url, branch, path, alreadyEnabled: false };
     }
 
     const base = await readXmlRoster(client, path, baseSha);
-    if (roster.enable(base.content, characterId) === base.content) {
-      return { pullRequestUrl: null, branch, path, alreadyEnabled: true };
-    }
+    if (enable(base.content) === base.content) return { pullRequestUrl: null, branch, path, alreadyEnabled: true };
 
-    // A 422 means an earlier attempt left the branch behind; continue from its content.
-    const created = await ignoreStatus(422, () => octokit.git.createRef({ owner: config.owner, repo: config.repo, ref: `refs/heads/${branch}`, sha: baseSha }));
-    branchCreated = created !== undefined;
-    let current = base;
-    if (!branchCreated) {
-      const { data: existingBranch } = await octokit.git.getRef({ owner: config.owner, repo: config.repo, ref: `heads/${branch}` });
-      current = await readXmlRoster(client, path, existingBranch.object.sha);
-    }
-    const enabled = roster.enable(current.content, characterId);
+    const { current, created } = await prepareEnableBranch(client, branch, baseSha, path, base);
+    branchCreated = created;
+    const enabled = enable(current.content);
+    // A leftover branch may already carry the change; then the PR opens without a new commit.
+    const files = enabled === current.content
+      ? []
+      : [{ path, sha: current.sha, message: `${roster.enableTitle} ${input.userReference}`, content: enabled }];
     const pullRequestUrl = await commitAndOpenPullRequest(client, {
       branch,
-      files: enabled === current.content ? [] : [{ path, sha: current.sha, message: `${roster.enableTitle} ${input.userReference}`, content: enabled }],
+      files,
       title: `${roster.enableTitle} ${input.userReference}`,
-      body: `Automated subscriber-reactivation update. This changes only ${characterId} to ${roster.enabledAttribute} in ${path}. Auto-merge will merge this after the repository requirements pass.`,
+      body: `Automated subscriber-reactivation update. This changes only ${characterId} to ${roster.enabledAttributeName}="true" in ${path}. Auto-merge will merge this after the repository requirements pass.`,
     });
     return { pullRequestUrl, branch, path, alreadyEnabled: false };
   } catch (error) {

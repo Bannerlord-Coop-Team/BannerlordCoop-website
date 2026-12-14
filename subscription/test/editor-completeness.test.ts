@@ -59,7 +59,7 @@ describe('isWandererComplete', () => {
     skillTemplate: 'spc_wanderer_sturgia_4_skills',
     faceTemplate: 'fighter_sturgia',
     traits: { ...neutralTraits, Valor: 1 },
-    equipment: { ...noEquipment, body: WANDERER_GEAR_OPTIONS.body[0].value },
+    equipment: { ...noEquipment, body: WANDERER_GEAR_OPTIONS.body[0] },
     dialogue: {
       prebackstory: 'You want the quick version?',
       backstoryA: 'I crossed the northern roads.',

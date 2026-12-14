@@ -1,3 +1,4 @@
+import { BASE_PATH } from './base-path';
 import { optionalEnv } from './env';
 
 /**
@@ -10,7 +11,7 @@ const DEFAULT_WEBSITE_SUPABASE_URL = 'https://wfvqnijwuyqjibhlcrhz.supabase.co';
 const DEFAULT_WEBSITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tseZMeJ-RYeSHI0KwU2p0g_PE4GVtN6';
 
 /** Same-host paths on bannerlordcoop.com that this app links players to. */
-export const WEBSITE_LOGIN_PATH = '/login?next=%2Fsubscription';
+export const WEBSITE_LOGIN_PATH = `/login?next=${encodeURIComponent(BASE_PATH)}`;
 export const WEBSITE_ACCOUNT_PATH = '/account';
 
 export function websiteSupabaseConfig(): { url: string; publishableKey: string } {

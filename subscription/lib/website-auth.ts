@@ -28,23 +28,39 @@ export type WebsiteMember =
 
 const VERIFICATIONS = new Set(['qualifying', 'nonqualifying', 'unknown', 'review_required', 'unverified']);
 
-export function parsePatreonEntitlement(input: unknown, accountId: string): PatreonEntitlement {
+/** Patreon user and tier IDs are decimal strings. */
+const PATREON_ID = /^[0-9]{1,30}$/;
+
+function isPatreonId(value: unknown): value is string {
+  return typeof value === 'string' && PATREON_ID.test(value);
+}
+
+function isNullablePatreonId(value: unknown): value is string | null {
+  return value === null || isPatreonId(value);
+}
+
+function isTierIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isPatreonId);
+}
+
+function isNullableTimestamp(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+}
+
+/** The member's entitlement from the website's version-1 response, or null when the body does not match it. */
+export function parsePatreonEntitlement(input: unknown, accountId: string): PatreonEntitlement | null {
   const value = record(input);
-  if (
-    !value
-    || value.version !== 1
-    || value.accountId !== accountId
-    || typeof value.linked !== 'boolean'
-    || (value.patreonUserId !== null && (typeof value.patreonUserId !== 'string' || !/^[0-9]{1,30}$/.test(value.patreonUserId)))
-    || !VERIFICATIONS.has(value.verification as string)
-    || !Array.isArray(value.tierIds)
-    || !value.tierIds.every((id) => typeof id === 'string' && /^[0-9]{1,30}$/.test(id))
-    || (value.validUntil !== null && (typeof value.validUntil !== 'string' || !Number.isFinite(Date.parse(value.validUntil))))
-  ) {
-    throw new Error('Invalid Patreon entitlement response');
-  }
+  const valid = value !== undefined
+    && value.version === 1
+    && value.accountId === accountId
+    && typeof value.linked === 'boolean'
+    && isNullablePatreonId(value.patreonUserId)
+    && VERIFICATIONS.has(value.verification as string)
+    && isTierIdList(value.tierIds)
+    && isNullableTimestamp(value.validUntil);
+  if (!valid) return null;
   return {
-    linked: value.linked && value.patreonUserId !== null,
+    linked: value.linked === true && value.patreonUserId !== null,
     patreonUserId: value.patreonUserId as string | null,
     verification: value.verification as PatreonEntitlement['verification'],
     tierIds: value.tierIds as string[],
@@ -83,17 +99,14 @@ export function websiteMemberFromResponse(
 ): WebsiteMember {
   if (response.status === 401) return { state: 'signed_out' };
   if (response.status === 403 && record(response.body)?.error === 'impersonation_refused') return { state: 'impersonating' };
-  if (response.status !== 200) return logUnavailable({ entitlementStatus: response.status });
-  try {
-    return {
-      state: 'signed_in',
-      accountId: user.id,
-      email: user.email ?? null,
-      patreon: parsePatreonEntitlement(response.body, user.id),
-    };
-  } catch (error) {
-    return logUnavailable({ error: String(error) });
+  // The Edge Function's own error code, when it sent one, says why it failed.
+  const errorCode = record(response.body)?.error;
+  if (response.status !== 200) return logUnavailable({ entitlementStatus: response.status, errorCode });
+  const patreon = parsePatreonEntitlement(response.body, user.id);
+  if (!patreon) {
+    return logUnavailable({ reason: response.body === null ? 'entitlement_not_json' : 'entitlement_schema_mismatch', errorCode });
   }
+  return { state: 'signed_in', accountId: user.id, email: user.email ?? null, patreon };
 }
 
 /**

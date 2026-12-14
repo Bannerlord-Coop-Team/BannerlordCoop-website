@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import { equipmentItemName, type EquipmentPreviewSet } from '@/lib/equipment-preview';
-import { NPC_EQUIPMENT_SLOTS } from '@/lib/xml-client';
+import { EQUIPMENT_SLOTS } from '@/lib/character-options';
 import { withBasePath } from '@/lib/base-path';
 
 interface EquipmentPreviewProps {
@@ -15,7 +15,7 @@ export function EquipmentPreview({ sets }: EquipmentPreviewProps) {
         <span>Bannerlord&apos;s inventory images; pieces are shown individually.</span>
       </div>
       {sets.map((set) => {
-        const selected = NPC_EQUIPMENT_SLOTS.flatMap(({ key, label }) => {
+        const selected = EQUIPMENT_SLOTS.flatMap(({ key, label }) => {
           const itemId = set.equipment[key];
           return itemId ? [{ itemId, label }] : [];
         });

@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { CHARACTER_NAME_MAX_LENGTH, generateLordXml, type LordInput } from '@/lib/xml-client';
-import { isLordComplete, LORD_ARCHETYPE_OPTIONS, LORD_FACE_OPTIONS } from '@/lib/lord-options';
-import { WANDERER_VOICE_OPTIONS } from '@/lib/wanderer-options';
+import { VOICE_OPTIONS } from '@/lib/character-options';
+import { generateLordXml, type LordInput } from '@/lib/xml-client';
+import { isLordComplete, LORD_ARCHETYPE_OPTIONS, lordFaceOptions } from '@/lib/lord-options';
 import { lordEquipmentPreviewSets } from '@/lib/equipment-preview';
+import { DisplayNameField, ReferenceCard, SexSelect } from './character-fields';
 import { EquipmentPreview } from './equipment-preview';
 import { SubmissionPanel } from './submission-panel';
 import { TraitSelectors } from './trait-selectors';
@@ -12,14 +13,14 @@ import { useCharacterSubmission } from './use-character-submission';
 
 interface LordFormProps {
   reference: string;
-  lordIdentifier: string;
+  characterIdentifier: string;
 }
 
 const DEFAULT_ARCHETYPE = LORD_ARCHETYPE_OPTIONS[0];
 
-function initialLord(lordIdentifier: string): LordInput {
+function initialLord(characterIdentifier: string): LordInput {
   return {
-    uniqueId: lordIdentifier,
+    uniqueId: characterIdentifier,
     displayName: '',
     voice: 'ironic',
     isFemale: false,
@@ -37,8 +38,8 @@ function initialLord(lordIdentifier: string): LordInput {
   };
 }
 
-export function LordForm({ reference, lordIdentifier }: LordFormProps) {
-  const [lord, setLord] = useState<LordInput>(() => initialLord(lordIdentifier));
+export function LordForm({ reference, characterIdentifier }: LordFormProps) {
+  const [lord, setLord] = useState<LordInput>(() => initialLord(characterIdentifier));
   const formValid = isLordComplete(lord);
   const submission = useCharacterSubmission(
     'lord',
@@ -67,11 +68,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
             native command archetype and independently selected battle and civilian outfits.
           </p>
         </div>
-        <div className="reference-card">
-          <span>Campaign record</span>
-          <code>{reference}</code>
-          <small>Assigned from your subscriber record</small>
-        </div>
+        <ReferenceCard reference={reference} />
       </section>
 
       <form className="editor-form" onSubmit={submission.request}>
@@ -94,38 +91,16 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
               <p>Coop Team lords are Sturgians; choose the character&apos;s sex and appearance.</p>
             </div>
             <div className="field-grid">
-              <label className="field field-wide">
-                <span>Display name</span>
-                <div className="prefixed-input">
-                  <span aria-hidden="true">{'{=!}'}</span>
-                  <input
-                    value={lord.displayName}
-                    onChange={(event) => update({
-                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
-                    })}
-                    placeholder="Lord name shown in game"
-                    maxLength={CHARACTER_NAME_MAX_LENGTH}
-                    required
-                  />
-                </div>
-                <p className="field-help">
-                  {lord.displayName.length}/{CHARACTER_NAME_MAX_LENGTH} characters
-                </p>
-              </label>
+              <DisplayNameField
+                value={lord.displayName}
+                placeholder="Lord name shown in game"
+                onChange={(displayName) => update({ displayName })}
+              />
 
-              <label className="field">
-                <span>Character sex</span>
-                <select
-                  value={lord.isFemale ? 'true' : 'false'}
-                  onChange={(event) => update({
-                    isFemale: event.target.value === 'true',
-                    faceTemplate: '',
-                  })}
-                >
-                  <option value="false">Male</option>
-                  <option value="true">Female</option>
-                </select>
-              </label>
+              <SexSelect
+                isFemale={lord.isFemale}
+                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+              />
 
               <label className="field">
                 <span>Voice</span>
@@ -134,7 +109,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                   onChange={(event) => update({ voice: event.target.value })}
                   required
                 >
-                  {WANDERER_VOICE_OPTIONS.map((option) => (
+                  {VOICE_OPTIONS.map((option) => (
                     <option value={option.value} key={option.value}>{option.label}</option>
                   ))}
                 </select>
@@ -148,9 +123,7 @@ export function LordForm({ reference, lordIdentifier }: LordFormProps) {
                   required
                 >
                   <option value="">Select a face template</option>
-                  {LORD_FACE_OPTIONS.filter((option) => (
-                    option.isFemale === lord.isFemale
-                  )).map((option) => (
+                  {lordFaceOptions(lord.isFemale).map((option) => (
                     <option value={option.value} key={option.value}>
                       {option.label} ({option.value})
                     </option>

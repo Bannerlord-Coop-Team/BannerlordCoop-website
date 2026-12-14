@@ -1,3 +1,23 @@
+// Regenerates the equipment data behind the editors' outfit previews from a Bannerlord install.
+//
+// Reads the item names from SandBoxCore's armour XML (head, shoulder, body, arm and leg armours)
+// and the Lord preset outfits from SandBox's sandbox_equipment_sets.xml, then keeps only the items
+// the editors can show: the fixed-NPC gear lists (lib/npc-gear/*.ts), the Wanderer gear list
+// (lib/wanderer-options.ts) and the battle and civilian outfits of every Lord preset named in
+// lib/lord-options.ts. It fails if any of those IDs is missing from the game files.
+//
+// Writes:
+//   lib/equipment-catalog.json                           item names and Lord outfits for the site
+//   scripts/bannerlord-thumbnail-exporter/item-ids.txt  the item list for the thumbnail exporter mod
+//                                                       (its BANNERLORD_THUMBNAIL_IDS); run that
+//                                                       afterwards to refresh public/equipment/*.png
+//
+//   BANNERLORD_GAME_ROOT="<game folder>" npm run equipment:catalog
+//
+// BANNERLORD_GAME_ROOT defaults to the Steam install on D:. Run it from the package root; paths are
+// relative to the working directory. This is plain Node with no TypeScript loader, so it reads the
+// option lists by matching their source text instead of importing them: keep those lists' shapes
+// (and LEADER_PRESETS_PER_GROUP) in step with the patterns below.
 import fs from 'node:fs';
 import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -21,6 +41,8 @@ const armorFiles = [
   'leg_armors.xml',
 ];
 const slotNames = ['Head', 'Cape', 'Body', 'Gloves', 'Leg'];
+// Must match LEADER_PRESETS_PER_GROUP in lib/lord-options.ts.
+const LEADER_PRESETS_PER_GROUP = 4;
 const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
 
 function array(value) {
@@ -56,7 +78,8 @@ function wandererGearIds(itemIds) {
     /export const WANDERER_GEAR_OPTIONS[\s\S]*?= \{([\s\S]*?)\n\};/,
   )?.[1];
   if (!gearSection) throw new Error('Could not read the Wanderer gear list.');
-  return [...gearSection.matchAll(/\bvalue:\s*'([^']+)'/g)]
+  // Each slot is an array of quoted item IDs, so every quoted string in the section is an ID.
+  return [...gearSection.matchAll(/'([^']+)'/g)]
     .map((match) => match[1])
     .filter((id) => itemIds.has(id));
 }
@@ -64,7 +87,10 @@ function wandererGearIds(itemIds) {
 function lordArchetypeIds() {
   const source = read(path.join(projectRoot, 'lib', 'lord-options.ts'));
   const prefixes = [...source.matchAll(/\bprefix:\s*'([^']+)'/g)].map((match) => match[1]);
-  const ids = prefixes.flatMap((prefix) => Array.from({ length: 4 }, (_, index) => `${prefix}${index}`));
+  const ids = prefixes.flatMap((prefix) => Array.from(
+    { length: LEADER_PRESETS_PER_GROUP },
+    (_, index) => `${prefix}${index}`,
+  ));
   if (ids.length !== 60) throw new Error(`Expected 60 Lord archetypes, found ${ids.length}.`);
   return ids;
 }

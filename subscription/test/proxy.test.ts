@@ -63,4 +63,19 @@ describe('session refresh proxy', () => {
     expect(setCookie).toContain(`${cookieName}=`);
     expect(setCookie).toMatch(/Path=\/(;|,|$)/);
   });
+
+  it('refreshes an already-expired session once', async () => {
+    // getSession refreshes an expired token itself. The new token here is short-lived too, so without
+    // the proxy's write counter it would look "expiring soon" and be refreshed a second time.
+    const fetch = vi.fn(async () => Response.json(session(180, 'new-access')));
+    vi.stubGlobal('fetch', fetch);
+
+    const response = await proxy(requestWith(sessionCookie(-60)));
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(String((fetch.mock.calls[0] as unknown[])[0])).toContain('/auth/v1/token?grant_type=refresh_token');
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(`${cookieName}=`);
+    expect(setCookie).toMatch(/Path=\/(;|,|$)/);
+  });
 });

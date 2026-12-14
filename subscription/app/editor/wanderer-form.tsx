@@ -1,12 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { NPC_CULTURE_OPTIONS } from '@/lib/npc-options';
+import { CULTURE_OPTIONS, VOICE_OPTIONS } from '@/lib/character-options';
+import { equipmentItemName } from '@/lib/equipment-preview';
 import {
-  CHARACTER_NAME_MAX_LENGTH,
   generateWandererStringsXml,
   generateWandererXml,
-  NPC_EQUIPMENT_SLOTS,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
@@ -15,11 +14,16 @@ import {
 } from '@/lib/xml-client';
 import {
   isWandererComplete,
-  WANDERER_FACE_OPTIONS,
   WANDERER_GEAR_OPTIONS,
-  WANDERER_SKILL_OPTIONS,
-  WANDERER_VOICE_OPTIONS,
+  wandererFaceOptions,
+  wandererSkillOptions,
 } from '@/lib/wanderer-options';
+import {
+  DisplayNameField,
+  EquipmentSlotSelects,
+  ReferenceCard,
+  SexSelect,
+} from './character-fields';
 import { EquipmentPreview } from './equipment-preview';
 import { SubmissionPanel } from './submission-panel';
 import { TraitSelectors } from './trait-selectors';
@@ -27,7 +31,7 @@ import { useCharacterSubmission } from './use-character-submission';
 
 interface WandererFormProps {
   reference: string;
-  wandererIdentifier: string;
+  characterIdentifier: string;
 }
 
 const DIALOGUE_PLACEHOLDERS: Record<WandererDialogueKey, string> = {
@@ -41,9 +45,9 @@ const DIALOGUE_PLACEHOLDERS: Record<WandererDialogueKey, string> = {
   genericBackstory: 'A short summary used when their full story is not shown.',
 };
 
-function initialWanderer(wandererIdentifier: string): WandererInput {
+function initialWanderer(characterIdentifier: string): WandererInput {
   return {
-    uniqueId: wandererIdentifier,
+    uniqueId: characterIdentifier,
     displayName: '',
     voice: 'ironic',
     age: 27,
@@ -72,9 +76,9 @@ function initialWanderer(wandererIdentifier: string): WandererInput {
   };
 }
 
-export function WandererForm({ reference, wandererIdentifier }: WandererFormProps) {
+export function WandererForm({ reference, characterIdentifier }: WandererFormProps) {
   const [wanderer, setWanderer] = useState<WandererInput>(
-    () => initialWanderer(wandererIdentifier),
+    () => initialWanderer(characterIdentifier),
   );
   const formValid = isWandererComplete(wanderer);
   const submission = useCharacterSubmission(
@@ -108,11 +112,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
             story, and be recruited into a player&apos;s clan.
           </p>
         </div>
-        <div className="reference-card">
-          <span>Campaign record</span>
-          <code>{reference}</code>
-          <small>Assigned from your subscriber record</small>
-        </div>
+        <ReferenceCard reference={reference} />
       </section>
 
       <form className="editor-form" onSubmit={submission.request}>
@@ -132,24 +132,11 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
               <p>Choose the name, age, culture, sex, and voice used by the generated companion.</p>
             </div>
             <div className="field-grid">
-              <label className="field field-wide">
-                <span>Display name</span>
-                <div className="prefixed-input">
-                  <span aria-hidden="true">{'{=!}'}</span>
-                  <input
-                    value={wanderer.displayName}
-                    onChange={(event) => update({
-                      displayName: event.target.value.slice(0, CHARACTER_NAME_MAX_LENGTH),
-                    })}
-                    placeholder="Companion name shown in game"
-                    maxLength={CHARACTER_NAME_MAX_LENGTH}
-                    required
-                  />
-                </div>
-                <p className="field-help">
-                  {wanderer.displayName.length}/{CHARACTER_NAME_MAX_LENGTH} characters
-                </p>
-              </label>
+              <DisplayNameField
+                value={wanderer.displayName}
+                placeholder="Companion name shown in game"
+                onChange={(displayName) => update({ displayName })}
+              />
 
               <label className="field">
                 <span>Age</span>
@@ -164,19 +151,10 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 />
               </label>
 
-              <label className="field">
-                <span>Character sex</span>
-                <select
-                  value={wanderer.isFemale ? 'true' : 'false'}
-                  onChange={(event) => update({
-                    isFemale: event.target.value === 'true',
-                    faceTemplate: '',
-                  })}
-                >
-                  <option value="false">Male</option>
-                  <option value="true">Female</option>
-                </select>
-              </label>
+              <SexSelect
+                isFemale={wanderer.isFemale}
+                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+              />
 
               <label className="field">
                 <span>Culture</span>
@@ -190,7 +168,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   required
                 >
                   <option value="">Select a culture</option>
-                  {NPC_CULTURE_OPTIONS.map((option) => (
+                  {CULTURE_OPTIONS.map((option) => (
                     <option value={option.value} key={option.value}>{option.label}</option>
                   ))}
                 </select>
@@ -203,7 +181,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   onChange={(event) => update({ voice: event.target.value })}
                   required
                 >
-                  {WANDERER_VOICE_OPTIONS.map((option) => (
+                  {VOICE_OPTIONS.map((option) => (
                     <option value={option.value} key={option.value}>{option.label}</option>
                   ))}
                 </select>
@@ -225,9 +203,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   required
                 >
                   <option value="">Select an archetype</option>
-                  {WANDERER_SKILL_OPTIONS.filter(
-                    (option) => option.culture === wanderer.culture,
-                  ).map((option) => (
+                  {wandererSkillOptions(wanderer.culture).map((option) => (
                     <option value={option.value} key={option.value}>
                       {option.label} ({option.value})
                     </option>
@@ -243,10 +219,7 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                   required
                 >
                   <option value="">Select a face template</option>
-                  {WANDERER_FACE_OPTIONS.filter(
-                    (option) => option.culture === wanderer.culture
-                      && option.isFemale === wanderer.isFemale,
-                  ).map((option) => (
+                  {wandererFaceOptions(wanderer.culture, wanderer.isFemale).map((option) => (
                     <option value={option.value} key={option.value}>
                       {option.label} ({option.value})
                     </option>
@@ -272,26 +245,12 @@ export function WandererForm({ reference, wandererIdentifier }: WandererFormProp
                 valuable armour is deliberately excluded.
               </p>
             </div>
-            <div className="equipment-grid">
-              {NPC_EQUIPMENT_SLOTS.map(({ key, label }) => (
-                <label className="field" key={key}>
-                  <span>{label}</span>
-                  <select
-                    value={wanderer.equipment[key]}
-                    onChange={(event) => update({
-                      equipment: { ...wanderer.equipment, [key]: event.target.value },
-                    })}
-                  >
-                    <option value="">None</option>
-                    {WANDERER_GEAR_OPTIONS[key].map((option) => (
-                      <option value={option.value} key={option.value}>
-                        {option.label} ({option.value})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
+            <EquipmentSlotSelects
+              equipment={wanderer.equipment}
+              options={WANDERER_GEAR_OPTIONS}
+              renderLabel={(itemId) => `${equipmentItemName(itemId)} (${itemId})`}
+              onChange={(equipment) => update({ equipment })}
+            />
             <EquipmentPreview
               sets={[{ label: 'Civilian outfit', equipment: wanderer.equipment }]}
             />

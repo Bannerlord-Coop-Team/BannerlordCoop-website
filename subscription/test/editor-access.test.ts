@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { bestPatreonEditorTier, editorTierAccess, PATREON_EDITOR_TIERS } from '../lib/editor-access';
+import { bestPatreonEditorTier, editorStatuses, PATREON_EDITOR_TIERS } from '../lib/editor-access';
 
 describe('Patreon editor tiers', () => {
   it.each([
-    ['Veteran', '28995946', { npc: true, wanderer: false, lord: false }],
-    ['Elite', '28995952', { npc: true, wanderer: true, lord: false }],
-    ['Noble', '28995955', { npc: true, wanderer: true, lord: true }],
-  ])('%s (%s) opens the expected editors', (name, tierId, access) => {
+    ['Veteran', '28995946', { npc: 'open', wanderer: 'locked', lord: 'locked' }],
+    ['Elite', '28995952', { npc: 'open', wanderer: 'open', lord: 'locked' }],
+    ['Noble', '28995955', { npc: 'open', wanderer: 'open', lord: 'open' }],
+  ])('%s (%s) opens the expected editors', (name, tierId, statuses) => {
     const tier = bestPatreonEditorTier([tierId]);
     expect(tier).toMatchObject({ id: tierId, name });
-    expect(editorTierAccess(tier!)).toEqual(access);
+    expect(editorStatuses(tier!, () => false)).toEqual(statuses);
+  });
+
+  it('marks a submitted editor claimed, but a locked one stays locked even if claimed earlier', () => {
+    const elite = bestPatreonEditorTier(['28995952'])!;
+    expect(editorStatuses(elite, (editor) => editor !== 'wanderer')).toEqual({ npc: 'claimed', wanderer: 'open', lord: 'locked' });
   });
 
   it('picks the tier that opens the most editors and ignores tiers that open none', () => {

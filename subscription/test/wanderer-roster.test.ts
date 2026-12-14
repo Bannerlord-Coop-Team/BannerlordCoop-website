@@ -1,7 +1,7 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  enableWandererXml,
+  enableNpcCharacterAttribute,
   mergeWandererStringsXml,
   mergeWandererXml,
 } from '../lib/xml-roster';
@@ -44,7 +44,7 @@ describe('Wanderer roster merging and lifecycle', () => {
   <NPCCharacter id="coop_wanderer_existing" is_template="false" />
   <NPCCharacter id="coop_wanderer_other" is_template="false" />
 </NPCCharacters>`;
-    expect(enableWandererXml(disabled, 'coop_wanderer_existing')).toBe(`<NPCCharacters>
+    expect(enableNpcCharacterAttribute(disabled, 'coop_wanderer_existing', 'is_template', 'Wanderer roster')).toBe(`<NPCCharacters>
   <NPCCharacter id="coop_wanderer_existing" is_template="true" />
   <NPCCharacter id="coop_wanderer_other" is_template="false" />
 </NPCCharacters>`);

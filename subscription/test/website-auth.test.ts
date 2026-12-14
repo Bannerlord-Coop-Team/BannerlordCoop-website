@@ -29,15 +29,15 @@ describe('website Patreon entitlement', () => {
     ['a malformed Patreon user ID', { patreonUserId: 'abc' }],
     ['an unparseable expiry', { validUntil: 'soon' }],
   ])('rejects a response for %s', (_label, change) => {
-    expect(() => parsePatreonEntitlement({ ...fixture, ...change }, accountId)).toThrow();
+    expect(parsePatreonEntitlement({ ...fixture, ...change }, accountId)).toBeNull();
   });
 
   it('treats a link without a Patreon user ID as unlinked', () => {
-    expect(parsePatreonEntitlement({ ...fixture, patreonUserId: null }, accountId).linked).toBe(false);
+    expect(parsePatreonEntitlement({ ...fixture, patreonUserId: null }, accountId)?.linked).toBe(false);
   });
 
   it('is current only while linked, qualifying and before validUntil', () => {
-    const entitlement = parsePatreonEntitlement(fixture, accountId);
+    const entitlement = parsePatreonEntitlement(fixture, accountId)!;
     const now = Date.parse(fixture.validUntil) - 60_000;
     expect(patreonEntitlementIsCurrent(entitlement, now)).toBe(true);
     expect(patreonEntitlementIsCurrent(entitlement, Date.parse(fixture.validUntil))).toBe(false);
@@ -69,13 +69,14 @@ describe('website member from the entitlement response', () => {
   });
 
   it.each([
-    ['a server error', { status: 500, body: null }],
-    ['some other 403', { status: 403, body: { error: 'forbidden' } }],
-    ['a response that is not JSON', { status: 200, body: null }],
-    ['an entitlement for another account', { status: 200, body: { ...fixture, accountId: 'bbbbbbbb-1111-4111-8111-111111111111' } }],
-  ])('reports unavailable for %s', (_label, response) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    ['a server error', { status: 500, body: null }, { entitlementStatus: 500 }],
+    ['some other 403', { status: 403, body: { error: 'forbidden' } }, { entitlementStatus: 403, errorCode: 'forbidden' }],
+    ['a response that is not JSON', { status: 200, body: null }, { reason: 'entitlement_not_json' }],
+    ['an entitlement for another account', { status: 200, body: { ...fixture, accountId: 'bbbbbbbb-1111-4111-8111-111111111111' } }, { reason: 'entitlement_schema_mismatch' }],
+  ])('reports unavailable for %s and logs why', (_label, response, logged) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(websiteMemberFromResponse(response, user)).toEqual({ state: 'unavailable' });
+    expect(JSON.parse(String(consoleError.mock.calls[0][0]))).toMatchObject({ event: 'website_member_unavailable', ...logged });
   });
 });
 

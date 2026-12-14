@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import {
   EDITOR_TABS,
+  type EditorStatus,
+  type EditorStatuses,
   type EditorTab,
-  type EditorTabAccess,
-  type EditorTabClaims,
 } from '@/lib/editor-tabs';
 import { BrandCrest } from '../brand-crest';
 import { LordForm } from './lord-form';
@@ -20,25 +20,24 @@ const EDITOR_DESCRIPTIONS: Record<EditorTab, string> = {
   lord: 'Noble house',
 };
 
+const LOCK_MESSAGES: Record<Exclude<EditorStatus, 'open'>, string> = {
+  claimed: 'Already submitted',
+  locked: 'You need a higher tier',
+};
+
 interface EditorProps {
   reference: string;
-  npcIdentifier: string;
-  access: EditorTabAccess;
-  claimed: EditorTabClaims;
+  characterIdentifier: string;
+  editors: EditorStatuses;
 }
 
-export function Editor({ reference, npcIdentifier, access, claimed }: EditorProps) {
-  const available: EditorTabAccess = {
-    npc: access.npc && !claimed.npc,
-    wanderer: access.wanderer && !claimed.wanderer,
-    lord: access.lord && !claimed.lord,
-  };
+export function Editor({ reference, characterIdentifier, editors }: EditorProps) {
   const [activeTab, setActiveTab] = useState<EditorTab>(
-    () => EDITOR_TABS.find(({ id }) => available[id])?.id || 'npc',
+    () => EDITOR_TABS.find(({ id }) => editors[id] === 'open')?.id || 'npc',
   );
 
   function renderPanel() {
-    if (!available[activeTab]) {
+    if (editors[activeTab] !== 'open') {
       return (
         <section className="editor-placeholder editor-card">
           <p className="eyebrow">Submissions complete</p>
@@ -49,11 +48,11 @@ export function Editor({ reference, npcIdentifier, access, claimed }: EditorProp
     }
     switch (activeTab) {
       case 'npc':
-        return <NpcForm reference={reference} npcIdentifier={npcIdentifier} />;
+        return <NpcForm reference={reference} characterIdentifier={characterIdentifier} />;
       case 'wanderer':
-        return <WandererForm reference={reference} wandererIdentifier={npcIdentifier} />;
+        return <WandererForm reference={reference} characterIdentifier={characterIdentifier} />;
       case 'lord':
-        return <LordForm reference={reference} lordIdentifier={npcIdentifier} />;
+        return <LordForm reference={reference} characterIdentifier={characterIdentifier} />;
     }
   }
 
@@ -75,7 +74,8 @@ export function Editor({ reference, npcIdentifier, access, claimed }: EditorProp
 
       <nav className="editor-tabs" aria-label="Editors" role="tablist">
         {EDITOR_TABS.map((tab, index) => {
-          const unlocked = available[tab.id];
+          const status = editors[tab.id];
+          const unlocked = status === 'open';
           const lockMessageId = `editor-tab-${tab.id}-lock-message`;
           return (
             <div className="editor-tab-item" role="presentation" key={tab.id}>
@@ -96,9 +96,9 @@ export function Editor({ reference, npcIdentifier, access, claimed }: EditorProp
                   <small>{EDITOR_DESCRIPTIONS[tab.id]}</small>
                 </span>
               </button>
-              {!unlocked ? (
+              {status !== 'open' ? (
                 <p className="editor-tab-lock-message" id={lockMessageId}>
-                  {access[tab.id] && claimed[tab.id] ? 'Already submitted' : 'You need a higher tier'}
+                  {LOCK_MESSAGES[status]}
                 </p>
               ) : null}
             </div>

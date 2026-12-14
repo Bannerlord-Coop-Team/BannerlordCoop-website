@@ -1,6 +1,6 @@
 import 'server-only';
 import { getDb, type SqlDatabase } from './db';
-import { editorLabel, type EditorTab, type EditorTabClaims } from './editor-tabs';
+import { editorLabel, type EditorTab } from './editor-tabs';
 import { normalizeSubscriberEmail } from './email-address';
 import { AppError } from './errors';
 import type { SubscriptionPlatform } from './identity';
@@ -20,21 +20,24 @@ export interface SubscriberRow {
   has_claimed_lord_editor: boolean;
   npc_disable_pr_url: string | null;
   npc_disable_processed_at: string | null;
+  npc_enable_pr_url: string | null;
   npc_enable_processed_at: string | null;
   wanderer_disable_pr_url: string | null;
   wanderer_disable_processed_at: string | null;
+  wanderer_enable_pr_url: string | null;
   wanderer_enable_processed_at: string | null;
   lord_disable_pr_url: string | null;
   lord_disable_processed_at: string | null;
+  lord_enable_pr_url: string | null;
   lord_enable_processed_at: string | null;
 }
 
 const SUBSCRIBER_COLUMNS = [
   'id', 'platform', 'subscriber_email', 'subscriber_id',
   'has_claimed_npc_editor', 'has_claimed_wanderer_editor', 'has_claimed_lord_editor',
-  'npc_disable_pr_url', 'npc_disable_processed_at', 'npc_enable_processed_at',
-  'wanderer_disable_pr_url', 'wanderer_disable_processed_at', 'wanderer_enable_processed_at',
-  'lord_disable_pr_url', 'lord_disable_processed_at', 'lord_enable_processed_at',
+  'npc_disable_pr_url', 'npc_disable_processed_at', 'npc_enable_pr_url', 'npc_enable_processed_at',
+  'wanderer_disable_pr_url', 'wanderer_disable_processed_at', 'wanderer_enable_pr_url', 'wanderer_enable_processed_at',
+  'lord_disable_pr_url', 'lord_disable_processed_at', 'lord_enable_pr_url', 'lord_enable_processed_at',
 ].join(',');
 export const MISSING_SUBSCRIBER_EMAIL = 'no email';
 
@@ -50,22 +53,30 @@ const BOOLEAN_COLUMNS = Object.values(EDITOR_CLAIM_COLUMNS);
 export interface EditorReenableState {
   disablePullRequestUrl: string | null;
   disabledAt: string | null;
+  enablePullRequestUrl: string | null;
   enabledAt: string | null;
 }
 
 const EDITOR_REENABLE_COLUMNS = {
-  npc: { disablePullRequestUrl: 'npc_disable_pr_url', disabledAt: 'npc_disable_processed_at', enabledAt: 'npc_enable_processed_at' },
-  wanderer: { disablePullRequestUrl: 'wanderer_disable_pr_url', disabledAt: 'wanderer_disable_processed_at', enabledAt: 'wanderer_enable_processed_at' },
-  lord: { disablePullRequestUrl: 'lord_disable_pr_url', disabledAt: 'lord_disable_processed_at', enabledAt: 'lord_enable_processed_at' },
+  npc: {
+    disablePullRequestUrl: 'npc_disable_pr_url',
+    disabledAt: 'npc_disable_processed_at',
+    enablePullRequestUrl: 'npc_enable_pr_url',
+    enabledAt: 'npc_enable_processed_at',
+  },
+  wanderer: {
+    disablePullRequestUrl: 'wanderer_disable_pr_url',
+    disabledAt: 'wanderer_disable_processed_at',
+    enablePullRequestUrl: 'wanderer_enable_pr_url',
+    enabledAt: 'wanderer_enable_processed_at',
+  },
+  lord: {
+    disablePullRequestUrl: 'lord_disable_pr_url',
+    disabledAt: 'lord_disable_processed_at',
+    enablePullRequestUrl: 'lord_enable_pr_url',
+    enabledAt: 'lord_enable_processed_at',
+  },
 } as const satisfies Record<EditorTab, Record<keyof EditorReenableState, keyof SubscriberRow>>;
-
-export function subscriberEditorClaims(subscriber: SubscriberRow): EditorTabClaims {
-  return {
-    npc: subscriber.has_claimed_npc_editor,
-    wanderer: subscriber.has_claimed_wanderer_editor,
-    lord: subscriber.has_claimed_lord_editor,
-  };
-}
 
 export function subscriberHasClaimedEditor(subscriber: SubscriberRow, editor: EditorTab): boolean {
   return subscriber[EDITOR_CLAIM_COLUMNS[editor]];
@@ -76,6 +87,7 @@ export function editorReenableState(subscriber: SubscriberRow, editor: EditorTab
   return {
     disablePullRequestUrl: subscriber[columns.disablePullRequestUrl],
     disabledAt: subscriber[columns.disabledAt],
+    enablePullRequestUrl: subscriber[columns.enablePullRequestUrl],
     enabledAt: subscriber[columns.enabledAt],
   };
 }
@@ -182,13 +194,14 @@ export async function recordEnableProcessed(
   pullRequestUrl: string | null,
   db: SqlDatabase = getDb(),
 ): Promise<boolean> {
+  const columns = EDITOR_REENABLE_COLUMNS[editor];
   const row = await queryFirst<{ id: string }>(
     db,
     `Could not record the ${editorLabel(editor)} enable request.`,
     `UPDATE user_subscriptions
-     SET ${editor}_enable_pr_url = ?, ${editor}_enable_processed_at = ?,
-         ${editor}_disable_pr_url = NULL, ${editor}_disable_processed_at = NULL
-     WHERE id = ? AND ${editor}_enable_processed_at IS NULL AND ${editor}_disable_processed_at IS NOT NULL
+     SET ${columns.enablePullRequestUrl} = ?, ${columns.enabledAt} = ?,
+         ${columns.disablePullRequestUrl} = NULL, ${columns.disabledAt} = NULL
+     WHERE id = ? AND ${columns.enabledAt} IS NULL AND ${columns.disabledAt} IS NOT NULL
      RETURNING id`,
     pullRequestUrl,
     new Date().toISOString(),

@@ -2,9 +2,9 @@ import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { currentEditorSession } from '@/lib/auth';
 import { reenableDisabledCharacters } from '@/lib/character-enable';
-import { editorTierAccess } from '@/lib/editor-access';
-import { contributorReference, subscriberNpcIdentifier } from '@/lib/identity';
-import { subscriberEditorClaims } from '@/lib/subscribers';
+import { editorStatuses } from '@/lib/editor-access';
+import { subscriberCharacterIds } from '@/lib/identity';
+import { subscriberHasClaimedEditor } from '@/lib/subscribers';
 import { Editor } from './editor';
 
 export const dynamic = 'force-dynamic';
@@ -19,12 +19,12 @@ export default async function EditorPage() {
   // response so the page never waits on GitHub; a failure is logged and retried on the next visit.
   after(() => reenableDisabledCharacters(subscriber));
 
+  const { userReference, characterIdentifier } = subscriberCharacterIds(subscriber);
   return (
     <Editor
-      reference={contributorReference(subscriber.platform, subscriber.subscriber_id)}
-      npcIdentifier={subscriberNpcIdentifier(subscriber.id)}
-      access={editorTierAccess(editorTier)}
-      claimed={subscriberEditorClaims(subscriber)}
+      reference={userReference}
+      characterIdentifier={characterIdentifier}
+      editors={editorStatuses(editorTier, (editor) => subscriberHasClaimedEditor(subscriber, editor))}
     />
   );
 }
