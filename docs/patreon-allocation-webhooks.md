@@ -74,6 +74,10 @@ public tier listing before changing a mapping. Set the same reviewed policy in C
 {"campaignId":"16338430","qualifyingTierIds":["28995946","28995952","28995955"],"currency":"USD","minimumCents":2000,"policyVersion":"patreon-paid-usd20-v1"}
 ```
 
+The subscription editors keep their own copy of these tier IDs in
+`PATREON_EDITOR_TIERS` in `subscription/lib/editor-access.ts`, mapping each tier
+to the editors it opens. Update it in the same change as the policy above.
+
 Omitting the webhook setting retains role-only behavior. A later campaign/tier
 policy change needs a separately reviewed migration. Reuse the existing webhook
 registration, creator credential, conditional dispatch, and recovery cron. Never

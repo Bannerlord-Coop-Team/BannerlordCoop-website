@@ -1,9 +1,26 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Subscription editors: contributor guidance
 
-# This is NOT the Next.js you know
+This folder is a separate Next.js app, deployed as its own Cloudflare Worker
+(`bannerlordcoop-subscription`) under `/subscription`. It shares only the
+Supabase sign-in cookie with the main site. See [README.md](README.md) for setup,
+D1 and deployment.
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
+- Run `npm run subscription:check` from the repository root (typecheck, lint,
+  tests) before pushing. `npm --prefix subscription run build` checks the build.
+- Editor access tiers live in one table, `PATREON_EDITOR_TIERS` in
+  [`lib/editor-access.ts`](lib/editor-access.ts). A tier ID change also needs
+  the `qualifyingTierIds` in
+  [`docs/patreon-allocation-webhooks.md`](../docs/patreon-allocation-webhooks.md)
+  ("Coordinated rollout").
+- Roster file paths in the mod repo live in
+  [`lib/character-rosters.ts`](lib/character-rosters.ts).
+- [`lib/xml-server.ts`](lib/xml-server.ts) is the only check before XML reaches
+  a PR in the mod repo. Any new element or attribute an editor produces must be
+  added to that editor's shape there, with a tamper test.
+- The Patreon entitlement response is a contract with the `website-account`
+  Edge Function: keep [`patreon-entitlement.v1.json`](../supabase/functions/_shared/patreon-entitlement.v1.json)
+  in step with `supabase/functions/_shared/website-account.ts`, which produces
+  it, and `lib/website-auth.ts`, which parses it. Both sides test against it.
+- This Next.js version differs from older releases. Read the relevant guide in
+  `node_modules/next/dist/docs/` before writing Next.js code. `next dev` may
+  re-add a generated rules block to this file; leave it out of commits.
