@@ -7,8 +7,15 @@ const RESPONSE_HEADERS = {
   'x-content-type-options': 'nosniff',
 };
 
+/** The body every API route answers with on failure; the browser shows `error` and quotes `requestId`. */
+export interface RouteErrorBody {
+  error: string;
+  code: string;
+  requestId: string;
+}
+
 /** A JSON response with `cache-control: no-store` and `nosniff`, which every API route uses. */
-export function json(data: unknown, status = 200): NextResponse {
+export function json<T>(data: T, status = 200): NextResponse {
   return NextResponse.json(data, { status, headers: RESPONSE_HEADERS });
 }
 
@@ -60,7 +67,7 @@ export function routeError(error: unknown): NextResponse {
   const requestId = randomUUID();
   if (error instanceof AppError) {
     if (error.status >= 500) console.error(`[${requestId}] ${error.code}`, error);
-    return json(
+    return json<RouteErrorBody>(
       {
         error: error.status >= 500 ? 'The service could not complete the request.' : error.message,
         code: error.code,
@@ -71,7 +78,7 @@ export function routeError(error: unknown): NextResponse {
   }
 
   console.error(`[${requestId}] unexpected_error`, error);
-  return json(
+  return json<RouteErrorBody>(
     { error: 'The service could not complete the request.', code: 'unexpected_error', requestId },
     500,
   );

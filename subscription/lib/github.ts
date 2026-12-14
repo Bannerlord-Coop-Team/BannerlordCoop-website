@@ -3,11 +3,12 @@ import { Octokit } from '@octokit/rest';
 import {
   CHARACTER_ROSTERS,
   DEFAULT_ROSTER_PATHS,
+  type CharacterRoster,
   type CharacterSubmission,
   type RosterPaths,
 } from './character-rosters';
 import type { EditorTab } from './editor-tabs';
-import { optionalEnv, requiredEnv } from './env';
+import { optionalEnv, requiredEnv, type EnvSource } from './env';
 import { AppError } from './errors';
 import { assertCharacterInput } from './identity';
 import { enableNpcCharacterAttribute } from './xml-roster';
@@ -47,27 +48,28 @@ const PATH_VARIABLES = {
 } as const satisfies Record<keyof typeof DEFAULT_ROSTER_PATHS, string>;
 
 /**
- * Reads the GitHub settings from the environment. GITHUB_PAT, GITHUB_OWNER and GITHUB_REPO are required;
- * roster paths and the base branch fall back to defaults. A path that is not a plain relative `.xml` path,
- * or a branch name with `..` or other characters, throws a 500 configuration_error.
+ * Reads the GitHub settings from `env` (process.env in production). GITHUB_PAT, GITHUB_OWNER and GITHUB_REPO
+ * are required; roster paths and the base branch fall back to defaults. A path that is not a plain relative
+ * `.xml` path, or a branch name with `..` or other characters, throws a 500 configuration_error, so the roster
+ * paths a PR touches stay server-controlled.
  */
-function githubConfig(): GitHubConfig {
+export function githubConfigFrom(env: EnvSource): GitHubConfig {
   const paths = {} as RosterPaths;
   for (const [key, variable] of Object.entries(PATH_VARIABLES) as [keyof typeof PATH_VARIABLES, string][]) {
-    const path = optionalEnv(variable, DEFAULT_ROSTER_PATHS[key]).replace(/^\/+|\/+$/g, '');
+    const path = optionalEnv(variable, DEFAULT_ROSTER_PATHS[key], env).replace(/^\/+|\/+$/g, '');
     if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.includes('..') || !path.endsWith('.xml')) {
       throw new AppError(500, 'configuration_error', `${variable} is invalid`);
     }
     paths[key] = path;
   }
-  const baseBranch = optionalEnv('GITHUB_BASE_BRANCH', 'development');
+  const baseBranch = optionalEnv('GITHUB_BASE_BRANCH', 'development', env);
   if (!/^[A-Za-z0-9._/-]+$/.test(baseBranch) || baseBranch.includes('..')) {
     throw new AppError(500, 'configuration_error', 'GITHUB_BASE_BRANCH is invalid');
   }
   return {
-    token: requiredEnv('GITHUB_PAT'),
-    owner: requiredEnv('GITHUB_OWNER'),
-    repo: requiredEnv('GITHUB_REPO'),
+    token: requiredEnv('GITHUB_PAT', 1, env),
+    owner: requiredEnv('GITHUB_OWNER', 1, env),
+    repo: requiredEnv('GITHUB_REPO', 1, env),
     baseBranch,
     ...paths,
   };
@@ -75,7 +77,7 @@ function githubConfig(): GitHubConfig {
 
 /** The config and Octokit client to use: the injected ones when given (as tests do), otherwise built from the environment. */
 function github(options: GitHubSubmissionOptions): GitHub {
-  const config = options.config || githubConfig();
+  const config = options.config || githubConfigFrom(process.env);
   const octokit = options.octokit || new Octokit({ auth: config.token, userAgent: 'bannerlordcoop-subscription/1.0.0' });
   return { config, octokit };
 }
@@ -103,7 +105,8 @@ async function baseBranchSha({ octokit, config }: GitHub): Promise<string> {
 
 /**
  * Reads a roster file at a commit. A missing path or one that is not a file is a configuration
- * fault, not a player mistake, so it is a logged 500.
+ * fault, not a player mistake, so it is a logged 500; any other GitHub error propagates for the
+ * caller's catch to report.
  */
 async function readXmlRoster({ octokit, config }: GitHub, path: string, ref: string): Promise<{ content: string; sha: string }> {
   let data: Awaited<ReturnType<Octokit['repos']['getContent']>>['data'];
@@ -113,7 +116,7 @@ async function readXmlRoster({ octokit, config }: GitHub, path: string, ref: str
     if (status(error) === 404) {
       throw new AppError(500, 'configuration_error', `GitHub could not find ${path}.`, { cause: error });
     }
-    throw new AppError(502, 'github_read_failed', `GitHub could not read ${path}.`, { cause: error });
+    throw error;
   }
   if (Array.isArray(data) || data.type !== 'file' || data.encoding !== 'base64' || typeof data.content !== 'string') {
     throw new AppError(500, 'configuration_error', `The GitHub path ${path} is not a file.`);
@@ -225,14 +228,14 @@ function githubFailure(error: unknown, code: string, message: string): AppError 
  * branch. If anything after the branch is created fails, it closes the pull request it opened and
  * deletes the branch it created.
  */
-export async function submitCharacterPullRequest(
-  editor: EditorTab,
-  input: { submission: CharacterSubmission; userReference: string },
+export async function submitCharacterPullRequest<E extends EditorTab>(
+  editor: E,
+  input: { submission: CharacterSubmission<E>; userReference: string },
   options: GitHubSubmissionOptions = {},
 ): Promise<{ pullRequestUrl: string; branch: string; paths: string[] }> {
   const { submission, userReference } = input;
   assertCharacterInput(userReference, submission.characterIdentifier);
-  const roster = CHARACTER_ROSTERS[editor];
+  const roster: CharacterRoster<E> = CHARACTER_ROSTERS[editor];
   const client = github(options);
   const { octokit, config } = client;
   const branch = `${roster.submitBranchPrefix}-${userReference}-${(options.now || Date.now)()}`;

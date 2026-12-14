@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { VOICE_OPTIONS } from '@/lib/character-options';
-import { generateLordXml, type LordInput } from '@/lib/xml-client';
+import type { LordInput } from '@/lib/character-rules';
+import { generateLordXml } from '@/lib/xml-client';
 import { isLordComplete, LORD_ARCHETYPE_OPTIONS, lordFaceOptions } from '@/lib/lord-options';
 import { lordEquipmentPreviewSets } from '@/lib/equipment-preview';
 import { DisplayNameField, ReferenceCard, SexSelect } from './character-fields';

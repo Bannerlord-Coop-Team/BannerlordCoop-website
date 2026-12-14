@@ -43,11 +43,14 @@ export function createWebsiteAccountHandler(config: StoreConfig & { policy: Poli
             const user = await store.user(authorization);
             const body = await boundedJson(new Response(request.body, { headers: request.headers }), 4096);
             if (!record(body)) return response({ error: "invalid_request" }, 400);
-            if ((body.operation === "status" || body.operation === "patreon-entitlement") && exact(body, ["operation"])) {
+            const membershipStatus = () => store.rpc("membership_status", { p_account_id: user.accountId, p_discord_user_id: user.discordUserId });
+            if (body.operation === "status" && exact(body, ["operation"])) {
+                return response(websiteAccountStatus(await membershipStatus(), user, config.policy !== null));
+            }
+            if (body.operation === "patreon-entitlement" && exact(body, ["operation"])) {
                 // An admin "view as user" session must not hand the target's Patreon identity to the character editors.
-                if (body.operation === "patreon-entitlement" && user.impersonationId !== null) return response({ error: "impersonation_refused" }, 403);
-                const value = await store.rpc("membership_status", { p_account_id: user.accountId, p_discord_user_id: user.discordUserId });
-                return response(body.operation === "status" ? websiteAccountStatus(value, user, config.policy !== null) : websitePatreonEntitlement(value, user));
+                if (user.impersonationId !== null) return response({ error: "impersonation_refused" }, 403);
+                return response(websitePatreonEntitlement(await membershipStatus(), user));
             }
             if (body.operation === "boosty-status" && exact(body, ["operation"])) return response(await boostyStatus(store, user, Boolean(config.boosty)));
             if (body.operation === "unlink" && exact(body, ["operation"])) {

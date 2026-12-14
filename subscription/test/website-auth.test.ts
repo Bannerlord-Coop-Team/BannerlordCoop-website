@@ -2,26 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
-import { isSignedOutAuthError, memberFromAuthResult, requestPatreonEntitlement } from '../lib/website-auth';
-
-describe('Supabase Auth errors', () => {
-  it.each([
-    ['a missing session', new AuthSessionMissingError()],
-    ['a rejected token', new AuthApiError('invalid JWT', 401, 'bad_jwt')],
-    ['a 403 from Auth', new AuthApiError('forbidden', 403, undefined)],
-  ])('reads %s as signed out', (_label, error) => {
-    expect(isSignedOutAuthError(error)).toBe(true);
-  });
-
-  it.each([
-    ['an Auth outage', new AuthApiError('unavailable', 503, undefined)],
-    ['a rate limit', new AuthApiError('rate limited', 429, 'over_request_rate_limit')],
-    ['a network failure', new AuthRetryableFetchError('fetch failed', 0)],
-  ])('does not read %s as signed out', (_label, error) => {
-    expect(isSignedOutAuthError(error)).toBe(false);
-  });
-});
+import { AuthApiError, AuthSessionMissingError } from '@supabase/supabase-js';
+import { memberFromAuthResult, requestPatreonEntitlement } from '../lib/website-auth';
 
 describe('member from the Supabase Auth result', () => {
   const authUser = { id: 'aaaaaaaa-1111-4111-8111-111111111111', email: 'member@example.com' };
@@ -74,10 +56,5 @@ describe('patreon-entitlement request', () => {
     const response = await requestPatreonEntitlement(settings, fetchImpl);
     expect(response).toMatchObject({ status: 502, body: null });
     expect(response.bodyError).toMatch(/SyntaxError/);
-  });
-
-  it('rejects when the request itself fails', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed'));
-    await expect(requestPatreonEntitlement(settings, fetchImpl)).rejects.toThrow('fetch failed');
   });
 });

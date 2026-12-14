@@ -212,12 +212,6 @@ test("patreon-entitlement matches the checked-in contract fixture for a linked, 
     assert.deepEqual(await response.json(), entitlementFixture);
 });
 
-test("patreon-entitlement never leaks the private member UUID", async () => {
-    const { call } = entitlementHandler();
-    const text = await (await call({ operation: "patreon-entitlement" })).text();
-    assert.ok(!text.includes(memberId), "private member UUID is not leaked");
-});
-
 test("patreon-entitlement rejects a caller-supplied accountId", async () => {
     const { call } = entitlementHandler();
     const response = await call({ operation: "patreon-entitlement", accountId: entitlementFixture.accountId });

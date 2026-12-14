@@ -1,5 +1,5 @@
 import { hasPersonalityTrait, isVoice } from './character-options';
-import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from './xml-client';
+import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from './character-rules';
 
 export interface LordCatalogOption {
   value: string;

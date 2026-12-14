@@ -1,7 +1,6 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  enableNpcCharacterAttribute,
   mergeMinorFactionLordXml,
   mergeMinorFactionTemplateXml,
 } from '../lib/xml-roster';
@@ -33,17 +32,6 @@ describe('minor-faction Lord roster merging and lifecycle', () => {
     expect(lords).toContain('coop_team_lord_4a76db7c');
     expect(factions).toContain('NPCCharacter.coop_team_lord_deadbeef');
     expect(factions).toContain('NPCCharacter.coop_team_lord_4a76db7c');
-  });
-
-  it('sets only the matching Lord is_template state', () => {
-    const disabled = `<NPCCharacters>
-  <NPCCharacter id="coop_team_lord_deadbeef" is_template="false" />
-  <NPCCharacter id="coop_team_lord_0badf00d" is_template="false" />
-</NPCCharacters>`;
-    expect(enableNpcCharacterAttribute(disabled, 'coop_team_lord_deadbeef', 'is_template', 'Lord roster')).toBe(`<NPCCharacters>
-  <NPCCharacter id="coop_team_lord_deadbeef" is_template="true" />
-  <NPCCharacter id="coop_team_lord_0badf00d" is_template="false" />
-</NPCCharacters>`);
   });
 
   it('rejects duplicate Lord and faction reference IDs', () => {

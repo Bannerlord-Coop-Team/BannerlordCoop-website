@@ -10,7 +10,7 @@ import {
   type FixedTownNpcInput,
   type LordInput,
   type WandererInput,
-} from '../lib/xml-client';
+} from '../lib/character-rules';
 
 const noEquipment = { head: '', cape: '', body: '', gloves: '', leg: '' };
 const neutralTraits = { Calculating: 0, Generosity: 0, Honor: 0, Mercy: 0, Valor: 0 } as const;

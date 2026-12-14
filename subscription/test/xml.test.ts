@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_NAME_MAX_LENGTH,
-  generateFixedTownNpcXml,
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
-} from '../lib/xml-client';
+} from '../lib/character-rules';
+import { generateFixedTownNpcXml } from '../lib/xml-client';
 import { validateSubmittedXml } from '../lib/xml-server';
 import { thrownCode } from './helpers/app-error';
 

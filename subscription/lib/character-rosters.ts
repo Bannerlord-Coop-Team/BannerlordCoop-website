@@ -1,6 +1,5 @@
 import type { EditorTab } from './editor-tabs';
-import { AppError } from './errors';
-import { CHARACTER_ID_PREFIXES } from './xml-client';
+import { CHARACTER_ID_PREFIXES } from './character-rules';
 import {
   mergeFixedTownNpcXml,
   mergeMinorFactionLordXml,
@@ -27,12 +26,13 @@ export const DEFAULT_ROSTER_PATHS = {
   minorFactionsXmlPath: 'deploy/ModuleData/coop_minor_factions.xml',
 } as const satisfies RosterPaths;
 
-/** A validated submission: the character XML, the Wanderer's dialogue strings, and its 8-hex identifier. */
-export interface CharacterSubmission {
-  xmlContent: string;
-  stringsContent: string | null;
-  characterIdentifier: string;
-}
+/**
+ * A validated submission for editor `E`: the character XML and its 8-hex identifier, plus the dialogue
+ * strings for a Wanderer, the only editor that writes a second file.
+ */
+export type CharacterSubmission<E extends EditorTab = EditorTab> = E extends 'wanderer'
+  ? { xmlContent: string; stringsContent: string; characterIdentifier: string }
+  : { xmlContent: string; characterIdentifier: string };
 
 /** One file a pull request changes: `update` turns the base branch's content into the new content. */
 export interface RosterChange {
@@ -41,14 +41,14 @@ export interface RosterChange {
   update(roster: string): string;
 }
 
-export interface CharacterRoster {
+export interface CharacterRoster<E extends EditorTab = EditorTab> {
   /** How PR titles and errors name the character. */
   label: string;
   idPrefix: string;
   submitBranchPrefix: string;
   submitTitle: string;
   submitBody: string;
-  submissionChanges(paths: RosterPaths, submission: CharacterSubmission, userReference: string): RosterChange[];
+  submissionChanges(paths: RosterPaths, submission: CharacterSubmission<E>, userReference: string): RosterChange[];
   /** The roster file whose enabled flag a re-enable flips. */
   rosterPath(paths: RosterPaths): string;
   enableBranchPrefix: string;
@@ -57,7 +57,7 @@ export interface CharacterRoster {
   enabledAttributeName: EnabledAttributeName;
 }
 
-export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
+export const CHARACTER_ROSTERS: { readonly [E in EditorTab]: CharacterRoster<E> } = {
   npc: {
     label: 'fixed-town NPC',
     idPrefix: CHARACTER_ID_PREFIXES.npc,
@@ -83,11 +83,7 @@ export const CHARACTER_ROSTERS: Record<EditorTab, CharacterRoster> = {
       {
         path: paths.wandererStringsPath,
         message: `Add Wanderer dialogue ${reference}`,
-        update: (strings) => {
-          // validateSubmittedWandererStrings always returns the strings, so null here is a server bug.
-          if (stringsContent === null) throw new AppError(500, 'missing_wanderer_strings', 'The Wanderer dialogue strings are missing.');
-          return mergeWandererStringsXml(strings, stringsContent);
-        },
+        update: (strings) => mergeWandererStringsXml(strings, stringsContent),
       },
     ],
     rosterPath: (paths) => paths.wandererXmlPath,

@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { CULTURE_OPTIONS, VOICE_OPTIONS } from '@/lib/character-options';
 import { equipmentItemName } from '@/lib/equipment-preview';
 import {
-  generateWandererStringsXml,
-  generateWandererXml,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
   type WandererDialogueKey,
   type WandererInput,
-} from '@/lib/xml-client';
+} from '@/lib/character-rules';
+import { generateWandererStringsXml, generateWandererXml } from '@/lib/xml-client';
 import {
   isWandererComplete,
   WANDERER_GEAR_OPTIONS,

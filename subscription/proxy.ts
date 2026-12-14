@@ -1,9 +1,32 @@
 import { createServerClient, serializeCookieHeader, type CookieOptions } from '@supabase/ssr';
+import { isAuthError } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
+import { isSignedOutAuthError } from '@/lib/auth-errors';
 import { websiteSupabaseConfig } from '@/lib/website-config';
 
 /** Refresh a session this close to expiry, the same margin as the website's own middleware. */
 const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60;
+
+/**
+ * Whether the session needs a refresh now: it expires within REFRESH_BEFORE_EXPIRY_SECONDS, and
+ * getSession has not already refreshed it during this request.
+ */
+export function shouldRefreshSession({ expiresAt, alreadyRefreshed, nowSeconds }: {
+  expiresAt: number | undefined;
+  alreadyRefreshed: boolean;
+  nowSeconds: number;
+}): boolean {
+  return !alreadyRefreshed && expiresAt !== undefined && expiresAt - nowSeconds < REFRESH_BEFORE_EXPIRY_SECONDS;
+}
+
+/**
+ * Logs a refresh that failed for any reason other than a real sign-out. The request still goes on:
+ * pages then read the session themselves and show signed out or unavailable, and this line says why.
+ */
+function logRefreshFailure(error: unknown): void {
+  if (isAuthError(error) && isSignedOutAuthError(error)) return;
+  console.error(JSON.stringify({ event: 'session_refresh_failed', error: String(error) }));
+}
 
 /**
  * Refreshes the bannerlordcoop.com Supabase session before pages and routes read it, mirroring the
@@ -35,14 +58,19 @@ export async function proxy(request: NextRequest) {
   });
   try {
     const before = writes;
-    const { data: { session } } = await client.auth.getSession();
+    const { data: { session }, error: sessionError } = await client.auth.getSession();
+    if (sessionError) logRefreshFailure(sessionError);
     // getSession refreshes an already-expired token itself and writes cookies when it does; the write
     // counter tells us it did, so the token is not refreshed twice.
     const alreadyRefreshed = writes !== before;
-    const expiresSoon = session?.expires_at !== undefined
-      && session.expires_at - Date.now() / 1000 < REFRESH_BEFORE_EXPIRY_SECONDS;
-    if (!alreadyRefreshed && expiresSoon) await client.auth.refreshSession();
-  } catch { /* Pages and routes authenticate independently and treat a failure as signed out. */ }
+    if (shouldRefreshSession({ expiresAt: session?.expires_at, alreadyRefreshed, nowSeconds: Date.now() / 1000 })) {
+      const { error: refreshError } = await client.auth.refreshSession();
+      if (refreshError) logRefreshFailure(refreshError);
+    }
+  } catch (error) {
+    // Pages and routes still authenticate on their own; this only records why the refresh failed.
+    logRefreshFailure(error);
+  }
   if (written.size === 0) return NextResponse.next();
 
   const response = NextResponse.next({ request: { headers: request.headers } });

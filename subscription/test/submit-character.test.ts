@@ -21,9 +21,9 @@ const reference = contributorReference('patreon', '123');
 
 function setup(session: ReadySession = { state: 'ready', subscriber, editorTier: noble }) {
   const validators = {
-    npc: vi.fn().mockReturnValue({ xmlContent: '<npc />', stringsContent: null }),
+    npc: vi.fn().mockReturnValue({ xmlContent: '<npc />' }),
     wanderer: vi.fn().mockReturnValue({ xmlContent: '<wanderer />', stringsContent: '<strings />' }),
-    lord: vi.fn().mockReturnValue({ xmlContent: '<lord />', stringsContent: null }),
+    lord: vi.fn().mockReturnValue({ xmlContent: '<lord />' }),
   };
   const withClaim = vi.fn((_id: string, _editor: EditorTab, submit: () => Promise<unknown>) => submit());
   const submitPullRequest = vi.fn().mockResolvedValue({ pullRequestUrl: 'https://github.test/pull/1', branch: 'b', paths: ['p'] });

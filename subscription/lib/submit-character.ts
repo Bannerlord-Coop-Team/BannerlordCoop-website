@@ -3,6 +3,7 @@ import type { EditorSession } from './auth';
 import type { CharacterSubmission } from './character-rosters';
 import { editorLabel, isEditorTab, type EditorTab } from './editor-tabs';
 import { AppError } from './errors';
+import type { RouteErrorBody } from './http';
 import { submitCharacterPullRequest } from './github';
 import { subscriberCharacterIds } from './identity';
 import { editorAlreadyClaimed, subscriberHasClaimedEditor, withEditorClaim } from './subscribers';
@@ -24,9 +25,7 @@ export interface SubmitPrRequest {
 }
 
 /** What /api/submit-pr answers: the pull request on success, otherwise routeError's body. */
-export type SubmitPrResponse =
-  | { ok: true; prUrl: string }
-  | { error: string; code: string; requestId: string };
+export type SubmitPrResponse = { ok: true; prUrl: string } | RouteErrorBody;
 
 /** The parsed request body before validation: any field may be missing or of the wrong type. */
 export interface SubmissionBody {
@@ -36,13 +35,16 @@ export interface SubmissionBody {
   userReference?: unknown;
 }
 
-type Validator = (body: SubmissionBody, reference: string, identifier: string) => Omit<CharacterSubmission, 'characterIdentifier'>;
+type Validator<E extends EditorTab = EditorTab> = (
+  body: SubmissionBody,
+  reference: string,
+  identifier: string,
+) => Omit<CharacterSubmission<E>, 'characterIdentifier'>;
 
 /** Each editor's server-side check of what the browser sent. */
-export const SUBMISSION_VALIDATORS: Record<EditorTab, Validator> = {
+export const SUBMISSION_VALIDATORS: { readonly [E in EditorTab]: Validator<E> } = {
   npc: (body, reference, identifier) => ({
     xmlContent: validateSubmittedXml(body.xmlContent, reference, identifier),
-    stringsContent: null,
   }),
   wanderer: (body, reference, identifier) => ({
     xmlContent: validateSubmittedWandererXml(body.xmlContent, reference, identifier),
@@ -50,12 +52,11 @@ export const SUBMISSION_VALIDATORS: Record<EditorTab, Validator> = {
   }),
   lord: (body, reference, identifier) => ({
     xmlContent: validateSubmittedLordXml(body.xmlContent, reference, identifier),
-    stringsContent: null,
   }),
 };
 
 export interface SubmitCharacterDependencies {
-  validators?: Record<EditorTab, Validator>;
+  validators?: { readonly [E in EditorTab]: Validator<E> };
   withClaim?: typeof withEditorClaim;
   submitPullRequest?: typeof submitCharacterPullRequest;
 }

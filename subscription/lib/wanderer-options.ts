@@ -12,7 +12,7 @@ import {
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
   type WandererInput,
-} from './xml-client';
+} from './character-rules';
 
 export interface WandererCultureOption extends CharacterOption {
   culture: string;

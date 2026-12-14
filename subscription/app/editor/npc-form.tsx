@@ -9,11 +9,8 @@ import {
   NPC_LOCATION_OPTIONS,
   NPC_TOWN_OPTIONS,
 } from '@/lib/npc-options';
-import {
-  generateFixedTownNpcXml,
-  NPC_GREETING_MAX_LENGTH,
-  type FixedTownNpcInput,
-} from '@/lib/xml-client';
+import { NPC_GREETING_MAX_LENGTH, type FixedTownNpcInput } from '@/lib/character-rules';
+import { generateFixedTownNpcXml } from '@/lib/xml-client';
 import { equipmentItemName } from '@/lib/equipment-preview';
 import {
   DisplayNameField,

@@ -1,7 +1,6 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
-  enableNpcCharacterAttribute,
   mergeWandererStringsXml,
   mergeWandererXml,
 } from '../lib/xml-roster';
@@ -37,17 +36,6 @@ describe('Wanderer roster merging and lifecycle', () => {
     expect(roster).toContain('coop_wanderer_4a76db7c');
     expect(strings).toContain('prebackstory.coop_wanderer_existing');
     expect(strings).toContain('generic_backstory.coop_wanderer_4a76db7c');
-  });
-
-  it('sets only the matching Wanderer is_template state', () => {
-    const disabled = `<NPCCharacters>
-  <NPCCharacter id="coop_wanderer_existing" is_template="false" />
-  <NPCCharacter id="coop_wanderer_other" is_template="false" />
-</NPCCharacters>`;
-    expect(enableNpcCharacterAttribute(disabled, 'coop_wanderer_existing', 'is_template', 'Wanderer roster')).toBe(`<NPCCharacters>
-  <NPCCharacter id="coop_wanderer_existing" is_template="true" />
-  <NPCCharacter id="coop_wanderer_other" is_template="false" />
-</NPCCharacters>`);
   });
 
   it('rejects duplicate Wanderer and string IDs', () => {

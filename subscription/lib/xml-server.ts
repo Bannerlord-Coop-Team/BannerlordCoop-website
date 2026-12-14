@@ -5,17 +5,12 @@ import { AppError } from './errors';
 import { asArray, record } from './guards';
 import { assertCharacterInput } from './identity';
 import {
+  EQUIPMENT_SLOTS,
   isCulture,
   isPersonalityTrait,
   isVoice,
   type EquipmentSlotKey,
 } from './character-options';
-import {
-  isNpcFaceTemplate,
-  isNpcGearValue,
-  isNpcLocation,
-  isNpcTown,
-} from './npc-options';
 import {
   CHARACTER_ID_PREFIXES,
   CHARACTER_NAME_MAX_LENGTH,
@@ -25,14 +20,23 @@ import {
   WANDERER_DIALOGUE_XML_IDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
-} from './xml-client';
+} from './character-rules';
+import {
+  isNpcFaceTemplate,
+  isNpcGearValue,
+  isNpcLocation,
+  isNpcTown,
+} from './npc-options';
 import {
   isWandererFaceTemplate,
   isWandererGearValue,
   isWandererSkillTemplate,
 } from './wanderer-options';
 import { isLordArchetype, isLordEquipmentSet, isLordFaceTemplate } from './lord-options';
+import { XML_PARSER_OPTIONS } from './xml-roster';
 
+/** Keeps surrounding whitespace so shape and length checks see each value exactly as submitted. */
+const parser = new XMLParser({ ...XML_PARSER_OPTIONS, trimValues: false });
 
 /**
  * The elements and attributes an editor produces. Attribute names are listed without the parser's
@@ -91,6 +95,41 @@ function assertCharacterShape(root: Record<string, unknown>, shape: XmlShape): v
   }
 }
 
+/** Marks a name or text as literal, untranslated text in Bannerlord's localization syntax. */
+const LOCALIZED_TEXT_PREFIX = '{=!}';
+
+/** Approved values of the attributes every NPC shares, named without the parser's `@_` prefix. */
+const NPC_FIXED_ATTRIBUTES = {
+  default_group: 'Infantry',
+  level: '1',
+  is_hero: 'false',
+  is_template: 'false',
+  occupation: 'Townsfolk',
+  is_hidden_encyclopedia: 'true',
+  coop_spawn_tag: 'npc_common',
+  coop_enabled: 'true',
+};
+/** Approved values of the attributes every Wanderer shares. */
+const WANDERER_FIXED_ATTRIBUTES = {
+  default_group: 'Infantry',
+  is_template: 'true',
+  is_hero: 'false',
+  occupation: 'Wanderer',
+};
+/** Approved values of the attributes every Coop Team Lord shares. */
+const LORD_FIXED_ATTRIBUTES = {
+  is_template: 'true',
+  default_group: 'Infantry',
+  is_hero: 'false',
+  culture: 'Culture.sturgia',
+  occupation: 'Lord',
+};
+
+/** The editor slot key for each XML equipment slot name (Head, Cape, ...). */
+const EQUIPMENT_SLOT_KEYS = new Map<string, EquipmentSlotKey>(
+  EQUIPMENT_SLOTS.map(({ key, xmlSlot }) => [xmlSlot, key]),
+);
+
 /** Strips markup-like text so length limits count what the player sees. */
 function visibleXmlText(value: string): string {
   return value
@@ -101,140 +140,131 @@ function visibleXmlText(value: string): string {
     .replaceAll('&amp;', '&');
 }
 
-/**
- * Server re-check of a fixed-town NPC submission, the only gate before its pull request is opened; the
- * editor's own checks are not trusted. Returns the XML unchanged or throws 400 (invalid_xml, unsafe_xml,
- * invalid_xml_root, unexpected_xml_content, invalid_npc_template, invalid_npc_fields, invalid_npc_structure,
- * invalid_npc_equipment, or assertCharacterInput's codes) or 413 xml_too_large past XML_MAX_BYTES.
- */
-export function validateSubmittedXml(
-  xmlContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
-): string {
-  if (typeof xmlContent !== 'string') {
-    throw new AppError(400, 'invalid_xml', 'xmlContent must be a string.');
-  }
-  const maximumBytes = integerEnv('XML_MAX_BYTES', 102_400, 1_024, 1_048_576);
-  if (Buffer.byteLength(xmlContent, 'utf8') > maximumBytes) {
-    throw new AppError(413, 'xml_too_large', `XML content cannot exceed ${maximumBytes} bytes.`);
-  }
-  if (/<!DOCTYPE|<!ENTITY/i.test(xmlContent)) {
-    throw new AppError(400, 'unsafe_xml', 'DTD and entity declarations are not allowed.');
-  }
-  assertCharacterInput(expectedReference, expectedNpcIdentifier);
+/** The rest of `value` after `prefix` when it is a string starting with it, else null. */
+function afterPrefix(value: unknown, prefix: string): string | null {
+  return typeof value === 'string' && value.startsWith(prefix) ? value.slice(prefix.length) : null;
+}
 
-  const validation = XMLValidator.validate(xmlContent, { allowBooleanAttributes: false });
-  if (validation !== true) {
-    throw new AppError(400, 'invalid_xml', 'xmlContent must be well-formed XML.');
-  }
+/** The trimmed text the player sees for an attribute value, or '' when it is not a string. */
+function visibleText(value: unknown): string {
+  return typeof value === 'string' ? visibleXmlText(value).trim() : '';
+}
 
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    parseAttributeValue: false,
-    parseTagValue: false,
-    processEntities: false,
-    trimValues: false,
-  });
-  const document = parser.parse(xmlContent) as Record<string, unknown>;
-  const rootKeys = Object.keys(document).filter((key) => key !== '?xml');
-  const npc = record(document.NPCCharacter);
-  if (rootKeys.length !== 1 || rootKeys[0] !== 'NPCCharacter' || !npc) {
-    throw new AppError(400, 'invalid_xml_root', 'The XML root element must be NPCCharacter.');
-  }
-  assertCharacterShape(npc, NPC_SHAPE);
+/** The visible text of a `{=!}` localized value, or '' when the prefix is missing. */
+function displayText(value: unknown): string {
+  return visibleText(afterPrefix(value, LOCALIZED_TEXT_PREFIX));
+}
 
-  const fixedAttributes: Record<string, string> = {
-    '@_default_group': 'Infantry',
-    '@_level': '1',
-    '@_is_hero': 'false',
-    '@_is_template': 'false',
-    '@_occupation': 'Townsfolk',
-    '@_is_hidden_encyclopedia': 'true',
-    '@_coop_spawn_tag': 'npc_common',
-    '@_coop_enabled': 'true',
-  };
-  if (Object.entries(fixedAttributes).some(([key, value]) => npc[key] !== value)) {
-    throw new AppError(400, 'invalid_npc_template', 'The fixed NPC settings do not match the approved template.');
-  }
+/** Whether `text` is non-empty and at most `maxLength` characters. */
+function isWithinLength(text: string, maxLength: number): boolean {
+  return text.length > 0 && text.length <= maxLength;
+}
 
-  const name = npc['@_name'];
-  const dialogue = npc['@_coop_dialogue'];
-  const displayName = typeof name === 'string' && name.startsWith('{=!}')
-    ? visibleXmlText(name.slice(4)).trim()
-    : '';
-  const dialogueBody = typeof dialogue === 'string' ? visibleXmlText(dialogue).trim() : '';
-  const location = npc['@_coop_location'];
-  const isFemale = npc['@_is_female'] === 'true';
-  const culture = typeof npc['@_culture'] === 'string' && npc['@_culture'].startsWith('Culture.')
-    ? npc['@_culture'].slice('Culture.'.length)
-    : null;
-  if (
-    npc['@_id'] !== `${CHARACTER_ID_PREFIXES.npc}${expectedNpcIdentifier}` ||
-    typeof name !== 'string' ||
-    !name.startsWith('{=!}') ||
-    displayName.length === 0 ||
-    displayName.length > CHARACTER_NAME_MAX_LENGTH ||
-    !['true', 'false'].includes(String(npc['@_is_female'])) ||
-    !isCulture(culture) ||
-    !isNpcTown(npc['@_coop_settlement']) ||
-    !isNpcLocation(location) ||
-    typeof dialogue !== 'string' ||
-    dialogueBody.length === 0 ||
-    dialogueBody.length > NPC_GREETING_MAX_LENGTH
-  ) {
-    throw new AppError(400, 'invalid_npc_fields', 'The NPC XML contains an invalid required field.');
-  }
+/** Whether `value` is a `{=!}` display name of 1 to CHARACTER_NAME_MAX_LENGTH visible characters. */
+function isDisplayName(value: unknown): boolean {
+  return isWithinLength(displayText(value), CHARACTER_NAME_MAX_LENGTH);
+}
 
-  const face = record(npc.face);
-  const faceTemplate = record(face?.face_key_template)?.['@_value'];
-  const faceTemplateId = typeof faceTemplate === 'string' && faceTemplate.startsWith('BodyProperty.')
-    ? faceTemplate.slice('BodyProperty.'.length)
-    : null;
-  const equipments = record(npc.Equipments);
-  const roster = record(equipments?.EquipmentRoster);
-  if (
-    !isNpcFaceTemplate(faceTemplateId, isFemale) ||
-    !Object.hasOwn(npc, 'skills') ||
-    roster?.['@_civilian'] !== 'true'
-  ) {
-    throw new AppError(400, 'invalid_npc_structure', 'The NPC XML structure does not match the approved template.');
-  }
+/** Whether `value` is the literal text `true` or `false`. */
+function isBooleanText(value: unknown): boolean {
+  return value === 'true' || value === 'false';
+}
 
-  const equipment = asArray(roster.equipment);
-  const equipmentKeys: Record<string, EquipmentSlotKey> = {
-    Head: 'head',
-    Cape: 'cape',
-    Body: 'body',
-    Gloves: 'gloves',
-    Leg: 'leg',
-  };
-  const slots = new Set<string>();
-  const invalidEquipment = equipment.some((entry) => {
+/** Whether `value` is a personality trait level the editors produce: -1 or 1 (neutral traits are left out). */
+function isPersonalityTraitLevel(value: unknown): boolean {
+  return value === '-1' || value === '1';
+}
+
+/** Whether `value` is whole decimal digits within the Wanderer age range; the raw text goes into the PR, so "27.0" or "0x1B" fail. */
+function isWandererAge(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{1,3}$/.test(value)) return false;
+  const age = Number(value);
+  return age >= WANDERER_MIN_AGE && age <= WANDERER_MAX_AGE;
+}
+
+/** The face template ID after `BodyProperty.` in the character's `<face>`, or null. */
+function faceTemplateId(character: Record<string, unknown>): string | null {
+  return afterPrefix(record(record(character.face)?.face_key_template)?.['@_value'], 'BodyProperty.');
+}
+
+/** Throws 400 `code` unless every attribute in `fixed` has exactly its approved value. */
+function assertFixedAttributes(
+  character: Record<string, unknown>,
+  fixed: Readonly<Record<string, string>>,
+  code: string,
+  message: string,
+): void {
+  for (const [name, value] of Object.entries(fixed)) {
+    if (character[`@_${name}`] !== value) throw new AppError(400, code, message);
+  }
+}
+
+/** Throws 400 `code` on the first `<equipment>` with an unknown or repeated slot or an item `isGearValue` rejects. */
+function assertEquipmentRoster(
+  roster: Record<string, unknown>,
+  isGearValue: (slot: EquipmentSlotKey, value: unknown) => boolean,
+  code: string,
+  message: string,
+): void {
+  const usedSlots = new Set<EquipmentSlotKey>();
+  for (const entry of asArray(roster.equipment)) {
     const item = record(entry);
-    const slot = item?.['@_slot'];
-    const itemId = item?.['@_id'];
-    const equipmentKey = typeof slot === 'string' ? equipmentKeys[slot] : undefined;
-    const valid =
-      typeof slot === 'string' &&
-      equipmentKey !== undefined &&
-      !slots.has(slot) &&
-      typeof itemId === 'string' &&
-      itemId.startsWith('Item.') &&
-      isNpcGearValue(equipmentKey, itemId.slice('Item.'.length));
-    if (valid) slots.add(slot);
-    return !valid;
-  });
-  if (invalidEquipment) {
-    throw new AppError(400, 'invalid_npc_equipment', 'The NPC equipment contains an invalid item or slot.');
+    const xmlSlot = item?.['@_slot'];
+    const slot = typeof xmlSlot === 'string' ? EQUIPMENT_SLOT_KEYS.get(xmlSlot) : undefined;
+    if (!slot || usedSlots.has(slot) || !isGearValue(slot, afterPrefix(item?.['@_id'], 'Item.'))) {
+      throw new AppError(400, code, message);
+    }
+    usedSlots.add(slot);
   }
+}
 
-  return xmlContent;
+/** Throws 400 invalid_wanderer_traits on the first unknown, repeated or neutral trait, or when there is none. */
+function assertWandererTraits(wanderer: Record<string, unknown>): void {
+  const message = 'Choose at least one approved Wanderer personality trait.';
+  const traitIds = new Set<string>();
+  for (const entry of asArray(record(wanderer.Traits)?.Trait)) {
+    const trait = record(entry);
+    const id = trait?.['@_id'];
+    if (!isPersonalityTrait(id) || traitIds.has(id) || !isPersonalityTraitLevel(trait?.['@_value'])) {
+      throw new AppError(400, 'invalid_wanderer_traits', message);
+    }
+    traitIds.add(id);
+  }
+  if (traitIds.size === 0) throw new AppError(400, 'invalid_wanderer_traits', message);
 }
 
 /**
- * The checks every Wanderer and Lord document shares: a string within XML_MAX_BYTES (else 413 xml_too_large),
+ * Throws 400 invalid_lord_traits on the first repeated or unapproved trait, or unless the Lord has at least
+ * one personality trait plus exactly LORD_FIXED_TRAITS.
+ */
+function assertLordTraits(lord: Record<string, unknown>): void {
+  const message = 'The Lord must include approved personality and command traits.';
+  const traitEntries = asArray(record(lord.Traits)?.Trait);
+  const traitIds = new Set<string>();
+  let personalityTraits = 0;
+  for (const entry of traitEntries) {
+    const trait = record(entry);
+    const id = trait?.['@_id'];
+    const value = trait?.['@_value'];
+    if (typeof id !== 'string' || traitIds.has(id)) throw new AppError(400, 'invalid_lord_traits', message);
+    traitIds.add(id);
+    if (isPersonalityTrait(id) && isPersonalityTraitLevel(value)) {
+      personalityTraits += 1;
+    } else if (!LORD_FIXED_TRAITS.some((fixed) => fixed.id === id && fixed.value === value)) {
+      throw new AppError(400, 'invalid_lord_traits', message);
+    }
+  }
+  if (
+    personalityTraits === 0
+    || LORD_FIXED_TRAITS.some(({ id }) => !traitIds.has(id))
+    || traitEntries.length !== personalityTraits + LORD_FIXED_TRAITS.length
+  ) {
+    throw new AppError(400, 'invalid_lord_traits', message);
+  }
+}
+
+/**
+ * The checks every submitted document shares: a string within XML_MAX_BYTES (else 413 xml_too_large),
  * no DTD or entity declarations (400 unsafe_xml), assertCharacterInput's checks, well-formed XML (400
  * invalid_xml) and the expected root (400 invalid_xml_root). Returns the original text and the parsed root.
  */
@@ -259,14 +289,6 @@ function parseSubmittedDocument(
     throw new AppError(400, 'invalid_xml', 'Submitted XML content must be well-formed XML.');
   }
 
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '@_',
-    parseAttributeValue: false,
-    parseTagValue: false,
-    processEntities: false,
-    trimValues: false,
-  });
   const document = parser.parse(xmlContent) as Record<string, unknown>;
   const rootKeys = Object.keys(document).filter((key) => key !== '?xml');
   const root = record(document[expectedRoot]);
@@ -274,6 +296,51 @@ function parseSubmittedDocument(
     throw new AppError(400, 'invalid_xml_root', `The XML root element must be ${expectedRoot}.`);
   }
   return { content: xmlContent, root };
+}
+
+/**
+ * Server re-check of a fixed-town NPC submission, the only gate before its pull request is opened; the
+ * editor's own checks are not trusted. Returns the XML unchanged or throws parseSubmittedDocument's errors,
+ * or 400 unexpected_xml_content, invalid_npc_template, invalid_npc_fields, invalid_npc_structure or
+ * invalid_npc_equipment.
+ */
+export function validateSubmittedXml(
+  xmlContent: unknown,
+  expectedReference: string,
+  expectedNpcIdentifier: string,
+): string {
+  const { content, root: npc } = parseSubmittedDocument(
+    xmlContent,
+    expectedReference,
+    expectedNpcIdentifier,
+    'NPCCharacter',
+  );
+  assertCharacterShape(npc, NPC_SHAPE);
+  assertFixedAttributes(npc, NPC_FIXED_ATTRIBUTES, 'invalid_npc_template', 'The fixed NPC settings do not match the approved template.');
+
+  if (
+    npc['@_id'] !== `${CHARACTER_ID_PREFIXES.npc}${expectedNpcIdentifier}`
+    || !isDisplayName(npc['@_name'])
+    || !isBooleanText(npc['@_is_female'])
+    || !isCulture(afterPrefix(npc['@_culture'], 'Culture.'))
+    || !isNpcTown(npc['@_coop_settlement'])
+    || !isNpcLocation(npc['@_coop_location'])
+    || !isWithinLength(visibleText(npc['@_coop_dialogue']), NPC_GREETING_MAX_LENGTH)
+  ) {
+    throw new AppError(400, 'invalid_npc_fields', 'The NPC XML contains an invalid required field.');
+  }
+
+  const roster = record(record(npc.Equipments)?.EquipmentRoster);
+  if (
+    !isNpcFaceTemplate(faceTemplateId(npc), npc['@_is_female'] === 'true')
+    || !Object.hasOwn(npc, 'skills')
+    || roster?.['@_civilian'] !== 'true'
+  ) {
+    throw new AppError(400, 'invalid_npc_structure', 'The NPC XML structure does not match the approved template.');
+  }
+  assertEquipmentRoster(roster, isNpcGearValue, 'invalid_npc_equipment', 'The NPC equipment contains an invalid item or slot.');
+
+  return content;
 }
 
 /**
@@ -293,109 +360,36 @@ export function validateSubmittedWandererXml(
     'NPCCharacter',
   );
   assertCharacterShape(wanderer, WANDERER_SHAPE);
-  const fixedAttributes: Record<string, string> = {
-    '@_default_group': 'Infantry',
-    '@_is_template': 'true',
-    '@_is_hero': 'false',
-    '@_occupation': 'Wanderer',
-  };
-  if (Object.entries(fixedAttributes).some(([key, value]) => wanderer[key] !== value)) {
-    throw new AppError(400, 'invalid_wanderer_template', 'The Wanderer settings do not match the approved template.');
-  }
+  assertFixedAttributes(wanderer, WANDERER_FIXED_ATTRIBUTES, 'invalid_wanderer_template', 'The Wanderer settings do not match the approved template.');
 
-  const name = wanderer['@_name'];
-  const displayName = typeof name === 'string' && name.startsWith('{=!}')
-    ? visibleXmlText(name.slice(4)).trim()
-    : '';
-  // Whole decimal digits only: the raw attribute goes into the PR, so "27.0" or "0x1B" must not pass.
-  const age = typeof wanderer['@_age'] === 'string' && /^\d{1,3}$/.test(wanderer['@_age']) ? Number(wanderer['@_age']) : Number.NaN;
-  const isFemale = wanderer['@_is_female'] === 'true';
-  const culture = typeof wanderer['@_culture'] === 'string' && wanderer['@_culture'].startsWith('Culture.')
-    ? wanderer['@_culture'].slice('Culture.'.length)
-    : null;
-  const skillTemplate = typeof wanderer['@_skill_template'] === 'string'
-    && wanderer['@_skill_template'].startsWith('SkillSet.')
-    ? wanderer['@_skill_template'].slice('SkillSet.'.length)
-    : null;
+  const culture = afterPrefix(wanderer['@_culture'], 'Culture.');
   if (
     wanderer['@_id'] !== `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`
-    || typeof name !== 'string'
-    || !name.startsWith('{=!}')
-    || displayName.length === 0
-    || displayName.length > CHARACTER_NAME_MAX_LENGTH
+    || !isDisplayName(wanderer['@_name'])
     || !isVoice(wanderer['@_voice'])
-    || !Number.isInteger(age)
-    || age < WANDERER_MIN_AGE
-    || age > WANDERER_MAX_AGE
-    || !['true', 'false'].includes(String(wanderer['@_is_female']))
+    || !isWandererAge(wanderer['@_age'])
+    || !isBooleanText(wanderer['@_is_female'])
     || !isCulture(culture)
-    || !isWandererSkillTemplate(skillTemplate, culture)
+    || !isWandererSkillTemplate(afterPrefix(wanderer['@_skill_template'], 'SkillSet.'), culture)
   ) {
     throw new AppError(400, 'invalid_wanderer_fields', 'The Wanderer XML contains an invalid required field.');
   }
 
-  const faceTemplate = record(record(wanderer.face)?.face_key_template)?.['@_value'];
-  const faceTemplateId = typeof faceTemplate === 'string' && faceTemplate.startsWith('BodyProperty.')
-    ? faceTemplate.slice('BodyProperty.'.length)
-    : null;
-  if (!isWandererFaceTemplate(faceTemplateId, culture, isFemale)) {
+  if (!isWandererFaceTemplate(faceTemplateId(wanderer), culture, wanderer['@_is_female'] === 'true')) {
     throw new AppError(400, 'invalid_wanderer_face', 'The Wanderer face template is not approved.');
   }
 
-  const traits = record(wanderer.Traits);
-  const traitEntries = asArray(traits?.Trait);
-  const traitIds = new Set<string>();
-  const invalidTrait = traitEntries.length === 0 || traitEntries.some((entry) => {
-    const trait = record(entry);
-    const id = trait?.['@_id'];
-    const valid = isPersonalityTrait(id)
-      && !traitIds.has(id)
-      && ['-1', '1'].includes(String(trait?.['@_value']));
-    if (valid) traitIds.add(id);
-    return !valid;
-  });
-  if (invalidTrait) {
-    throw new AppError(400, 'invalid_wanderer_traits', 'Choose at least one approved Wanderer personality trait.');
-  }
+  assertWandererTraits(wanderer);
 
   const equipments = record(wanderer.Equipments);
-  const rosterValues = asArray(equipments?.EquipmentRoster);
-  const setValues = asArray(equipments?.EquipmentSet);
-  const roster = rosterValues.length === 1 ? record(rosterValues[0]) : undefined;
-  const equipmentSet = setValues.length === 1 ? record(setValues[0]) : undefined;
+  const roster = record(equipments?.EquipmentRoster);
   if (
     roster?.['@_civilian'] !== 'true'
-    || equipmentSet?.['@_id'] !== `npc_companion_equipment_template_${culture}`
+    || record(equipments?.EquipmentSet)?.['@_id'] !== `npc_companion_equipment_template_${culture}`
   ) {
     throw new AppError(400, 'invalid_wanderer_equipment', 'The Wanderer equipment structure is invalid.');
   }
-
-  const equipment = asArray(roster.equipment);
-  const equipmentKeys: Record<string, EquipmentSlotKey> = {
-    Head: 'head',
-    Cape: 'cape',
-    Body: 'body',
-    Gloves: 'gloves',
-    Leg: 'leg',
-  };
-  const slots = new Set<string>();
-  const invalidEquipment = equipment.some((entry) => {
-    const item = record(entry);
-    const slot = item?.['@_slot'];
-    const itemId = item?.['@_id'];
-    const equipmentKey = typeof slot === 'string' ? equipmentKeys[slot] : undefined;
-    const valid = typeof slot === 'string'
-      && equipmentKey !== undefined
-      && !slots.has(slot)
-      && typeof itemId === 'string'
-      && itemId.startsWith('Item.')
-      && isWandererGearValue(equipmentKey, itemId.slice('Item.'.length));
-    if (valid) slots.add(slot);
-    return !valid;
-  });
-  if (invalidEquipment) {
-    throw new AppError(400, 'invalid_wanderer_equipment', 'The Wanderer contains expensive or invalid equipment.');
-  }
+  assertEquipmentRoster(roster, isWandererGearValue, 'invalid_wanderer_equipment', 'The Wanderer contains expensive or invalid equipment.');
 
   return content;
 }
@@ -416,33 +410,28 @@ export function validateSubmittedWandererStrings(
     expectedNpcIdentifier,
     'strings',
   );
-  const entries = asArray(root.string);
+  const message = 'The Wanderer must include all eight approved dialogue strings.';
   const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`;
-  const expectedEntries = new Map(
-    WANDERER_DIALOGUE_FIELDS.map(({ key, maxLength }) => [
-      `${WANDERER_DIALOGUE_XML_IDS[key]}.${wandererId}`,
-      maxLength,
-    ]),
+  const maxLengths = new Map<string, number>(
+    WANDERER_DIALOGUE_FIELDS.map(({ key, maxLength }) => [`${WANDERER_DIALOGUE_XML_IDS[key]}.${wandererId}`, maxLength]),
   );
+  const entries = asArray(root.string);
+  if (entries.length !== maxLengths.size) throw new AppError(400, 'invalid_wanderer_strings', message);
+
   const seenIds = new Set<string>();
-  const invalidEntry = entries.length !== expectedEntries.size || entries.some((entry) => {
+  for (const entry of entries) {
     const stringEntry = record(entry);
     const id = stringEntry?.['@_id'];
-    const text = stringEntry?.['@_text'];
-    const body = typeof text === 'string' && text.startsWith('{=!}')
-      ? visibleXmlText(text.slice(4)).trim()
-      : '';
-    const maximumLength = typeof id === 'string' ? expectedEntries.get(id) : undefined;
-    const valid = typeof id === 'string'
-      && maximumLength !== undefined
-      && !seenIds.has(id)
-      && body.length > 0
-      && body.length <= maximumLength;
-    if (valid) seenIds.add(id);
-    return !valid;
-  });
-  if (invalidEntry || seenIds.size !== expectedEntries.size) {
-    throw new AppError(400, 'invalid_wanderer_strings', 'The Wanderer must include all eight approved dialogue strings.');
+    const maxLength = typeof id === 'string' ? maxLengths.get(id) : undefined;
+    if (
+      typeof id !== 'string'
+      || maxLength === undefined
+      || seenIds.has(id)
+      || !isWithinLength(displayText(stringEntry?.['@_text']), maxLength)
+    ) {
+      throw new AppError(400, 'invalid_wanderer_strings', message);
+    }
+    seenIds.add(id);
   }
   return content;
 }
@@ -464,86 +453,32 @@ export function validateSubmittedLordXml(
     'NPCCharacter',
   );
   assertCharacterShape(lord, LORD_SHAPE);
-  const fixedAttributes: Record<string, string> = {
-    '@_is_template': 'true',
-    '@_default_group': 'Infantry',
-    '@_is_hero': 'false',
-    '@_culture': 'Culture.sturgia',
-    '@_occupation': 'Lord',
-  };
-  if (Object.entries(fixedAttributes).some(([key, value]) => lord[key] !== value)) {
-    throw new AppError(400, 'invalid_lord_template', 'The Lord settings do not match the approved Coop Team template.');
-  }
+  assertFixedAttributes(lord, LORD_FIXED_ATTRIBUTES, 'invalid_lord_template', 'The Lord settings do not match the approved Coop Team template.');
 
-  const name = lord['@_name'];
-  const displayName = typeof name === 'string' && name.startsWith('{=!}')
-    ? visibleXmlText(name.slice(4)).trim()
-    : '';
-  const isFemale = lord['@_is_female'] === 'true';
-  const skillTemplate = typeof lord['@_skill_template'] === 'string'
-    && lord['@_skill_template'].startsWith('SkillSet.')
-    ? lord['@_skill_template'].slice('SkillSet.'.length)
-    : null;
   if (
     lord['@_id'] !== `${CHARACTER_ID_PREFIXES.lord}${expectedNpcIdentifier}`
-    || typeof name !== 'string'
-    || !name.startsWith('{=!}')
-    || displayName.length === 0
-    || displayName.length > CHARACTER_NAME_MAX_LENGTH
-    || !['true', 'false'].includes(String(lord['@_is_female']))
+    || !isDisplayName(lord['@_name'])
+    || !isBooleanText(lord['@_is_female'])
     || !isVoice(lord['@_voice'])
   ) {
     throw new AppError(400, 'invalid_lord_fields', 'The Lord XML contains an invalid required field.');
   }
 
-  const faceTemplate = record(record(lord.face)?.face_key_template)?.['@_value'];
-  const faceTemplateId = typeof faceTemplate === 'string' && faceTemplate.startsWith('BodyProperty.')
-    ? faceTemplate.slice('BodyProperty.'.length)
-    : null;
-  if (!isLordFaceTemplate(faceTemplateId, isFemale)) {
+  if (!isLordFaceTemplate(faceTemplateId(lord), lord['@_is_female'] === 'true')) {
     throw new AppError(400, 'invalid_lord_face', 'The Lord face template is not approved.');
   }
 
-  const traits = record(lord.Traits);
-  const traitEntries = asArray(traits?.Trait);
-  const traitIds = new Set<string>();
-  let personalityTraits = 0;
-  const invalidTrait = traitEntries.some((entry) => {
-    const trait = record(entry);
-    const id = trait?.['@_id'];
-    const value = String(trait?.['@_value']);
-    if (typeof id !== 'string' || traitIds.has(id)) return true;
-    traitIds.add(id);
-    if (isPersonalityTrait(id) && ['-1', '1'].includes(value)) {
-      personalityTraits += 1;
-      return false;
-    }
-    return !LORD_FIXED_TRAITS.some((fixed) => fixed.id === id && fixed.value === value);
-  });
-  if (
-    invalidTrait
-    || personalityTraits === 0
-    || LORD_FIXED_TRAITS.some(({ id }) => !traitIds.has(id))
-    || traitEntries.length !== personalityTraits + LORD_FIXED_TRAITS.length
-  ) {
-    throw new AppError(400, 'invalid_lord_traits', 'The Lord must include approved personality and command traits.');
-  }
+  assertLordTraits(lord);
 
   const equipments = record(lord.Equipments);
-  const equipmentSets = asArray(equipments?.EquipmentSet);
-  const combatSet = equipmentSets.find(
-    (entry) => record(entry)?.['@_equipmentType'] === undefined,
-  );
-  const civilianSet = equipmentSets.find(
-    (entry) => record(entry)?.['@_equipmentType'] === 'Civilian',
-  );
-  const combatSetId = record(combatSet)?.['@_id'];
-  const civilianSetId = record(civilianSet)?.['@_id'];
+  const equipmentSets = asArray(equipments?.EquipmentSet).map(record);
+  const combatSet = equipmentSets.find((set) => set?.['@_equipmentType'] === undefined);
+  const civilianSet = equipmentSets.find((set) => set?.['@_equipmentType'] === 'Civilian');
   if (
     !equipments
     || equipmentSets.length !== 2
-    || !isLordArchetype(combatSetId, skillTemplate)
-    || !isLordEquipmentSet(civilianSetId)
+    || !isLordArchetype(combatSet?.['@_id'], afterPrefix(lord['@_skill_template'], 'SkillSet.'))
+    || !isLordEquipmentSet(civilianSet?.['@_id'])
   ) {
     throw new AppError(400, 'invalid_lord_equipment', 'A Lord skill or equipment preset is invalid.');
   }

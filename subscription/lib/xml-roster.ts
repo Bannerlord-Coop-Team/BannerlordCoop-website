@@ -1,16 +1,22 @@
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { XMLParser, XMLValidator, type X2jOptions } from 'fast-xml-parser';
 import { AppError } from './errors';
 import { asArray, record } from './guards';
 import { assertCharacterIdentifier } from './identity';
 
 
-const parser = new XMLParser({
+/**
+ * Parser options shared with the submission gate in xml-server: attributes kept under an `@_` prefix and
+ * every value left as raw text, with no number or entity conversion.
+ */
+export const XML_PARSER_OPTIONS = {
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
   parseTagValue: false,
   processEntities: false,
-});
+} as const satisfies Partial<X2jOptions>;
+
+const parser = new XMLParser(XML_PARSER_OPTIONS);
 
 /**
  * Status for faults in the repository's own files, which the player cannot fix: 502, so routeError

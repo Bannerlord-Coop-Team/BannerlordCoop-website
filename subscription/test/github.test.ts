@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import type { Octokit } from '@octokit/rest';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROSTER_PATHS } from '../lib/character-rosters';
-import { enableCharacterPullRequest, submitCharacterPullRequest, type GitHubConfig } from '../lib/github';
+import { enableCharacterPullRequest, githubConfigFrom, submitCharacterPullRequest, type GitHubConfig } from '../lib/github';
 
 const CONFIG: GitHubConfig = {
   token: 'token',
@@ -33,7 +33,7 @@ const WANDERER_CONTRIBUTION = `<NPCCharacter
 const WANDERER_STRING_CONTRIBUTION = `<strings>
   <string id="prebackstory.coop_wanderer_4a76db7c" text="{=!}Opening" />
 </strings>`;
-const npcSubmission = { xmlContent: CONTRIBUTION, stringsContent: null, characterIdentifier: '4a76db7c' };
+const npcSubmission = { xmlContent: CONTRIBUTION, characterIdentifier: '4a76db7c' };
 const LORD_ROSTER = `<NPCCharacters>
   <NPCCharacter id="coop_team_lord_existing" is_template="true" />
 </NPCCharacters>`;
@@ -273,7 +273,7 @@ describe('GitHub pull request submission', () => {
     const result = await submitCharacterPullRequest(
       'lord',
       {
-        submission: { xmlContent: LORD_CONTRIBUTION, stringsContent: null, characterIdentifier: '4a76db7c' },
+        submission: { xmlContent: LORD_CONTRIBUTION, characterIdentifier: '4a76db7c' },
         userReference: 'patreon-0123456789abcdef',
       },
       { config: CONFIG, octokit: octokit as unknown as Octokit, now: () => 123_456 },
@@ -486,5 +486,28 @@ describe('GitHub pull request submission', () => {
       { config: CONFIG, octokit: octokit as unknown as Octokit },
     )).rejects.toMatchObject({ status: 502, code: 'github_enable_failed' });
     expect(octokit.git.deleteRef).not.toHaveBeenCalled();
+  });
+});
+
+describe('GitHub settings', () => {
+  const REQUIRED = { GITHUB_PAT: 'token', GITHUB_OWNER: 'owner', GITHUB_REPO: 'repo' };
+
+  it('uses the default roster paths and base branch when only the required settings are given', () => {
+    expect(githubConfigFrom(REQUIRED)).toEqual({ token: 'token', owner: 'owner', repo: 'repo', baseBranch: 'development', ...DEFAULT_ROSTER_PATHS });
+  });
+
+  it('accepts a configured roster path, trimming its slashes', () => {
+    expect(githubConfigFrom({ ...REQUIRED, GITHUB_XML_PATH: '/Mod/ModuleData/npcs.xml/' }).xmlPath).toBe('Mod/ModuleData/npcs.xml');
+  });
+
+  it.each([
+    ['a missing token', { GITHUB_PAT: '' }, 'GITHUB_PAT is not configured'],
+    ['a roster path that climbs out of the repository', { GITHUB_XML_PATH: 'ModuleData/../../secrets.xml' }, 'GITHUB_XML_PATH is invalid'],
+    ['a roster path that is not XML', { GITHUB_LORD_XML_PATH: 'ModuleData/lords.json' }, 'GITHUB_LORD_XML_PATH is invalid'],
+    ['a roster path with other characters', { GITHUB_WANDERER_XML_PATH: 'ModuleData/wanderers?.xml' }, 'GITHUB_WANDERER_XML_PATH is invalid'],
+    ['a base branch with ..', { GITHUB_BASE_BRANCH: 'main..dev' }, 'GITHUB_BASE_BRANCH is invalid'],
+    ['a base branch with other characters', { GITHUB_BASE_BRANCH: 'main dev' }, 'GITHUB_BASE_BRANCH is invalid'],
+  ])('rejects %s as a configuration error', (_label, change, message) => {
+    expect(() => githubConfigFrom({ ...REQUIRED, ...change })).toThrow(expect.objectContaining({ status: 500, code: 'configuration_error', message }));
   });
 });

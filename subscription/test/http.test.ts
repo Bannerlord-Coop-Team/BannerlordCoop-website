@@ -71,12 +71,12 @@ describe('routeError', () => {
 
   it('hides a 5xx message behind a generic one and logs it under the request ID', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const response = routeError(new AppError(502, 'github_read_failed', 'secret path'));
+    const response = routeError(new AppError(502, 'github_submission_failed', 'secret path'));
     const body = await response.json() as { requestId: string };
     expect(response.status).toBe(502);
-    expect(body).toEqual({ error: GENERIC, code: 'github_read_failed', requestId: expect.stringMatching(UUID) });
+    expect(body).toEqual({ error: GENERIC, code: 'github_submission_failed', requestId: expect.stringMatching(UUID) });
     expect(JSON.stringify(body)).not.toContain('secret path');
-    expect(consoleError).toHaveBeenCalledWith(`[${body.requestId}] github_read_failed`, expect.any(AppError));
+    expect(consoleError).toHaveBeenCalledWith(`[${body.requestId}] github_submission_failed`, expect.any(AppError));
   });
 
   it('turns any other error into a generic 500', async () => {

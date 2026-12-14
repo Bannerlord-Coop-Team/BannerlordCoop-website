@@ -2,13 +2,12 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_NAME_MAX_LENGTH,
-  generateWandererStringsXml,
-  generateWandererXml,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
   type WandererInput,
-} from '../lib/xml-client';
+} from '../lib/character-rules';
+import { generateWandererStringsXml, generateWandererXml } from '../lib/xml-client';
 import {
   validateSubmittedWandererStrings,
   validateSubmittedWandererXml,

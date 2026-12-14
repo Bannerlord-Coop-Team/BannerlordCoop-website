@@ -1,7 +1,7 @@
 'use client';
 
 import { EQUIPMENT_SLOTS, type EquipmentSlotKey } from '@/lib/character-options';
-import { CHARACTER_NAME_MAX_LENGTH } from '@/lib/xml-client';
+import { CHARACTER_NAME_MAX_LENGTH } from '@/lib/character-rules';
 
 type Equipment = Record<EquipmentSlotKey, string>;
 

@@ -3,7 +3,7 @@ import {
   CHARACTER_NAME_MAX_LENGTH,
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
-} from './xml-client';
+} from './character-rules';
 import { NPC_GEAR_OPTIONS } from './npc-gear-options';
 
 export { NPC_GEAR_OPTIONS } from './npc-gear-options';

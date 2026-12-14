@@ -4,76 +4,15 @@ import {
   type EquipmentSlotKey,
   type PersonalityTraits,
 } from './character-options';
-import type { EditorTab } from './editor-tabs';
-
-/** Prefixes the generated character IDs with the editor that made them. */
-export const CHARACTER_ID_PREFIXES: Record<EditorTab, string> = {
-  npc: 'coop_fixed_npc_',
-  wanderer: 'coop_wanderer_',
-  lord: 'coop_team_lord_',
-};
-
-export const CHARACTER_NAME_MAX_LENGTH = 50;
-export const NPC_GREETING_MAX_LENGTH = 220;
-export const WANDERER_MIN_AGE = 18;
-export const WANDERER_MAX_AGE = 60;
-
-export interface FixedTownNpcInput {
-  uniqueId: string;
-  displayName: string;
-  isFemale: boolean;
-  culture: string;
-  settlement: string;
-  location: string;
-  greeting: string;
-  faceTemplate: string;
-  equipment: Record<EquipmentSlotKey, string>;
-}
-
-/** Command traits every Coop Team Lord gets on top of the chosen personality traits. */
-export const LORD_FIXED_TRAITS = [
-  { id: 'Commander', value: '12' },
-  { id: 'KnightFightingSkills', value: '7' },
-] as const;
-
-export const WANDERER_DIALOGUE_FIELDS = [
-  { key: 'prebackstory', label: 'Opening line', maxLength: 220 },
-  { key: 'backstoryA', label: 'Backstory - first part', maxLength: 500 },
-  { key: 'backstoryB', label: 'Backstory - second part', maxLength: 500 },
-  { key: 'backstoryC', label: 'Backstory - third part', maxLength: 500 },
-  { key: 'response1', label: 'Player response - positive', maxLength: 180 },
-  { key: 'response2', label: 'Player response - doubtful', maxLength: 180 },
-  { key: 'backstoryD', label: 'Closing pitch', maxLength: 300 },
-  { key: 'genericBackstory', label: 'Short background summary', maxLength: 240 },
-] as const;
-
-export type WandererDialogueKey = (typeof WANDERER_DIALOGUE_FIELDS)[number]['key'];
-
-export interface WandererInput {
-  uniqueId: string;
-  displayName: string;
-  voice: string;
-  age: number;
-  isFemale: boolean;
-  culture: string;
-  skillTemplate: string;
-  faceTemplate: string;
-  traits: PersonalityTraits;
-  equipment: Record<EquipmentSlotKey, string>;
-  dialogue: Record<WandererDialogueKey, string>;
-}
-
-export interface LordInput {
-  uniqueId: string;
-  displayName: string;
-  voice: string;
-  isFemale: boolean;
-  faceTemplate: string;
-  skillTemplate: string;
-  battleEquipmentSet: string;
-  civilianEquipmentSet: string;
-  traits: PersonalityTraits;
-}
+import {
+  CHARACTER_ID_PREFIXES,
+  LORD_FIXED_TRAITS,
+  WANDERER_DIALOGUE_FIELDS,
+  WANDERER_DIALOGUE_XML_IDS,
+  type FixedTownNpcInput,
+  type LordInput,
+  type WandererInput,
+} from './character-rules';
 
 /** Escapes the five XML special characters so player text is safe inside a double-quoted attribute. */
 function escapeXml(value: string): string {
@@ -175,17 +114,6 @@ export function generateWandererXml(input: WandererInput): string {
     '',
   ].join('\n');
 }
-
-export const WANDERER_DIALOGUE_XML_IDS: Record<WandererDialogueKey, string> = {
-  prebackstory: 'prebackstory',
-  backstoryA: 'backstory_a',
-  backstoryB: 'backstory_b',
-  backstoryC: 'backstory_c',
-  response1: 'response_1',
-  response2: 'response_2',
-  backstoryD: 'backstory_d',
-  genericBackstory: 'generic_backstory',
-};
 
 /** Builds the Wanderer's `<strings>` file: one entry per dialogue field, IDed `<dialogue id>.<wanderer id>`. */
 export function generateWandererStringsXml(input: WandererInput): string {

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { proxy } from '../proxy';
+import { proxy, shouldRefreshSession } from '../proxy';
 import { websiteSupabaseConfig } from '../lib/website-config';
 
 const { url } = websiteSupabaseConfig();
@@ -29,7 +29,10 @@ function sessionCookie(expiresInSeconds: number): string {
 }
 
 describe('session refresh proxy', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('never calls Supabase for a request without a website session cookie', async () => {
     const fetch = vi.fn();
@@ -77,5 +80,30 @@ describe('session refresh proxy', () => {
     const setCookie = response.headers.get('set-cookie') ?? '';
     expect(setCookie).toContain(`${cookieName}=`);
     expect(setCookie).toMatch(/Path=\/(;|,|$)/);
+  });
+
+  it('logs a refresh that Supabase Auth rate-limits, and still lets the request through', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'rate limited', error_code: 'over_request_rate_limit' }, { status: 429 })));
+
+    const response = await proxy(requestWith(sessionCookie(180)));
+
+    expect(response.status).toBe(200);
+    const logged = consoleError.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(logged).toContainEqual(expect.objectContaining({ event: 'session_refresh_failed' }));
+  });
+});
+
+describe('session refresh decision', () => {
+  const nowSeconds = 1_000_000;
+
+  it.each([
+    ['expires in more than five minutes', nowSeconds + 300, false, false],
+    ['expires in just under five minutes', nowSeconds + 299, false, true],
+    ['has already expired', nowSeconds - 60, false, true],
+    ['was already refreshed by getSession', nowSeconds + 60, true, false],
+    ['has no expiry', undefined, false, false],
+  ])('a session that %s', (_label, expiresAt, alreadyRefreshed, expected) => {
+    expect(shouldRefreshSession({ expiresAt, alreadyRefreshed, nowSeconds })).toBe(expected);
   });
 });

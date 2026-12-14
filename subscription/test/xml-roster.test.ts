@@ -70,17 +70,21 @@ describe('fixed-town NPC roster merging', () => {
     expect(() => enableNpcCharacterAttribute(ROSTER, 'coop_fixed_npc_missing', 'coop_enabled', 'fixed-town roster')).toThrow(/could not find/i);
   });
 
-  it('changes only the matching NPC coop_enabled attribute back to true', () => {
+  it.each([
+    ['NPC', 'coop_fixed_npc_', 'coop_enabled'],
+    ['Wanderer', 'coop_wanderer_', 'is_template'],
+    ['Lord', 'coop_team_lord_', 'is_template'],
+  ] as const)('sets only the matching %s %s attribute back to true', (_label, prefix, attribute) => {
     const roster = `<NPCCharacters>
-  <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="false" />
-  <NPCCharacter id="coop_fixed_npc_other" coop_enabled="false" />
+  <NPCCharacter id="${prefix}4a76db7c" ${attribute}="false" />
+  <NPCCharacter id="${prefix}other" ${attribute}="false" />
 </NPCCharacters>`;
 
-    const enabled = enableNpcCharacterAttribute(roster, 'coop_fixed_npc_4a76db7c', 'coop_enabled', 'fixed-town roster');
+    const enabled = enableNpcCharacterAttribute(roster, `${prefix}4a76db7c`, attribute, 'roster');
 
     expect(XMLValidator.validate(enabled)).toBe(true);
-    expect(enabled).toContain('id="coop_fixed_npc_4a76db7c" coop_enabled="true"');
-    expect(enabled).toContain('id="coop_fixed_npc_other" coop_enabled="false"');
-    expect(enableNpcCharacterAttribute(enabled, 'coop_fixed_npc_4a76db7c', 'coop_enabled', 'fixed-town roster')).toBe(enabled);
+    expect(enabled).toContain(`id="${prefix}4a76db7c" ${attribute}="true"`);
+    expect(enabled).toContain(`id="${prefix}other" ${attribute}="false"`);
+    expect(enableNpcCharacterAttribute(enabled, `${prefix}4a76db7c`, attribute, 'roster')).toBe(enabled);
   });
 });

@@ -2,7 +2,13 @@ import 'server-only';
 import { EDITOR_TABS, type EditorTab } from './editor-tabs';
 import { enableCharacterPullRequest } from './github';
 import { subscriberCharacterIds } from './identity';
-import { editorReenableState, recordEnableProcessed, subscriberHasClaimedEditor, type SubscriberRow } from './subscribers';
+import {
+  editorReenableState,
+  recordEnableProcessed,
+  subscriberHasClaimedEditor,
+  type EditorReenableState,
+  type SubscriberRow,
+} from './subscribers';
 
 export interface CharacterEnableDependencies {
   submitEnable?: typeof enableCharacterPullRequest;
@@ -10,8 +16,7 @@ export interface CharacterEnableDependencies {
 }
 
 /** A claimed character the old lapse sync disabled and that has not been re-enabled since. */
-function needsEnable(subscriber: SubscriberRow, editor: EditorTab): boolean {
-  const { disabledAt, enabledAt } = editorReenableState(subscriber, editor);
+function needsEnable(subscriber: SubscriberRow, editor: EditorTab, { disabledAt, enabledAt }: EditorReenableState): boolean {
   return subscriberHasClaimedEditor(subscriber, editor) && disabledAt !== null && enabledAt === null;
 }
 
@@ -29,11 +34,12 @@ export async function reenableDisabledCharacters(
   const result = { enabled: [] as EditorTab[], failed: [] as EditorTab[] };
 
   for (const { id: editor } of EDITOR_TABS) {
-    if (!needsEnable(subscriber, editor)) continue;
+    const state = editorReenableState(subscriber, editor);
+    if (!needsEnable(subscriber, editor, state)) continue;
     try {
       const { pullRequestUrl } = await submitEnable(editor, {
         ...subscriberCharacterIds(subscriber),
-        disablePullRequestUrl: editorReenableState(subscriber, editor).disablePullRequestUrl,
+        disablePullRequestUrl: state.disablePullRequestUrl,
       });
       await recordProcessed(editor, subscriber.id, pullRequestUrl);
       result.enabled.push(editor);

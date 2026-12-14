@@ -1,11 +1,7 @@
 import { XMLValidator } from 'fast-xml-parser';
 import { describe, expect, it } from 'vitest';
-import { isLordFaceTemplate } from '../lib/lord-options';
-import {
-  CHARACTER_NAME_MAX_LENGTH,
-  generateLordXml,
-  type LordInput,
-} from '../lib/xml-client';
+import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from '../lib/character-rules';
+import { generateLordXml } from '../lib/xml-client';
 import { validateSubmittedLordXml } from '../lib/xml-server';
 import { thrownCode } from './helpers/app-error';
 
@@ -124,7 +120,5 @@ describe('Lord XML generation and validation', () => {
       'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(xml);
-    expect(isLordFaceTemplate('townswoman_sturgia', true)).toBe(true);
-    expect(isLordFaceTemplate('townswoman_sturgia', false)).toBe(false);
   });
 });
