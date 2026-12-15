@@ -347,8 +347,18 @@ it("refreshes the invisible limit after a mod-tab visit while preserving unsaved
     expect(container.textContent).not.toContain("Limitless");
 });
 
-it("lets the owner block AI war declarations against offline players in the gameplay form", async () => {
-    await render();
+it("hides offline war protection on 0.1.5 and still saves other gameplay edits", async () => {
+    await render({ configuration: config, access: { ...access, installedVersion: "v0.1.5" } });
+    expect(container.querySelector("#config-modOptions-blockAiWarDeclarationsOnOfflinePlayers")).toBeNull();
+    await type("config-modOptions-battleSize", "600");
+    const saved = { ...config.modConfig, modOptions: { ...config.modConfig.modOptions, battleSize: 600 } };
+    mocks.save.mockResolvedValue({ ok: true, file: { configPart: "mod", revision: "c".repeat(64), settings: saved } });
+    await click("Save config");
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "mod", settings: saved }), "owner");
+});
+
+it("lets the owner block AI war declarations against offline players on 0.1.6", async () => {
+    await render({ configuration: config, access: { ...access, installedVersion: "0.1.6" } });
     const toggle = field<HTMLInputElement>("config-modOptions-blockAiWarDeclarationsOnOfflinePlayers");
     expect(toggle.checked).toBe(false);
     expect(toggle.closest("label")!.textContent).toContain("Block AI war declarations against offline players");
