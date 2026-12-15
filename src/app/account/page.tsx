@@ -3,7 +3,7 @@ import { AccountStatusSync } from "@/app/account/AccountStatusSync";
 import { DisconnectAccount } from "@/app/account/DisconnectAccount";
 import { linkDiscordAccount, linkPatreonAccount, disconnectDiscordAccount, disconnectPatreonAccount } from "@/app/account/actions";
 import { accountDisplayName, discordDisplayName } from "@/app/lib/auth/account-display";
-import { ArrowRight, Check, UserRound } from "lucide-react";
+import { ArrowRight, Check, UserRound, UserRoundPen } from "lucide-react";
 import { Footer } from "@/app/components/layout/Footer";
 import { Navbar } from "@/app/components/layout/Navbar";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
@@ -54,6 +54,17 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     // This dynamic server page takes one request-time snapshot; it is not a client render clock.
     // eslint-disable-next-line react-hooks/purity
     const checkedAt = Date.now();
+    const patreonQualifies = status?.membership.linked === true && status.membership.verification === "qualifying"
+        && status.membership.validUntil !== null && Date.parse(status.membership.validUntil) > checkedAt;
+    /** The line under a linked Patreon account that says where its membership stands. */
+    const membershipMessage = () => {
+        if (patreonQualifies) return t("membership.verified");
+        if (status?.membership.verification === "nonqualifying") return rich("membership.nonqualifying", {
+            installer: <a href={NIGHTLY_INSTALLER_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="text-gold underline hover:text-gold/85">{t("membership.nightlyInstaller")}</a>,
+        });
+        if (status?.membership.verification === "review_required") return rich("membership.reviewRequired", discordSupportSlots(t));
+        return t("membership.verifyRequired");
+    };
     const accountName = accountDisplayName(user, t("defaultName"));
     const discordName = discordDisplayName(user);
     const discordIdentity = user.identities?.find(identity => identity.provider === "discord");
@@ -104,30 +115,38 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                     <div className="flex flex-wrap items-center justify-between gap-3"><h3 id="patreon-heading" className="font-semibold">Patreon</h3><ConnectionBadge connected={status?.membership.linked} t={t} /></div>
                     <p className="mt-3 text-sm leading-6 text-foreground-muted">{status?.membership.linked ? t("patreon.linked") : t("patreon.benefits")}</p>
                     {status?.membership.linked && <div className="mt-3 space-y-2 text-sm leading-6 text-foreground-muted">
-                        <p role="status">{status.membership.verification === "qualifying" && status.membership.validUntil && Date.parse(status.membership.validUntil) > checkedAt ? t("membership.verified") : status.membership.verification === "nonqualifying" ? rich("membership.nonqualifying", {
-                            installer: <a href={NIGHTLY_INSTALLER_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="text-gold underline hover:text-gold/85">{t("membership.nightlyInstaller")}</a>,
-                        }) : status.membership.verification === "review_required" ? rich("membership.reviewRequired", discordSupportSlots(t)) : t("membership.verifyRequired")}</p>
+                        <p role="status">{membershipMessage()}</p>
                         {status.membership.sync === "pending" && <p role="status">{t("membership.syncPending")}</p>}
                         {status.membership.sync === "unavailable" && <p role="status">{t("membership.syncUnavailable")}</p>}
                         <p>{t("membership.expiry")}</p>
                     </div>}
 
                     {status && (
-                        <form action={linkPatreonAccount} className="mt-4">
-                            <input type="hidden" name="returnPath" value="/account" />
-                            <LoadingButton
-                                pendingText={
-                                    status.membership.linked
-                                        ? t("patreon.verifyPending")
-                                        : t("patreon.connectPending")
-                                }
-                                className={primaryButton}
-                            >
-                                {status.membership.linked
-                                    ? t("patreon.verify")
-                                    : t("patreon.connect")}
-                            </LoadingButton>
-                        </form>
+                        <div className="mt-4 flex flex-wrap items-center gap-3">
+                            <form action={linkPatreonAccount}>
+                                <input type="hidden" name="returnPath" value="/account" />
+                                <LoadingButton
+                                    pendingText={
+                                        status.membership.linked
+                                            ? t("patreon.verifyPending")
+                                            : t("patreon.connectPending")
+                                    }
+                                    className={primaryButton}
+                                >
+                                    {status.membership.linked
+                                        ? t("patreon.verify")
+                                        : t("patreon.connect")}
+                                </LoadingButton>
+                            </form>
+                            {/* The character editors are a separate app at /subscription, so this is a full page load, not a Link.
+                                It checks the exact tier itself and explains when a qualifying tier opens no editor. */}
+                            {patreonQualifies && (
+                                <a href="/subscription" className={secondaryButton}>
+                                    <UserRoundPen aria-hidden="true" className="size-4 shrink-0" />
+                                    {t("patreon.characters")}
+                                </a>
+                            )}
+                        </div>
                     )}
                     {status?.membership.linked && <DisconnectAccount provider="Patreon" action={disconnectPatreonAccount.bind(null, user.id)} />}
                 </section>
