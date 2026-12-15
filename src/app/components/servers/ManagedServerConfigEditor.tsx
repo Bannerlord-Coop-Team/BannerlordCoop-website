@@ -18,7 +18,7 @@ import {
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
-export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean };
+export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean; installedVersion?: string | null };
 type Settings = { serverConfig: ManagedServerConfiguration["serverConfig"]; modConfig: ManagedServerConfiguration["modConfig"] };
 type Live = { server: RunnerConfigurationFile | null; mod: RunnerConfigurationFile | null };
 type Group = "serverConfig" | "difficulty" | "modOptions";
@@ -29,6 +29,14 @@ type Field = { key: string; label: string; help?: string } & (
     | { kind: "choice"; options: readonly string[] });
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
+
+// ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
+function supportsOfflineWarProtection(installedVersion?: string | null) {
+    const version = /(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:$|[^0-9])/u.exec(installedVersion ?? "");
+    if (!version) return true;
+    const [, major, minor, patch] = version.map(Number);
+    return major > 0 || minor > 1 || (minor === 1 && patch >= 6);
+}
 
 // Resolves the label for an unchanged configuration choice value.
 function configurationChoiceLabel(value: string, t: Translator["t"]) {
@@ -155,6 +163,9 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "goldFoodInfluenceChangeInSettlements", label: t("configuration.field.goldFoodInfluenceChangeInSettlements"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInBattles", label: t("configuration.field.goldFoodInfluenceChangeInBattles"), kind: "choice", options: MANAGED_GOLD_FOOD_CHANGE_MODES },
         { key: "goldFoodInfluenceChangeForDisconnectedPlayers", label: t("configuration.field.goldFoodInfluenceChangeForDisconnectedPlayers"), kind: "boolean" },
+        ...(supportsOfflineWarProtection(access?.installedVersion) ? [
+            { key: "blockAiWarDeclarationsOnOfflinePlayers", label: t("configuration.field.blockAiWarDeclarationsOnOfflinePlayers"), kind: "boolean" as const },
+        ] : []),
         { key: "playerBattleAiJoinWindowHours", label: t("configuration.field.playerBattleAiJoinWindowHours"), kind: "integer", min: 0, max: 8760 },
         { key: "speedLimitWhilePlayersInBattle", label: t("configuration.field.speedLimitWhilePlayersInBattle"), kind: "boolean" },
         { key: "wandererLimit", label: t("configuration.field.wandererLimit"), kind: "integer", min: 0, max: 1000 },
