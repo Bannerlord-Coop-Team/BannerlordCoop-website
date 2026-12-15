@@ -16,6 +16,17 @@ export const EQUIPMENT_SLOTS = [
 
 export type EquipmentSlotKey = (typeof EQUIPMENT_SLOTS)[number]['key'];
 
+/**
+ * The check for an editor's gear catalog: whether a value is one of the approved item IDs (without the
+ * `Item.` prefix) for that equipment slot.
+ */
+export function gearAllowList(
+  options: Readonly<Record<EquipmentSlotKey, readonly string[]>>,
+): (slot: EquipmentSlotKey, value: unknown) => value is string {
+  const allowed = new Map(EQUIPMENT_SLOTS.map(({ key }) => [key, new Set(options[key])]));
+  return (slot, value): value is string => typeof value === 'string' && (allowed.get(slot)?.has(value) ?? false);
+}
+
 export const CULTURE_OPTIONS = [
   { value: 'aserai', label: 'Aserai' },
   { value: 'battania', label: 'Battania' },
@@ -69,4 +80,9 @@ export function isPersonalityTrait(value: unknown): value is PersonalityTraitKey
 /** Whether at least one personality trait is non-neutral; Wanderers and Lords both need one. */
 export function hasPersonalityTrait(traits: PersonalityTraits): boolean {
   return PERSONALITY_TRAIT_IDS.some((trait) => traits[trait] !== 0);
+}
+
+/** The character with its sex changed; the face template is cleared, since faces are listed per sex. */
+export function withSex<T extends { isFemale: boolean; faceTemplate: string }>(input: T, isFemale: boolean): T {
+  return { ...input, isFemale, faceTemplate: '' };
 }

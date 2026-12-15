@@ -1,13 +1,11 @@
 'use client';
 
+import { editorLabel } from '@/lib/editor-tabs';
 import { SubmissionConfirmation } from './submission-confirmation';
 import type { useCharacterSubmission } from './use-character-submission';
 
 interface SubmissionPanelProps {
   submission: ReturnType<typeof useCharacterSubmission>;
-  formValid: boolean;
-  /** Names the character in the confirmation dialog. */
-  subject: 'NPC' | 'Wanderer' | 'Lord';
   prompt: string;
   detail: string;
   submitLabel: string;
@@ -16,9 +14,7 @@ interface SubmissionPanelProps {
 
 /** The submit button, its status line, and the final confirmation dialog shared by every editor. */
 export function SubmissionPanel({
-  submission: { submission, confirmationOpen, confirm, cancel },
-  formValid,
-  subject,
+  submission: { editor, canSubmit, submission, confirmationOpen, confirm, cancel },
   prompt,
   detail,
   submitLabel,
@@ -34,7 +30,7 @@ export function SubmissionPanel({
       <button
         className="primary-button submit-button"
         type="submit"
-        disabled={!formValid || submitting}
+        disabled={!canSubmit || submitting}
       >
         <span>{submitting ? submittingLabel : submitLabel}</span>
         <span className="button-arrow" aria-hidden="true">→</span>
@@ -51,7 +47,7 @@ export function SubmissionPanel({
       {/* The modal renders in the top layer; inside the form its type="button" buttons never submit. */}
       {confirmationOpen ? (
         <SubmissionConfirmation
-          subject={subject}
+          subject={editorLabel(editor)}
           submitting={submitting}
           onCancel={cancel}
           onConfirm={() => void confirm()}

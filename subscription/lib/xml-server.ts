@@ -1,9 +1,8 @@
 import { Buffer } from 'node:buffer';
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import { integerEnv } from './env';
+import { XMLParser } from 'fast-xml-parser';
 import { AppError } from './errors';
 import { asArray, record } from './guards';
-import { assertCharacterInput } from './identity';
+import { assertCharacterIdentifier } from './identity';
 import {
   EQUIPMENT_SLOTS,
   isCulture,
@@ -14,8 +13,10 @@ import {
 import {
   CHARACTER_ID_PREFIXES,
   CHARACTER_NAME_MAX_LENGTH,
+  isWithinLength,
   LORD_FIXED_TRAITS,
   NPC_GREETING_MAX_LENGTH,
+  SUBMITTED_XML_MAX_BYTES,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_DIALOGUE_XML_IDS,
   WANDERER_MAX_AGE,
@@ -33,7 +34,7 @@ import {
   isWandererSkillTemplate,
 } from './wanderer-options';
 import { isLordArchetype, isLordEquipmentSet, isLordFaceTemplate } from './lord-options';
-import { XML_PARSER_OPTIONS } from './xml-roster';
+import { parseXmlDocument, XML_PARSER_OPTIONS } from './xml-roster';
 
 /** Keeps surrounding whitespace so shape and length checks see each value exactly as submitted. */
 const parser = new XMLParser({ ...XML_PARSER_OPTIONS, trimValues: false });
@@ -130,7 +131,7 @@ const EQUIPMENT_SLOT_KEYS = new Map<string, EquipmentSlotKey>(
   EQUIPMENT_SLOTS.map(({ key, xmlSlot }) => [xmlSlot, key]),
 );
 
-/** Strips markup-like text so length limits count what the player sees. */
+/** Decodes the five XML entities xml-client escapes, so length limits count what the player sees. */
 function visibleXmlText(value: string): string {
   return value
     .replaceAll('&quot;', '"')
@@ -153,11 +154,6 @@ function visibleText(value: unknown): string {
 /** The visible text of a `{=!}` localized value, or '' when the prefix is missing. */
 function displayText(value: unknown): string {
   return visibleText(afterPrefix(value, LOCALIZED_TEXT_PREFIX));
-}
-
-/** Whether `text` is non-empty and at most `maxLength` characters. */
-function isWithinLength(text: string, maxLength: number): boolean {
-  return text.length > 0 && text.length <= maxLength;
 }
 
 /** Whether `value` is a `{=!}` display name of 1 to CHARACTER_NAME_MAX_LENGTH visible characters. */
@@ -264,37 +260,33 @@ function assertLordTraits(lord: Record<string, unknown>): void {
 }
 
 /**
- * The checks every submitted document shares: a string within XML_MAX_BYTES (else 413 xml_too_large),
- * no DTD or entity declarations (400 unsafe_xml), assertCharacterInput's checks, well-formed XML (400
- * invalid_xml) and the expected root (400 invalid_xml_root). Returns the original text and the parsed root.
+ * The checks every submitted document shares: a string (else 400 invalid_xml) within SUBMITTED_XML_MAX_BYTES
+ * (else 413 xml_too_large), no DTD or entity declarations (400 unsafe_xml), a well-formed character
+ * identifier (400 invalid_character_identifier), well-formed XML (400 invalid_xml) and the expected root
+ * (400 invalid_xml_root). Returns the original text and the parsed root.
  */
 function parseSubmittedDocument(
   xmlContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
+  expectedCharacterIdentifier: string,
   expectedRoot: 'NPCCharacter' | 'strings',
 ): { content: string; root: Record<string, unknown> } {
   if (typeof xmlContent !== 'string') {
     throw new AppError(400, 'invalid_xml', 'Submitted XML content must be a string.');
   }
-  const maximumBytes = integerEnv('XML_MAX_BYTES', 102_400, 1_024, 1_048_576);
-  if (Buffer.byteLength(xmlContent, 'utf8') > maximumBytes) {
-    throw new AppError(413, 'xml_too_large', `XML content cannot exceed ${maximumBytes} bytes.`);
+  if (Buffer.byteLength(xmlContent, 'utf8') > SUBMITTED_XML_MAX_BYTES) {
+    throw new AppError(413, 'xml_too_large', `XML content cannot exceed ${SUBMITTED_XML_MAX_BYTES} bytes.`);
   }
   if (/<!DOCTYPE|<!ENTITY/i.test(xmlContent)) {
     throw new AppError(400, 'unsafe_xml', 'DTD and entity declarations are not allowed.');
   }
-  assertCharacterInput(expectedReference, expectedNpcIdentifier);
-  if (XMLValidator.validate(xmlContent, { allowBooleanAttributes: false }) !== true) {
-    throw new AppError(400, 'invalid_xml', 'Submitted XML content must be well-formed XML.');
-  }
-
-  const document = parser.parse(xmlContent) as Record<string, unknown>;
-  const rootKeys = Object.keys(document).filter((key) => key !== '?xml');
-  const root = record(document[expectedRoot]);
-  if (rootKeys.length !== 1 || rootKeys[0] !== expectedRoot || !root) {
-    throw new AppError(400, 'invalid_xml_root', `The XML root element must be ${expectedRoot}.`);
-  }
+  // The character ID the validators compare against is built from this identifier.
+  assertCharacterIdentifier(expectedCharacterIdentifier);
+  const root = parseXmlDocument(
+    xmlContent,
+    expectedRoot,
+    { status: 400, code: 'invalid_xml', rootCode: 'invalid_xml_root' },
+    parser,
+  );
   return { content: xmlContent, root };
 }
 
@@ -304,22 +296,20 @@ function parseSubmittedDocument(
  * or 400 unexpected_xml_content, invalid_npc_template, invalid_npc_fields, invalid_npc_structure or
  * invalid_npc_equipment.
  */
-export function validateSubmittedXml(
+export function validateSubmittedNpcXml(
   xmlContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
+  expectedCharacterIdentifier: string,
 ): string {
   const { content, root: npc } = parseSubmittedDocument(
     xmlContent,
-    expectedReference,
-    expectedNpcIdentifier,
+    expectedCharacterIdentifier,
     'NPCCharacter',
   );
   assertCharacterShape(npc, NPC_SHAPE);
   assertFixedAttributes(npc, NPC_FIXED_ATTRIBUTES, 'invalid_npc_template', 'The fixed NPC settings do not match the approved template.');
 
   if (
-    npc['@_id'] !== `${CHARACTER_ID_PREFIXES.npc}${expectedNpcIdentifier}`
+    npc['@_id'] !== `${CHARACTER_ID_PREFIXES.npc}${expectedCharacterIdentifier}`
     || !isDisplayName(npc['@_name'])
     || !isBooleanText(npc['@_is_female'])
     || !isCulture(afterPrefix(npc['@_culture'], 'Culture.'))
@@ -350,13 +340,11 @@ export function validateSubmittedXml(
  */
 export function validateSubmittedWandererXml(
   xmlContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
+  expectedCharacterIdentifier: string,
 ): string {
   const { content, root: wanderer } = parseSubmittedDocument(
     xmlContent,
-    expectedReference,
-    expectedNpcIdentifier,
+    expectedCharacterIdentifier,
     'NPCCharacter',
   );
   assertCharacterShape(wanderer, WANDERER_SHAPE);
@@ -364,7 +352,7 @@ export function validateSubmittedWandererXml(
 
   const culture = afterPrefix(wanderer['@_culture'], 'Culture.');
   if (
-    wanderer['@_id'] !== `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`
+    wanderer['@_id'] !== `${CHARACTER_ID_PREFIXES.wanderer}${expectedCharacterIdentifier}`
     || !isDisplayName(wanderer['@_name'])
     || !isVoice(wanderer['@_voice'])
     || !isWandererAge(wanderer['@_age'])
@@ -401,17 +389,15 @@ export function validateSubmittedWandererXml(
  */
 export function validateSubmittedWandererStrings(
   stringsContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
+  expectedCharacterIdentifier: string,
 ): string {
   const { content, root } = parseSubmittedDocument(
     stringsContent,
-    expectedReference,
-    expectedNpcIdentifier,
+    expectedCharacterIdentifier,
     'strings',
   );
   const message = 'The Wanderer must include all eight approved dialogue strings.';
-  const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${expectedNpcIdentifier}`;
+  const wandererId = `${CHARACTER_ID_PREFIXES.wanderer}${expectedCharacterIdentifier}`;
   const maxLengths = new Map<string, number>(
     WANDERER_DIALOGUE_FIELDS.map(({ key, maxLength }) => [`${WANDERER_DIALOGUE_XML_IDS[key]}.${wandererId}`, maxLength]),
   );
@@ -443,20 +429,18 @@ export function validateSubmittedWandererStrings(
  */
 export function validateSubmittedLordXml(
   xmlContent: unknown,
-  expectedReference: string,
-  expectedNpcIdentifier: string,
+  expectedCharacterIdentifier: string,
 ): string {
   const { content, root: lord } = parseSubmittedDocument(
     xmlContent,
-    expectedReference,
-    expectedNpcIdentifier,
+    expectedCharacterIdentifier,
     'NPCCharacter',
   );
   assertCharacterShape(lord, LORD_SHAPE);
   assertFixedAttributes(lord, LORD_FIXED_ATTRIBUTES, 'invalid_lord_template', 'The Lord settings do not match the approved Coop Team template.');
 
   if (
-    lord['@_id'] !== `${CHARACTER_ID_PREFIXES.lord}${expectedNpcIdentifier}`
+    lord['@_id'] !== `${CHARACTER_ID_PREFIXES.lord}${expectedCharacterIdentifier}`
     || !isDisplayName(lord['@_name'])
     || !isBooleanText(lord['@_is_female'])
     || !isVoice(lord['@_voice'])

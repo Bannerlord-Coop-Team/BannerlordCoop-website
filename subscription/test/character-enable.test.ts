@@ -82,3 +82,28 @@ describe.each(['npc', 'wanderer', 'lord'] as const)('re-enabling a disabled %s',
     expect(submitEnable).not.toHaveBeenCalled();
   });
 });
+
+describe('re-enabling several disabled characters', () => {
+  it('keeps enabling the other characters when one enable fails', async () => {
+    const row = patreonRow({
+      ...disabled('npc'),
+      has_claimed_lord_editor: true,
+      lord_disable_pr_url: 'https://github.com/owner/repo/pull/5',
+      lord_disable_processed_at: '2026-08-12T10:00:00.000Z',
+    });
+    const submitEnable = vi.fn((editor: EditorTab) => (editor === 'npc'
+      ? Promise.reject(new Error('GitHub unavailable'))
+      : Promise.resolve({ pullRequestUrl: 'https://github.test/pull/6', branch: 'b', path: 'p', alreadyEnabled: false })));
+    const recordProcessed = vi.fn().mockResolvedValue(true);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const result = await reenableDisabledCharacters(row, { submitEnable, recordProcessed });
+
+      expect(result).toEqual({ enabled: ['lord'], failed: ['npc'] });
+      expect(recordProcessed).toHaveBeenCalledOnce();
+      expect(recordProcessed).toHaveBeenCalledWith('lord', row.id, 'https://github.test/pull/6');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});

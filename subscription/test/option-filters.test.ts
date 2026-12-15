@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isLordFaceTemplate, lordFaceOptions } from '../lib/lord-options';
+import { withSex } from '../lib/character-options';
+import type { LordInput, WandererInput } from '../lib/character-rules';
+import { isLordFaceTemplate, LORD_ARCHETYPE_OPTIONS, lordFaceOptions, withLordBattlePreset } from '../lib/lord-options';
 import {
   isWandererFaceTemplate,
   isWandererSkillTemplate,
   wandererFaceOptions,
   wandererSkillOptions,
+  withWandererCulture,
 } from '../lib/wanderer-options';
 
 const values = (options: readonly { value: string }[]) => options.map(({ value }) => value);
@@ -41,5 +44,40 @@ describe('Lord option filters', () => {
     expect(values(lordFaceOptions(false))).not.toContain('townswoman_sturgia');
     expect(isLordFaceTemplate('fighter_lakepike', false)).toBe(true);
     expect(isLordFaceTemplate('fighter_lakepike', true)).toBe(false);
+  });
+});
+
+describe('field updaters', () => {
+  const wanderer = {
+    culture: 'sturgia',
+    skillTemplate: 'spc_wanderer_sturgia_4_skills',
+    faceTemplate: 'fighter_sturgia',
+    isFemale: false,
+    displayName: 'Kept',
+  } as WandererInput;
+
+  it('clears the face template when the sex changes', () => {
+    expect(withSex(wanderer, true)).toEqual({ ...wanderer, isFemale: true, faceTemplate: '' });
+  });
+
+  it('clears the skill and face templates when a Wanderer changes culture', () => {
+    expect(withWandererCulture(wanderer, 'vlandia')).toEqual({
+      ...wanderer,
+      culture: 'vlandia',
+      skillTemplate: '',
+      faceTemplate: '',
+    });
+  });
+
+  it('sets a Lord battle preset together with its skill template', () => {
+    const [first, second] = LORD_ARCHETYPE_OPTIONS;
+    const lord = { battleEquipmentSet: first.value, skillTemplate: first.skillTemplate, displayName: 'Kept' } as LordInput;
+
+    expect(withLordBattlePreset(lord, second.value)).toEqual({
+      ...lord,
+      battleEquipmentSet: second.value,
+      skillTemplate: second.skillTemplate,
+    });
+    expect(withLordBattlePreset(lord, 'not_a_preset')).toBe(lord);
   });
 });

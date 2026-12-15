@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CULTURE_OPTIONS, VOICE_OPTIONS } from '@/lib/character-options';
+import { CULTURE_OPTIONS, VOICE_OPTIONS, withSex } from '@/lib/character-options';
 import { equipmentItemName } from '@/lib/equipment-preview';
 import {
   WANDERER_DIALOGUE_FIELDS,
@@ -16,6 +16,7 @@ import {
   WANDERER_GEAR_OPTIONS,
   wandererFaceOptions,
   wandererSkillOptions,
+  withWandererCulture,
 } from '@/lib/wanderer-options';
 import {
   DisplayNameField,
@@ -81,7 +82,6 @@ export function WandererForm({ reference, characterIdentifier }: WandererFormPro
   const [wanderer, setWanderer] = useState<WandererInput>(
     () => initialWanderer(characterIdentifier),
   );
-  const formValid = isWandererComplete(wanderer);
   const submission = useCharacterSubmission(
     'wanderer',
     () => ({
@@ -89,7 +89,7 @@ export function WandererForm({ reference, characterIdentifier }: WandererFormPro
       stringsContent: generateWandererStringsXml(wanderer),
       userReference: reference,
     }),
-    { canSubmit: formValid, failureMessage: 'The Wanderer pull request could not be created.' },
+    { canSubmit: isWandererComplete(wanderer), failureMessage: 'The Wanderer pull request could not be created.' },
   );
 
   function update(patch: Partial<WandererInput>) {
@@ -154,18 +154,14 @@ export function WandererForm({ reference, characterIdentifier }: WandererFormPro
 
               <SexSelect
                 isFemale={wanderer.isFemale}
-                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+                onChange={(isFemale) => update(withSex(wanderer, isFemale))}
               />
 
               <label className="field">
                 <span>Culture</span>
                 <select
                   value={wanderer.culture}
-                  onChange={(event) => update({
-                    culture: event.target.value,
-                    skillTemplate: '',
-                    faceTemplate: '',
-                  })}
+                  onChange={(event) => update(withWandererCulture(wanderer, event.target.value))}
                   required
                 >
                   <option value="">Select a culture</option>
@@ -285,8 +281,6 @@ export function WandererForm({ reference, characterIdentifier }: WandererFormPro
 
           <SubmissionPanel
             submission={submission}
-            formValid={formValid}
-            subject="Wanderer"
             prompt="Send this Wanderer to the mod team?"
             detail="This creates one pull request for both XML files and can only be submitted once."
             submitLabel="Submit Wanderer for review"

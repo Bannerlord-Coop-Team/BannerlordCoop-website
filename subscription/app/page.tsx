@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { editorAccess, PATREON_EDITOR_TIERS, type EditorAccess, type PatreonEditorTier } from '@/lib/editor-access';
 import { editorLabel } from '@/lib/editor-tabs';
 import { currentWebsiteMember } from '@/lib/website-auth';
-import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
+import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-paths';
 import { BrandCrest } from './brand-crest';
 import { UNAVAILABLE_COPY } from './unavailable-copy';
 

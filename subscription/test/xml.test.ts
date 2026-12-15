@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   CHARACTER_NAME_MAX_LENGTH,
   NPC_GREETING_MAX_LENGTH,
+  SUBMITTED_XML_MAX_BYTES,
   type FixedTownNpcInput,
 } from '../lib/character-rules';
 import { generateFixedTownNpcXml } from '../lib/xml-client';
-import { validateSubmittedXml } from '../lib/xml-server';
+import { validateSubmittedNpcXml } from '../lib/xml-server';
 import { thrownCode } from './helpers/app-error';
 
-const REFERENCE = 'patreon-0123456789abcdef';
 const NPC_IDENTIFIER = '4a76db7c';
 const NPC: FixedTownNpcInput = {
   uniqueId: NPC_IDENTIFIER,
@@ -71,13 +71,26 @@ const NPC_TAMPERS: [string, (xml: string) => string, string][] = [
   ['an extra EquipmentSet', (xml) => xml.replace('</Equipments>', '<EquipmentSet id="lord_set" /></Equipments>'), 'unexpected_xml_content'],
 ];
 
+const DOCUMENT_REFUSALS: [string, unknown, string][] = [
+  ['is not a string', undefined, 'invalid_xml'],
+  ['is over SUBMITTED_XML_MAX_BYTES', generateFixedTownNpcXml(NPC) + ' '.repeat(SUBMITTED_XML_MAX_BYTES), 'xml_too_large'],
+  ['is not well-formed', '<NPCCharacter', 'invalid_xml'],
+  ['has another root element', '<strings />', 'invalid_xml_root'],
+  ['has two root elements', `${generateFixedTownNpcXml(NPC)}<NPCCharacter />`, 'invalid_xml_root'],
+];
+
 describe('fixed-town NPC XML generation and validation', () => {
+  it.each(DOCUMENT_REFUSALS)('rejects a submitted document that %s', (_label, document, expectedCode) => {
+    expect(thrownCode(() => validateSubmittedNpcXml(document, NPC_IDENTIFIER))).toBe(expectedCode);
+  });
+
+
   it.each(NPC_TAMPERS)('rejects tampered NPC XML: %s', (_label, tamper, expectedCode) => {
     const original = generateFixedTownNpcXml(NPC);
     const tampered = tamper(original);
 
     expect(tampered).not.toBe(original);
-    expect(thrownCode(() => validateSubmittedXml(tampered, REFERENCE, NPC_IDENTIFIER))).toBe(expectedCode);
+    expect(thrownCode(() => validateSubmittedNpcXml(tampered, NPC_IDENTIFIER))).toBe(expectedCode);
   });
 
   it('replaces the template fields, escapes values, and omits empty armor slots', () => {
@@ -94,7 +107,7 @@ describe('fixed-town NPC XML generation and validation', () => {
     expect(xml).not.toContain('slot="Gloves"');
     expect(xml).not.toContain('REPLACE_ME');
     expect(xml).not.toContain('FIXED-TOWN NPC FORM');
-    expect(validateSubmittedXml(xml, REFERENCE, NPC_IDENTIFIER)).toBe(xml);
+    expect(validateSubmittedNpcXml(xml, NPC_IDENTIFIER)).toBe(xml);
   });
 
   it('counts escaped XML characters by their visible length', () => {
@@ -104,6 +117,6 @@ describe('fixed-town NPC XML generation and validation', () => {
       greeting: '<'.repeat(NPC_GREETING_MAX_LENGTH),
     });
 
-    expect(validateSubmittedXml(boundaryXml, REFERENCE, NPC_IDENTIFIER)).toBe(boundaryXml);
+    expect(validateSubmittedNpcXml(boundaryXml, NPC_IDENTIFIER)).toBe(boundaryXml);
   });
 });

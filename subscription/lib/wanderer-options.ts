@@ -1,5 +1,6 @@
 import {
   EQUIPMENT_SLOTS,
+  gearAllowList,
   hasPersonalityTrait,
   isCulture,
   isVoice,
@@ -8,6 +9,7 @@ import {
 } from './character-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
+  isWithinLength,
   WANDERER_DIALOGUE_FIELDS,
   WANDERER_MAX_AGE,
   WANDERER_MIN_AGE,
@@ -220,14 +222,6 @@ export const WANDERER_GEAR_OPTIONS: Record<EquipmentSlotKey, readonly string[]> 
   ],
 };
 
-const gearValues: Record<EquipmentSlotKey, Set<string>> = {
-  head: new Set(WANDERER_GEAR_OPTIONS.head),
-  cape: new Set(WANDERER_GEAR_OPTIONS.cape),
-  body: new Set(WANDERER_GEAR_OPTIONS.body),
-  gloves: new Set(WANDERER_GEAR_OPTIONS.gloves),
-  leg: new Set(WANDERER_GEAR_OPTIONS.leg),
-};
-
 /** The skill archetypes a Wanderer of this culture can take. */
 export function wandererSkillOptions(culture: string): readonly WandererCultureOption[] {
   return WANDERER_SKILL_OPTIONS.filter((option) => option.culture === culture);
@@ -257,15 +251,16 @@ export function isWandererSkillTemplate(value: unknown, culture: unknown): value
 }
 
 /** Whether `value` is an approved Wanderer item ID (without the `Item.` prefix) for this equipment slot. */
-export function isWandererGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
-  return typeof value === 'string' && gearValues[slot].has(value);
+export const isWandererGearValue = gearAllowList(WANDERER_GEAR_OPTIONS);
+
+/** The Wanderer with its culture changed; skill and face templates are cleared, since both are listed per culture. */
+export function withWandererCulture(input: WandererInput, culture: string): WandererInput {
+  return { ...input, culture, skillTemplate: '', faceTemplate: '' };
 }
 
 /** Whether every required field of a Wanderer holds an approved value, so it can be submitted. */
 export function isWandererComplete(wanderer: WandererInput): boolean {
-  const nameLength = wanderer.displayName.trim().length;
-  return nameLength > 0
-    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+  return isWithinLength(wanderer.displayName, CHARACTER_NAME_MAX_LENGTH)
     && Number.isInteger(wanderer.age)
     && wanderer.age >= WANDERER_MIN_AGE
     && wanderer.age <= WANDERER_MAX_AGE
@@ -277,8 +272,5 @@ export function isWandererComplete(wanderer: WandererInput): boolean {
     && EQUIPMENT_SLOTS.every(
       ({ key }) => !wanderer.equipment[key] || isWandererGearValue(key, wanderer.equipment[key]),
     )
-    && WANDERER_DIALOGUE_FIELDS.every(({ key, maxLength }) => {
-      const length = wanderer.dialogue[key].trim().length;
-      return length > 0 && length <= maxLength;
-    });
+    && WANDERER_DIALOGUE_FIELDS.every(({ key, maxLength }) => isWithinLength(wanderer.dialogue[key], maxLength));
 }

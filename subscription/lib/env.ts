@@ -20,16 +20,3 @@ export function optionalEnv(name: string, fallback = '', env: EnvSource = proces
   return env[name]?.trim() || fallback;
 }
 
-/**
- * An integer environment variable, or `fallback` when unset or empty. A non-integer or a value outside
- * `minimum`..`maximum` (inclusive) throws a 500 configuration_error rather than silently using the fallback.
- */
-export function integerEnv(name: string, fallback: number, minimum: number, maximum: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < minimum || value > maximum) {
-    throw new AppError(500, 'configuration_error', `${name} is invalid`);
-  }
-  return value;
-}

@@ -40,9 +40,6 @@ function createStatement(raw: DatabaseSync, query: string, params: SQLInputValue
       const row = raw.prepare(query).get(...params);
       return row === undefined ? null : plainRow<T>(row);
     },
-    async all<T>() {
-      return { results: raw.prepare(query).all(...params).map((row) => plainRow<T>(row)) };
-    },
     async run() {
       const { changes } = raw.prepare(query).run(...params);
       return { meta: { changes: Number(changes) } };

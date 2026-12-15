@@ -46,7 +46,7 @@ function traitXmlLines(traits: PersonalityTraits): string[] {
 
 /**
  * Builds the fixed-town NPC XML the editor submits. The fixed attributes must match what
- * validateSubmittedXml requires, since the server rejects any other value.
+ * validateSubmittedNpcXml requires, since the server rejects any other value.
  */
 export function generateFixedTownNpcXml(input: FixedTownNpcInput): string {
   return [

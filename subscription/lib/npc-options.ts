@@ -1,6 +1,7 @@
-import { EQUIPMENT_SLOTS, isCulture, type EquipmentSlotKey } from './character-options';
+import { EQUIPMENT_SLOTS, gearAllowList, isCulture } from './character-options';
 import {
   CHARACTER_NAME_MAX_LENGTH,
+  isWithinLength,
   NPC_GREETING_MAX_LENGTH,
   type FixedTownNpcInput,
 } from './character-rules';
@@ -375,13 +376,6 @@ export const NPC_TOWN_OPTIONS = [
 
 const locationValues = new Set<string>(NPC_LOCATION_OPTIONS.map((option) => option.value));
 const townValues = new Set<string>(NPC_TOWN_OPTIONS.map((option) => option.value));
-const gearValues: Record<EquipmentSlotKey, Set<string>> = {
-  head: new Set(NPC_GEAR_OPTIONS.head),
-  cape: new Set(NPC_GEAR_OPTIONS.cape),
-  body: new Set(NPC_GEAR_OPTIONS.body),
-  gloves: new Set(NPC_GEAR_OPTIONS.gloves),
-  leg: new Set(NPC_GEAR_OPTIONS.leg),
-};
 
 /** Whether `value` is one of the approved town IDs in NPC_TOWN_OPTIONS. */
 export function isNpcTown(value: unknown): value is string {
@@ -401,21 +395,15 @@ export function isNpcFaceTemplate(value: unknown, isFemale?: boolean): value is 
 }
 
 /** Whether `value` is an approved NPC item ID (without the `Item.` prefix) for this equipment slot. */
-export function isNpcGearValue(slot: EquipmentSlotKey, value: unknown): value is string {
-  return typeof value === 'string' && gearValues[slot].has(value);
-}
+export const isNpcGearValue = gearAllowList(NPC_GEAR_OPTIONS);
 
 /** Whether every required field of a fixed-town NPC holds an approved value, so it can be submitted. */
 export function isFixedTownNpcComplete(npc: FixedTownNpcInput): boolean {
-  const nameLength = npc.displayName.trim().length;
-  const greetingLength = npc.greeting.trim().length;
-  return nameLength > 0
-    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+  return isWithinLength(npc.displayName, CHARACTER_NAME_MAX_LENGTH)
     && isCulture(npc.culture)
     && isNpcTown(npc.settlement)
     && isNpcLocation(npc.location)
-    && greetingLength > 0
-    && greetingLength <= NPC_GREETING_MAX_LENGTH
+    && isWithinLength(npc.greeting, NPC_GREETING_MAX_LENGTH)
     && isNpcFaceTemplate(npc.faceTemplate, npc.isFemale)
     && EQUIPMENT_SLOTS.every(
       ({ key }) => !npc.equipment[key] || isNpcGearValue(key, npc.equipment[key]),

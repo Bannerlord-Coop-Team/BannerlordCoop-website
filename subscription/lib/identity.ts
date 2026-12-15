@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { AppError } from './errors';
-import type { SubscriberRow } from './subscribers';
 
 /** The 8 lowercase hex characters subscriberCharacterIdentifier takes from the row UUID. */
 const CHARACTER_IDENTIFIER = /^[a-f0-9]{8}$/;
@@ -58,7 +57,7 @@ export function subscriberCharacterIdentifier(subscriptionId: string): string {
  * the re-enable flow all derive them here, so they always agree for the same row.
  */
 export function subscriberCharacterIds(
-  subscriber: Pick<SubscriberRow, 'id' | 'platform' | 'subscriber_id'>,
+  subscriber: { id: string; platform: SubscriptionPlatform; subscriber_id: string },
 ): { userReference: string; characterIdentifier: string } {
   return {
     userReference: contributorReference(subscriber.platform, subscriber.subscriber_id),

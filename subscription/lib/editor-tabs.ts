@@ -5,6 +5,7 @@ export const EDITOR_TABS = [
 ] as const;
 
 export type EditorTab = (typeof EDITOR_TABS)[number]['id'];
+export type EditorLabel = (typeof EDITOR_TABS)[number]['label'];
 /** Whether the member can use an editor now, already used it, or needs a higher tier for it. */
 export type EditorStatus = 'open' | 'claimed' | 'locked';
 export type EditorStatuses = Record<EditorTab, EditorStatus>;
@@ -15,6 +16,6 @@ export function isEditorTab(value: unknown): value is EditorTab {
 }
 
 /** The display label of an editor ("NPC", "Wanderer", "Lord"). */
-export function editorLabel(editor: EditorTab): string {
+export function editorLabel(editor: EditorTab): EditorLabel {
   return EDITOR_TABS.find(({ id }) => id === editor)!.label;
 }

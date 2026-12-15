@@ -12,7 +12,7 @@ import { LordForm } from './lord-form';
 import { NpcForm } from './npc-form';
 import { WandererForm } from './wanderer-form';
 import { withBasePath } from '@/lib/base-path';
-import { WEBSITE_ACCOUNT_PATH } from '@/lib/website-config';
+import { WEBSITE_ACCOUNT_PATH } from '@/lib/website-paths';
 
 const EDITOR_DESCRIPTIONS: Record<EditorTab, string> = {
   npc: 'Town character',
@@ -36,12 +36,14 @@ interface EditorProps {
  * tier are disabled with the reason; the first open tab is selected initially.
  */
 export function Editor({ reference, characterIdentifier, editors }: EditorProps) {
+  const noEditorOpen = EDITOR_TABS.every(({ id }) => editors[id] !== 'open');
+  // Tabs that are not open are disabled, so the active tab is an open one unless none is.
   const [activeTab, setActiveTab] = useState<EditorTab>(
     () => EDITOR_TABS.find(({ id }) => editors[id] === 'open')?.id || 'npc',
   );
 
   function renderPanel() {
-    if (editors[activeTab] !== 'open') {
+    if (noEditorOpen) {
       return (
         <section className="editor-placeholder editor-card">
           <p className="eyebrow">Submissions complete</p>

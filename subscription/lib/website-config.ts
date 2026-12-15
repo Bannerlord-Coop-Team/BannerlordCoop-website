@@ -1,4 +1,4 @@
-import { BASE_PATH } from './base-path';
+import 'server-only';
 import { optionalEnv } from './env';
 
 /**
@@ -10,9 +10,13 @@ import { optionalEnv } from './env';
 const DEFAULT_WEBSITE_SUPABASE_URL = 'https://wfvqnijwuyqjibhlcrhz.supabase.co';
 const DEFAULT_WEBSITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_tseZMeJ-RYeSHI0KwU2p0g_PE4GVtN6';
 
-/** Same-host paths on bannerlordcoop.com that this app links players to. */
-export const WEBSITE_LOGIN_PATH = `/login?next=${encodeURIComponent(BASE_PATH)}`;
-export const WEBSITE_ACCOUNT_PATH = '/account';
+/** The website's session cookie, `sb-<project>-auth-token`, with a `.<n>` suffix when it is split into chunks. */
+const WEBSITE_SESSION_COOKIE = /^sb-[a-z0-9]+-auth-token(\.\d+)?$/;
+
+/** Whether a cookie name is (a chunk of) the website's session cookie, so the request may be signed in. */
+export function isWebsiteSessionCookie(name: string): boolean {
+  return WEBSITE_SESSION_COOKIE.test(name);
+}
 
 /** The website's Supabase URL and publishable key, overridable by environment variables; defaults are the website's public values. */
 export function websiteSupabaseConfig(): { url: string; publishableKey: string } {

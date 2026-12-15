@@ -2,7 +2,8 @@ import { Buffer } from 'node:buffer';
 import type { Octokit } from '@octokit/rest';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ROSTER_PATHS } from '../lib/character-rosters';
-import { enableCharacterPullRequest, githubConfigFrom, submitCharacterPullRequest, type GitHubConfig } from '../lib/github';
+import { enableCharacterPullRequest, submitCharacterPullRequest } from '../lib/github';
+import { githubConfigFrom, pullRequestNumber, type GitHubConfig } from '../lib/github-config';
 
 const CONFIG: GitHubConfig = {
   token: 'token',
@@ -166,7 +167,7 @@ describe('GitHub pull request submission', () => {
         { submission: npcSubmission, userReference: 'patreon-0123456789abcdef' },
         { config: CONFIG, octokit: octokit as unknown as Octokit, now: () => 2 },
       ),
-    ).rejects.toMatchObject({ code: 'github_auto_merge_failed' });
+    ).rejects.toMatchObject({ code: 'github_submission_failed' });
     expect(octokit.pulls.update).toHaveBeenCalledWith(expect.objectContaining({
       pull_number: 1,
       state: 'closed',
@@ -190,7 +191,7 @@ describe('GitHub pull request submission', () => {
           { submission: npcSubmission, userReference: 'patreon-0123456789abcdef' },
           { config: CONFIG, octokit: octokit as unknown as Octokit, now: () => 3 },
         ),
-      ).rejects.toMatchObject({ code: 'github_auto_merge_failed' });
+      ).rejects.toMatchObject({ code: 'github_submission_failed' });
       expect(octokit.pulls.update).toHaveBeenCalledWith(expect.objectContaining({ pull_number: 1, state: 'closed' }));
       expect(octokit.git.deleteRef).toHaveBeenCalledWith(expect.objectContaining({
         ref: 'heads/update-patreon-0123456789abcdef-3',
@@ -354,20 +355,18 @@ describe('GitHub pull request submission', () => {
     expect(octokit.pulls.create).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['another repository', 'https://github.com/other/repo/pull/42'],
-    ['another host', 'https://gitlab.com/owner/repo/pull/42'],
-    ['a longer path', 'https://github.com/owner/repo/pull/42/files'],
-    ['a pull number that is not a positive integer', 'https://github.com/owner/repo/pull/0'],
-    ['text that is not a URL', 'not a url'],
-  ])('never touches a stored disable PR URL pointing at %s', async (_label, disablePullRequestUrl) => {
+  it('never touches a stored disable PR URL in another repository', async () => {
     const octokit = octokitMock(`<NPCCharacters>
   <NPCCharacter id="coop_fixed_npc_4a76db7c" coop_enabled="true" />
 </NPCCharacters>`);
 
     await enableCharacterPullRequest(
       'npc',
-      { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef', disablePullRequestUrl },
+      {
+        characterIdentifier: '4a76db7c',
+        userReference: 'patreon-0123456789abcdef',
+        disablePullRequestUrl: 'https://github.com/other/repo/pull/42',
+      },
       { config: CONFIG, octokit: octokit as unknown as Octokit },
     );
 
@@ -410,7 +409,7 @@ describe('GitHub pull request submission', () => {
       'npc',
       { characterIdentifier: '4a76db7c', userReference: 'patreon-0123456789abcdef' },
       { config: CONFIG, octokit: octokit as unknown as Octokit },
-    )).rejects.toMatchObject({ code: 'github_auto_merge_failed' });
+    )).rejects.toMatchObject({ code: 'github_enable_failed' });
 
     expect(octokit.pulls.update).toHaveBeenCalledWith(expect.objectContaining({ pull_number: 7, state: 'closed' }));
     expect(octokit.git.deleteRef).not.toHaveBeenCalled();
@@ -530,5 +529,24 @@ describe('GitHub settings', () => {
     ['a base branch with other characters', { GITHUB_BASE_BRANCH: 'main dev' }, 'GITHUB_BASE_BRANCH is invalid'],
   ])('rejects %s as a configuration error', (_label, change, message) => {
     expect(() => githubConfigFrom({ ...REQUIRED, ...change })).toThrow(expect.objectContaining({ status: 500, code: 'configuration_error', message }));
+  });
+});
+
+describe('stored pull request URLs', () => {
+  it.each([
+    ['the configured repository', 'https://github.com/owner/repo/pull/42', 42],
+    ['the configured repository in another letter case', 'https://GitHub.com/Owner/Repo/pull/7', 7],
+    ['another repository', 'https://github.com/other/repo/pull/42', null],
+    ['another owner', 'https://github.com/owner2/repo/pull/42', null],
+    ['another host', 'https://gitlab.com/owner/repo/pull/42', null],
+    ['a longer path', 'https://github.com/owner/repo/pull/42/files', null],
+    ['an issue instead of a pull request', 'https://github.com/owner/repo/issues/42', null],
+    ['a zero pull number', 'https://github.com/owner/repo/pull/0', null],
+    ['a negative pull number', 'https://github.com/owner/repo/pull/-3', null],
+    ['a pull number that is not an integer', 'https://github.com/owner/repo/pull/4.5', null],
+    ['text that is not a URL', 'not a url', null],
+    ['no URL', null, null],
+  ] as const)('reads %s as %s', (_label, url, expected) => {
+    expect(pullRequestNumber(url, CONFIG)).toBe(expected);
   });
 });

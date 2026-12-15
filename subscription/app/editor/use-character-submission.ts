@@ -3,7 +3,7 @@
 import { type FormEvent, useState } from 'react';
 import { withBasePath } from '@/lib/base-path';
 import type { EditorTab } from '@/lib/editor-tabs';
-import type { SubmitPrRequest, SubmitPrResponse } from '@/lib/submit-character';
+import type { SubmitPrRequest, SubmitPrResponse } from '@/lib/submit-pr-contract';
 import { submissionOutcome, type SubmissionState } from './submission-outcome';
 
 export type { SubmissionState } from './submission-outcome';
@@ -56,6 +56,9 @@ export function useCharacterSubmission(
   }
 
   return {
+    editor,
+    /** Whether the form is complete, which also enables the submit button. */
+    canSubmit,
     submission,
     confirmationOpen,
     request,

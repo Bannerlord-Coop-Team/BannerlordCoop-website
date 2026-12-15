@@ -64,7 +64,6 @@ describe('Lord XML generation and validation', () => {
     expect(tampered).not.toBe(original);
     expect(thrownCode(() => validateSubmittedLordXml(
       tampered,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     ))).toBe(expectedCode);
   });
@@ -84,7 +83,6 @@ describe('Lord XML generation and validation', () => {
     expect(xml).toContain('<Trait id="KnightFightingSkills" value="7" />');
     expect(validateSubmittedLordXml(
       xml,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(xml);
   });
@@ -101,7 +99,6 @@ describe('Lord XML generation and validation', () => {
     expect(xml).toContain('id="spc_eleftheroi_leader_2"\n      equipmentType="Civilian"');
     expect(validateSubmittedLordXml(
       xml,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(xml);
   });
@@ -117,7 +114,6 @@ describe('Lord XML generation and validation', () => {
     expect(xml).toContain('value="BodyProperty.townswoman_sturgia"');
     expect(validateSubmittedLordXml(
       xml,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(xml);
   });

@@ -1,5 +1,5 @@
 import { hasPersonalityTrait, isVoice } from './character-options';
-import { CHARACTER_NAME_MAX_LENGTH, type LordInput } from './character-rules';
+import { CHARACTER_NAME_MAX_LENGTH, isWithinLength, type LordInput } from './character-rules';
 
 export interface LordCatalogOption {
   value: string;
@@ -88,11 +88,18 @@ export function isLordEquipmentSet(value: unknown): value is string {
     && LORD_ARCHETYPE_OPTIONS.some((option) => option.value === value);
 }
 
+/**
+ * The Lord with `value` as its battle preset and that preset's skill template, or unchanged when `value`
+ * is not a Lord archetype.
+ */
+export function withLordBattlePreset(input: LordInput, value: string): LordInput {
+  const archetype = LORD_ARCHETYPE_OPTIONS.find((option) => option.value === value);
+  return archetype ? { ...input, battleEquipmentSet: archetype.value, skillTemplate: archetype.skillTemplate } : input;
+}
+
 /** Whether every required field of a Lord holds an approved value, so it can be submitted. */
 export function isLordComplete(lord: LordInput): boolean {
-  const nameLength = lord.displayName.trim().length;
-  return nameLength > 0
-    && nameLength <= CHARACTER_NAME_MAX_LENGTH
+  return isWithinLength(lord.displayName, CHARACTER_NAME_MAX_LENGTH)
     && isVoice(lord.voice)
     && isLordFaceTemplate(lord.faceTemplate, lord.isFemale)
     && isLordArchetype(lord.battleEquipmentSet, lord.skillTemplate)

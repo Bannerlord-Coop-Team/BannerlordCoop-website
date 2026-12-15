@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
 import { proxy, shouldRefreshSession } from '../proxy';
 import { websiteSupabaseConfig } from '../lib/website-config';
 

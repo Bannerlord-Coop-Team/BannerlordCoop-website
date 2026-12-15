@@ -3,7 +3,7 @@
 import { ChevronDown, Download, HandHeart, History, Server, Swords, TerminalSquare, UserRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { withBasePath } from '@/lib/base-path';
-import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-config';
+import { WEBSITE_ACCOUNT_PATH, WEBSITE_LOGIN_PATH } from '@/lib/website-paths';
 
 /** The main site's top-level links, in step with the website's Navbar.tsx and MobileNavigation.tsx. */
 const PRIMARY_LINKS = [

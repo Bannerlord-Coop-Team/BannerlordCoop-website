@@ -18,6 +18,14 @@ export const NPC_GREETING_MAX_LENGTH = 220;
 export const WANDERER_MIN_AGE = 18;
 /** Oldest age a Wanderer may have. */
 export const WANDERER_MAX_AGE = 60;
+/** Largest XML document, in UTF-8 bytes, the server accepts in a submission; a real one is a few KB. */
+export const SUBMITTED_XML_MAX_BYTES = 100 * 1024;
+
+/** Whether `text`, trimmed, is 1 to `maxLength` characters: the length rule for every name and dialogue field. */
+export function isWithinLength(text: string, maxLength: number): boolean {
+  const length = text.trim().length;
+  return length > 0 && length <= maxLength;
+}
 
 /** What the fixed-town NPC editor collects before generating its XML. */
 export interface FixedTownNpcInput {

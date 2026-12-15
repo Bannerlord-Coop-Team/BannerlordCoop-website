@@ -3,7 +3,6 @@ import { AppError } from './errors';
 import { asArray, record } from './guards';
 import { assertCharacterIdentifier } from './identity';
 
-
 /**
  * Parser options shared with the submission gate in xml-server: attributes kept under an `@_` prefix and
  * every value left as raw text, with no number or entity conversion.
@@ -25,25 +24,33 @@ const parser = new XMLParser(XML_PARSER_OPTIONS);
 const ROSTER_FAULT = 502;
 const CONTRIBUTION_FAULT = 409;
 
+/** How parseXmlDocument reports a fault: the status and code, plus a separate code for a wrong root when one is given. */
+export interface XmlDocumentFault {
+  status: number;
+  code: string;
+  rootCode?: string;
+}
+
 /**
- * Validates that `xml` is well-formed with exactly one root named `expectedRoot` and returns that root;
- * otherwise throws an AppError with the given `status` and `code`, so callers choose roster vs contribution fault.
+ * Validates that `xml` is well-formed with exactly one root named `expectedRoot` and returns that root,
+ * parsed with `xmlParser`; otherwise throws an AppError with the fault's status and code (`rootCode`
+ * for a wrong root, when set), so callers choose roster, contribution or submission fault.
  */
-function parseXmlDocument(
+export function parseXmlDocument(
   xml: string,
   expectedRoot: string,
-  code: string,
-  status: number,
+  { status, code, rootCode = code }: XmlDocumentFault,
+  xmlParser: XMLParser = parser,
 ): Record<string, unknown> {
   if (XMLValidator.validate(xml, { allowBooleanAttributes: false }) !== true) {
     throw new AppError(status, code, `The ${expectedRoot} XML is not well-formed.`);
   }
 
-  const document = parser.parse(xml) as Record<string, unknown>;
+  const document = xmlParser.parse(xml) as Record<string, unknown>;
   const rootKeys = Object.keys(document).filter((key) => key !== '?xml');
   const root = record(document[expectedRoot]);
   if (rootKeys.length !== 1 || rootKeys[0] !== expectedRoot || !root) {
-    throw new AppError(status, code, `The XML root element must be ${expectedRoot}.`);
+    throw new AppError(status, rootCode, `The XML root element must be ${expectedRoot}.`);
   }
   return root;
 }
@@ -183,8 +190,8 @@ function mergeNpcCharacterXml(
   npcXml: string,
   rosterLabel: string,
 ): string {
-  const roster = parseXmlDocument(rosterXml, 'NPCCharacters', 'invalid_github_roster', ROSTER_FAULT);
-  const npc = parseXmlDocument(npcXml, 'NPCCharacter', 'invalid_npc_contribution', CONTRIBUTION_FAULT);
+  const roster = parseXmlDocument(rosterXml, 'NPCCharacters', { status: ROSTER_FAULT, code: 'invalid_github_roster' });
+  const npc = parseXmlDocument(npcXml, 'NPCCharacter', { status: CONTRIBUTION_FAULT, code: 'invalid_npc_contribution' });
   const npcId = npc['@_id'];
   if (typeof npcId !== 'string' || !npcId) {
     throw new AppError(CONTRIBUTION_FAULT, 'invalid_npc_contribution', 'The NPC contribution must have an id.');
@@ -203,7 +210,7 @@ function mergeNpcCharacterXml(
     `The ${rosterLabel} has no closing NPCCharacters tag.`,
   );
 
-  parseXmlDocument(merged, 'NPCCharacters', 'xml_merge_failed', ROSTER_FAULT);
+  parseXmlDocument(merged, 'NPCCharacters', { status: ROSTER_FAULT, code: 'xml_merge_failed' });
   return merged;
 }
 
@@ -227,7 +234,7 @@ export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: stri
   assertCharacterIdentifier(characterIdentifier);
   const lordId = `${idPrefix}${characterIdentifier}`;
 
-  const root = parseXmlDocument(factionsXml, 'Factions', 'invalid_github_minor_factions', ROSTER_FAULT);
+  const root = parseXmlDocument(factionsXml, 'Factions', { status: ROSTER_FAULT, code: 'invalid_github_minor_factions' });
   const factions = asArray(root.Faction);
   if (factions.length !== 1 || record(factions[0])?.['@_id'] !== 'coop_team') {
     throw new AppError(ROSTER_FAULT, 'invalid_github_minor_factions', 'The minor-faction file must contain the Coop Team faction.');
@@ -246,7 +253,7 @@ export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: stri
     `<template id="${reference}" />`,
     'The Coop Team faction has no closing minor_faction_character_templates tag.',
   );
-  parseXmlDocument(merged, 'Factions', 'xml_merge_failed', ROSTER_FAULT);
+  parseXmlDocument(merged, 'Factions', { status: ROSTER_FAULT, code: 'xml_merge_failed' });
   return merged;
 }
 
@@ -255,8 +262,8 @@ export function mergeMinorFactionTemplateXml(factionsXml: string, idPrefix: stri
  * contribution has no entries, missing or repeated IDs, or an ID the file already has; 502 for a bad file.
  */
 export function mergeWandererStringsXml(rosterXml: string, contributionXml: string): string {
-  const roster = parseXmlDocument(rosterXml, 'strings', 'invalid_github_wanderer_strings', ROSTER_FAULT);
-  const contribution = parseXmlDocument(contributionXml, 'strings', 'invalid_wanderer_strings', CONTRIBUTION_FAULT);
+  const roster = parseXmlDocument(rosterXml, 'strings', { status: ROSTER_FAULT, code: 'invalid_github_wanderer_strings' });
+  const contribution = parseXmlDocument(contributionXml, 'strings', { status: CONTRIBUTION_FAULT, code: 'invalid_wanderer_strings' });
   const existingEntries = asArray(roster.string);
   const newEntries = asArray(contribution.string);
   const existingIds = new Set(existingEntries.map((entry) => record(entry)?.['@_id']));
@@ -285,7 +292,7 @@ export function mergeWandererStringsXml(rosterXml: string, contributionXml: stri
     innerXml,
     'The Wanderer strings file has no closing strings tag.',
   );
-  parseXmlDocument(merged, 'strings', 'xml_merge_failed', ROSTER_FAULT);
+  parseXmlDocument(merged, 'strings', { status: ROSTER_FAULT, code: 'xml_merge_failed' });
   return merged;
 }
 
@@ -302,7 +309,7 @@ export function enableNpcCharacterAttribute(
   attributeName: EnabledAttributeName,
   rosterLabel: string,
 ): string {
-  const roster = parseXmlDocument(rosterXml, 'NPCCharacters', 'invalid_github_roster', ROSTER_FAULT);
+  const roster = parseXmlDocument(rosterXml, 'NPCCharacters', { status: ROSTER_FAULT, code: 'invalid_github_roster' });
   if (!/^[A-Za-z0-9_.-]{1,200}$/.test(npcId)) {
     throw new AppError(400, 'invalid_npc_identifier', 'The character ID is invalid.');
   }
@@ -334,6 +341,6 @@ export function enableNpcCharacterAttribute(
   }
 
   const updated = `${rosterXml.slice(0, target.start)}${updatedTag}${rosterXml.slice(target.end)}`;
-  parseXmlDocument(updated, 'NPCCharacters', 'xml_enable_failed', ROSTER_FAULT);
+  parseXmlDocument(updated, 'NPCCharacters', { status: ROSTER_FAULT, code: 'xml_enable_failed' });
   return updated;
 }

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import type { EditorLabel } from '@/lib/editor-tabs';
 
 interface SubmissionConfirmationProps {
-  subject: 'NPC' | 'Wanderer' | 'Lord';
+  subject: EditorLabel;
   submitting: boolean;
   onCancel: () => void;
   onConfirm: () => void;

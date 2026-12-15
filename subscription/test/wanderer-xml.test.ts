@@ -112,7 +112,6 @@ describe('Wanderer XML generation and validation', () => {
     expect(tampered).not.toBe(original);
     expect(thrownCode(() => validateSubmittedWandererXml(
       tampered,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     ))).toBe(expectedCode);
   });
@@ -124,7 +123,6 @@ describe('Wanderer XML generation and validation', () => {
     expect(tampered).not.toBe(original);
     expect(thrownCode(() => validateSubmittedWandererStrings(
       tampered,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     ))).toBe('invalid_wanderer_strings');
   });
@@ -148,12 +146,10 @@ describe('Wanderer XML generation and validation', () => {
     );
     expect(validateSubmittedWandererXml(
       wandererXml,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(wandererXml);
     expect(validateSubmittedWandererStrings(
       stringsXml,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(stringsXml);
   });
@@ -166,7 +162,6 @@ describe('Wanderer XML generation and validation', () => {
 
     expect(validateSubmittedWandererXml(
       withoutManualGear,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(withoutManualGear);
   });
@@ -179,7 +174,6 @@ describe('Wanderer XML generation and validation', () => {
       });
       expect(() => validateSubmittedWandererStrings(
         overlongDialogue,
-        'patreon-0123456789abcdef',
         '4a76db7c',
       ), key).toThrow(/all eight/i);
     }
@@ -198,7 +192,6 @@ describe('Wanderer XML generation and validation', () => {
 
     expect(validateSubmittedWandererStrings(
       boundaryStrings,
-      'patreon-0123456789abcdef',
       '4a76db7c',
     )).toBe(boundaryStrings);
   });

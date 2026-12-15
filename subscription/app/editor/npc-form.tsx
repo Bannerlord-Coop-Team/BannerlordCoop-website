@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CULTURE_OPTIONS } from '@/lib/character-options';
+import { CULTURE_OPTIONS, withSex } from '@/lib/character-options';
 import {
   isFixedTownNpcComplete,
   NPC_FACE_OPTIONS,
@@ -41,11 +41,10 @@ export function NpcForm({ reference, characterIdentifier }: NpcFormProps) {
     equipment: { head: '', cape: '', body: '', gloves: '', leg: '' },
   }));
 
-  const formValid = isFixedTownNpcComplete(npc);
   const submission = useCharacterSubmission(
     'npc',
     () => ({ xmlContent: generateFixedTownNpcXml(npc), userReference: reference }),
-    { canSubmit: formValid, failureMessage: 'The pull request could not be created.' },
+    { canSubmit: isFixedTownNpcComplete(npc), failureMessage: 'The pull request could not be created.' },
   );
 
   function update(patch: Partial<FixedTownNpcInput>) {
@@ -111,7 +110,7 @@ export function NpcForm({ reference, characterIdentifier }: NpcFormProps) {
 
               <SexSelect
                 isFemale={npc.isFemale}
-                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+                onChange={(isFemale) => update(withSex(npc, isFemale))}
               />
             </div>
           </section>
@@ -204,8 +203,6 @@ export function NpcForm({ reference, characterIdentifier }: NpcFormProps) {
 
           <SubmissionPanel
             submission={submission}
-            formValid={formValid}
-            subject="NPC"
             prompt="Send this character to the mod team?"
             detail="This creates a pull request for review and can only be submitted once."
             submitLabel="Submit character for review"

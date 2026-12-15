@@ -3,29 +3,17 @@ import type { EditorSession } from './auth';
 import type { CharacterSubmission } from './character-rosters';
 import { editorLabel, isEditorTab, type EditorTab } from './editor-tabs';
 import { AppError } from './errors';
-import type { RouteErrorBody } from './http';
 import { submitCharacterPullRequest } from './github';
 import { subscriberCharacterIds } from './identity';
 import { editorAlreadyClaimed, subscriberHasClaimedEditor, withEditorClaim } from './subscribers';
 import {
   validateSubmittedLordXml,
+  validateSubmittedNpcXml,
   validateSubmittedWandererStrings,
   validateSubmittedWandererXml,
-  validateSubmittedXml,
 } from './xml-server';
 
 export type ReadySession = Extract<EditorSession, { state: 'ready' }>;
-
-/** What the editor posts to /api/submit-pr; `stringsContent` is the Wanderer's dialogue strings. */
-export interface SubmitPrRequest {
-  editor: EditorTab;
-  xmlContent: string;
-  stringsContent?: string;
-  userReference: string;
-}
-
-/** What /api/submit-pr answers: the pull request on success, otherwise routeError's body. */
-export type SubmitPrResponse = { ok: true; prUrl: string } | RouteErrorBody;
 
 /** The parsed request body before validation: any field may be missing or of the wrong type. */
 export interface SubmissionBody {
@@ -37,21 +25,20 @@ export interface SubmissionBody {
 
 type Validator<E extends EditorTab = EditorTab> = (
   body: SubmissionBody,
-  reference: string,
-  identifier: string,
+  characterIdentifier: string,
 ) => Omit<CharacterSubmission<E>, 'characterIdentifier'>;
 
 /** Each editor's server-side check of what the browser sent. */
 export const SUBMISSION_VALIDATORS: { readonly [E in EditorTab]: Validator<E> } = {
-  npc: (body, reference, identifier) => ({
-    xmlContent: validateSubmittedXml(body.xmlContent, reference, identifier),
+  npc: (body, identifier) => ({
+    xmlContent: validateSubmittedNpcXml(body.xmlContent, identifier),
   }),
-  wanderer: (body, reference, identifier) => ({
-    xmlContent: validateSubmittedWandererXml(body.xmlContent, reference, identifier),
-    stringsContent: validateSubmittedWandererStrings(body.stringsContent, reference, identifier),
+  wanderer: (body, identifier) => ({
+    xmlContent: validateSubmittedWandererXml(body.xmlContent, identifier),
+    stringsContent: validateSubmittedWandererStrings(body.stringsContent, identifier),
   }),
-  lord: (body, reference, identifier) => ({
-    xmlContent: validateSubmittedLordXml(body.xmlContent, reference, identifier),
+  lord: (body, identifier) => ({
+    xmlContent: validateSubmittedLordXml(body.xmlContent, identifier),
   }),
 };
 
@@ -98,7 +85,7 @@ export async function submitCharacter(
   if (body.userReference !== userReference) {
     throw new AppError(403, 'reference_mismatch', 'The submission reference does not match your session.');
   }
-  const content = validators[editor](body, userReference, characterIdentifier);
+  const content = validators[editor](body, characterIdentifier);
 
   const result = await withClaim(subscriber.id, editor, () => submitPullRequest(editor, {
     submission: { ...content, characterIdentifier },

@@ -2,7 +2,7 @@ import { createServerClient, serializeCookieHeader, type CookieOptions } from '@
 import { isAuthError } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isSignedOutAuthError } from '@/lib/auth-errors';
-import { websiteSupabaseConfig } from '@/lib/website-config';
+import { isWebsiteSessionCookie, websiteSupabaseConfig } from '@/lib/website-config';
 
 /** Refresh a session this close to expiry, the same margin as the website's own middleware. */
 const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60;
@@ -35,7 +35,7 @@ function logRefreshFailure(error: unknown): void {
  * Path=/, so the website and this app keep sharing one session.
  */
 export async function proxy(request: NextRequest) {
-  if (!request.cookies.getAll().some(({ name }) => name.startsWith('sb-'))) return NextResponse.next();
+  if (!request.cookies.getAll().some(({ name }) => isWebsiteSessionCookie(name))) return NextResponse.next();
 
   const { url, publishableKey } = websiteSupabaseConfig();
   const written = new Map<string, { value: string; options: CookieOptions }>();

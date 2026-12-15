@@ -1,18 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { AppError } from './errors';
+import type { RouteErrorBody } from './submit-pr-contract';
 
 const RESPONSE_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
 };
-
-/** The body every API route answers with on failure; the browser shows `error` and quotes `requestId`. */
-export interface RouteErrorBody {
-  error: string;
-  code: string;
-  requestId: string;
-}
 
 /** A JSON response with `cache-control: no-store` and `nosniff`, which every API route uses. */
 export function json<T>(data: T, status = 200): NextResponse {

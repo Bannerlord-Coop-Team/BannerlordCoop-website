@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { VOICE_OPTIONS } from '@/lib/character-options';
+import { VOICE_OPTIONS, withSex } from '@/lib/character-options';
 import type { LordInput } from '@/lib/character-rules';
 import { generateLordXml } from '@/lib/xml-client';
-import { isLordComplete, LORD_ARCHETYPE_OPTIONS, lordFaceOptions } from '@/lib/lord-options';
+import { isLordComplete, LORD_ARCHETYPE_OPTIONS, lordFaceOptions, withLordBattlePreset } from '@/lib/lord-options';
 import { lordEquipmentPreviewSets } from '@/lib/equipment-preview';
 import { DisplayNameField, ReferenceCard, SexSelect } from './character-fields';
 import { EquipmentPreview } from './equipment-preview';
@@ -43,11 +43,10 @@ function initialLord(characterIdentifier: string): LordInput {
 /** The Lord editor: builds the Lord XML client-side and submits it through useCharacterSubmission. */
 export function LordForm({ reference, characterIdentifier }: LordFormProps) {
   const [lord, setLord] = useState<LordInput>(() => initialLord(characterIdentifier));
-  const formValid = isLordComplete(lord);
   const submission = useCharacterSubmission(
     'lord',
     () => ({ xmlContent: generateLordXml(lord), userReference: reference }),
-    { canSubmit: formValid, failureMessage: 'The Lord pull request could not be created.' },
+    { canSubmit: isLordComplete(lord), failureMessage: 'The Lord pull request could not be created.' },
   );
 
   function update(patch: Partial<LordInput>) {
@@ -102,7 +101,7 @@ export function LordForm({ reference, characterIdentifier }: LordFormProps) {
 
               <SexSelect
                 isFemale={lord.isFemale}
-                onChange={(isFemale) => update({ isFemale, faceTemplate: '' })}
+                onChange={(isFemale) => update(withSex(lord, isFemale))}
               />
 
               <label className="field">
@@ -149,16 +148,7 @@ export function LordForm({ reference, characterIdentifier }: LordFormProps) {
                 <span>Battle outfit and skill preset</span>
                 <select
                   value={lord.battleEquipmentSet}
-                  onChange={(event) => {
-                    const archetype = LORD_ARCHETYPE_OPTIONS.find(
-                      (option) => option.value === event.target.value,
-                    );
-                    if (!archetype) return;
-                    update({
-                      battleEquipmentSet: archetype.value,
-                      skillTemplate: archetype.skillTemplate,
-                    });
-                  }}
+                  onChange={(event) => update(withLordBattlePreset(lord, event.target.value))}
                   required
                 >
                   {LORD_ARCHETYPE_OPTIONS.map((option) => (
@@ -211,8 +201,6 @@ export function LordForm({ reference, characterIdentifier }: LordFormProps) {
 
           <SubmissionPanel
             submission={submission}
-            formValid={formValid}
-            subject="Lord"
             prompt="Send this Lord to the mod team?"
             detail="This creates one pull request for both faction XML files and can only be submitted once."
             submitLabel="Submit Lord for review"

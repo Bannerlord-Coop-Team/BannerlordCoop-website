@@ -2,23 +2,14 @@ import { Buffer } from 'node:buffer';
 import { Octokit } from '@octokit/rest';
 import {
   CHARACTER_ROSTERS,
-  DEFAULT_ROSTER_PATHS,
   type CharacterRoster,
   type CharacterSubmission,
-  type RosterPaths,
 } from './character-rosters';
 import type { EditorTab } from './editor-tabs';
-import { optionalEnv, requiredEnv, type EnvSource } from './env';
 import { AppError } from './errors';
+import { githubConfigFrom, pullRequestNumber, type GitHubConfig } from './github-config';
 import { assertCharacterInput } from './identity';
 import { enableNpcCharacterAttribute } from './xml-roster';
-
-interface GitHubConfig extends RosterPaths {
-  token: string;
-  owner: string;
-  repo: string;
-  baseBranch: string;
-}
 
 interface GitHubSubmissionOptions {
   config?: GitHubConfig;
@@ -37,42 +28,6 @@ interface RosterFile {
   sha: string;
   message: string;
   content: string;
-}
-
-const PATH_VARIABLES = {
-  xmlPath: 'GITHUB_XML_PATH',
-  wandererXmlPath: 'GITHUB_WANDERER_XML_PATH',
-  wandererStringsPath: 'GITHUB_WANDERER_STRINGS_PATH',
-  lordXmlPath: 'GITHUB_LORD_XML_PATH',
-  minorFactionsXmlPath: 'GITHUB_MINOR_FACTIONS_XML_PATH',
-} as const satisfies Record<keyof typeof DEFAULT_ROSTER_PATHS, string>;
-
-/**
- * Reads the GitHub settings from `env` (process.env in production). GITHUB_PAT, GITHUB_OWNER and GITHUB_REPO
- * are required; roster paths and the base branch fall back to defaults. A path that is not a plain relative
- * `.xml` path, or a branch name with `..` or other characters, throws a 500 configuration_error, so the roster
- * paths a PR touches stay server-controlled.
- */
-export function githubConfigFrom(env: EnvSource): GitHubConfig {
-  const paths = {} as RosterPaths;
-  for (const [key, variable] of Object.entries(PATH_VARIABLES) as [keyof typeof PATH_VARIABLES, string][]) {
-    const path = optionalEnv(variable, DEFAULT_ROSTER_PATHS[key], env).replace(/^\/+|\/+$/g, '');
-    if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.includes('..') || !path.endsWith('.xml')) {
-      throw new AppError(500, 'configuration_error', `${variable} is invalid`);
-    }
-    paths[key] = path;
-  }
-  const baseBranch = optionalEnv('GITHUB_BASE_BRANCH', 'development', env);
-  if (!/^[A-Za-z0-9._/-]+$/.test(baseBranch) || baseBranch.includes('..')) {
-    throw new AppError(500, 'configuration_error', 'GITHUB_BASE_BRANCH is invalid');
-  }
-  return {
-    token: requiredEnv('GITHUB_PAT', 1, env),
-    owner: requiredEnv('GITHUB_OWNER', 1, env),
-    repo: requiredEnv('GITHUB_REPO', 1, env),
-    baseBranch,
-    ...paths,
-  };
 }
 
 /** The config and Octokit client to use: the injected ones when given (as tests do), otherwise built from the environment. */
@@ -171,22 +126,13 @@ interface OpenedPullRequest {
   head: { sha: string };
 }
 
-/**
- * Enables auto-merge so nothing waits for a manual merge. A refusal becomes github_auto_merge_failed;
- * the caller's rollback then closes the pull request.
- */
+/** Enables auto-merge so nothing waits for a manual merge; the caller's rollback closes the pull request if it fails. */
 async function enablePullRequestAutoMerge({ octokit }: GitHub, pullRequest: OpenedPullRequest): Promise<void> {
-  try {
-    await octokit.graphql(ENABLE_PULL_REQUEST_AUTO_MERGE, {
-      pullRequestId: pullRequest.node_id,
-      expectedHeadOid: pullRequest.head.sha,
-      mergeMethod: 'MERGE',
-    });
-  } catch (error) {
-    throw new AppError(502, 'github_auto_merge_failed', 'GitHub could not enable auto-merge for the new pull request.', {
-      cause: error,
-    });
-  }
+  await octokit.graphql(ENABLE_PULL_REQUEST_AUTO_MERGE, {
+    pullRequestId: pullRequest.node_id,
+    expectedHeadOid: pullRequest.head.sha,
+    mergeMethod: 'MERGE',
+  });
 }
 
 /** Commits each changed file to the branch and opens the pull request against the base branch. */
@@ -263,25 +209,6 @@ export async function submitCharacterPullRequest<E extends EditorTab>(
     await rollBackFailedAttempt(client, opened);
     throw githubFailure(error, 'github_submission_failed', `GitHub could not create the ${roster.label} pull request.`);
   }
-}
-
-/**
- * The number from a `https://github.com/<owner>/<repo>/pull/<n>` URL of the configured repository, or null
- * for anything else, so a stored URL can never make us close a pull request in another repository.
- */
-function pullRequestNumber(pullRequestUrl: string | null | undefined, config: GitHubConfig): number | null {
-  if (!pullRequestUrl || !URL.canParse(pullRequestUrl)) return null;
-  const url = new URL(pullRequestUrl);
-  const parts = url.pathname.split('/').filter(Boolean);
-  const number = Number(parts[3]);
-  const matches = url.hostname.toLowerCase() === 'github.com'
-    && parts.length === 4
-    && parts[0].toLowerCase() === config.owner.toLowerCase()
-    && parts[1].toLowerCase() === config.repo.toLowerCase()
-    && parts[2] === 'pull'
-    && Number.isSafeInteger(number)
-    && number > 0;
-  return matches ? number : null;
 }
 
 /**
@@ -386,4 +313,3 @@ export async function enableCharacterPullRequest(
   }
 }
 
-export type { GitHubConfig };
