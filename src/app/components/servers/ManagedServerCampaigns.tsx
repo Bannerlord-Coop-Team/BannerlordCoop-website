@@ -1,5 +1,7 @@
 "use client";
 
+import { DiscordSupportText } from "@/app/components/ui/DiscordSupportLink";
+import { DISCORD_SUPPORT_URL } from "../../../../supabase/functions/_shared/discord-support";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Sparkles, Trash2 } from "lucide-react";
@@ -17,9 +19,10 @@ type Campaigns = Omit<CampaignPage, "nextCursor">;
 type CampaignMode = "classic" | "warSails";
 type ResetReceipt = { serverId: string; userId: string; jobId: string; previousSaveId: string | null; since: number };
 
-/** Lists, selects, deletes and resets campaigns; `warSailsCapable` offers a War Sails mode for a new campaign. */
-export function ManagedServerCampaigns({ userId, serverId, status, canDelete = false, warSailsCapable = false }: { userId: string; serverId: string; status: OwnerFileStatus | null; canDelete?: boolean; warSailsCapable?: boolean }) {
+/** Lists, selects, deletes and resets campaigns, with War Sails available when supported. */
+export function ManagedServerCampaigns({ userId, serverId, status, canDelete = false, warSailsCapable }: { userId: string; serverId: string; status: OwnerFileStatus | null; canDelete?: boolean; warSailsCapable?: boolean }) {
     const { t } = useTranslations("managed-server");
+    const unconfirmedResetMessage = t("campaigns.resetOutcomeHelp", { supportLink: DISCORD_SUPPORT_URL });
     const router = useRouter();
     const [campaigns, setCampaigns] = useState<Campaigns | null>(null);
     const [loadError, setLoadError] = useState("");
@@ -70,7 +73,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
         async function poll() {
             if (cancelled || resettingRef.current !== receipt) return;
             if (Date.now() - receipt.since >= 10 * 60_000) {
-                finish("The campaign reset outcome could not be confirmed. Check your campaigns or contact support before trying again.");
+                finish(unconfirmedResetMessage);
                 return;
             }
             let response: Awaited<ReturnType<typeof readManagedServerCampaignReset>> | null = null;
@@ -88,10 +91,10 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
             // One read at a time, with a fixed ten-minute bound and no mutation/retry of Reset.
             timer = setTimeout(() => void poll(), 5_000);
         }
-        const deadline = setTimeout(() => finish("The campaign reset outcome could not be confirmed. Check your campaigns or contact support before trying again."), Math.max(0, receipt.since + 10 * 60_000 - Date.now()));
+        const deadline = setTimeout(() => finish(unconfirmedResetMessage), Math.max(0, receipt.since + 10 * 60_000 - Date.now()));
         void poll();
         return () => { cancelled = true; clearTimeout(deadline); if (timer !== undefined) clearTimeout(timer); };
-    }, [resetting, serverId, userId, router]);
+    }, [resetting, serverId, userId, router, unconfirmedResetMessage]);
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -152,6 +155,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
     // A server that never started has no campaign yet; the control plane refuses a reset until its first Start creates one.
     const noCampaignYet = campaigns !== null && campaigns.items.length === 0;
     const newCampaignDisabled = busy || !stopped || !campaigns || noCampaignYet;
+    const warSailsUnknown = warSailsCapable === undefined && campaigns !== null && !noCampaignYet;
     const activeWarSails = campaigns?.items.find((item) => item.saveId === campaigns.activeSaveId)?.warSails;
     const newCampaignHint = status === null ? "Campaign changes are unavailable until the server status loads." : !stopped ? "Stop the server before starting a new campaign." : busy ? "Finish the current campaign operation first." : !campaigns ? "Campaigns are still loading." : "This server has no campaign yet. Starting it creates a fresh one.";
 
@@ -188,8 +192,9 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
                 </DisabledControlHint>
             </div>
         </div>
-        {message && <p role="status" className="mt-3 text-sm text-foreground-muted">{message}</p>}
-        {deletion.message && <p role="status" className="mt-3 text-sm text-foreground-muted">{deletion.message}</p>}
+        {warSailsUnknown && <p className="mt-2 text-xs leading-5 text-foreground-muted">{t("campaigns.mode.unknownHelp")}</p>}
+        {message && <p role="status" className="mt-3 text-sm text-foreground-muted"><DiscordSupportText message={message} label={t("support.discord")} /></p>}
+        {deletion.message && <p role="status" className="mt-3 text-sm text-foreground-muted"><DiscordSupportText message={deletion.message} label={t("support.discord")} /></p>}
         {deletion.canRecover && canDelete && <button type="button" className={fileButtonClass} onClick={deletion.recover}>Recover deletion request</button>}
         {deletion.statusUnknown && canDelete && <button type="button" className={fileButtonClass} onClick={() => void deletion.checkUnknown()}>Check campaigns to recover</button>}
         {deletion.canRetryUnknown && canDelete && <button type="button" className={fileButtonClass} onClick={deletion.retryUnknown}>Try again</button>}
@@ -197,6 +202,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
             <h3 id="new-campaign-heading" className="text-base font-semibold">Start a new campaign?</h3>
             <p className="mt-2 text-sm leading-6 text-foreground-muted">This deletes every campaign on this server and creates a fresh one. Export your save first if you want to keep it. The server stays stopped until you start it.</p>
             {warSailsCapable && <NewCampaignModeChoice mode={newMode} disabled={pending} onChange={setNewMode} />}
+            {warSailsUnknown && <p className="mt-2 text-sm leading-6 text-foreground-muted">{t("campaigns.mode.unknownHelp")} {t("campaigns.mode.unknownReset")}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <button type="button" className={fileButtonClass} disabled={pending} onClick={() => setConfirming(false)}>Cancel</button>
                 <button type="button" className={filePrimaryButtonClass} disabled={pending || !stopped} onClick={() => change(warSailsCapable && newMode === "warSails" ? { action: "reset-campaign", warSails: true } : { action: "reset-campaign" })}>{pending ? "Starting…" : "Delete saves and start fresh"}</button>

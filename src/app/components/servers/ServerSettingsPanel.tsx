@@ -1,5 +1,6 @@
 "use client";
 
+import { discordSupportSlots, DiscordSupportText } from "@/app/components/ui/DiscordSupportLink";
 import { useTranslations } from "@/app/lib/localization/client";
 
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
@@ -34,7 +35,7 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
     managerAccess?: { serverId: string; expectedUpdatedAt: string; canEdit: boolean; managers?: readonly ServerManager[] | null };
     name: string; visibility?: Visibility; visibilityAccess?: VisibilityAccess;
 }) {
-    const { t } = useTranslations("managed-server");
+    const { rich, t } = useTranslations("managed-server");
     const router = useRouter();
     const [saving, setSaving] = useState(false);
     const [refreshing, startRefresh] = useTransition();
@@ -254,17 +255,14 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
                 {nameError && <p id="settings-server-name-error" role="alert" className="mt-2 text-sm text-red-200">{nameError}</p>}
                 {!canRename && <p id="settings-server-name-help" className="mt-2 text-xs leading-5 text-foreground-muted">{t("settingsPanel.renamingIsUnavailableForThisServerOrYourAccessLevel")}</p>}
             </SettingRow>}
-            {showMaintenance && settingsAccess && <SettingRow label={<label htmlFor="settings-maintenance-window">{t("settingsPanel.maintenanceWindow")}</label>}>
-                <select id="settings-maintenance-window" aria-describedby={fieldErrors.maintenanceSlot ? "maintenance-window-error" : undefined} aria-invalid={fieldErrors.maintenanceSlot ? true : undefined}
-                    value={hasMaintenance ? maintenanceState.draft : ""} disabled={!canChangeSettings || pending || updateBusy}
-                    onChange={event => { setMaintenanceState(current => ({ ...current, draft: event.target.value })); setFieldErrors(current => ({ ...current, maintenanceSlot: undefined })); setMessage(""); }}
-                    className={`${settingControlClass} aria-[invalid=true]:border-red-400`}>
-                    {!hasMaintenance && <option value="">{t("settingsPanel.maintenanceWindowUnavailable")}</option>}
-                    {HOSTING_MAINTENANCE_SLOTS.map(slot => <option key={slot} value={slot}>{t("settingsPanel.maintenanceSlot", { slot: slot.replace("-", "–") })}</option>)}
-                </select>
-                {fieldErrors.maintenanceSlot && <p id="maintenance-window-error" role="alert" className="mt-2 text-sm text-red-200">{fieldErrors.maintenanceSlot}</p>}
-                {!hasMaintenance && <p role="status" className="mt-2 text-sm text-foreground-muted">{t("settingsPanel.maintenanceSettingsCouldNotBeLoadedRefreshOrContactHosting")}</p>}
-                {hasMaintenance && !settingsAccess.canEdit && <p className="mt-2 text-xs text-foreground-muted">{t("settingsPanel.onlyTheServerOwnerCanChangeHostingSettings")}</p>}
+            {showVisibility && <SettingRow label={<span id="settings-visibility-label">{t("settingsPanel.directoryVisibility")}</span>}>
+                <fieldset aria-labelledby="settings-visibility-label" disabled={!canChangeVisibility || pending} className="grid gap-2 sm:grid-cols-2">
+                    {([{ value: "private", title: t("settingsPanel.private"), description: t("settingsPanel.hiddenFromThePublicDirectory"), icon: LockKeyhole }, { value: "public", title: t("settingsPanel.public"), description: t("settingsPanel.includeThisServerInThePublicDirectory"), icon: Globe2 }] as const).map(({ value, title, description, icon: Icon }) => <label key={value} className={`flex items-start gap-3 rounded-md border px-3 py-2.5 ${!canChangeVisibility || pending ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-gold/40"} ${visibilityState.draft === value ? "border-gold/50 bg-gold/5" : "border-white/15"}`}>
+                        <input disabled={!canChangeVisibility || pending} type="radio" name="settings-visibility" value={value} checked={visibilityState.draft === value} onChange={() => { setVisibilityState(current => ({ ...current, draft: value })); setMessage(""); }} className="mt-1 accent-gold" />
+                        <span><span className="flex items-center gap-2 text-sm font-medium"><Icon className={`size-4 ${visibilityState.draft === value ? "text-gold" : "text-foreground-muted"}`} aria-hidden="true" />{title}</span><span className="mt-0.5 block text-xs leading-5 text-foreground-muted">{description}</span></span>
+                    </label>)}
+                </fieldset>
+                {!canChangeVisibility && <p className="mt-2 text-xs leading-5 text-foreground-muted">{visibility ? t("settingsPanel.onlyTheServerOwnerCanChangeVisibility") : t("settingsPanel.directoryVisibilityIsUnavailableForThisServer")}</p>}
             </SettingRow>}
             {showRelease && releaseAccess && <SettingRow label={<label htmlFor="settings-release-channel">{t("settingsPanel.releaseChannel")}</label>}>
                 <select id="settings-release-channel" aria-describedby={channelDirty ? "release-channel-help" : undefined} value={channelState.draft} disabled={!releaseAccess.canEdit || pending || updateBusy}
@@ -279,14 +277,17 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
                     {progressError && <p className="mt-3">{progressError} <button type="button" className="underline" onClick={() => setPollVersion(value => value + 1)}>{t("settingsPanel.checkProgress")}</button></p>}
                 </div>
             </SettingRow>}
-            {showVisibility && <SettingRow label={<span id="settings-visibility-label">{t("settingsPanel.directoryVisibility")}</span>}>
-                <fieldset aria-labelledby="settings-visibility-label" disabled={!canChangeVisibility || pending} className="grid gap-2 sm:grid-cols-2">
-                    {([{ value: "private", title: t("settingsPanel.private"), description: t("settingsPanel.hiddenFromThePublicDirectory"), icon: LockKeyhole }, { value: "public", title: t("settingsPanel.public"), description: t("settingsPanel.includeThisServerInThePublicDirectory"), icon: Globe2 }] as const).map(({ value, title, description, icon: Icon }) => <label key={value} className={`flex items-start gap-3 rounded-md border px-3 py-2.5 ${!canChangeVisibility || pending ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-gold/40"} ${visibilityState.draft === value ? "border-gold/50 bg-gold/5" : "border-white/15"}`}>
-                        <input disabled={!canChangeVisibility || pending} type="radio" name="settings-visibility" value={value} checked={visibilityState.draft === value} onChange={() => { setVisibilityState(current => ({ ...current, draft: value })); setMessage(""); }} className="mt-1 accent-gold" />
-                        <span><span className="flex items-center gap-2 text-sm font-medium"><Icon className={`size-4 ${visibilityState.draft === value ? "text-gold" : "text-foreground-muted"}`} aria-hidden="true" />{title}</span><span className="mt-0.5 block text-xs leading-5 text-foreground-muted">{description}</span></span>
-                    </label>)}
-                </fieldset>
-                {!canChangeVisibility && <p className="mt-2 text-xs leading-5 text-foreground-muted">{visibility ? t("settingsPanel.onlyTheServerOwnerCanChangeVisibility") : t("settingsPanel.directoryVisibilityIsUnavailableForThisServer")}</p>}
+            {showMaintenance && settingsAccess && <SettingRow label={<label htmlFor="settings-maintenance-window">{t("settingsPanel.maintenanceWindow")}</label>}>
+                <select id="settings-maintenance-window" aria-describedby={fieldErrors.maintenanceSlot ? "maintenance-window-error" : undefined} aria-invalid={fieldErrors.maintenanceSlot ? true : undefined}
+                    value={hasMaintenance ? maintenanceState.draft : ""} disabled={!canChangeSettings || pending || updateBusy}
+                    onChange={event => { setMaintenanceState(current => ({ ...current, draft: event.target.value })); setFieldErrors(current => ({ ...current, maintenanceSlot: undefined })); setMessage(""); }}
+                    className={`${settingControlClass} aria-[invalid=true]:border-red-400`}>
+                    {!hasMaintenance && <option value="">{t("settingsPanel.maintenanceWindowUnavailable")}</option>}
+                    {HOSTING_MAINTENANCE_SLOTS.map(slot => <option key={slot} value={slot}>{t("settingsPanel.maintenanceSlot", { slot: slot.replace("-", "–") })}</option>)}
+                </select>
+                {fieldErrors.maintenanceSlot && <p id="maintenance-window-error" role="alert" className="mt-2 text-sm text-red-200">{fieldErrors.maintenanceSlot}</p>}
+                {!hasMaintenance && <p role="status" className="mt-2 text-sm text-foreground-muted">{rich("settingsPanel.maintenanceSettingsCouldNotBeLoadedRefreshOrContactHosting", discordSupportSlots(t))}</p>}
+                {hasMaintenance && !settingsAccess.canEdit && <p className="mt-2 text-xs text-foreground-muted">{t("settingsPanel.onlyTheServerOwnerCanChangeHostingSettings")}</p>}
             </SettingRow>}
             {visibleSettings === 0 && <p role="status" className="px-5 py-6 text-center text-sm text-foreground-muted">{t("settingsPanel.noSettingsMatchSearch")}</p>}
         </div>
@@ -299,7 +300,7 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
                         <div role="status" aria-atomic="true">
                             {dirty ? <><p className="flex items-center gap-2 font-semibold text-gold"><CircleAlert className="size-5 shrink-0" aria-hidden="true" />{t("settingsPanel.unsavedChanges")}</p><p className="mt-1 text-foreground">{t("settingsPanel.saveSettingsToApplyYourChanges")}</p></> : <p className="text-foreground-muted">{t("settingsPanel.noPendingChanges")}</p>}
                         </div>
-                        <p role="status" className={message ? "mt-2 text-foreground" : ""}>{message}</p>
+                        <p role="status" className={message ? "mt-2 text-foreground" : ""}>{message && <DiscordSupportText message={message} label={t("support.discord")} />}</p>
                     </div>
                     {dirty && <div className="ml-auto flex gap-2"><button type="button" disabled={pending} className={button} onClick={discard}>{t("settingsPanel.discard")}</button><button type="submit" disabled={pending || updateBusy} className={`${button} !border-gold !bg-gold !font-semibold !text-background hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold`}>{pending ? t("settingsPanel.saving") : t("settingsPanel.saveSettings")}</button></div>}
                 </div>

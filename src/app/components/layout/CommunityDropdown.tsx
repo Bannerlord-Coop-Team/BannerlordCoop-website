@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "@/app/lib/localization/client";
-import { ChevronDown, CircleHelp, History } from "lucide-react";
+import { ChevronDown, HandHeart, History } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -90,8 +90,8 @@ export function CommunityDropdown() {
                             {t("nav.changelog")}
                         </Link>
                         <Link href="/support" onClick={() => setIsOpen(false)} className={itemClassName}>
-                            <CircleHelp aria-hidden="true" className={iconClassName} />
-                            {t("nav.support")}
+                            <HandHeart aria-hidden="true" className={iconClassName} />
+                            {t("nav.donate")}
                         </Link>
                     </div>
                 </div>

@@ -14,6 +14,7 @@ async function fixture(t, extra = {}) {
     "my-servers/index.ts": 'import "../_shared/owner.ts";',
     "control-plane-admin/index.ts": 'export { handler } from "../_shared/admin.ts";',
     "public-servers/index.ts": 'import "../_shared/public.ts";',
+    "subscription-grace-alert/index.ts": 'export { handler } from "../_shared/admin.ts";',
     "_shared/owner.ts": 'import type { Contract } from "./contract.ts";',
     "_shared/admin.ts": "export const handler = true;",
     "_shared/public.ts": 'import "./contract.ts";',
@@ -33,8 +34,50 @@ test("shared contracts change every importing source digest, including type-only
   const before = new Map(await Promise.all(Object.keys(FUNCTIONS).map(async (name) => [name, sourceDigest(await sources(root, name))])));
   await writeFile(path.join(root, "supabase/functions/_shared/contract.ts"), "export type Contract = number;");
   for (const name of Object.keys(FUNCTIONS)) {
-    assert.equal(before.get(name) === sourceDigest(await sources(root, name)), name === "control-plane-admin");
+    assert.equal(before.get(name) === sourceDigest(await sources(root, name)), ["control-plane-admin", "subscription-grace-alert"].includes(name));
   }
+});
+
+test("a missing downloaded type-only file allows repair while the source digest still rejects the package", async (t) => {
+  const root = await fixture(t, { "_shared/public.ts": 'import type { Contract } from "./contract.ts";' });
+  const expected = await sources(root, "public-servers");
+  await rm(path.join(root, "supabase/functions/_shared/contract.ts"));
+  await assert.rejects(sources(root, "public-servers"), { code: "ENOENT" });
+  const files = await sources(root, "public-servers", { downloaded: true });
+  const metadata = { slug: "public-servers", version: 1, status: "ACTIVE", verify_jwt: false };
+  assert.equal(matchesDeployment(expected, files, metadata, "public-servers"), false);
+  let reads = 0;
+  assert.equal((await ensureDeployment({ name: "public-servers", expected, mode: "deploy",
+    read: async () => ({ files: ++reads === 1 ? files : expected, metadata }), deploy: async () => {} })).outcome, "deployed");
+  await writeFile(path.join(root, "supabase/functions/_shared/public.ts"), 'import "./contract.ts";');
+  await assert.rejects(sources(root, "public-servers", { downloaded: true }), { code: "ENOENT" });
+});
+
+test("replaces the legacy grace function with an external import and verifies the uploaded source", async (t) => {
+  const root = await fixture(t);
+  const name = "subscription-grace-alert";
+  const approved = await sources(root, name);
+  const dependency = "_shared/admin.ts";
+  const sourcePath = path.join(root, "supabase/functions", dependency);
+  const legacySource = 'import { createHash } from "node:crypto";\nexport const handler = createHash;\n';
+  await writeFile(sourcePath, legacySource);
+  await assert.rejects(sources(root, name), /External function imports/u);
+
+  let version = 13;
+  const readVersions = [];
+  const read = async () => {
+    const files = await sources(root, name, { downloaded: true });
+    if (version === 13) assert.equal(files.get(dependency), legacySource);
+    readVersions.push(version);
+    return { files, metadata: { slug: name, version, status: "ACTIVE", verify_jwt: false } };
+  };
+  const outcome = await ensureDeployment({ name, expected: approved, mode: "deploy", read, deploy: async () => {
+    await writeFile(sourcePath, approved.get(dependency));
+    version++;
+  } });
+  assert.deepEqual(readVersions, [13, 14]);
+  assert.equal(outcome.outcome, "deployed");
+  assert.equal(outcome.version, 14);
 });
 
 test("rejects imports outside the bundle and unsupported dynamic or external imports", async (t) => {
@@ -133,6 +176,7 @@ test("repository graph captures the live bug's configuration module and JWT poli
   const files = await sources(root, "my-servers");
   assert.ok(files.get("_shared/managed-server-configuration.ts").includes("ManagedVoiceConfiguration"));
   assert.ok(files.get("_shared/managed-server-configuration.ts").includes("coopClansEnabled"));
+  assert.ok(!(await sources(root, "public-servers")).has("_shared/server-release-contract.ts"));
   checkAuthentication(await readFile(path.join(root, "supabase/config.toml"), "utf8"));
 });
 

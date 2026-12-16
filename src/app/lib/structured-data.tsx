@@ -1,12 +1,15 @@
 export const SITE_URL = "https://bannerlordcoop.com";
 
+/** Banner used for social cards, the Organization logo and the preferred search thumbnail. */
+export const SITE_IMAGE = { url: `${SITE_URL}/images/banner.png`, width: 1200, height: 630 } as const;
+
 /** Profiles that identify the project to search engines, in `Organization.sameAs`. */
 export const PROJECT_PROFILES = [
     "https://discord.gg/bannerlordcoop",
     "https://github.com/Bannerlord-Coop-Team/BannerlordCoop",
     "https://www.patreon.com/c/bannerlordcoop",
     "https://steamcommunity.com/sharedfiles/filedetails/?id=3770450698",
-    "https://www.nexusmods.com/mountandblade2bannerlord/mods/2387",
+    "https://www.nexusmods.com/mountandblade2bannerlord/mods/11879",
     "https://www.moddb.com/mods/bannerlord-coop",
 ] as const;
 
@@ -16,7 +19,7 @@ export const organizationNode = {
     "@id": `${SITE_URL}/#organization`,
     name: "Bannerlord Co-op",
     url: SITE_URL,
-    logo: `${SITE_URL}/images/banner.png`,
+    logo: SITE_IMAGE.url,
     sameAs: [...PROJECT_PROFILES],
 } as const;
 

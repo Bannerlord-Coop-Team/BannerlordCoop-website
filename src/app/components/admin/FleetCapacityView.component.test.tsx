@@ -13,11 +13,11 @@ import type {
 } from "@/app/lib/control-plane/types";
 import { FleetCapacityView } from "./FleetCapacityView";
 
-// The slot sizing pane reads its own operation; `request` answers fleet capacity and `sizing` slot sizing.
-const mocks = vi.hoisted(() => ({ request: vi.fn(), sizing: vi.fn(), session: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), sizing: vi.fn(), inventory: vi.fn(), session: vi.fn() }));
 vi.mock("@/app/lib/control-plane/client", async (original) => ({
     ...await original<typeof import("@/app/lib/control-plane/client")>(),
-    requestControlPlaneAdmin: (request: { operation: string }) => request.operation === "slot-sizing" ? mocks.sizing(request) : mocks.request(request),
+    requestControlPlaneAdmin: (request: { operation: string }) => request.operation === "slot-sizing" ? mocks.sizing(request)
+        : request.operation === "vps-hosts" ? mocks.inventory(request) : mocks.request(request),
 }));
 vi.mock("@/app/lib/supabase/client", () => ({ getSupabaseBrowserClient: () => ({ auth: { getSession: mocks.session } }) }));
 
@@ -175,6 +175,7 @@ beforeEach(() => {
     mocks.session.mockResolvedValue({ data: { session: { access_token: "test-only" } } });
     mocks.request.mockResolvedValue(capacity);
     mocks.sizing.mockResolvedValue(sizing);
+    mocks.inventory.mockResolvedValue({ liveDataIncluded: false, nextCursor: null, hosts: [] });
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -263,6 +264,41 @@ it("reads fleet capacity once when it opens and says what it measured", async ()
     // Kept while the tab stays open: nothing reads it again by itself.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(calls()).toHaveLength(1);
+});
+
+it("shows only reported growth failures and clears the warning on refresh", async () => {
+    const onboarding = { state: "succeeded", progressStage: "growth-failed", errorCode: "runner_isolated_game_not_stable" };
+    const host = { provider: "ovhcloud-vps", name: "vps-a", runnerOnboarding: onboarding };
+    const otherHosts = [
+        { ...host, name: "legacy" },
+        { ...host, name: "failed", runnerOnboarding: { state: "failed", failure: { kind: "onboarding", progressStage: "host-hardening" } } },
+    ];
+    const page = { liveDataIncluded: false, nextCursor: null, hosts: otherHosts };
+    mocks.inventory.mockResolvedValueOnce({ ...page, hosts: [
+        { ...host, runnerOnboarding: { ...onboarding, failure: { kind: "growth", progressStage: "slot-1-health" } } },
+        ...otherHosts,
+    ] }).mockResolvedValueOnce(page);
+    await open();
+    expect(mocks.inventory).toHaveBeenCalledWith(expect.objectContaining({
+        input: { includeLiveData: false, includeProviderInventory: false, storedAfter: null },
+    }));
+    const alert = container.querySelector('[role="alert"][aria-label="Slot growth failed"]');
+    expect(alert?.textContent).toContain("Existing slots still serve");
+    expect(alert?.querySelectorAll("li")).toHaveLength(1);
+    expect(alert?.textContent).toContain("vps-a (OVHcloud) · Stage slot-1-health · Error runner_isolated_game_not_stable");
+    await act(async () => button("Refresh").click());
+    expect(container.querySelector('[aria-label="Slot growth failed"]')).toBeNull();
+});
+
+it("renders the failed stage and error code as text in Capacity", async () => {
+    const failure = { kind: "growth", progressStage: "<b>stage</b>" };
+    mocks.inventory.mockResolvedValueOnce({ liveDataIncluded: false, nextCursor: null, hosts: [
+        { provider: "ovhcloud-vps", name: "vps-a", runnerOnboarding: { failure, errorCode: "<i>code</i>" } },
+    ] });
+    await open();
+    const alert = container.querySelector('[aria-label="Slot growth failed"]')!;
+    expect([...alert.querySelectorAll("code")].map(node => node.textContent)).toEqual(["<b>stage</b>", "<i>code</i>"]);
+    expect(alert.querySelector("code *")).toBeNull();
 });
 
 it("shows what a server needs and compares it with the static rule", async () => {

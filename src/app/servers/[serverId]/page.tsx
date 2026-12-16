@@ -1,3 +1,4 @@
+import { discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
 import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
 import { isColdSleeping } from "@/app/lib/hosting/cold-sleep";
 import type { Translator } from "@/app/lib/localization/types";
@@ -19,7 +20,7 @@ import { getMyServerFiles } from "@/app/lib/hosting/server-files";
 import { getMyServerSaveGenerations, listAllMyServerSaves } from "@/app/lib/hosting/my-servers";
 import { ManagedServerControls, ManagedServerPassword } from "@/app/components/servers/ManagedServerControls";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
-import { ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
+import { ManagedServerMaintenance, ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
 import { ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
 import { ManagedServerMods } from "@/app/components/servers/ServerModsPanel";
 import { readManagedServerStatusFingerprint } from "@/app/servers/managed-server-actions";
@@ -180,7 +181,7 @@ async function UnavailableFileWorkspaces() {
 async function ManagedServerManagementPage({ userId, accessToken, server, initialSection }: {
     userId: string; accessToken: string; server: MyServerSummary; initialSection?: ServerWorkspaceSection;
 }) {
-    const { t } = await getTranslations("managed-server");
+    const { rich, t } = await getTranslations("managed-server");
     // Region names live with onboarding in the servers namespace, so both pages share one translation.
     const { t: tServers } = await getTranslations("servers");
     const [deletionStatus, notices, move, managers] = await Promise.all([
@@ -209,7 +210,7 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         interactionLocked={initializing}
         address={address}
         visibility={<ServerVisibilitySetting serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing} />}
-        notice={server.runtimeInsightWarning ? t("page.liveStatusDetailsUnavailable") : undefined}
+        notice={server.runtimeInsightWarning ? rich("page.liveStatusDetailsUnavailable", discordSupportSlots(t)) : undefined}
         summary={t("page.managedSummary", { region: localizedRegionLabel(tServers, server.friendlyRegion), access: managedAccessLabels[server.accessRole] })}
         status={<Suspense fallback={<ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={false} />}>
             <ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={server.accessRole === "owner" || server.accessRole === "manager"} />
@@ -247,6 +248,7 @@ function ManagedServerSections({
                         : <ServerConsoleWorkspace><UnavailableServerConsole controls={<ManagedServerLifecycleSection server={server} />} /></ServerConsoleWorkspace>}
                 </ServerWorkspacePanel>
                 <ServerWorkspacePanel section="Settings">
+                    <ManagedServerMaintenance serverId={server.serverId} userId={userId} canUpdate={server.accessRole === "owner" || server.accessRole === "manager"} releaseChannel={server.releaseChannel} />
                     <ServerSettingsPanel settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
                     <ManagedServerPassword serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
                     <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />

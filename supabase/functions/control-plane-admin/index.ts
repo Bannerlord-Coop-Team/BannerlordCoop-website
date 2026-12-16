@@ -23,16 +23,21 @@ const PUBLIC_SITE_URL = "https://bannerlordcoop.com";
 // Requester notifications use the shared committed sender account; SMTP_PASS is the only secret.
 const mailConfig = resolveMailConfig(SITE_MAIL, (name) => Deno.env.get(name));
 if (mailConfig === null) console.warn("SMTP_PASS is not set; region request notifications are disabled");
+const supabaseUrl = required("SUPABASE_URL");
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 Deno.serve(createControlPlaneAdminHandler({
     allowedOrigins,
-    supabaseUrl: required("SUPABASE_URL"),
+    supabaseUrl,
     supabasePublishableKey: publishableKey,
+    supabaseServiceRoleKey: serviceKey,
+    discordBotToken: Deno.env.get("DISCORD_BOT_TOKEN")?.trim(),
     controlPlaneAdminUrl: required("CONTROL_PLANE_ADMIN_URL"),
-    notifyRegionRequest: mailConfig === null ? undefined : createRegionRequestNotifier({
+    notifyRegionRequest: mailConfig === null || !serviceKey ? undefined : createRegionRequestNotifier({
         from: mailConfig.from,
         fromName: mailConfig.fromName,
         siteUrl: PUBLIC_SITE_URL,
+        supabaseUrl, serviceKey, fetch,
         send: (message) => sendSmtpMail(denoSmtpTransport, mailConfig.smtp, message),
     }),
 }));

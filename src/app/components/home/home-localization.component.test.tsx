@@ -22,8 +22,7 @@ vi.mock("@/app/components/motion/ScrollReveal", () => ({ ScrollReveal: ({ childr
 vi.mock("@/app/lib/network-stats", () => ({ getNetworkStats: async () => ({ playersOnline: 12345, dedicatedServersCount: null, battlesFoughtTotal: 12, totalDownloads: 45678 }) }));
 vi.mock("@/app/lib/roadmap", () => ({ getRoadmap: async () => [] }));
 vi.mock("@/app/lib/homepage-videos", () => ({ getHomepageVideos: vi.fn(async () => [{ id: "video", title: "Source video", description: "Source description", category: "Source category", thumbnail: "/images/banner.png", thumbnailAlt: "Source alternative", href: "https://example.com/video", duration: "1:23" }]) }));
-vi.mock("@/app/lib/featured-creators", () => ({ getYouTubeChannelIds: () => [], orderCreators: (_creators: unknown, youTubeCreators: unknown) => youTubeCreators }));
-vi.mock("@/app/lib/youtube", () => ({ getYouTubeCreators: async () => [{ id: "creator", name: "Source creator", description: "Source creator description", avatar: "/images/banner.png", href: "https://example.com/creator" }] }));
+vi.mock("@/app/lib/homepage-creators", () => ({ getHomepageCreators: async () => [{ id: "creator", name: "Source creator", description: "Source creator description", avatar: "/images/banner.png", href: "https://example.com/creator" }] }));
 
 afterEach(() => { request.value = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -69,9 +68,9 @@ describe("home localization", () => {
         expect(root.querySelector(`section[aria-labelledby='hero-heading'] a[href='${PATREON_HOSTING_CHECKOUT_URL}']`)).toBeNull();
         expect(root.querySelector("section[aria-labelledby='hero-heading'] a[href='/servers']")).toBeNull();
         expect(root.querySelector("section[aria-labelledby='hero-heading'] a[href='https://discord.gg/bannerlordcoop']")?.getAttribute("aria-label")).toBe(home["hero.discord"]);
-        // The page publishes Organization and WebSite structured data for search engines.
+        // The page publishes Organization, WebSite and WebPage structured data for search engines.
         const structured = JSON.parse(root.querySelector("script[type='application/ld+json']")?.textContent ?? "{}");
-        expect(structured["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite"]);
+        expect(structured["@graph"].map((node: { "@type": string }) => node["@type"])).toEqual(["Organization", "WebSite", "WebPage"]);
         expect(await generateMetadata()).toMatchObject({ title: { absolute: home["metadata.title"] }, description: home["metadata.description"], alternates: { canonical: "/" }, openGraph: { locale: "en_US", title: "Bannerlord Co-op", description: home["metadata.description"] }, twitter: { description: home["metadata.description"] } });
     });
 

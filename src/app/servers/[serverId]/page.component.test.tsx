@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ManagedServerFiles } from "@/app/components/servers/ManagedServerFiles";
+import { ManagedServerMaintenance } from "@/app/components/servers/ManagedServerMaintenance";
 import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServerUnavailable";
 import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
@@ -195,7 +196,7 @@ it.each([
 });
 
 // Resolve the page's server components, leaving client components for React to render.
-function findServerElement(node: ReactNode, name: "ServerManagementWorkspace"): Promise<ReactElement<{ name?: ReactNode; summary?: string; address?: string | null; notice?: string; banner?: ReactNode; visibility: ReactElement<ComponentProps<typeof ServerVisibilitySetting>> }> | null>;
+function findServerElement(node: ReactNode, name: "ServerManagementWorkspace"): Promise<ReactElement<{ name?: ReactNode; summary?: string; address?: string | null; notice?: ReactNode; banner?: ReactNode; visibility: ReactElement<ComponentProps<typeof ServerVisibilitySetting>> }> | null>;
 function findServerElement(node: ReactNode, name: "ServerSettingsPanel"): Promise<ReactElement<ComponentProps<typeof ServerSettingsPanel>> | null>;
 function findServerElement(node: ReactNode, name: "ServerWorkspacePanel"): Promise<ReactElement<ComponentProps<typeof ServerWorkspacePanel>> | null>;
 function findServerElement(node: ReactNode, name: "ManagedServerConsole"): Promise<ReactElement<ComponentProps<typeof ManagedServerConsole>> | null>;
@@ -420,13 +421,27 @@ it("places managed password configuration in Settings rather than the Console wo
     const tree = await page(managedId);
     const sections = (await findServerElement(tree, "ManagedServerSections"))!;
     const renderSections = sections.type as (props: unknown) => ReactElement<{ children: ReactNode }>;
-    // The panels sit inside the maintenance provider that shares Update now with the Save & config tab.
+    // The panels sit inside the maintenance provider that shares Update now with the Settings tab.
     const maintenance = renderSections(sections.props).props.children as ReactElement<{ children: ReactNode }>;
     const panels = Children.toArray(maintenance.props.children);
     const settings = panels.find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Settings");
     const consolePanel = panels.find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Console");
     expect(await findServerElement(settings, "ManagedServerPassword")).toMatchObject({ props: { serverId: managedId, accessRole: "owner" } });
     expect(await findServerElement(consolePanel, "ManagedServerPassword")).toBeNull();
+});
+
+it("opens the Settings tab with the Maintenance card above the other settings", async () => {
+    mocks.managedServers.mockResolvedValue({
+        serverId: managedId, accessRole: "manager", observedGameState: "running", operationState: "running", friendlyRegion: "europe", releaseChannel: "nightly",
+    });
+    const tree = await page(managedId);
+    const sections = (await findServerElement(tree, "ManagedServerSections"))!;
+    const renderSections = sections.type as (props: unknown) => ReactElement<{ children: ReactNode }>;
+    const maintenance = renderSections(sections.props).props.children as ReactElement<{ children: ReactNode }>;
+    const settings = Children.toArray(maintenance.props.children)
+        .find(child => isValidElement<{ section?: string }>(child) && child.props.section === "Settings") as ReactElement<{ children: ReactNode }>;
+    const [first] = Children.toArray(settings.props.children);
+    expect(first).toMatchObject({ type: ManagedServerMaintenance, props: { serverId: managedId, canUpdate: true, releaseChannel: "nightly" } });
 });
 
 it.each([
@@ -455,7 +470,7 @@ it("shows the validated server while omitting a rejected optional runtime insigh
     mocks.managedServers.mockResolvedValue({ ...managedSummary, connectionIp: "198.51.100.10", gamePorts: [4203], runtimeInsightWarning: { fieldPath: "runtimeInsight.start.attemptCount", reason: "counter exceeds maximum" } });
     const tree = await page();
     const workspace = await findServerElement(tree, "ServerManagementWorkspace");
-    expect(workspace?.props.notice).toBe("Live status is temporarily unavailable. Reload the page. If it persists, contact support.");
+    expect(renderToStaticMarkup(<>{workspace?.props.notice}</>)).toContain('href="https://discord.gg/5vJzfz5Zzy"');
     expect(workspace?.props.address).toBe("198.51.100.10:4203");
     const commands = await findServerElement(tree, "ManagedServerCommands");
     const controls = await findServerElement(commands?.props.controls, "ManagedServerControls");
@@ -467,7 +482,7 @@ it("degrades an absent runtime insight and disables guessed lifecycle actions", 
     mocks.managedServers.mockResolvedValue({ ...managedSummary, runtimeInsightWarning: { fieldPath: "runtimeInsight", reason: "not provided" } });
     const tree = await page();
     const workspace = await findServerElement(tree, "ServerManagementWorkspace");
-    expect(workspace?.props.notice).toBe("Live status is temporarily unavailable. Reload the page. If it persists, contact support.");
+    expect(renderToStaticMarkup(<>{workspace?.props.notice}</>)).toContain('href="https://discord.gg/5vJzfz5Zzy"');
     const commands = await findServerElement(tree, "ManagedServerCommands");
     const controls = await findServerElement(commands?.props.controls, "ManagedServerControls") as ReactElement<{ runtimeInsightUnavailable?: boolean }> | null;
     expect(controls?.props.runtimeInsightUnavailable).toBe(true);
