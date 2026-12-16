@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { DISCORD_SUPPORT_URL } from "./discord-support.ts";
 import { boundedJson } from "./membership.ts";
 import { isEmailAddress, type SmtpMessage } from "./smtp.ts";
 
@@ -34,23 +34,23 @@ const CONTROL_CHARACTERS = /\p{Cc}/u;
 // Builds the owner email naming the server, the removal deadline and how to keep it.
 export function subscriptionGraceMessage(alert: SubscriptionGraceAlert & { email: string }, siteUrl: string, sender: Sender): SmtpMessage {
     const deadline = `${alert.dueAt.slice(0, 10)} ${alert.dueAt.slice(11, 16)} UTC`;
+    const paragraphs = [
+        `Your Bannerlord Co-op server "${alert.serverName}" has been stopped because the supporter membership`
+            + " funding it has ended or is no longer linked to your account. Players were warned and the campaign was saved.",
+        `It is locked and scheduled for removal after ${deadline}.`,
+        `To keep it, renew your membership or link a qualifying supporter membership (Patreon or another linked funding provider) at ${siteUrl}/account before then.`
+            + " Once a qualifying membership is verified, removal is cancelled and the server is unlocked."
+            + " It stays stopped; press Start to run it again.",
+    ];
+    const support = "A final backup is taken before the server is removed. If you think this is a mistake, please create a General Help support ticket in ";
     return {
         from: sender.from,
         ...(sender.fromName === undefined ? {} : { fromName: sender.fromName }),
         to: [alert.email],
         subject: `[BannerlordCoop] Your server "${alert.serverName}" has been stopped and will be removed after ${deadline}`,
-        text: [
-            `Your Bannerlord Co-op server "${alert.serverName}" has been stopped because the Patreon membership`
-                + " funding it has ended or is no longer linked to your account. Players were warned and the campaign was saved.",
-            "",
-            `It is locked and scheduled for removal after ${deadline}.`,
-            "",
-            `To keep it, renew your membership or link a qualifying Patreon account at ${siteUrl}/account before then.`
-                + " Once a qualifying membership is verified, removal is cancelled and the server is unlocked."
-                + " It stays stopped; press Start to run it again.",
-            "",
-            "A final backup is taken before the server is removed. If you think this is a mistake, contact an administrator.",
-        ].join("\n"),
+        text: [...paragraphs, support + "our Discord (" + DISCORD_SUPPORT_URL + ")."].join("\n\n"),
+        html: paragraphs.map(paragraph => `<p>${paragraph.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</p>`).join("\n")
+            + `\n<p>${support}<a href="${DISCORD_SUPPORT_URL}" target="_blank" rel="noopener noreferrer">our Discord</a>.</p>`,
     };
 }
 
@@ -101,23 +101,36 @@ export function createSubscriptionGraceAlertHandler(options: Sender & {
     siteUrl: string;
     store: SubscriptionGraceStore;
     send: (message: SmtpMessage) => Promise<void>;
+    regionNotifications?: { run: () => Promise<void>; waitUntil: (task: Promise<void>) => void };
 }): (request: Request) => Promise<Response> {
     const secretLength = options.syncSecret.length;
     if (secretLength < MINIMUM_SECRET_LENGTH || secretLength > MAXIMUM_SECRET_LENGTH) throw new Error("invalid_subscription_grace_sync_secret");
     return async (request) => {
         if (request.method !== "POST") return Response.json({ code: "method_not_allowed" }, { status: 405 });
-        if (!secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
+        if (!await secretEqual(request.headers.get("x-patreon-sync-key") ?? "", options.syncSecret)) {
             return Response.json({ code: "unauthorized" }, { status: 401 });
         }
-        let pending: SubscriptionGraceAlert[];
         try {
-            pending = await options.store.pending();
-        } catch (error) {
-            console.error(`Subscription grace alerts could not be read: ${describe(error)}`);
-            return Response.json({ code: "unreadable" }, { status: 503 });
+            let pending: SubscriptionGraceAlert[];
+            try {
+                pending = await options.store.pending();
+            } catch (error) {
+                console.error(`Subscription grace alerts could not be read: ${describe(error)}`);
+                return Response.json({ code: "unreadable" }, { status: 503 });
+            }
+            const summary = await notifyAll(pending, options);
+            return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 ? 503 : 200 });
+        } finally {
+            // The existing trigger only kicks the due queue. It never reads request input.
+            const mail = options.regionNotifications;
+            if (mail) {
+                try {
+                    mail.waitUntil(Promise.resolve().then(mail.run).catch(() => { console.error("scheduled_region_mail_failed"); }));
+                } catch {
+                    console.error("scheduled_region_mail_registration_failed");
+                }
+            }
         }
-        const summary = await notifyAll(pending, options);
-        return Response.json({ code: "checked", ...summary }, { status: summary.failed > 0 ? 503 : 200 });
     };
 }
 
@@ -170,7 +183,7 @@ async function release(alert: SubscriptionGraceAlert, claimedAt: string, store: 
 
 // Names an error for logs without echoing recipient addresses or response bodies.
 function describe(error: unknown): string {
-    return error instanceof Error ? error.message : "unknown error";
+    return error instanceof Error ? error.name : "unknown error";
 }
 
 // Accepts only exact millisecond UTC ISO timestamps that parse.
@@ -179,7 +192,11 @@ function isTimestamp(value: unknown): value is string {
 }
 
 // Compares secrets in constant time regardless of their lengths.
-function secretEqual(left: string, right: string): boolean {
-    const digest = (value: string) => createHash("sha256").update(value).digest();
-    return timingSafeEqual(digest(left), digest(right));
+async function secretEqual(left: string, right: string): Promise<boolean> {
+    const encoder = new TextEncoder();
+    const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+    const [a, b] = await Promise.all([digest(left), digest(right)]);
+    let difference = 0;
+    for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
+    return difference === 0;
 }

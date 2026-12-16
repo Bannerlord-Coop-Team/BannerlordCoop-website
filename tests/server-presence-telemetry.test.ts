@@ -29,6 +29,7 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
                  now() - interval '1 day', now() - interval '1 day');
             create index server_statistics_updated_at_idx on public.server_statistics(updated_at);
             create index server_statistics_updated_at_brin_idx on public.server_statistics(updated_at);
+            create index server_statistics_updated_at_brin8_idx on public.server_statistics using brin(updated_at);
             create or replace function public.report_server_statistics(
                 text, text, text, timestamptz, integer
             ) returns text language sql as $$ select $1 $$;
@@ -38,7 +39,7 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
         `);
 
         const migration = await readFile(
-            "supabase/migrations/20261101200000_server_presence_telemetry.sql",
+            "supabase/migrations/20261216040000_server_presence_telemetry.sql",
             "utf8",
         );
         await db.exec(migration);
@@ -53,8 +54,8 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
             [{ total: 2 }],
         );
         assert.deepEqual(
-            (await db.query("select to_regclass('public.server_statistics_updated_at_idx') is null as btree, to_regclass('public.server_statistics_updated_at_brin_idx') is null as brin")).rows,
-            [{ btree: true, brin: true }],
+            (await db.query("select to_regclass('public.server_statistics_updated_at_idx') is null as btree, to_regclass('public.server_statistics_updated_at_brin_idx') is null as brin, to_regclass('public.server_statistics_updated_at_brin8_idx') is null as brin8")).rows,
+            [{ btree: true, brin: true, brin8: true }],
         );
         assert.deepEqual(
             (await db.query("select count(*)::integer as total from public.server_telemetry_sessions where created_at is not null")).rows,

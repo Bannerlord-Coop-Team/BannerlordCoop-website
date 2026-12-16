@@ -5,7 +5,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readControlPlaneAdmin } from "./server-read";
-import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "./client";
+import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "access-token-with-enough-characters";
@@ -114,6 +114,16 @@ it("preserves correlated backend errors and refuses success data on failed HTTP 
     await expect(readControlPlaneAdmin(options)).rejects.toMatchObject({ code: "invalid_response" });
     vi.stubGlobal("fetch", async () => new Response("{", { headers }));
     await expect(readControlPlaneAdmin(options)).rejects.toMatchObject({ code: "invalid_response" });
+});
+
+it("preserves the Retry-After delay on a direct VPS throttle response", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({
+        version: 1, requestId: REQUEST_ID, ok: false,
+        error: { code: "rate_limited", message: "Try again shortly.", retryable: true },
+    }, { status: 429, headers: { "Retry-After": "30" } }));
+    await expect(readControlPlaneAdmin({ ...options, operation: "vps-hosts" })).rejects.toMatchObject({
+        code: "rate_limited", retryable: true, requestId: REQUEST_ID, retryAfterMilliseconds: 30_000,
+    });
 });
 
 it("bounds streamed bytes and chunk count, validates UTF8, and cancels rejected bodies", async () => {

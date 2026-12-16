@@ -36,7 +36,7 @@ does not knowingly include code copied from another project without permission.
 
 Managed server owner/manager pages include a live-output panel that connects automatically. The browser connects only to the same-origin `/api/servers/[serverId]/console` route. That route revalidates the current Supabase user/session and forwards only the bearer token and validated server UUID to the fixed server-only `CONTROL_PLANE_CONSOLE_ORIGIN`; callers cannot select an upstream destination, actor, agent, process, or path.
 
-The response is private, unbuffered SSE with a five-minute maximum session; the runner follows only new output (`podman logs --follow --tail=0`), so a connection never replays history and nothing is stored. The UI keeps one connection at a time and appends each connection's output to what it already shows: it renews an expired session, or a healthy stream that ends because the runner capped its log reader, at once while the tab is visible (or when the tab is shown again) for about half an hour without page activity, then pauses with a Reconnect button until the owner interacts again; it retries other closures with a capped backoff (2 s, 5 s, 10 s, 30 s, 60 s) before offering a manual Reconnect, waits while the server is stopped, and reconnects as soon as the server is running again. Container-host logging and incomplete `@DS@` control records are hidden. The UI retains at most 128 KiB and 2,000 lines. Production enablement still requires verified OpenNext/Cloudflare streaming and disconnect behavior plus the reviewed Oracle Caddy route; local mocks do not establish those deployment properties.
+The response is private, unbuffered SSE with a five-minute maximum session; the runner follows only new output (`podman logs --follow --tail=0`), so a connection never replays history and nothing is stored. The UI keeps one connection at a time and appends each connection's output to what it already shows: it renews an expired session, or a healthy stream that ends because the runner capped its log reader, at once while the tab is visible (or when the tab is shown again) for about half an hour without page activity, then pauses with a Reconnect button until the owner interacts again. Other closures use backoff bases of 2 s, 5 s, 10 s, 30 s and 60 s, each randomized within +/-25%, then independent uniform waits from 0 to 60 s so viewers recovering from a shared outage do not retry together. Exhausting the initial retries still signals lost-console guidance to Restart progress, while the console itself keeps reconnecting. Failed reconnects pause after half an hour without activity; hidden tabs defer reconnects until shown and refresh the inactivity allowance when shown again. The console waits while the server is stopped and reconnects as soon as the server is running again. Container-host logging and incomplete `@DS@` control records are hidden. The UI retains at most 128 KiB and 2,000 lines. Production enablement still requires verified OpenNext/Cloudflare streaming and disconnect behavior plus the reviewed Oracle Caddy route; local mocks do not establish those deployment properties.
 
 Each received chunk's decoded line events are appended together, and line/character retention runs once for that chunk. Each event still adds its trailing newline (including empty or multiline events), partial UTF-8/SSE frames wait for completion, and game phases are published in event order before the text update. The bounded history is still parsed when rendered, and scrolling back still pauses auto-follow. `npx tsx --test src/app/components/servers/ManagedServerConsole.test.ts` includes a full-buffer/100-event retention benchmark; it reports local synthetic timings, not production console latency.
 
@@ -96,6 +96,8 @@ The `/login` page uses [Supabase Auth](https://supabase.com/docs/guides/auth) fo
 2. Enable Google and Discord under **Authentication → Providers** and add the OAuth credentials from each provider.
 3. Add `http://localhost:3000/auth/callback` and your production `/auth/callback` URL to the Supabase redirect allow list under **Authentication → URL Configuration**.
 4. Configure the site URL in Supabase for the environment you are running.
+5. Set the **Magic Link** and **Confirm signup** email templates to show the code `{{ .Token }}` and link to `{{ .SiteURL }}/login?token_hash={{ .TokenHash }}&email={{ .Email }}&redirect_to={{ .RedirectTo }}`. `/login` reads `next` from `redirect_to`, shows the `email` account, and signs in only after a button press. Both steps verify in the browser, so Supabase's verify rate limit applies per user IP, not to the shared Worker address.
+   - `email` lets the page name the account. The link is verified on a client that keeps no session, and the browser keeps the session only if the verified account matches, so nobody can sign a visitor into their own account with a link they sent. Links without `email` show the sign-in form with an error and are never spent.
 
 The OAuth providers also require their Supabase callback URL (shown in the provider settings) to be allow-listed in the Google/Discord developer console.
 
@@ -171,6 +173,14 @@ Server-only Supabase secret key used by protected member-role administration to 
 
 Comma-separated bootstrap administrator emails. These users always have admin access and cannot be demoted through the member administration page.
 
+### `NIGHTLY_FUNCTION_URL`
+
+Server-only base URL of the `nightly-gateway` Supabase Edge Function that backs the `/nightly/*` pages (installer activation, the Discord callback, sponsor claims and the sponsor portal); see `docs/nightly-backend-contract.md`. Production sets it in `wrangler.jsonc` `vars`. It must be `https://` (loopback `http://` is accepted only under `next dev`), without credentials, query or fragment; otherwise every nightly page fails closed with the generic access error.
+
+### `NIGHTLY_WEBSITE_KEY`
+
+Server-only shared secret sent as `x-nightly-website-key` on every Edge Function call. It must match the Edge Function's `NIGHTLY_WEBSITE_KEY` secret. Set it with `npx wrangler secret put NIGHTLY_WEBSITE_KEY`; never commit it or use a `NEXT_PUBLIC_` variable.
+
 ### `CONTROL_PLANE_ORIGIN`
 
 Optional server-only origin for the website's direct control-plane reads: the administrator pane reads (`/v1/admin/control-plane`), owner inventory reads (`/v1/user/control-plane`) and the public directory (`/v1/public/control-plane`). Unset or empty uses the reviewed production origin `https://control-plane.bannerlordcoop.com`. An override must be a bare absolute `https://` origin with no credentials, path, query or fragment, for example `https://localhost:9443` for a local stack behind a trusted TLS proxy. Any other value fails closed: the read throws before a request is sent. The routes stay fixed in code; this value only selects the origin. It does not affect `CONTROL_PLANE_CONSOLE_ORIGIN` or the Edge Functions' `CONTROL_PLANE_WEB_ORIGINS`. Never use a `NEXT_PUBLIC_` variable for it.
@@ -211,33 +221,12 @@ Do not replace the unavailable state with mock production values. Live values sh
 
 ## Media Configuration
 
-Official YouTube links and approved creator channel IDs are configured in:
+Homepage videos and featured creators are rows in Supabase, so adding or reordering them needs no deployment:
 
-```text
-src/app/components/home/media/CommunityMedia.tsx
-```
+- Videos: `public.homepage_videos`, documented in [docs/homepage-videos.md](docs/homepage-videos.md).
+- Creators: `public.homepage_creators`, documented in [docs/homepage-creators.md](docs/homepage-creators.md).
 
-Videos require only a YouTube URL:
-
-```ts
-{ href: "https://www.youtube.com/watch?v=VIDEO_ID" }
-```
-
-YouTube creators require only a channel ID:
-
-```ts
-{ channelId: "UC_CHANNEL_ID" }
-```
-
-The server-side YouTube utility retrieves the remaining metadata.
-
-Creators on other platforms, such as Twitch, carry their full profile instead, because the site has no API integration for those platforms. Their avatar host must be allowed in `next.config.ts`:
-
-```ts
-{ profile: { id: "twitch:name", name: "Name", description: "", avatar: "https://...", href: "https://www.twitch.tv/name" } }
-```
-
-Creators appear in the order they are listed.
+YouTube rows need only a video URL or channel ID; the server-side YouTube utility retrieves the remaining metadata. Remote image hosts are listed in `src/app/lib/remote-image-hosts.ts`.
 
 ## Project Structure
 

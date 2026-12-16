@@ -20,6 +20,14 @@ const navigationLinks = [
         href: "/#download",
     },
     {
+        label: "nav.hosting",
+        href: "/hosting",
+    },
+    {
+        label: "nav.guides",
+        href: "/guides",
+    },
+    {
         label: "nav.cheats",
         href: "/cheats",
     },

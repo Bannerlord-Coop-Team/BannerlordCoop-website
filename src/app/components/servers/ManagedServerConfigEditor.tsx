@@ -11,13 +11,14 @@ import { readManagedServerConfigFiles, saveManagedServerConfig } from "@/app/ser
 import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { segmentedButtonClass, segmentedGroupClass } from "./segmented-controls";
 import { workspaceNoticeClass } from "./server-workspace-ui";
+import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
     parseManagedServerConfiguration, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
-export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean };
+export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean; installedVersion?: string | null };
 type Settings = { serverConfig: ManagedServerConfiguration["serverConfig"]; modConfig: ManagedServerConfiguration["modConfig"] };
 type Live = { server: RunnerConfigurationFile | null; mod: RunnerConfigurationFile | null };
 type Group = "serverConfig" | "difficulty" | "modOptions";
@@ -28,6 +29,14 @@ type Field = { key: string; label: string; help?: string } & (
     | { kind: "choice"; options: readonly string[] });
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
+
+// ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
+function supportsOfflineWarProtection(installedVersion?: string | null) {
+    const version = /(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:$|[^0-9])/u.exec(installedVersion ?? "");
+    if (!version) return true;
+    const [, major, minor, patch] = version.map(Number);
+    return major > 0 || minor > 1 || (minor === 1 && patch >= 6);
+}
 
 // Resolves the label for an unchanged configuration choice value.
 function configurationChoiceLabel(value: string, t: Translator["t"]) {
@@ -53,15 +62,29 @@ function numberProblem(field: Field, value: unknown, t: Translator["t"], number:
 // Serializes editable configuration without translating its payload.
 function pretty(settings: Settings) { return JSON.stringify({ serverConfig: settings.serverConfig, modConfig: settings.modConfig }, null, 2); }
 // Validates configuration shape and injects detailed parser diagnostics.
-function parseSettings(value: unknown, t: Translator["t"]): Settings {
+function parseSettings(value: unknown, t: Translator["t"], maximumBattleSize: number): Settings {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(t("configEditor.expectedAnObjectWithServerconfigAndModconfig"));
     const keys = Object.keys(value);
     if (keys.length !== 2 || !("serverConfig" in value) || !("modConfig" in value)) throw new Error(t("configEditor.expectedExactlyServerconfigAndModconfig"));
     const parsed = parseManagedServerConfiguration({ schemaVersion: 1, ...(value as object) }, configurationMessages(t));
+    if (parsed.modConfig.modOptions.battleSize > maximumBattleSize) throw new Error(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe"));
     return { serverConfig: parsed.serverConfig, modConfig: parsed.modConfig };
 }
 // Compares serialized settings to detect unsaved changes.
 function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+// Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
+function withReadWarSails(settings: Settings, read: Settings | null): Settings {
+    if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
+    return withValue(settings, "modOptions", "warSails", read.modConfig.modOptions.warSails);
+}
+// Returns the War Sails value JSON text asks for when it differs from the one the active campaign set, otherwise null.
+function requestedWarSailsChange(text: string, read: Settings | null): boolean | null {
+    if (!read) return null;
+    let requested: unknown;
+    try { requested = JSON.parse(text)?.modConfig?.modOptions?.warSails; } catch { return null; }
+    if (typeof requested !== "boolean" || requested === read.modConfig.modOptions.warSails) return null;
+    return requested;
+}
 // Keeps the editor's layout visible while live values are being fetched.
 function ConfigLoadingSkeleton({ groups, label }: { groups: readonly { title: string; fields: readonly Field[] }[]; label: string }) {
     return <div role="status" aria-label={label} className="space-y-6" data-config-loading-skeleton>
@@ -106,6 +129,10 @@ export function ManagedServerConfigEditor({ configuration, access, notice }: { c
 // Presents live configuration editing and localized validation feedback.
 function ConfigSession({ configuration, access, notice }: { configuration?: ManagedServerConfiguration; access?: ConfigAccess; notice?: ReactNode }) {
     const { t, number, locale } = useTranslations("managed-server");
+    const [battleSizeLimit, setBattleSizeLimit] = useState<1000 | 12000>(1000);
+    const shown = useServerWorkspaceSectionShown("Save & config");
+    const previouslyShown = useRef(shown);
+    const battleSizeRead = useRef(0);
     const SERVER_FIELDS: Field[] = [
         { key: "autosaveMinutes", label: t("configuration.field.autosaveMinutes"), kind: "integer", min: 0, max: 1440, help: t("configEditor.0TurnsAutosaveOff") },
         { key: "logFile", label: t("configuration.field.logFile"), kind: "boolean" },
@@ -128,13 +155,17 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "autoAllocateClanMemberPerks", label: t("configuration.field.autoAllocateClanMemberPerks"), kind: "boolean" },
     ];
     const MOD_OPTION_FIELDS: Field[] = [
-        { key: "battleSize", label: t("configuration.field.battleSize"), kind: "integer", min: 200, max: 1000, help: t("configEditor.battleSizeHelp", { min: number(200), max: number(1000) }) },
+        { key: "battleSize", label: t("configuration.field.battleSize"), kind: "integer", min: 200, max: battleSizeLimit, help: t("configEditor.battleSizeHelp") },
         { key: "fastForwardEnabled", label: t("configuration.field.fastForwardEnabled"), kind: "boolean" },
         { key: "autoPauseEnabled", label: t("configuration.field.autoPauseEnabled"), kind: "boolean" },
+        { key: "mapClickChangesTime", label: t("configuration.field.mapClickChangesTime"), kind: "boolean", help: t("configEditor.mapClickChangesTimeHelp") },
         { key: "clientsCanUseCheats", label: t("configuration.field.clientsCanUseCheats"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInSettlements", label: t("configuration.field.goldFoodInfluenceChangeInSettlements"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInBattles", label: t("configuration.field.goldFoodInfluenceChangeInBattles"), kind: "choice", options: MANAGED_GOLD_FOOD_CHANGE_MODES },
         { key: "goldFoodInfluenceChangeForDisconnectedPlayers", label: t("configuration.field.goldFoodInfluenceChangeForDisconnectedPlayers"), kind: "boolean" },
+        ...(supportsOfflineWarProtection(access?.installedVersion) ? [
+            { key: "blockAiWarDeclarationsOnOfflinePlayers", label: t("configuration.field.blockAiWarDeclarationsOnOfflinePlayers"), kind: "boolean" as const },
+        ] : []),
         { key: "playerBattleAiJoinWindowHours", label: t("configuration.field.playerBattleAiJoinWindowHours"), kind: "integer", min: 0, max: 8760 },
         { key: "speedLimitWhilePlayersInBattle", label: t("configuration.field.speedLimitWhilePlayersInBattle"), kind: "boolean" },
         { key: "wandererLimit", label: t("configuration.field.wandererLimit"), kind: "integer", min: 0, max: 1000 },
@@ -172,9 +203,11 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     useEffect(() => {
         if (!serverId || !userId) return;
         let cancelled = false;
+        const limitRead = ++battleSizeRead.current;
         void (async () => {
             const files = await readManagedServerConfigFiles(serverId, userId).catch(() => null);
             if (cancelled) return;
+            if (limitRead === battleSizeRead.current) setBattleSizeLimit(files?.maximumBattleSize === 12000 ? 12000 : 1000);
             const server = files?.server ?? null;
             const mod = files?.mod ?? null;
             if (server?.ok && mod?.ok && server.file.configPart === "server" && mod.file.configPart === "mod") {
@@ -190,6 +223,19 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         return () => { cancelled = true; };
     }, [serverId, userId, loadVersion]);
 
+    // Mods can change while this panel stays mounted on another tab. Refresh its limit without discarding edits.
+    useEffect(() => {
+        const reopened = shown && !previouslyShown.current;
+        previouslyShown.current = shown;
+        if (!reopened || !serverId || !userId) return;
+        let cancelled = false;
+        const limitRead = ++battleSizeRead.current;
+        void readManagedServerConfigFiles(serverId, userId).catch(() => null).then(files => {
+            if (!cancelled && limitRead === battleSizeRead.current) setBattleSizeLimit(files?.maximumBattleSize === 12000 ? 12000 : 1000);
+        });
+        return () => { cancelled = true; };
+    }, [shown, serverId, userId]);
+
     const baseline: Settings | null = loadState === "ready" && live.server && live.mod
         ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
@@ -199,6 +245,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     ]) : [];
     // JSON that does not parse yet is still an edit the user may want to discard.
     const dirty = dirtyParts.length > 0 || jsonError !== "";
+    const warSailsRequest = mode === "json" ? requestedWarSailsChange(jsonText, baseline) : null;
     const problems = draft ? GROUPS.flatMap(({ group, fields }) => fields.filter((field) => numberProblem(field, groupValues(draft, group)[field.key], t, number) !== null)) : [];
 
     // Reloads current configuration, confirming first when that would discard unsaved edits.
@@ -221,7 +268,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     // Parses a JSON draft and reports validation without changing saved settings.
     function editJson(text: string) {
         setJsonText(text); setMessage("");
-        try { setDraft(parseSettings(JSON.parse(text), t)); setJsonError(""); }
+        try { setDraft(withReadWarSails(parseSettings(JSON.parse(text), t, battleSizeLimit), baseline)); setJsonError(""); }
         catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); }
     }
     // Restores the draft from the last confirmed configuration.
@@ -233,7 +280,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     function save() {
         if (!access || !editable || !draft || !dirty || jsonError) return;
         let parsed: Settings;
-        try { parsed = parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t); }
+        try { parsed = withReadWarSails(parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t, battleSizeLimit), baseline); }
         catch { setMessage(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe")); return; }
         setMessage("");
         startTransition(async () => {
@@ -314,6 +361,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
             <label htmlFor="config-json" className="mb-2 block text-xs text-foreground-muted">{t("configEditor.managedConfigurationJson")}</label>
             <textarea id="config-json" spellCheck={false} disabled={!editable} value={jsonText} onChange={(event) => editJson(event.target.value)} aria-invalid={jsonError ? true : undefined} aria-describedby={jsonError ? "config-json-error config-help" : "config-help"} className="min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400" />
             {jsonError && <p id="config-json-error" role="alert" className="mt-2 text-sm text-red-200">{jsonError}</p>}
+            {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
             {GROUPS.map(({ group, title, fields }) => <fieldset key={group} disabled={!editable} className="min-w-0">

@@ -1,11 +1,12 @@
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { onboardingCreated, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
-const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), revalidate: vi.fn() }));
+import { onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
+const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), availability: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ auth: { getUser: mocks.getUser, getSession: mocks.getSession } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/app/lib/hosting/my-servers", async (original) => ({ ...await original<object>(), requestServerOnboarding: mocks.request }));
-import { submitServerOnboarding } from "./onboarding-actions";
+vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getServerOnboarding: mocks.availability }));
+import { readRegionRequestAvailability, submitServerOnboarding } from "./onboarding-actions";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
 const intent = { action: "create-server", displayName: "My Campaign", region: "us-west", requestId: ONBOARDING_TEST_ID };
 beforeEach(() => {
@@ -15,6 +16,12 @@ beforeEach(() => {
     mocks.request.mockResolvedValue(onboardingCreated());
 });
 describe("onboarding server action authentication and replay policy", () => {
+    it("releases an address-less region request with email verification guidance", async () => {
+        mocks.request.mockRejectedValue(new MyServersApiError("verified_email_required", "Internal message", false));
+        expect(await submitServerOnboarding({ action: "request-region", region: "france", requestId: ONBOARDING_TEST_ID }, "account-a")).toEqual({
+            ok: false, retrySameRequest: false, message: "Verify the email address on your account before requesting a region.",
+        });
+    });
     it("compares expected page user to getUser before dispatch and never accepts a roles bypass", async () => {
         expect(await submitServerOnboarding(intent, "account-b")).toMatchObject({ ok: false, retrySameRequest: true });
         expect(mocks.request).not.toHaveBeenCalled();
@@ -25,6 +32,22 @@ describe("onboarding server action authentication and replay policy", () => {
         expect(await submitServerOnboarding({ ...intent, displayName: "  My  Campaign  " }, "account-a")).toEqual({ ok: true, result: onboardingCreated() });
         expect(mocks.request).toHaveBeenCalledWith("current-verified-token", intent);
         expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
+    });
+    it.each([true, false])("preserves ControlPlane email proof (%s) regardless of the website Auth view", async (emailStored) => {
+        const request = { action: "request-region", requestId: ONBOARDING_TEST_ID, region: "france" };
+        const result = { ...onboardingRequested(), ...(emailStored ? { requesterEmailStored: true } : {}) };
+        mocks.getUser.mockResolvedValue({ data: { user: { id: "account-a", email: "owner@example.test",
+            email_confirmed_at: "2026-12-01T08:00:00Z" } } });
+        mocks.request.mockResolvedValue(result);
+        expect(await submitServerOnboarding(request, "account-a")).toEqual({ ok: true, result });
+        expect(mocks.getUser).toHaveBeenCalledWith("current-verified-token");
+    });
+    it("reads receipt availability only for the verified page account", async () => {
+        expect(await readRegionRequestAvailability("account-b")).toBeNull();
+        expect(mocks.availability).not.toHaveBeenCalled();
+        mocks.availability.mockResolvedValueOnce(null);
+        expect(await readRegionRequestAvailability("account-a")).toBeNull();
+        expect(mocks.availability).toHaveBeenCalledExactlyOnceWith("current-verified-token");
     });
     it.each(["missing-user", "missing-session", "auth-throw"])("retains intent on %s", async (condition) => {
         if (condition === "missing-user") mocks.getUser.mockResolvedValue({ data: { user: null } });
@@ -37,10 +60,24 @@ describe("onboarding server action authentication and replay policy", () => {
         mocks.request.mockRejectedValue(new MyServersApiError(code, "Not confirmed", false));
         expect(await submitServerOnboarding(intent, "account-a")).toMatchObject({ ok: false, retrySameRequest: true });
     });
-    it.each(["capacity_unavailable", "capacity_available", "quota_exhausted", "provider_cannot_assign", "required_approval_missing", "pilot_only", "provisioning_paused", "validated_build_unavailable"])("only releases intent for documented post-receipt-lookup rejection %s", async (code) => {
+    it.each(["capacity_unavailable", "capacity_available", "quota_exhausted", "provider_cannot_assign", "required_approval_missing", "pilot_only", "provisioning_paused"])("preserves the capacity/eligibility message and terminal policy for %s", async (code) => {
         mocks.request.mockRejectedValue(new MyServersApiError(code, "Rejected", false));
-        expect(await submitServerOnboarding(intent, "account-a")).toMatchObject({ ok: false, retrySameRequest: false });
+        expect(await submitServerOnboarding(intent, "account-a")).toEqual({
+            ok: false, retrySameRequest: false,
+            message: "No change was made by this request. Capacity or eligibility changed; refresh before choosing again.",
+        });
         expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
+    });
+    it.each([
+        { name: "Nightly", request: { ...intent, releaseChannel: "nightly" }, message: "Nightly Release is temporarily unavailable; choose Public Release or try again later." },
+        { name: "Public", request: { ...intent, releaseChannel: "stable" }, message: "Public Release is temporarily unavailable; try again later." },
+        { name: "default Public", request: intent, message: "Public Release is temporarily unavailable; try again later." },
+        { name: "region request", request: { action: "request-region", region: "france", requestId: ONBOARDING_TEST_ID }, message: "Server releases are temporarily unavailable; try again later." },
+    ])("maps validated_build_unavailable to truthful $name guidance without retaining a rejected intent", async ({ request, message }) => {
+        mocks.request.mockRejectedValue(new MyServersApiError("validated_build_unavailable", "Internal upstream detail", false));
+        expect(await submitServerOnboarding(request, "account-a")).toEqual({ ok: false, retrySameRequest: false, message });
+        expect(mocks.request).toHaveBeenCalledExactlyOnceWith("current-verified-token", request);
+        expect(mocks.revalidate).toHaveBeenCalledExactlyOnceWith("/servers");
     });
     it("releases intent with a region message when the control plane rejects a key outside its catalog", async () => {
         mocks.request.mockRejectedValue(new MyServersApiError("invalid_region", "Unknown region", false));
@@ -59,6 +96,8 @@ it("localizes action guidance without changing terminal rejection or exact-retry
     localeDefinitions.en.dictionaries.servers = async () => ({ default: {
         ...servers, "action.noChange": "Localized terminal outcome", "action.unconfirmed": "Localized uncertain outcome",
         "action.accountMismatch": "Localized account mismatch", "action.invalid": "Localized invalid request",
+        "action.nightlyUnavailable": "Localized Nightly unavailable", "action.publicReleaseUnavailable": "Localized Public unavailable",
+        "action.releaseUnavailable": "Localized releases unavailable",
     } });
     try {
         expect(await submitServerOnboarding({}, "account-a")).toEqual({ ok: false, retrySameRequest: true, message: "Localized invalid request" });
@@ -66,6 +105,14 @@ it("localizes action guidance without changing terminal rejection or exact-retry
         expect(mocks.request).not.toHaveBeenCalled();
         mocks.request.mockRejectedValueOnce(new MyServersApiError("quota_exhausted", "source transport error"));
         expect(await submitServerOnboarding(intent, "account-a")).toEqual({ ok: false, retrySameRequest: false, message: "Localized terminal outcome" });
+        for (const [request, message] of [
+            [{ ...intent, releaseChannel: "nightly" }, "Localized Nightly unavailable"],
+            [intent, "Localized Public unavailable"],
+            [{ action: "request-region", region: "france", requestId: ONBOARDING_TEST_ID }, "Localized releases unavailable"],
+        ] as const) {
+            mocks.request.mockRejectedValueOnce(new MyServersApiError("validated_build_unavailable", "Internal upstream detail", false));
+            expect(await submitServerOnboarding(request, "account-a")).toEqual({ ok: false, retrySameRequest: false, message });
+        }
         mocks.request.mockRejectedValueOnce(new Error("source transport error"));
         expect(await submitServerOnboarding(intent, "account-a")).toEqual({ ok: false, retrySameRequest: true, message: "Localized uncertain outcome" });
         expect(mocks.request).toHaveBeenLastCalledWith("current-verified-token", intent);

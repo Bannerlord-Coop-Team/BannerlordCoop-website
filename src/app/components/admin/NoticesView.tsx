@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { requestControlPlaneAdmin } from "@/app/lib/control-plane/client";
-import { operationExplanation } from "@/app/lib/control-plane/explanations";
+import { operationExplanation, serverStatePresentation } from "@/app/lib/control-plane/explanations";
 import {
     NOTICE_LIMITS,
     noticeErrorMessage,
@@ -170,12 +170,13 @@ function CreateNotice({ initialServers, onCreated }: { initialServers: HostingPa
                             <button type="button" disabled={selected.size === 0} onClick={() => setSelected(new Map())} className={`${buttonClass} border-white/15 text-foreground-muted hover:text-foreground`}>Clear</button>
                         </span>
                     </div>
+                    {results.query === "" && results.page.partial && <p role="status" className="mt-2 text-xs text-amber-200">The initial server list reached the bounded read budget. Search to find older servers.</p>}
                     <ul className="mt-2 max-h-72 divide-y divide-white/10 overflow-y-auto border border-white/10" aria-label="Servers to target">
                         {results.page.items.map((server) => (
                             <li key={server.serverId}>
                                 <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs hover:bg-white/5">
                                     <input type="checkbox" checked={selected.has(server.serverId)} disabled={!selected.has(server.serverId) && full} onChange={(event) => toggle(server, event.target.checked)} className="size-4 accent-crimson" />
-                                    <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground">{server.displayName}</span><span className="text-foreground-muted">{hostingRegionLabel(server.friendlyRegion)} · {server.operationState}</span></span>
+                                    <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-foreground">{server.displayName}</span><span className="text-foreground-muted">{hostingRegionLabel(server.friendlyRegion)} · {serverStatePresentation(server.operationState, server.desiredState, server.fleetStatus).label}</span></span>
                                 </label>
                             </li>
                         ))}

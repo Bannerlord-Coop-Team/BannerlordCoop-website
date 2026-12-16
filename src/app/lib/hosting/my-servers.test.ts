@@ -4,15 +4,15 @@ import { createMyServersHandler } from "../../../../supabase/functions/_shared/m
 import { connectionAddress } from "./connection-address";
 import {
     deleteMyServerSave,
+    cancelMyServerStart,
     getMyServerSaveDeletionStatus,
     dismissServerNotice,
     getMyServerBackupStatus,
-    getMyServerBuildOptions,
     getMyServerBuildStatus,
-    requestMyServerBuildChange,
     getMyServerDeletionStatus,
     getMyServerSaveGenerations,
     listAllMyServerBackups,
+    listAllMyServerSaves,
     listAllMyServers,
     MyServersApiError,
     myServersEndpoint,
@@ -265,6 +265,27 @@ test("loads and validates bounded server-scoped backup pages", async () => {
         assert.equal(endpoint.searchParams.get("serverId"), FIRST_SERVER.serverId);
         assert.equal(endpoint.searchParams.get("limit"), "50");
         assert.equal(new URL(requests[1]?.url ?? "").searchParams.get("cursor"), "next-page");
+    } finally {
+        restoreEnvironment();
+    }
+});
+
+test("accepts each listed save's optional War Sails label and rejects a malformed one", async () => {
+    configureEnvironment();
+    const save = { saveId: BACKUP.backupId, displayName: "Default New Game", byteSize: 6_144, createdAt: BACKUP.createdAt, lastUsedAt: null, importedBy: "system" };
+    const page = (item: object) => ({ serverId: FIRST_SERVER.serverId, updatedAt: BACKUP.createdAt, activeSaveId: save.saveId, items: [item], nextCursor: null });
+    let result: object = page(save);
+    globalThis.fetch = async (input, init) => Response.json({ version: 1, requestId: new Request(input, init).headers.get("x-request-id"), ok: true, result });
+    try {
+        // Older control planes omit the label entirely.
+        for (const item of [save, { ...save, warSails: true }, { ...save, warSails: false }, { ...save, warSails: null }]) {
+            result = page(item);
+            assert.deepEqual((await listAllMyServerSaves(TOKEN, FIRST_SERVER.serverId)).items, [item]);
+        }
+        for (const warSails of ["true", 0, {}]) {
+            result = page({ ...save, warSails });
+            await assert.rejects(listAllMyServerSaves(TOKEN, FIRST_SERVER.serverId), (error) => error instanceof MyServersApiError && error.code === "invalid_response");
+        }
     } finally {
         restoreEnvironment();
     }
@@ -634,44 +655,25 @@ test("owner updates cross the Edge boundary as one stale-safe durable request", 
     } finally { restoreEnvironment(); }
 });
 
-test("version selection reads and choices cross the Edge boundary through the closed contract", async () => {
+test("update progress crosses the Edge boundary through the closed contract", async () => {
     configureEnvironment();
     const requests: Request[] = [];
-    const jobId = "55555555-5555-4555-8555-555555555555";
-    const options = { serverId: FIRST_SERVER.serverId, updatedAt: "2026-10-30T12:00:00.000Z", releaseChannel: "stable", selectable: true, unavailableReason: null,
-        installedVersion: "0.1.10", pinnedVersion: null, latestVersion: "0.1.10", options: [{ buildId: "0.1.9", version: "0.1.9", isLatest: false, isInstalled: false,
-            isPinned: false, direction: "older", saveCompatibility: "unverified", requiresSaveAcknowledgement: true }] };
-    let result: unknown = options;
     const handler = createMyServersHandler({
         allowedOrigins: ["https://bannerlordcoop.com"],
         controlPlaneUrl: "https://control-plane.example.test",
         waitUntil: () => {},
         fetchImplementation: async (input, init) => {
             requests.push(new Request(input, init));
-            return Response.json({ version: 1, requestId: requests.at(-1)?.headers.get("x-request-id"), ok: true, result });
+            return Response.json({ version: 1, requestId: requests.at(-1)?.headers.get("x-request-id"), ok: true, result: { serverId: FIRST_SERVER.serverId, job: null } });
         },
     });
     globalThis.fetch = async (input, init) => handler(new Request(input, init));
     try {
-        assert.deepEqual(await getMyServerBuildOptions(TOKEN, FIRST_SERVER.serverId), options);
-        assert.deepEqual(await requests[0]?.json(), { version: 1, requestId: requests[0]?.headers.get("x-request-id"), operation: "server-build-options", input: { serverId: FIRST_SERVER.serverId } });
-        result = { serverId: FIRST_SERVER.serverId, job: null };
         assert.deepEqual(await getMyServerBuildStatus(TOKEN, FIRST_SERVER.serverId), { serverId: FIRST_SERVER.serverId, job: null });
-        result = { outcome: "enqueued", jobId, action: "update" };
-        const change = { action: "set-server-build" as const, serverId: FIRST_SERVER.serverId, buildId: "0.1.9", expectedUpdatedAt: "2026-10-30T12:00:00.000Z", acknowledgeSaveRisk: true };
-        assert.deepEqual(await requestMyServerBuildChange(TOKEN, change, "11111111-1111-4111-8111-111111111111"), { outcome: "enqueued", jobId, action: "update" });
-        assert.deepEqual(await requests[2]?.json(), { version: 1, requestId: "11111111-1111-4111-8111-111111111111", operation: "set-server-build",
-            input: { serverId: FIRST_SERVER.serverId, buildId: "0.1.9", expectedUpdatedAt: "2026-10-30T12:00:00.000Z", acknowledgeSaveRisk: true } });
-        result = { outcome: "unpinned", jobId: null, action: "update" };
-        assert.equal((await requestMyServerBuildChange(TOKEN, { ...change, buildId: null }, "11111111-1111-4111-8111-111111111111")).jobId, null);
-        // A malformed request never leaves the website, and a malformed answer is not accepted.
-        const sent = requests.length;
-        await assert.rejects(requestMyServerBuildChange(TOKEN, { ...change, buildId: "latest" }, "11111111-1111-4111-8111-111111111111"));
-        await assert.rejects(requestMyServerBuildChange(TOKEN, change, "not-a-uuid"), MyServersApiError);
-        await assert.rejects(getMyServerBuildOptions(TOKEN, "not-a-server"), MyServersApiError);
-        assert.equal(requests.length, sent);
-        result = { outcome: "pinned", jobId, action: "update" };
-        await assert.rejects(requestMyServerBuildChange(TOKEN, change, "11111111-1111-4111-8111-111111111111"));
+        assert.deepEqual(await requests[0]?.json(), { version: 1, requestId: requests[0]?.headers.get("x-request-id"), operation: "server-build-status", input: { serverId: FIRST_SERVER.serverId } });
+        // A malformed request never leaves the website.
+        await assert.rejects(getMyServerBuildStatus(TOKEN, "not-a-server"), MyServersApiError);
+        assert.equal(requests.length, 1);
     } finally { restoreEnvironment(); }
 });
 
@@ -826,6 +828,37 @@ test("restores an earlier autosave across the Edge as one durable, request-scope
             { ...input, expectedUpdatedAt: "2026-10-16T11:58:00.000+02:00" }]) {
             await assert.rejects(requestMyServerBackupOperation(TOKEN, invalid as typeof input, requestId), { code: "invalid_request" });
         }
+        assert.equal(requests.length, sent);
+    } finally { restoreEnvironment(); }
+});
+
+test("cancels the exact Start through Edge and rejects malformed or mismatched acknowledgements", async () => {
+    configureEnvironment();
+    const requestId = "11111111-1111-4111-8111-111111111111";
+    const input = { serverId: FIRST_SERVER.serverId, jobId: "66666666-6666-4666-8666-666666666666", expectedUpdatedAt: FIRST_SERVER.updatedAt };
+    let result: unknown = { serverId: input.serverId, jobId: input.jobId, state: "cancelled" };
+    const requests: Request[] = [];
+    const handler = createMyServersHandler({ allowedOrigins: ["https://bannerlordcoop.com"],
+        controlPlaneUrl: "https://control-plane.example.test", waitUntil: () => {},
+        fetchImplementation: async (url, init) => {
+            requests.push(new Request(url, init));
+            return Response.json({ version: 1, requestId, ok: true, result });
+        } });
+    globalThis.fetch = async (url, init) => handler(new Request(url, init));
+    try {
+        assert.deepEqual(await cancelMyServerStart(TOKEN, input, requestId), result);
+        assert.deepEqual(await requests[0]!.json(), { version: 1, requestId, operation: "cancel-server-start", input });
+        for (const malformed of [{ serverId: input.serverId, jobId: requestId, state: "cancelled" },
+            { serverId: input.serverId, jobId: input.jobId, state: "running" },
+            { serverId: input.serverId, jobId: input.jobId, state: "cancelled", privatePath: "hidden" }]) {
+            result = malformed;
+            await assert.rejects(cancelMyServerStart(TOKEN, input, requestId), { code: "invalid_response" });
+        }
+        const sent = requests.length;
+        for (const invalid of [{ ...input, jobId: "bad" }, { ...input, expectedUpdatedAt: "yesterday" }, { ...input, roleIds: ["admin"] }]) {
+            await assert.rejects(cancelMyServerStart(TOKEN, invalid as typeof input, requestId), { code: "invalid_request" });
+        }
+        await assert.rejects(cancelMyServerStart(TOKEN, input, "bad"), { code: "invalid_request" });
         assert.equal(requests.length, sent);
     } finally { restoreEnvironment(); }
 });

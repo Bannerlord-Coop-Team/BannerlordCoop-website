@@ -12,11 +12,12 @@ type HostingPlacement = {
     readonly locationIds?: readonly string[];
 };
 
-/** One website catalog entry: its key, English label, continent tab and placement. */
+/** One website catalog entry: display, geographic recommendation and placement data. */
 export type HostingRegionDefinition = {
     readonly key: string;
     readonly label: string;
     readonly continent: HostingContinent;
+    readonly coordinates: readonly [latitude: number, longitude: number];
     readonly placement: HostingPlacement;
 };
 
@@ -39,24 +40,24 @@ export const LOCATION_ID_PATTERN = /^[A-Za-z\d][A-Za-z\d._:-]{0,127}$/u;
 // Region keys the control plane accepts: bounded lowercase slugs.
 const REGION_KEY_PATTERN = /^[a-z][a-z0-9-]{1,47}$/u;
 
-// Coast and city-named regions name their exact zones: a country code alone never implies
-// a coast or city.
+// Coordinates represent hosting locations for website recommendations. Placement alone is sent
+// to the control plane, and coast and city-named regions still match exact provider zones.
 export const HOSTING_REGIONS = [
-    { key: "us-west", label: "US-West", continent: "north-america",
+    { key: "us-west", label: "US-West", continent: "north-america", coordinates: [45.52, -122.99],
         placement: { countryCodes: ["US"], locationIds: ["os-us-west-or-2", "us-west-or"] } },
     // Virginia (OVHcloud, Contabo) and New York (`nyc`, as HostHatch and VPS.TC name it).
-    { key: "us-east", label: "US-East", continent: "north-america",
+    { key: "us-east", label: "US-East", continent: "north-america", coordinates: [39.04, -77.49],
         placement: { countryCodes: ["US"], locationIds: ["os-us-east-va-2", "us-east-va", "nyc"] } },
-    { key: "france", label: "France", continent: "europe", placement: { countryCodes: ["FR"] } },
-    { key: "germany", label: "Germany", continent: "europe", placement: { countryCodes: ["DE"] } },
-    { key: "united-kingdom", label: "United Kingdom", continent: "europe", placement: { countryCodes: ["GB"] } },
-    { key: "poland", label: "Poland", continent: "europe", placement: { countryCodes: ["PL"] } },
-    { key: "turkiye", label: "Türkiye", continent: "europe", placement: { countryCodes: ["TR"] } },
-    { key: "hong-kong", label: "Hong Kong", continent: "asia", placement: { countryCodes: ["HK"] } },
-    { key: "singapore", label: "Singapore", continent: "asia", placement: { countryCodes: ["SG"] } },
-    { key: "japan", label: "Japan", continent: "asia", placement: { countryCodes: ["JP"] } },
-    { key: "south-korea", label: "South Korea", continent: "asia", placement: { countryCodes: ["KR"] } },
-    { key: "australia-sydney", label: "Australia (Sydney)", continent: "oceania",
+    { key: "france", label: "France", continent: "europe", coordinates: [48.86, 2.35], placement: { countryCodes: ["FR"] } },
+    { key: "germany", label: "Germany", continent: "europe", coordinates: [50.11, 8.68], placement: { countryCodes: ["DE"] } },
+    { key: "united-kingdom", label: "United Kingdom", continent: "europe", coordinates: [51.51, -0.13], placement: { countryCodes: ["GB"] } },
+    { key: "poland", label: "Poland", continent: "europe", coordinates: [52.23, 21.01], placement: { countryCodes: ["PL"] } },
+    { key: "turkiye", label: "Türkiye", continent: "europe", coordinates: [41.01, 28.98], placement: { countryCodes: ["TR"] } },
+    { key: "hong-kong", label: "Hong Kong", continent: "asia", coordinates: [22.32, 114.17], placement: { countryCodes: ["HK"] } },
+    { key: "singapore", label: "Singapore", continent: "asia", coordinates: [1.35, 103.82], placement: { countryCodes: ["SG"] } },
+    { key: "japan", label: "Japan", continent: "asia", coordinates: [35.68, 139.69], placement: { countryCodes: ["JP"] } },
+    { key: "south-korea", label: "South Korea", continent: "asia", coordinates: [37.57, 126.98], placement: { countryCodes: ["KR"] } },
+    { key: "australia-sydney", label: "Australia (Sydney)", continent: "oceania", coordinates: [-33.87, 151.21],
         placement: { countryCodes: ["AU"], locationIds: ["syd"] } },
 ] as const satisfies readonly HostingRegionDefinition[];
 

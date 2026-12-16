@@ -52,11 +52,12 @@ export function membershipStore(config: StoreConfig) {
                 if (!record(user) || typeof user.id !== "string" || !UUID.test(user.id)) throw new Error("Unauthorized");
                 return { ...user, id: user.id };
             });
-            const [user] = await Promise.all([
+            const [user, session] = await Promise.all([
                 userRead,
                 verifyWebsiteSessionContext({ supabaseUrl: config.supabaseUrl, key: config.serviceRoleKey, authorization, userId: userRead.then(value => value.id), action: "membership", fetch: requestFetch }),
             ]);
-            return { accountId: user.id, discordUserId: optionalDiscord(user) };
+            // impersonationId is non-null only for a verified admin "view as user" session.
+            return { accountId: user.id, discordUserId: optionalDiscord(user), impersonationId: session.impersonationId };
         },
         async binding(accountId: string) {
             if (!UUID.test(accountId)) throw new Error("Invalid account");
@@ -66,6 +67,6 @@ export function membershipStore(config: StoreConfig) {
             if (!record(response) || response.id !== accountId) throw new Error("Auth account mismatch");
             return { discordUserId: optionalDiscord(response), deleted: false };
         },
-        rpc(name: "membership_fence" | "membership_begin" | "membership_complete" | "membership_unlink" | "membership_changes" | "membership_claim" | "membership_ack" | "membership_ack_claim" | "membership_status" | "membership_discord_begin" | "membership_discord_confirm" | "membership_discord_check", body: Record<string, unknown>) { return request(`/rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(body) }); },
+        rpc(name: "membership_fence" | "membership_funding_fence" | "membership_funding_claim" | "membership_begin" | "membership_complete" | "membership_unlink" | "membership_changes" | "membership_claim" | "membership_ack" | "membership_ack_claim" | "membership_status" | "membership_discord_begin" | "membership_discord_confirm" | "membership_discord_check", body: Record<string, unknown>) { return request(`/rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(body) }); },
     };
 }

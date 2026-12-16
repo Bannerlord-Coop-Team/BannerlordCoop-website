@@ -13,9 +13,11 @@ vi.mock("@/app/account/AccountStatusSync", async importOriginal => {
 });
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/app/components/layout/Footer", () => ({ Footer: () => null }));
-vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
+vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), linkAfdianAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/app/lib/hosting/website-account-status", () => ({ getWebsiteAccountStatus: mocks.status }));
+// The Afdian section reads its own status; these tests check that OAuth query flags never invoke Edge completion.
+vi.mock("@/app/lib/auth/afdian-status", () => ({ readAfdianLinked: async () => { throw new Error("Afdian status unavailable"); } }));
 const accountId = "aaaaaaaa-1111-4111-8111-111111111111";
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({
     auth: {
@@ -45,7 +47,7 @@ it("shows account and provider names, a clear next action, and no permanent help
 });
 it("shows contextual synchronization feedback and visible disconnect controls", async () => {
     const view = await render({ ...EMPTY_MEMBERSHIP, linked: true, sync: "pending" });
-    expect(view.textContent).toContain("Your server allowance is updating.");
+    expect(view.textContent).toContain("Your server allowance is being updated. This usually takes a few seconds; refreshing automatically.");
     expect(view.textContent).not.toContain("Check status");
     expect(view.querySelector('[data-status-pending="true"]')).not.toBeNull();
     expect([...view.querySelectorAll("button")].some(button => button.textContent === "Disconnect Patreon")).toBe(true);
@@ -55,6 +57,20 @@ it("does not claim expired qualifying verification is current", async () => {
     const view = await render({ ...EMPTY_MEMBERSHIP, linked: true, verification: "qualifying", validUntil: "2000-01-01T00:00:00Z" });
     expect(view.textContent).not.toContain("Membership verified.");
     expect(view.textContent).toContain("Verify your membership before creating a new server.");
+});
+it("links a current qualifying Patreon member to the character editors beside Verify with Patreon", async () => {
+    const view = await render({ ...EMPTY_MEMBERSHIP, linked: true, verification: "qualifying", validUntil: "2999-01-01T00:00:00Z" });
+    const link = view.querySelector<HTMLAnchorElement>('a[href="/subscription"]');
+    expect(link?.textContent).toBe("Create your character");
+    expect(link?.parentElement?.textContent).toContain("Verify with Patreon");
+});
+it.each([
+    ["not linked", EMPTY_MEMBERSHIP],
+    ["expired", { ...EMPTY_MEMBERSHIP, linked: true, verification: "qualifying" as const, validUntil: "2000-01-01T00:00:00Z" }],
+    ["nonqualifying", { ...EMPTY_MEMBERSHIP, linked: true, verification: "nonqualifying" as const, validUntil: "2999-01-01T00:00:00Z" }],
+])("hides the character editor link when Patreon is %s", async (_label, membership) => {
+    const view = await render(membership);
+    expect(view.querySelector('a[href="/subscription"]')).toBeNull();
 });
 it.each(["confirm", "linked", "error", "confirm_error"])("query %s neither completes nor hides reconnect", async patreon => {
     const view = await render(EMPTY_MEMBERSHIP, { patreon });

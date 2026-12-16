@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeMessage, sendSmtpMail, SmtpError, type SmtpSocket, type SmtpTransport } from "./smtp.ts";
+import { encodeMessage, sendSmtpMail, SmtpDeliveryUnknownError, SmtpError, type SmtpSocket, type SmtpTransport } from "./smtp.ts";
 
 type Step = { expect: RegExp; reply: string };
 const encoder = new TextEncoder();
@@ -80,6 +80,20 @@ const deliverySteps = (): Step[] => [
     { expect: /^QUIT$/u, reply: "221 bye\r\n" },
 ];
 
+test("encodes HTML mail as multipart/alternative with plain text first and both UTF-8 bodies intact", async () => {
+    const multipart = { ...message, text: "Review server (https://bannerlordcoop.com/admin) — quota", html: '<p>Review <a href="https://bannerlordcoop.com/admin">server</a> — quota</p>' };
+    const tls = new FakeSocket([
+        { expect: /^EHLO example\.test$/u, reply: "250-smtp.example.test\r\n250 AUTH PLAIN\r\n" },
+        { expect: /^AUTH PLAIN /u, reply: "235 ok\r\n" }, ...deliverySteps(),
+    ]);
+    await sendSmtpMail(fakeTransport({ tls }).transport, { hostname: "smtp.example.test", port: 465, tls: "implicit", ...credentials }, multipart);
+    const data = tls.received.find(entry => entry.startsWith("<DATA>"))!.slice(6);
+    assert.match(data, /Content-Type: multipart\/alternative; boundary="=_bannerlordcoop_alternative"\r\n\r\n/u);
+    const parts = [...data.matchAll(/Content-Type: text\/(plain|html); charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/gu)];
+    assert.deepEqual(parts.map(part => [part[1], Buffer.from(part[2], "base64").toString("utf8")]), [["plain", multipart.text], ["html", multipart.html]]);
+    assert.ok(data.endsWith("--=_bannerlordcoop_alternative--\r\n"));
+});
+
 test("sends over implicit TLS with AUTH PLAIN, dot-stuffed base64 body and closes the socket", async () => {
     const tls = new FakeSocket([
         { expect: /^EHLO example\.test$/u, reply: "250-smtp.example.test\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n" },
@@ -152,7 +166,7 @@ test("surfaces rejected commands without sending the message body", async () => 
     ]);
     await assert.rejects(
         sendSmtpMail(fakeTransport({ tls }).transport, { hostname: "smtp.example.test", port: 465, tls: "implicit", ...credentials }, message),
-        (error: unknown) => error instanceof SmtpError && error.message === "SMTP RCPT rejected: 550 5.1.1 no such user",
+        (error: unknown) => error instanceof SmtpError && error.message === "SMTP RCPT rejected: 550",
     );
     assert.ok(!tls.received.includes("DATA"));
     assert.equal(tls.closed, true);
@@ -163,6 +177,24 @@ test("surfaces rejected commands without sending the message body", async () => 
         /no supported authentication/u,
     );
     assert.deepEqual(unsupported.received, ["EHLO example.test"]);
+});
+
+test("fences unparseable acceptance after DATA and strips details from a definite rejection", async () => {
+    const deliver = async (reply: string) => {
+        const tls = new FakeSocket([
+            { expect: /^EHLO/u, reply: "250-smtp.example.test\r\n250 AUTH PLAIN\r\n" },
+            { expect: /^AUTH PLAIN/u, reply: "235 ok\r\n" },
+            ...deliverySteps().slice(0, 4),
+            { expect: /^<DATA>/u, reply },
+        ]);
+        return sendSmtpMail(fakeTransport({ tls }).transport,
+            { hostname: "smtp.example.test", port: 465, tls: "implicit", ...credentials }, message);
+    };
+    await assert.rejects(deliver("malformed reply\r\n"), SmtpDeliveryUnknownError);
+    await assert.rejects(deliver("252 unexpected reply\r\n"), SmtpDeliveryUnknownError);
+    await assert.rejects(deliver("451 mail for a@example.test deferred\r\n"), {
+        message: "SMTP message rejected: 451",
+    });
 });
 
 test("times out and closes the socket when the server stops replying", async () => {

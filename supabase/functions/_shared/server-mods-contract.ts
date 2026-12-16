@@ -9,11 +9,12 @@ const MIB = 1_048_576;
 /** Exact size of every upload chunk except the last. */
 export const MOD_UPLOAD_CHUNK_BYTES = 8 * MIB;
 /** Largest accepted compressed module archive. */
-export const MOD_UPLOAD_MAXIMUM_BYTES = 100 * MIB;
+export const MOD_UPLOAD_MAXIMUM_BYTES = 3_000_000_000;
 /** Chunk count of the largest accepted archive. */
 export const MOD_UPLOAD_MAXIMUM_CHUNKS = Math.ceil(MOD_UPLOAD_MAXIMUM_BYTES / MOD_UPLOAD_CHUNK_BYTES);
 /** Archive bounds the runner enforces (section 8); the website checks them early for clearer feedback. */
-export const MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES = 512 * MIB;
+export const MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES = 3_000_000_000;
+export const MOD_INSTALLED_QUOTA_BYTES = 5_000_000_000;
 export const MOD_ARCHIVE_MAXIMUM_ENTRIES = 5_000;
 export const MOD_ARCHIVE_MAXIMUM_PATH_BYTES = 240;
 export const MOD_ARCHIVE_MAXIMUM_PATH_DEPTH = 16;
@@ -56,10 +57,12 @@ export const MOD_CHUNK_PATH = "/api/v1/mods/uploads/chunk";
 /** Routes that carry a caller-generated `requestId` and replay on resend. */
 const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "delete"]);
 
-// Unanchored grammars shared by the field validators and the typed error-message parser, so they cannot drift.
-const MOD_ID_BODY = String.raw`[A-Za-z0-9_.-]{1,64}`;
+// Unanchored grammars shared by the field validators and the typed error-message parser. MOD_ID_CHARACTERS
+// bounds only characters and length, so every capture of it must also pass isModId.
+const MOD_ID_CHARACTERS = "[A-Za-z0-9_. -]{1,64}";
 const ISSUE_BODY = String.raw`[a-z][a-z-]{0,47}(?::[A-Za-z0-9 _.+-]{1,128})?`;
-const MOD_ID_PATTERN = new RegExp(`^${MOD_ID_BODY}$`, "u");
+/** The lookahead also refuses `..`, a leading or trailing space and two spaces in a row. */
+const MOD_ID_PATTERN = new RegExp(String.raw`^(?!\.\.$| |.*(?: {2}| $))${MOD_ID_CHARACTERS}$`, "u");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SHA256 = /^[a-f0-9]{64}$/u;
 const CALLER_SHA256 = /^[A-Fa-f0-9]{64}$/u;
@@ -67,7 +70,7 @@ const VERSION = /^[A-Za-z0-9._+-]{1,64}$/u;
 const NAME = /^[^\p{C}]+$/u;
 const ISSUE = new RegExp(`^${ISSUE_BODY}$`, "u");
 /** The suffix the control plane appends to a typed error message: ` Module: <Id>.`, optionally then ` Issue: <issue>.`. */
-const REFUSAL_SUFFIX = new RegExp(String.raw` Module: (${MOD_ID_BODY})\.(?: Issue: (${ISSUE_BODY})\.)?$`, "u");
+const REFUSAL_SUFFIX = new RegExp(String.raw` Module: (${MOD_ID_CHARACTERS})\.(?: Issue: (${ISSUE_BODY})\.)?$`, "u");
 const STATUS = /^[a-z][a-z-]{0,31}$/u;
 const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/u;
 const CHUNK_INDEX = /^(?:0|[1-9][0-9]{0,2})$/u;
@@ -126,15 +129,15 @@ export const MOD_UPLOAD_ACTIVE_STATUSES = ["receiving", "validating", "transferr
 export type ModUploadStatus =
     | { uploadId: string; status: "installed"; state: ModsState }
     | { uploadId: string; status: "rejected"; error: string }
-    | { uploadId: string; status: string };
+    | { uploadId: string; status: string; receivedIndices?: number[]; receivedBytes?: number };
 
 /** The validated JSON body of one route, exactly as the control plane receives it. */
 export type ModsRequest =
     | { route: "list"; body: { serverId: string } }
     | { route: "load-order"; body: { requestId: string; serverId: string; expectedRevision: string; mods: ModOrderEntry[] } }
-    | { route: "uploads"; body: { requestId: string; serverId: string; expectedRevision: string; manifest: ModUploadManifest; totalBytes: number; sha256: string } }
+    | { route: "uploads"; body: { requestId: string; serverId: string; expectedRevision: string; manifest: ModUploadManifest; totalBytes: number; uncompressedBytes?: number; sha256: string } }
     | { route: "complete"; body: { requestId: string; uploadId: string; expectedRevision: string } }
-    | { route: "status"; body: { serverId: string; uploadId: string } }
+    | { route: "status"; body: { serverId: string; uploadId: string; includeReceivedChunks?: true } }
     | { route: "delete"; body: { requestId: string; serverId: string; expectedRevision: string; modId: string } };
 
 /** Whether a value names one of the six JSON routes. */
@@ -213,13 +216,15 @@ export function parseModsRequest(route: ModJsonRoute, value: unknown): ModsReque
             requireMutationIdentity(value);
             return { route, body: { requestId: value.requestId, serverId: value.serverId, expectedRevision: value.expectedRevision, mods: parseLoadOrder(value.mods) } };
         case "uploads":
-            exact(value, ["requestId", "serverId", "expectedRevision", "manifest", "totalBytes", "sha256"]);
+            exact(value, ["requestId", "serverId", "expectedRevision", "manifest", "totalBytes", "sha256", ...(value.uncompressedBytes === undefined ? [] : ["uncompressedBytes"])]);
             requireMutationIdentity(value);
             if (!Number.isSafeInteger(value.totalBytes) || (value.totalBytes as number) < 1 || (value.totalBytes as number) > MOD_UPLOAD_MAXIMUM_BYTES) throw new Error("Invalid archive size");
             if (typeof value.sha256 !== "string" || !CALLER_SHA256.test(value.sha256)) throw new Error("Invalid archive digest");
+            if (value.uncompressedBytes !== undefined && (!boundedInteger(value.uncompressedBytes, MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES) || value.uncompressedBytes === 0)) throw new Error("Invalid extracted size");
             return { route, body: {
                 requestId: value.requestId, serverId: value.serverId, expectedRevision: value.expectedRevision,
                 manifest: parseUploadManifest(value.manifest), totalBytes: value.totalBytes as number, sha256: value.sha256.toLowerCase(),
+                ...(value.uncompressedBytes === undefined ? {} : { uncompressedBytes: value.uncompressedBytes as number }),
             } };
         case "complete":
             exact(value, ["requestId", "uploadId", "expectedRevision"]);
@@ -228,10 +233,12 @@ export function parseModsRequest(route: ModJsonRoute, value: unknown): ModsReque
             requireRevision(value.expectedRevision);
             return { route, body: { requestId: value.requestId, uploadId: value.uploadId, expectedRevision: value.expectedRevision } };
         case "status":
-            exact(value, ["serverId", "uploadId"]);
+            exact(value, ["serverId", "uploadId", ...(value.includeReceivedChunks === undefined ? [] : ["includeReceivedChunks"])]);
+            if (value.includeReceivedChunks !== undefined && value.includeReceivedChunks !== true) throw new Error("Invalid resume request");
             requireUuid(value.serverId);
             requireUuid(value.uploadId);
-            return { route, body: { serverId: value.serverId, uploadId: value.uploadId } };
+            return { route, body: { serverId: value.serverId, uploadId: value.uploadId,
+                ...(value.includeReceivedChunks === undefined ? {} : { includeReceivedChunks: true }) } };
         case "delete":
             exact(value, ["requestId", "serverId", "expectedRevision", "modId"]);
             requireMutationIdentity(value);
@@ -325,6 +332,15 @@ export function parseModUploadStatus(value: unknown, uploadId?: string): ModUplo
         if (typeof value.error !== "string" || !ERROR_CODE.test(value.error)) throw new Error("Invalid rejection code");
         return { uploadId: id, status: "rejected", error: value.error };
     }
+    if (value.status === "receiving" && (value.receivedIndices !== undefined || value.receivedBytes !== undefined)) {
+        exact(value, ["uploadId", "status", ...(value.receivedIndices === undefined ? [] : ["receivedIndices"]), ...(value.receivedBytes === undefined ? [] : ["receivedBytes"])]);
+        if (value.receivedIndices !== undefined && (!Array.isArray(value.receivedIndices) || value.receivedIndices.length > MOD_UPLOAD_MAXIMUM_CHUNKS
+            || value.receivedIndices.some(index => !boundedInteger(index, MOD_UPLOAD_MAXIMUM_CHUNKS - 1))
+            || new Set(value.receivedIndices).size !== value.receivedIndices.length)) throw new Error("Invalid resume indices");
+        if (value.receivedBytes !== undefined && !boundedInteger(value.receivedBytes, MOD_UPLOAD_MAXIMUM_BYTES)) throw new Error("Invalid resume bytes");
+        return { uploadId: id, status: "receiving", ...(value.receivedIndices === undefined ? {} : { receivedIndices: value.receivedIndices as number[] }),
+            ...(value.receivedBytes === undefined ? {} : { receivedBytes: value.receivedBytes as number }) };
+    }
     exact(value, ["uploadId", "status"]);
     return { uploadId: id, status: value.status };
 }
@@ -332,7 +348,8 @@ export function parseModUploadStatus(value: unknown, uploadId?: string): ModUplo
 /** Returns the module and any issue the control plane appends to a typed error message, or null when it names no module. */
 export function modRefusalFromErrorMessage(message: string): { modId: string; issue: string | null } | null {
     const match = REFUSAL_SUFFIX.exec(message);
-    return match === null ? null : { modId: match[1], issue: match[2] ?? null };
+    if (match === null || !isModId(match[1])) return null;
+    return { modId: match[1], issue: match[2] ?? null };
 }
 
 /** Whether a value has the installed-mod issue shape (`kind` or `kind:value`). */
@@ -355,7 +372,8 @@ function parseModEntry(value: unknown): ModEntry {
     }
     if (!boundedInteger(value.sizeBytes, MOD_ARCHIVE_MAXIMUM_UNCOMPRESSED_BYTES)) throw new Error("Invalid mod size");
     if (value.sha256 !== null && !isSha256(value.sha256)) throw new Error("Invalid mod digest");
-    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(isModId)) throw new Error("Invalid mod dependencies");
+    // Older runners can report the parent component as dependency metadata. The catalog compares these ids as strings.
+    if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isModId(id))) throw new Error("Invalid mod dependencies");
     if (!Array.isArray(value.issues) || value.issues.length > 64 || !value.issues.every(isModIssue)) throw new Error("Invalid mod issues");
     const entry: ModEntry = {
         id: value.id, name: value.name as string, version: value.version as string, enabled: value.enabled, pinned: value.pinned, required: value.required,

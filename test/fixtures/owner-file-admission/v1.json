@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "exchanges": [
+    {
+      "path": "/v1/user/files",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "file-transfer",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "saveId": "55555555-5555-4555-8555-555555555555",
+          "action": "export-save",
+          "expectedUpdatedAt": "2026-09-02T12:00:00.000Z"
+        }
+      },
+      "status": 429,
+      "retryAfter": "2",
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": false,
+        "error": {
+          "code": "rate_limited",
+          "message": "Another file request is in progress. Try again shortly.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "path": "/v1/user/files",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "file-transfer",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "saveId": "55555555-5555-4555-8555-555555555555",
+          "action": "export-save",
+          "expectedUpdatedAt": "2026-09-02T12:00:00.000Z"
+        }
+      },
+      "status": 503,
+      "retryAfter": "2",
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": false,
+        "error": {
+          "code": "busy",
+          "message": "File transfers are busy. Try again shortly.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "path": "/v1/user/control-plane",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "download-save-export",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "transferRequestId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "status": 429,
+      "retryAfter": "2",
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": false,
+        "error": {
+          "code": "rate_limited",
+          "message": "Another file request is in progress. Try again shortly.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "path": "/v1/user/control-plane",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "download-save-export",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "transferRequestId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "status": 503,
+      "retryAfter": "2",
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": false,
+        "error": {
+          "code": "busy",
+          "message": "File transfers are busy. Try again shortly.",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "path": "/v1/user/files",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "file-transfer",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "saveId": "55555555-5555-4555-8555-555555555555",
+          "action": "export-save",
+          "expectedUpdatedAt": "2026-09-02T12:00:00.000Z"
+        }
+      },
+      "status": 200,
+      "retryAfter": null,
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": true,
+        "result": {
+          "kind": "job",
+          "action": "export-save",
+          "outcome": "enqueued",
+          "jobId": "11111111-1111-4111-8111-111111111111",
+          "state": "queued"
+        }
+      }
+    },
+    {
+      "path": "/v1/user/control-plane",
+      "request": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "operation": "download-save-export",
+        "input": {
+          "serverId": "22222222-2222-4222-8222-222222222222",
+          "transferRequestId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "status": 200,
+      "retryAfter": null,
+      "response": {
+        "version": 1,
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "ok": true,
+        "result": {
+          "kind": "file",
+          "fileName": "Campaign.blcexport",
+          "byteSize": 1,
+          "base64": "YQ=="
+        }
+      }
+    }
+  ]
+}

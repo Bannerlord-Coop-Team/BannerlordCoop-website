@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { relocationRows, relocationTargets } from "@/app/lib/control-plane/relocation";
 import type { HostingAdminVpsHost, HostingJob, ManagedServer, RelocateViewData } from "@/app/lib/control-plane/types";
+import fleetStatusCapture from "../../../../tests/fixtures/hosting-admin-fleet-status-v1.json";
 import { RelocateView } from "./RelocateView";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), session: vi.fn(), refresh: vi.fn() }));
@@ -21,7 +22,7 @@ function server(serverId: string, displayName: string, friendlyRegion: string): 
         serverId, displayName, friendlyRegion, ownerDiscordUserId: "123456789012345678", ownerAccountId: null,
         provider: "ovhcloud-vps", providerResourceId: null, providerLocationId: null, desiredState: "running",
         observedVmState: "running", observedGameState: "running", operationState: "running", releaseChannel: "stable",
-        installedBuildId: null, desiredBuildId: null, pinnedBuildId: null, maintenanceSlot: "sunday-0400", activeSaveId: null,
+        installedBuildId: null, desiredBuildId: null, maintenanceSlot: "sunday-0400", activeSaveId: null,
         connectionHostname: null, connectionIp: null, gamePorts: [], deletionDueAt: null, lastHealthCheckAt: null,
         lastErrorCode: null, createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-16T12:00:00.000Z",
     };
@@ -100,12 +101,18 @@ it("places each server on its VPS slot and keeps relocations ahead of other acti
     ]);
 });
 
-it("offers other hosts by catalog region, with full regions and hosts marked", () => {
+it("offers other hosts by catalog region, with unavailable regions and hosts marked", () => {
     expect(relocationTargets(hosts, catalog, "vps-uk-a")).toEqual([
         { region: "france", label: "France", freeSlots: 1, hosts: [{ name: "vps-fr-a", freeSlots: 1 }, { name: "vps-fr-b", freeSlots: 0 }] },
         { region: "germany", label: "Germany", freeSlots: 0, hosts: [{ name: "vps-de-a", freeSlots: 0 }] },
     ]);
     expect(relocationTargets(hosts, catalog, "vps-fr-a").map((target) => target.region)).toEqual(["france", "united-kingdom", "germany"]);
+});
+
+it("uses launch-proven admissible relocation candidates instead of the larger create count", () => {
+    const target = host("vps-proof", "FR", 5, []);
+    expect(relocationTargets([{ ...target, provenServers: 2 }], catalog, null)[0]?.freeSlots).toBe(2);
+    expect(relocationTargets([{ ...target, provenServers: 0 }], catalog, null)[0]?.freeSlots).toBe(0);
 });
 
 it("disables Relocate while a server is already relocating or another job is running", async () => {
@@ -165,4 +172,14 @@ it.each(["running", "stopped"])("labels suspended relocation rows with %s intent
     expect(container.textContent).toContain(desiredState === "running" ? "Sleeping — wakes when a player connects" : "suspended");
     if (desiredState === "running") expect(container.innerHTML).not.toContain("on hold");
     else expect(container.textContent).not.toContain("Sleeping");
+});
+
+it("uses the fleet hold on Relocate when a native checkpoint still looks asleep", async () => {
+    const held = fleetStatusCapture.servers.response.items.find(row => row.displayName === "Native hold");
+    if (held?.fleetStatus !== "suspended") throw new Error("Missing native hold fixture");
+    const value: RelocateViewData = { ...data, activeJobs: [], servers: { ...data.servers, items: [
+        { ...data.servers.items[0], ...held, fleetStatus: held.fleetStatus },
+    ] } };
+    await act(async () => root.render(<RelocateView data={value} query="" accounts={[]} />));
+    expect(row("Native hold").querySelector("td:nth-child(2)")?.textContent).toBe("On hold");
 });

@@ -12,6 +12,7 @@ const definition: LocaleDefinition = {
         "changelog": () => import("../dictionaries/ja/changelog.json"),
         "cheats": () => import("../dictionaries/ja/cheats.json"),
         "common": () => import("../dictionaries/ja/common.json"),
+        "guides": () => import("../dictionaries/ja/guides.json"),
         "home": () => import("../dictionaries/ja/home.json"),
         "login": () => import("../dictionaries/ja/login.json"),
         "managed-server": () => import("../dictionaries/ja/managed-server.json"),
@@ -20,6 +21,7 @@ const definition: LocaleDefinition = {
         "server-wireframe": () => import("../dictionaries/ja/server-wireframe.json"),
         "servers": () => import("../dictionaries/ja/servers.json"),
         "support": () => import("../dictionaries/ja/support.json"),
+        "hosting": () => import("../dictionaries/ja/hosting.json"),
     },
 };
 

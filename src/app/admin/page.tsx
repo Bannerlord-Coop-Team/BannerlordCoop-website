@@ -4,16 +4,17 @@ import { startImpersonation } from "./impersonation-actions";
 import { DEFAULT_MEMBER_PAGE_SIZE, parseMemberListState, type MemberListState } from "./member-list";
 import { paginateItems } from "@/app/lib/pagination";
 import { getMemberRole, hasAdminAccess, isBootstrapAdmin } from "@/app/lib/auth/access";
-import { createSupabaseServerClient, getSupabaseServerClient } from "@/app/lib/supabase/server";
+import { getLoginRedirect } from "@/app/lib/auth/redirect";
+import { getOriginalActor } from "@/app/lib/auth/admin-actor";
+import { createSupabaseServerClient } from "@/app/lib/supabase/server";
 import {
     AUTH_USERS_MAX_PAGES,
     AUTH_USERS_PAGE_SIZE,
     listSupabaseUsers,
 } from "@/app/lib/supabase/users";
 import type { User } from "@supabase/supabase-js";
-import { ArrowLeft, CloudCog, Search, ShieldCheck, Users } from "lucide-react";
+import { Search, Users } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
@@ -66,19 +67,19 @@ function formatDate(value: string | undefined) {
     }).format(new Date(value));
 }
 
+/** Lists members for the original administrator; the admin layout supplies site and admin navigation. */
 export default async function AdminPage({ searchParams }: AdminPageProps) {
     const impersonationEnabled = process.env.ADMIN_IMPERSONATION_ENABLED === "true";
-    const sessionClient = await getSupabaseServerClient({ impersonation: "actor" });
-    const { data: sessionData } = await sessionClient.auth.getUser();
-    const currentUser = sessionData.user;
+    // Shared with the admin layout's navigation, so the request looks the administrator up once.
+    const currentUser = await getOriginalActor();
+    const params = await searchParams;
 
-    if (!currentUser) redirect("/login?next=/admin");
+    if (!currentUser) redirect(getLoginRedirect("/admin", params));
     if (!hasAdminAccess(currentUser)) redirect("/");
     // The picker belongs to the original admin; role mutations still use the
     // effective user's permissions, just like the rest of the website.
     const effectiveUser = (await (await createSupabaseServerClient()).auth.getUser()).data.user;
 
-    const params = await searchParams;
     const requestedList = parseMemberListState({
         query: firstValue(params.q),
         page: firstValue(params.page),
@@ -127,27 +128,6 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
     return (
         <main className="min-h-svh bg-background">
-            <header className="border-b border-white/10 bg-surface">
-                <div className="site-container flex min-h-18 items-center justify-between gap-4 py-3">
-                    <Link
-                        href="/"
-                        className="inline-flex items-center gap-2 font-label text-xs font-semibold uppercase tracking-[0.14em] text-foreground-muted transition-colors hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                    >
-                        <ArrowLeft aria-hidden="true" className="size-4" />
-                        Back to site
-                    </Link>
-                    <div className="flex items-center gap-2">
-                        <Link href="/admin/control-plane" className="inline-flex items-center gap-2 border border-white/15 px-3 py-2 font-label text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted transition-colors hover:border-gold/40 hover:text-gold">
-                            <CloudCog aria-hidden="true" className="size-4" /> Control Plane
-                        </Link>
-                        <span className="inline-flex items-center gap-2 text-gold">
-                            <ShieldCheck aria-hidden="true" className="size-5" />
-                            <span className="font-label text-xs font-semibold uppercase tracking-[0.18em]">Admin access</span>
-                        </span>
-                    </div>
-                </div>
-            </header>
-
             <section className="site-container py-10 sm:py-14" aria-labelledby="admin-heading">
                 <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
                     <div>
@@ -252,12 +232,12 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                     return (
                                         <tr key={member.id} className="transition-colors hover:bg-white/2.5">
                                             <td className="px-5 py-4">
-                                                <div className="flex items-center gap-3">
-                                                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-gold/25 bg-gold/10 font-label text-xs font-bold text-gold">
+                                                <div className="flex max-w-80 items-center gap-3">
+                                                    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-gold/25 bg-gold/10 font-label text-xs font-bold text-gold">
                                                         {initials(name)}
                                                     </span>
                                                     <div className="min-w-0">
-                                                        <p className="font-medium text-foreground">{name}</p>
+                                                        <p title={name} className="truncate font-medium text-foreground">{name}</p>
                                                         <p className="mt-0.5 truncate text-xs text-foreground-muted">{member.email ?? "No email"}</p>
                                                     </div>
                                                 </div>

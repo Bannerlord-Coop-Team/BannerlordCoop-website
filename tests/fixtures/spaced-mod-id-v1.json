@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "source": "Synthetic reproduction of ticket 4875 using a community module descriptor",
+  "id": "XIIIc Armory",
+  "name": "XIIIc Armory",
+  "version": "v1.2.0",
+  "descriptor": "<Module><Id value=\"XIIIc Armory\"/><Name value=\"XIIIc Armory\"/><Version value=\"v1.2.0\"/><ModuleType value=\"Community\"/></Module>"
+}

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import legacyMod from "../../../tests/fixtures/legacy-mod-dependency-v1.json" with { type: "json" };
+import spacedMod from "../../../tests/fixtures/spaced-mod-id-v1.json" with { type: "json" };
 import {
     MOD_UPLOAD_CHUNK_BYTES,
+    MOD_UPLOAD_MAXIMUM_BYTES,
+    MOD_UPLOAD_MAXIMUM_CHUNKS,
     isModMutationRoute,
     isOwnerModId,
     modChunkCount,
@@ -54,8 +58,9 @@ test("accepts each route's exact body and rejects unknown fields and bad identit
     assert.throws(() => parseModsRequest("load-order", { ...order, mods: Array.from({ length: 134 }, (_, index) => ({ id: `m${index}`, enabled: true })) }));
     const upload = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest: { id: "SomeMod", name: "Some Mod", version: "v1.2.0" }, totalBytes: 10, sha256: "C".repeat(64) };
     assert.equal((parseModsRequest("uploads", upload).body as { sha256: string }).sha256, "c".repeat(64));
-    for (const invalid of [{ ...upload, totalBytes: 0 }, { ...upload, totalBytes: 100 * 1_048_576 + 1 }, { ...upload, sha256: "x" },
-        { ...upload, manifest: { id: "SomeMod", name: " padded", version: "v1" } }, { ...upload, manifest: { id: "SomeMod", name: "Mod", version: "1 0" } }]) {
+    for (const invalid of [{ ...upload, totalBytes: 0 }, { ...upload, totalBytes: MOD_UPLOAD_MAXIMUM_BYTES + 1 }, { ...upload, sha256: "x" },
+        { ...upload, manifest: { id: "SomeMod", name: " padded", version: "v1" } }, { ...upload, manifest: { id: "SomeMod", name: "Mod", version: "1 0" } },
+        ...["XIIIc  Armory", " XIIIc", "XIIIc "].map((id) => ({ ...upload, manifest: { ...upload.manifest, id } }))]) {
         assert.throws(() => parseModsRequest("uploads", invalid));
     }
     assert.throws(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION, serverId: SERVER }));
@@ -69,7 +74,7 @@ test("accepts each route's exact body and rejects unknown fields and bad identit
 
 test("bounds chunk queries and digests and computes chunk geometry", () => {
     assert.deepEqual(parseModChunkQuery(UPLOAD, "12"), { uploadId: UPLOAD, index: 12 });
-    for (const index of ["13", "01", "-1", "1.0", "", undefined]) assert.throws(() => parseModChunkQuery(UPLOAD, index));
+    for (const index of [String(MOD_UPLOAD_MAXIMUM_CHUNKS), "01", "-1", "1.0", "", undefined]) assert.throws(() => parseModChunkQuery(UPLOAD, index));
     assert.throws(() => parseModChunkQuery("upload", "0"));
     assert.equal(parseModChunkDigest("F".repeat(64)), "f".repeat(64));
     assert.throws(() => parseModChunkDigest("f".repeat(63)));
@@ -89,6 +94,29 @@ test("validates mod lists strictly", () => {
     assert.throws(() => parseModsState(state([entry({ name: "line\nbreak" })])));
     assert.throws(() => parseModsState({ ...state(), mods: [] }));
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
+});
+
+test("reads spaced module ids and spaced or legacy dependency ids in catalogs", () => {
+    const { modId: id, dependencyId } = legacyMod;
+    const catalog = state([entry({ id, dependsOn: [dependencyId, "Other Mod"] }), entry({ id: "XIIIc Armory" })]);
+    assert.deepEqual(parseModsResult("list", catalog), catalog);
+    assert.throws(() => parseModsState(state([entry({ id: dependencyId })])));
+    for (const invalid of ["../path", " padded", "double  space", "name\twith tab"]) {
+        assert.throws(() => parseModsState(state([entry({ dependsOn: [invalid] })])));
+    }
+});
+
+test("preserves a spaced id through upload, load-order, delete and rejection responses", () => {
+    const { id, name, version } = spacedMod;
+    const manifest = { id, name, version };
+    const body = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, manifest, totalBytes: 10, sha256: "c".repeat(64) };
+    assert.deepEqual(parseModsRequest("uploads", body).body, body);
+    const order = { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, mods: [{ id, enabled: true }] };
+    assert.deepEqual(parseModsRequest("load-order", order).body, order);
+    assert.doesNotThrow(() => parseModsRequest("delete", { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, modId: id }));
+    assert.deepEqual(modRefusalFromErrorMessage(`Invalid order. Module: ${id}. Issue: missing-dependency:Other Mod.`),
+        { modId: id, issue: "missing-dependency:Other Mod" });
+    assert.equal(modRefusalFromErrorMessage("Invalid order. Module: Padded ."), null); // "Padded " fits MOD_ID_CHARACTERS, but isModId refuses the trailing space
 });
 
 test("reads optional movement capability independently of core ownership and runs-on fields", () => {
@@ -141,7 +169,7 @@ test("validates upload results against the request that produced them", () => {
     assert.throws(() => parseModUploadSession(session, 5));
     assert.throws(() => parseModUploadSession({ ...session, chunkBytes: 1_024 }));
     assert.deepEqual(parseModChunkReceipt({ receivedChunks: 1, receivedBytes: 5 }), { receivedChunks: 1, receivedBytes: 5 });
-    assert.throws(() => parseModChunkReceipt({ receivedChunks: 99, receivedBytes: 5 }));
+    assert.throws(() => parseModChunkReceipt({ receivedChunks: MOD_UPLOAD_MAXIMUM_CHUNKS + 1, receivedBytes: 5 }));
     assert.deepEqual(parseModUploadAccepted({ uploadId: UPLOAD, status: "validating" }, UPLOAD), { uploadId: UPLOAD, status: "validating" });
     assert.throws(() => parseModUploadAccepted({ uploadId: UPLOAD, status: "receiving" }));
     assert.throws(() => parseModUploadAccepted({ uploadId: REQUEST, status: "validating" }, UPLOAD));

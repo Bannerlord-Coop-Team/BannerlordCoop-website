@@ -5,6 +5,7 @@ import {
     subscriptionGraceMessage, type SubscriptionGraceAlert, type SubscriptionGraceStore,
 } from "../_shared/subscription-grace-alert.ts";
 import type { SmtpMessage } from "../_shared/smtp.ts";
+import { createScheduledRegionMail } from "../_shared/scheduled-region-mail.ts";
 
 const syncSecret = "scheduler-secret-for-fixtures";
 const sender = { from: "admin@bannerlordcoop.com", fromName: "Bannerlord Co-op" };
@@ -26,7 +27,8 @@ function row(value: SubscriptionGraceAlert) {
 }
 
 // Records claims, releases and sends against an in-memory claim set.
-function harness(pending: SubscriptionGraceAlert[], options: { failSend?: boolean; failRead?: boolean } = {}) {
+function harness(pending: SubscriptionGraceAlert[], options: { failSend?: boolean; failRead?: boolean;
+    regionNotifications?: Parameters<typeof createSubscriptionGraceAlertHandler>[0]["regionNotifications"] } = {}) {
     const claimed = new Set<string>();
     const calls: string[] = [];
     const sent: SmtpMessage[] = [];
@@ -47,7 +49,7 @@ function harness(pending: SubscriptionGraceAlert[], options: { failSend?: boolea
         },
     };
     const handler = createSubscriptionGraceAlertHandler({
-        ...sender, syncSecret, siteUrl, store,
+        ...sender, syncSecret, siteUrl, store, regionNotifications: options.regionNotifications,
         send: async (message) => {
             if (options.failSend) throw new Error("smtp down");
             sent.push(message);
@@ -75,11 +77,21 @@ test("the owner email names the server, the UTC deadline and how to keep it", ()
     assert.deepEqual(message.to, ["owner@example.com"]);
     assert.equal(message.from, "admin@bannerlordcoop.com");
     assert.equal(message.fromName, "Bannerlord Co-op");
+    assert.match(message.text, /General Help support ticket in our Discord \(https:\/\/discord\.gg\/5vJzfz5Zzy\)/);
+    assert.match(message.html ?? "", /<a href="https:\/\/discord\.gg\/5vJzfz5Zzy" target="_blank" rel="noopener noreferrer">our Discord<\/a>/);
     assert.equal(message.subject, "[BannerlordCoop] Your server \"GSR\" has been stopped and will be removed after 2026-10-15 15:00 UTC");
-    assert.match(message.text, /has been stopped because the Patreon membership/u);
+    assert.match(message.text, /has been stopped because the supporter membership/u);
+    // Grace covers every funding provider (a released Patreon or Boosty binding), so the copy names none exclusively.
+    assert.doesNotMatch(message.text, /the Patreon membership|qualifying Patreon account/u);
     assert.match(message.text, /locked and scheduled for removal after 2026-10-15 15:00 UTC\./u);
     assert.match(message.text, /stays stopped; press Start to run it again\./u);
     assert.match(message.text, /https:\/\/bannerlordcoop\.com\/account/u);
+});
+
+test("escapes the server name in the HTML email", () => {
+    const message = subscriptionGraceMessage({ ...alert({ serverName: "<game> & players" }), email: "owner@example.com" }, siteUrl, sender);
+    assert.match(message.html ?? "", /&lt;game&gt; &amp; players/);
+    assert.doesNotMatch(message.html ?? "", /<game>/);
 });
 
 test("emails each claimed grace once and skips accounts without an email", async () => {
@@ -114,6 +126,36 @@ test("bounds sends per run", async () => {
     const h = harness(pending);
     const response = await h.handler(scheduled());
     assert.deepEqual(await response.json(), { code: "checked", pending: 30, sent: 20, skipped: 0, failed: 0 });
+});
+
+test("keeps grace results independent of the region mail job before migration and on region failures", async () => {
+    for (const status of [404, 500]) {
+        const tasks: Promise<void>[] = [];
+        const paths: string[] = [];
+        const run = createScheduledRegionMail({ ...sender, siteUrl, supabaseUrl: "https://example.test",
+            serviceKey: "service-fixture", send: async () => assert.fail("Region mail should be unavailable"),
+            fetch: async (url, init) => {
+                paths.push(String(url));
+                assert.deepEqual(JSON.parse(String(init?.body)), {});
+                return Response.json({ code: status === 404 ? "PGRST202" : "other" }, { status });
+            },
+        });
+        const h = harness([alert()], { regionNotifications: { run, waitUntil: task => { tasks.push(task); } } });
+        const logs = await quietly(async () => {
+            assert.equal((await h.handler(scheduled("bad-key"))).status, 401);
+            assert.equal(tasks.length, 0);
+            const response = await h.handler(new Request("https://example.test", {
+                method: "POST", headers: { "x-patreon-sync-key": syncSecret },
+                body: JSON.stringify({ recipient: "ignored@example.test", region: "ignored" }),
+            }));
+            assert.equal(response.status, 200);
+            assert.deepEqual(await response.json(), { code: "checked", pending: 1, sent: 1, skipped: 0, failed: 0 });
+            assert.equal(tasks.length, 1);
+            await Promise.all(tasks);
+        });
+        assert.deepEqual(paths, ["https://example.test/rest/v1/rpc/claim_region_capacity_notification"]);
+        assert.deepEqual(logs, status === 404 ? [] : ["scheduled_region_mail_failed"]);
+    }
 });
 
 test("rejects unauthenticated or non-POST requests and reports an unreadable store", async () => {

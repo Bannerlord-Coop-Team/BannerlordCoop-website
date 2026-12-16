@@ -1,6 +1,9 @@
 import { unzipSync } from "fflate";
+import { Buffer } from "node:buffer";
 import { expect, it as test } from "vitest";
-import { buildModArchive, compress, ModArchiveError, zipEntrySizes, type ModArchiveProblem, type ModFolderFile } from "./server-mod-archive";
+import spacedMod from "../../../../tests/fixtures/spaced-mod-id-v1.json";
+import { buildModArchive, buildResumableModArchive, compress, ModArchiveError, zipEntrySizes, type ModArchiveProblem, type ModFolderFile } from "./server-mod-archive";
+import type { PreparedModArchiveWriter } from "./server-mod-upload-cache";
 
 // Runs under jsdom so SubModule.xml is parsed with the browser's DOMParser, as in production.
 const MIB = 1_048_576;
@@ -57,14 +60,35 @@ test("requires exactly one picked module folder with SubModule.xml at its top le
     await rejects(folder({ "ButterLib/SubModule.xml": "x" }, { "ButterLib/SubModule.xml": MIB + 1 }), "submodule-invalid");
 });
 
+test("keeps the module id's interior space in both the upload manifest and the ZIP directory", async () => {
+    const { id, name, version, descriptor } = spacedMod;
+    const archive = await buildModArchive(folder({ "original-folder/SubModule.xml": descriptor }));
+    expect(archive.manifest).toEqual({ id, name, version });
+    expect(Object.keys(unzipSync(archive.bytes))).toEqual([`${id}/SubModule.xml`]);
+});
+
+test("accepts a descriptor shaped like a real one, with a comment, a two-line root tag and single-quoted attributes", async () => {
+    const { id, name, version } = spacedMod;
+    const realShape = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- comment -->\n<Module xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'\n\txsi:noNamespaceSchemaLocation="https://example.invalid/SubModule.xsd" >\n\t<Id value='${id}' />\n\t<Name value ="${name}"/>\n\t<Version value="${version}"/>\n\t<ModuleType value ="Community"/>\n</Module>`;
+    expect((await buildModArchive(folder({ "original-folder/SubModule.xml": realShape }))).manifest).toEqual({ id, name, version });
+});
+
 test("reads Id, Name and Version with the runner's rules", async () => {
+    const descriptorRest = '<Name value="Bad Id"/><Version value="v1.2.0"/><ModuleType value="Community"/></Module>';
+    // A quote inside a comment or processing instruction must not hide the tab in Id from the start-tag scan.
+    const quoteInComment = `<!-- <a b="x --><Module><Id value="Bad\tId"/>${descriptorRest}<!-- " -->`;
+    const quoteInInstruction = `<?pi <a b="?><Module><Id value="Bad\tId"/>${descriptorRest}<?pi " ?>`;
     const cases: [string, ModArchiveProblem][] = [
         [submodule({ id: null }), "invalid-id"],
         [submodule({ id: "Bad/Id" }), "invalid-id"],
+        ...["..", "Bad\\Id", " leading", "trailing ", "two  spaces", "Bad\tId", "Bad\rId", "Bad\nId", "Bad*Id"]
+            .map((id): [string, ModArchiveProblem] => [submodule({ id }), "invalid-id"]),
+        [quoteInComment, "invalid-id"], [quoteInInstruction, "invalid-id"], [`<Module><Id value='Bad\tId'/>${descriptorRest}`, "invalid-id"],
         [submodule({ id: "CoopNightly" }), "reserved-id"],
         [submodule({ id: "DedicatedServer.Windows" }), "reserved-id"],
         [submodule({ name: null }), "invalid-name"],
         [submodule({ name: " padded" }), "invalid-name"],
+        [submodule({ name: "Butter\tLib" }), "invalid-name"],
         [submodule({ version: null }), "invalid-version"],
         [submodule({ version: "v 1" }), "invalid-version"],
         [submodule({ extra: '<ModuleType value="Official"/>' }), "submodule-invalid"],
@@ -94,7 +118,57 @@ test("enforces path, count and size bounds before reading file contents", async 
     const many: Record<string, string> = { ...base };
     for (let index = 0; index < 5_000; index += 1) many[`ButterLib/f${index}.txt`] = "";
     await rejects(folder(many), "too-many-files");
-    await rejects(folder({ ...base, "ButterLib/huge.bin": "x" }, { "ButterLib/huge.bin": 512 * MIB }), "too-large-uncompressed");
+    await rejects(folder({ ...base, "ButterLib/huge.bin": "x" }, { "ButterLib/huge.bin": 3_000_000_000 }), "too-large-uncompressed");
+});
+
+test("streams files in at most 1 MiB reads, awaits the writer and produces a valid stored ZIP", async () => {
+    const payload = new Uint8Array(2 * MIB + 7).fill(53);
+    const files = folder({ "ButterLib/SubModule.xml": submodule(), "ButterLib/empty.txt": "" });
+    let reads = 0;
+    files.push({ webkitRelativePath: "ButterLib/payload.bin", size: payload.byteLength,
+        arrayBuffer: async () => { throw new Error("whole-file read"); },
+        slice: (start, end) => ({ arrayBuffer: async () => {
+            expect(end - start).toBeLessThanOrEqual(MIB); reads += 1;
+            return payload.slice(start, end).buffer;
+        } }),
+    });
+    const chunks: Uint8Array[] = [];
+    let inFlight = false;
+    const writer: PreparedModArchiveWriter = {
+        async append(bytes) {
+            expect(inFlight).toBe(false); inFlight = true;
+            await Promise.resolve(); chunks.push(bytes.slice()); inFlight = false;
+        },
+        async finish(details) {
+            expect(inFlight).toBe(false);
+            const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
+            let offset = 0;
+            for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+            return { ...details, bytes };
+        },
+        abort: async () => { throw new Error("unexpected abort"); },
+    };
+    const archive = await buildResumableModArchive(files, { writer });
+    expect(reads).toBe(3);
+    expect(archive.fileCount).toBe(3);
+    const entries = unzipSync(archive.bytes);
+    expect(Buffer.from(entries["Bannerlord.ButterLib/payload.bin"]).equals(Buffer.from(payload))).toBe(true);
+    expect(entries["Bannerlord.ButterLib/empty.txt"]).toEqual(new Uint8Array(0));
+    expect(zipEntrySizes(archive.bytes).every(entry => entry.compressed === entry.uncompressed)).toBe(true);
+});
+
+test("aborts prepared storage on a bounded writer failure and refuses a large in-memory fallback before reading", async () => {
+    let aborted = false;
+    const files = folder({ "ButterLib/SubModule.xml": submodule() });
+    await expect(buildResumableModArchive(files, { writer: {
+        append: async () => { throw new Error("storage full"); },
+        finish: async () => { throw new Error("unexpected finish"); },
+        abort: async () => { aborted = true; },
+    } })).rejects.toThrow("storage full");
+    expect(aborted).toBe(true);
+    const huge = [...files, { webkitRelativePath: "ButterLib/large.bin", size: 101 * MIB,
+        arrayBuffer: async (): Promise<ArrayBuffer> => { throw new Error("must not read"); } }];
+    await expect(buildModArchive(huge)).rejects.toMatchObject({ problem: "browser-storage" });
 });
 
 test("stores large entries that would exceed the compression ratio and refuses an aggregate bomb", () => {

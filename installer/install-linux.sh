@@ -6,10 +6,10 @@
 
 set -u
 
-GATEWAY='https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev'
+GATEWAY='https://nightly.bannerlordcoop.com'
 CLIENT_ARCHIVE_URI="$GATEWAY/v1/artifacts/nightly/Coop.7z"
 SERVER_ARCHIVE_URI="$GATEWAY/v1/artifacts/nightly/BannerlordCoop-DedicatedServer-Win64.7z"
-MAX_CLIENT=26214400
+MANIFEST_VERSION_HEADER='X-Bannerlord-Coop-Nightly-Version: 2'
 MAX_SERVER=8589934592
 MAX_BASE=8589934592
 MAX_UPDATE=536870912
@@ -30,7 +30,7 @@ pause_at_end() {
 die() {
     printf '\nInstallation failed: %s\n' "$1" >&2
     [ -n "${2:-}" ] && printf '%s\n' "$2" >&2
-    printf 'If you need help, copy this message and ask in the Bannerlord Co-op Discord.\n' >&2
+    printf 'If you need help, create a General Help support ticket in our Discord (https://discord.gg/5vJzfz5Zzy) and include this message.\n' >&2
     pause_at_end
     exit 1
 }
@@ -310,18 +310,29 @@ select_client_path() {
     done
 }
 
+server_executable_name() {
+    local dir=$1 name
+    for name in ServerTUI.exe BannerlordCoopServer.exe; do
+        if [ -f "$dir/$name" ]; then
+            printf '%s\n' "$name"
+            return 0
+        fi
+    done
+    return 1
+}
+
 select_server_path() {
     local recommended answer path items
     recommended="$HOME/Downloads/BannerlordCoop Dedicated Server"
     printf '\nThe dedicated server does not belong inside the Bannerlord game installation.\n'
     items=$(command ls -A "$recommended" 2>/dev/null || true)
-    if { [ -z "$items" ] || [ -f "$recommended/BannerlordCoopServer.exe" ]; } \
+    if { [ -z "$items" ] || server_executable_name "$recommended" >/dev/null; } \
         && ask "Install it in the recommended folder?
   $recommended"; then
         SERVER_DIR=$recommended
         return 0
     fi
-    if [ -n "$items" ] && [ ! -f "$recommended/BannerlordCoopServer.exe" ]; then
+    if [ -n "$items" ] && ! server_executable_name "$recommended" >/dev/null; then
         printf 'The recommended folder already contains unrelated files, so it will not be used.\n'
     fi
     while :; do
@@ -336,7 +347,7 @@ select_server_path() {
             continue
         fi
         items=$(command ls -A "$path" 2>/dev/null || true)
-        if [ -n "$items" ] && [ ! -f "$path/BannerlordCoopServer.exe" ]; then
+        if [ -n "$items" ] && ! server_executable_name "$path" >/dev/null; then
             printf 'That folder is not empty and is not an existing BannerlordCoop server installation.\n'
             printf 'Choose an empty folder so unrelated files cannot be overwritten.\n'
             continue
@@ -403,10 +414,9 @@ printf 'Nightly access verified.\n'
 
 AUTH=(-H "Authorization: Bearer $TOKEN")
 MANIFEST_URI="$GATEWAY/v1/manifests/release"
-[ "$WANT_SERVER" = 0 ] && MANIFEST_URI="$GATEWAY/v1/manifests/client"
 printf 'Checking the latest completed nightly release...\n'
 mf="$AUTH_WORK/manifest.json"
-st=$(curl -sS --max-time 60 "${AUTH[@]}" -o "$mf" -w '%{http_code}' "$MANIFEST_URI")
+st=$(curl -sS --max-time 60 "${AUTH[@]}" -H "$MANIFEST_VERSION_HEADER" -o "$mf" -w '%{http_code}' "$MANIFEST_URI")
 if [ "$st" != 200 ]; then
     rm -f "$mf"
     if [ "$st" = 404 ]; then
@@ -422,6 +432,7 @@ REL_DATE=$(json_get releaseDate < "$mf")
 BUILT_AT=$(json_get builtAt < "$mf")
 HEAD_SHA=$(json_get headSha < "$mf")
 MAN_VER=$(json_get version < "$mf")
+MAN_KIND=$(json_get kind < "$mf")
 CLIENT_URL=$(json_get client.publicUrl < "$mf")
 CLIENT_SHA=$(json_get client.sha256 < "$mf")
 CLIENT_BYTES=$(json_get client.bytes < "$mf")
@@ -430,6 +441,13 @@ FULL_URL=$(json_get server.publicUrl < "$mf")
 FULL_SHA=$(json_get server.sha256 < "$mf")
 FULL_BYTES=$(json_get server.bytes < "$mf")
 FULL_NAME=$(json_get server.fileName < "$mf")
+SERVER_SHA=$(json_get serverSha < "$mf")
+CLIENT_RUN_ID=$(json_get clientRunId < "$mf")
+SERVER_RUN_ID=$(json_get serverRunId < "$mf")
+CONTAINER_REPOSITORY=$(json_get container.repository < "$mf")
+CONTAINER_DIGEST=$(json_get container.manifestDigest < "$mf")
+CONTAINER_DIGEST_REFERENCE=$(json_get container.digestReference < "$mf")
+CONTAINER_IMMUTABLE_REFERENCE=$(json_get container.immutableReference < "$mf")
 INC_VER=$(json_get server.incremental.version < "$mf")
 INC_LAYOUT=$(json_get server.incremental.layout < "$mf")
 INC_FP=$(json_get server.incremental.baseFingerprint < "$mf")
@@ -444,29 +462,53 @@ UPD_NAME=$(json_get server.incremental.update.fileName < "$mf")
 COMPAT_FPS=$(json_list server.incremental.compatibleBaseFingerprints < "$mf")
 rm -f "$mf"
 
-[ "$MAN_VER" = 1 ] || die "The nightly release manifest is invalid."
+case "$MAN_VER" in
+    1|2) ;;
+    *) die "The nightly release manifest is invalid." ;;
+esac
+if [ "$MAN_VER" = 2 ]; then
+    [ "$MAN_KIND" = bannerlordcoop-nightly-publication ] || die "The nightly release manifest is invalid."
+fi
 case "$REL_DATE" in
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
     *) die "The nightly release manifest is invalid." ;;
 esac
 is_hex40 "$HEAD_SHA" || die "The nightly release manifest is invalid."
+if [ "$MAN_VER" = 2 ]; then
+    is_hex40 "$SERVER_SHA" || die "The nightly release manifest is invalid."
+    is_num "$CLIENT_RUN_ID" || die "The nightly release manifest is invalid."
+    is_num "$SERVER_RUN_ID" || die "The nightly release manifest is invalid."
+    CONTAINER_REPOSITORY_EXPECTED='ghcr.io/bannerlord-coop-team/bannerlord-coop-dedicated-server'
+    [ "$CONTAINER_REPOSITORY" = "$CONTAINER_REPOSITORY_EXPECTED" ] || die "The nightly container publication identity is invalid."
+    [[ $CONTAINER_DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || die "The nightly container publication identity is invalid."
+    [ "$CONTAINER_DIGEST_REFERENCE" = "$CONTAINER_REPOSITORY_EXPECTED@$CONTAINER_DIGEST" ] || die "The nightly container publication identity is invalid."
+    EXPECTED_IMMUTABLE="$CONTAINER_REPOSITORY_EXPECTED:nightly-${SERVER_SHA:0:12}-${HEAD_SHA:0:12}-${CONTAINER_DIGEST:7}"
+    [ "$CONTAINER_IMMUTABLE_REFERENCE" = "$EXPECTED_IMMUTABLE" ] || die "The nightly container publication identity is invalid."
+fi
 printf 'Latest nightly: %s (%s)\n' "$(display_date "$REL_DATE" "$BUILT_AT")" "$(short_sha "$HEAD_SHA")"
 
 check_client_url
 is_hex64 "$CLIENT_SHA" || die "The nightly client release metadata is invalid."
-is_num "$CLIENT_BYTES" && [ "$CLIENT_BYTES" -gt 0 ] && [ "$CLIENT_BYTES" -le "$MAX_CLIENT" ] \
+is_num "$CLIENT_BYTES" && [ "$CLIENT_BYTES" -gt 0 ] \
     || die "The nightly client release metadata is invalid."
 [[ $CLIENT_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
     || die "The nightly client release metadata is invalid."
 
-if [ "$WANT_SERVER" = 1 ]; then
+if [ "$MAN_VER" = 1 ]; then
     [ "$FULL_URL" = "$SERVER_ARCHIVE_URI" ] || die "The nightly server release metadata is invalid."
-    is_hex64 "$FULL_SHA" || die "The nightly server release metadata is invalid."
-    is_num "$FULL_BYTES" && [ "$FULL_BYTES" -gt 0 ] && [ "$FULL_BYTES" -le "$MAX_SERVER" ] \
+else
+    [ "$FULL_URL" = "$GATEWAY/v1/artifacts/nightly/windows/full/$HEAD_SHA/$SERVER_SHA/$FULL_SHA/BannerlordCoop-DedicatedServer-Win64.7z" ] \
         || die "The nightly server release metadata is invalid."
-    [[ $FULL_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
-        || die "The nightly server release metadata is invalid."
-    if [ -n "$INC_LAYOUT" ] || [ -n "$INC_FP" ]; then
+fi
+is_hex64 "$FULL_SHA" || die "The nightly server release metadata is invalid."
+is_num "$FULL_BYTES" && [ "$FULL_BYTES" -gt 0 ] && [ "$FULL_BYTES" -le "$MAX_SERVER" ] \
+    || die "The nightly server release metadata is invalid."
+[[ $FULL_NAME =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,199}\.7z$ ]] \
+    || die "The nightly server release metadata is invalid."
+if [ -z "$INC_LAYOUT" ] || [ -z "$INC_FP" ]; then
+    die "The incremental Windows server release metadata is invalid."
+fi
+if [ -n "$INC_LAYOUT" ] || [ -n "$INC_FP" ]; then
         [ "$INC_LAYOUT" = base-overlay-v1 ] || die "The incremental Windows server release metadata is invalid."
         [ "$INC_VER" = 1 ] || die "The incremental Windows server release metadata is invalid."
         is_hex64 "$INC_FP" || die "The incremental Windows server release metadata is invalid."
@@ -496,7 +538,6 @@ EOF
             || die "The incremental Windows server base metadata is invalid."
         [[ $UPD_NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}\.7z$ ]] \
             || die "The incremental Windows server update metadata is invalid."
-    fi
 fi
 
 [ "$WANT_CLIENT" = 1 ] && select_client_path
@@ -507,7 +548,7 @@ printf '\nReady to install:\n'
 [ "$WANT_SERVER" = 1 ] && printf '  Dedicated server: %s\n' "$SERVER_DIR"
 ask "Continue with the installation?" || die "Installation cancelled."
 
-if [ "$WANT_SERVER" = 1 ] && pgrep -f 'BannerlordCoopServer\.exe' >/dev/null 2>&1; then
+if [ "$WANT_SERVER" = 1 ] && pgrep -f '(ServerTUI|BannerlordCoopServer)\.exe' >/dev/null 2>&1; then
     die "The dedicated server is running. Stop it before installing an update."
 fi
 
@@ -574,8 +615,11 @@ get() {
 
 assert_stage() {
     local root=$1 required
+    server_executable_name "$root" >/dev/null || {
+        printf 'The server release is missing ServerTUI.exe or BannerlordCoopServer.exe.\n' >&2
+        return 1
+    }
     for required in \
-        "BannerlordCoopServer.exe" \
         "engine/bin/Win64_Shipping_Server/TaleWorlds.Starter.DotNetCore.dll" \
         "engine/Modules/Native/SubModule.xml" \
         "engine/Modules/Coop/SubModule.xml" \
@@ -674,9 +718,11 @@ install_client() {
 }
 
 overlay_owned() {
-    local stage=$1 installed_base=$2
+    local stage=$1 installed_base=$2 server_executable
+    server_executable=$(server_executable_name "$stage") \
+        || die "The server update is missing ServerTUI.exe or BannerlordCoopServer.exe."
     local required=(
-        "BannerlordCoopServer.exe"
+        "$server_executable"
         "engine/Modules/Coop"
         "engine/Modules/DedicatedServer.Windows/SubModule.xml"
         "engine/Modules/DedicatedServer.Windows/bin/Win64_Shipping_Server/DedicatedServer.Windows.dll"
@@ -752,7 +798,7 @@ install_server() {
     if [ -z "$INC_LAYOUT" ]; then
         get "$SERVER_ARCHIVE_URI" "$WORK/server.7z" "$FULL_BYTES" "$FULL_SHA" "dedicated server"
         unz "$WORK/server.7z" "$WORK/stage" "dedicated server" || die "Could not extract the server archive."
-        [ -f "$WORK/stage/BannerlordCoopServer.exe" ] && [ -d "$WORK/stage/engine" ] \
+        server_executable_name "$WORK/stage" >/dev/null && [ -d "$WORK/stage/engine" ] \
             || die "The server archive does not contain a valid dedicated server."
         if [ -d "$SERVER_DIR/server-data" ]; then
             mkdir -p "$WORK/stage/server-data"
