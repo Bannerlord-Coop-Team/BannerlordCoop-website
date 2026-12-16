@@ -1,5 +1,5 @@
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "../../../../supabase/functions/_shared/server-release-contract";
-import { parseBuildChangeResult, parseBuildMutation, parseBuildOptions, parseBuildStatus, type BuildChangeResult, type BuildMutation, type BuildOptions, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
+import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
 import { parseSaveDeletionStatus } from "../../../../supabase/functions/_shared/server-save-deletion-contract";
 import { parseStartCancellationInput, parseStartCancellationResult, type StartCancellationInput } from "../../../../supabase/functions/_shared/server-start-queue-contract";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "../../../../supabase/functions/_shared/server-settings-contract";
@@ -119,6 +119,8 @@ export class MyServersApiError extends Error {
         readonly retryable = false,
         readonly operationId?: string,
         readonly parsedEnvelope = false,
+        readonly retryAfter: string | null = null,
+        readonly status?: number,
     ) {
         super(message);
         this.name = "MyServersApiError";
@@ -342,17 +344,6 @@ export async function requestMyServerRelease(accessToken: string, input: Release
     return result as MyServerUpdateResult;
 }
 
-/** Reads the public versions this owner's server can install, with the pinned and latest ones named. */
-export async function getMyServerBuildOptions(accessToken: string, serverId: string): Promise<BuildOptions> {
-    if (!RESOURCE_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid server ID.");
-    return parseBuildOptions(await requestMyServersApi(accessToken, {
-        method: "GET", configureEndpoint(endpoint) {
-            endpoint.searchParams.set("resource", "build-options");
-            endpoint.searchParams.set("serverId", serverId);
-        },
-    }), serverId);
-}
-
 /** Reads the phase-by-phase state of the server's current or latest update job. */
 export async function getMyServerBuildStatus(accessToken: string, serverId: string): Promise<BuildStatus> {
     if (!RESOURCE_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid server ID.");
@@ -362,13 +353,6 @@ export async function getMyServerBuildStatus(accessToken: string, serverId: stri
             endpoint.searchParams.set("serverId", serverId);
         },
     }), serverId);
-}
-
-/** Installs the chosen public version, or returns the server to the latest one (build null). */
-export async function requestMyServerBuildChange(accessToken: string, input: BuildMutation, requestId: string): Promise<BuildChangeResult> {
-    if (!REQUEST_ID.test(requestId)) throw new MyServersApiError("invalid_request", "Invalid request ID.");
-    const result = await requestMyServersApi(accessToken, { method: "POST", body: JSON.stringify(parseBuildMutation(input)), requestId });
-    try { return parseBuildChangeResult(result); } catch { throw invalidResponse(); }
 }
 
 export async function requestMyServerUpdate(
@@ -577,7 +561,7 @@ export async function readMyServersResponse(
     if (operationId !== undefined && typeof operationId !== "string") throw invalidResponse();
     if (operationId !== undefined && !REQUEST_ID.test(operationId)) throw invalidResponse();
 
-    throw new MyServersApiError(code, message, retryable, operationId, true);
+    throw new MyServersApiError(code, message, retryable, operationId, true, response.headers.get("retry-after"), response.status);
 }
 
 // Resolves the configured endpoint with optional website presentation, preserving URL/security checks.

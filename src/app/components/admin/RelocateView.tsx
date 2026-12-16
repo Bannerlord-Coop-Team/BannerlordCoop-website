@@ -2,6 +2,7 @@
 
 import { ArrowLeftRight, LoaderCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Empty, State } from "@/app/components/admin/ControlPlanePresentation";
 import { formatAccountOwner } from "@/app/lib/control-plane/presentation";
@@ -50,7 +51,7 @@ export function RelocateView({ data, query, accounts }: { data: RelocateViewData
                         return (
                             <tr key={row.server.serverId}>
                                 <td className="p-4"><p className="font-semibold text-gold">{row.server.displayName}</p><p className="mt-1 text-xs text-foreground-muted">{formatAccountOwner(row.server, ownerLabels)}</p></td>
-                                <td className="p-4">{relocating ? <span className="inline-flex border border-sky-400/30 bg-sky-400/10 px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-sky-300">Relocating</span> : <State value={row.server.operationState} desiredState={row.server.desiredState} />}</td>
+                                <td className="p-4">{relocating ? <span className="inline-flex border border-sky-400/30 bg-sky-400/10 px-2 py-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.1em] text-sky-300">Relocating</span> : <State value={row.server.operationState} desiredState={row.server.desiredState} fleetStatus={row.server.fleetStatus} />}</td>
                                 <td className="p-4 text-sm text-foreground">{row.regionLabel}</td>
                                 <td className="p-4 font-mono text-xs text-foreground-muted">{row.hostName === null ? "—" : `${row.hostName} · slot ${row.slotIndex}`}</td>
                                 <td className="p-4 text-right">
@@ -70,6 +71,7 @@ export function RelocateView({ data, query, accounts }: { data: RelocateViewData
                 </table>
                 {rows.length === 0 && <Empty>No managed servers match this filter.</Empty>}
             </div>
+            {servers.partial && <p role="status" className="mt-4 border-l-2 border-amber-400 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">This relocation list reached the bounded read budget. <Link href={`/admin/control-plane?view=relocate${query ? `&q=${encodeURIComponent(query)}` : ""}&cursor=${encodeURIComponent(servers.nextCursor ?? "")}`} className="font-semibold underline underline-offset-2">Load the next bounded window</Link> or narrow the search.</p>}
             {selected !== null && (
                 <RelocateDialog
                     key={selected.server.serverId}
@@ -168,9 +170,9 @@ export function RelocateDialog({ row, targets, onClose, onQueued, preselected, r
             {targets.length === 0 ? <p className="mt-5 text-sm text-foreground-muted">There is no other VPS to move this server to.</p> : <div className="mt-5 space-y-4">
                 <label className="block text-xs text-foreground-muted">Region
                     <select value={region} disabled={pending} onChange={(event) => { setRegion(event.target.value); setHost(ANY_HOST); }} className={selectClass}>
-                        {region === "" && <option value="" disabled>Every region is full</option>}
+                        {region === "" && <option value="" disabled>No relocation candidates available</option>}
                         {targets.map((option) => <option key={option.region} value={option.region} disabled={option.freeSlots === 0}>
-                            {option.label}{option.freeSlots === 0 ? " (full)" : ""}
+                            {option.label}{option.freeSlots === 0 ? " (unavailable)" : ""}
                         </option>)}
                     </select>
                 </label>
@@ -178,7 +180,7 @@ export function RelocateDialog({ row, targets, onClose, onQueued, preselected, r
                     <select value={host} disabled={pending || target === undefined} onChange={(event) => setHost(event.target.value)} className={selectClass}>
                         <option value={ANY_HOST}>Any free slot</option>
                         {target?.hosts.map((option) => <option key={option.name} value={option.name} disabled={option.freeSlots === 0}>
-                            {option.name} · {option.freeSlots === 0 ? "full" : `${option.freeSlots} free`}
+                            {option.name} · {option.freeSlots === 0 ? "unavailable" : `${option.freeSlots} candidates`}
                         </option>)}
                     </select>
                 </label>

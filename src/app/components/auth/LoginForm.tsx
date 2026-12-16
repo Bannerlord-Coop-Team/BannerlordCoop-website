@@ -1,9 +1,12 @@
 "use client";
 
+import { getAuthCallbackUrl } from "@/app/lib/auth/redirect";
 import { useTranslations } from "@/app/lib/localization/client";
 import { getSupabaseBrowserClient } from "@/app/lib/supabase/client";
-import { ArrowRight, LoaderCircle, LockKeyhole, Mail, MailCheck } from "lucide-react";
+import { ArrowRight, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
 import { FormEvent, ReactNode, useState } from "react";
+import { EmailCodeStep } from "./EmailVerificationSteps";
+import { alertClass, fieldClass, labelClass, primaryButtonClass } from "./styles";
 
 type OAuthProvider = "google" | "discord";
 type PendingAction = OAuthProvider | "email" | null;
@@ -79,16 +82,15 @@ export function LoginForm({
     initialError?: string;
     nextPath?: string;
 }) {
-    const { t, rich } = useTranslations("login");
+    const { t } = useTranslations("login");
     const [email, setEmail] = useState("");
     const [pending, setPending] = useState<PendingAction>(null);
     const [error, setError] = useState(initialError ?? "");
     const [emailSent, setEmailSent] = useState(false);
 
+    /** Returns this site's auth callback URL, carrying the page's destination. */
     function callbackUrl() {
-        const callback = new URL("/auth/callback", window.location.origin);
-        if (nextPath) callback.searchParams.set("next", nextPath);
-        return callback.toString();
+        return getAuthCallbackUrl(window.location.origin, nextPath);
     }
 
     /** Preserves provider diagnostics and localizes only the website's unknown-error fallback. */
@@ -117,7 +119,7 @@ export function LoginForm({
         }
     }
 
-    /** Sends the magic link with localized configuration errors and unchanged email auth options. */
+    /** Emails a sign-in code and link with localized configuration errors and unchanged email auth options. */
     async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setError("");
@@ -144,32 +146,14 @@ export function LoginForm({
 
     if (emailSent) {
         return (
-            <div className="py-4 text-center" aria-live="polite">
-                <div className="mx-auto flex size-14 items-center justify-center rounded-full border border-gold/30 bg-gold/10 text-gold">
-                    <MailCheck aria-hidden="true" className="size-6" />
-                </div>
-                <p className="mt-6 font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">
-                    {t("emailSent.eyebrow")}
-                </p>
-                <h1 className="mt-3 font-display text-4xl font-semibold text-foreground">
-                    {t("emailSent.heading")}
-                </h1>
-                <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-foreground-muted">
-                    {rich("emailSent.description", {
-                        email: <strong className="font-medium text-foreground">{email}</strong>,
-                    })}
-                </p>
-                <button
-                    type="button"
-                    onClick={() => {
-                        setEmailSent(false);
-                        setEmail("");
-                    }}
-                    className="mt-8 font-label text-xs font-semibold uppercase tracking-[0.16em] text-gold underline decoration-gold/40 underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-                >
-                    {t("emailSent.useDifferentEmail")}
-                </button>
-            </div>
+            <EmailCodeStep
+                email={email.trim()}
+                nextPath={nextPath}
+                onUseDifferentEmail={() => {
+                    setEmailSent(false);
+                    setEmail("");
+                }}
+            />
         );
     }
 
@@ -190,10 +174,7 @@ export function LoginForm({
             </div>
 
             {error && (
-                <p
-                    role="alert"
-                    className="mt-6 border-l-2 border-crimson bg-crimson/10 px-3 py-2 text-sm leading-5 text-red-200"
-                >
+                <p role="alert" className={alertClass}>
                     {error}
                 </p>
             )}
@@ -228,7 +209,7 @@ export function LoginForm({
             <form onSubmit={signInWithEmail}>
                 <label
                     htmlFor="email"
-                    className="font-label text-xs font-semibold uppercase tracking-[0.16em] text-foreground-muted"
+                    className={labelClass}
                 >
                     {t("form.emailLabel")}
                 </label>
@@ -247,19 +228,19 @@ export function LoginForm({
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
                         placeholder={t("form.emailPlaceholder")}
-                        className="min-h-13 w-full rounded-sm border border-white/15 bg-background/65 py-3 pr-4 pl-11 text-sm text-foreground outline-none transition-colors placeholder:text-foreground-muted hover:border-white/25 focus:border-gold/65 focus:ring-1 focus:ring-gold/30 disabled:cursor-not-allowed disabled:opacity-60"
+                        className={`${fieldClass} pr-4 pl-11 text-sm placeholder:text-foreground-muted`}
                     />
                 </div>
 
                 <button
                     type="submit"
                     disabled={isBusy}
-                    className="group mt-4 inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-sm border border-crimson bg-crimson px-5 font-label text-sm font-semibold uppercase tracking-[0.14em] text-white transition-colors duration-200 hover:border-crimson-hover hover:bg-crimson-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    className={`group ${primaryButtonClass}`}
                 >
                     {pending === "email" ? (
                         <>
                             <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
-                            {t("form.sendingLink")}
+                            {t("form.sending")}
                         </>
                     ) : (
                         <>

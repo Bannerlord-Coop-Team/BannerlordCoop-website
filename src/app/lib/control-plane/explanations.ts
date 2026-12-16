@@ -1,4 +1,5 @@
 import { COLD_SLEEP_LABEL, isColdSleeping } from "../hosting/cold-sleep";
+import type { ManagedServer } from "./types";
 
 const STATE_EXPLANATIONS: Record<string, string> = {
     "awaiting-save": "The slot is prepared and stopped while the default campaign save is being established.",
@@ -61,7 +62,7 @@ const JOB_ACTION_EXPLANATIONS: Record<string, string> = {
 };
 
 const OPERATION_EXPLANATIONS: Record<string, string> = {
-    "batch-maintenance": "Takes a bounded fleet snapshot and queues eligible server updates. It does not bypass compatibility, backup, or current-state checks.",
+    "batch-maintenance": "Queues eligible server updates in pages. Compatibility, backup, and current-state checks apply to each server.",
     "cancel-deletion": "Cancels a pending deletion only while entitlement and lifecycle rules still permit cancellation.",
     "cancel-job": "Requests cancellation. A running worker stops only at its next reviewed safe checkpoint.",
     "create-notice": "Shows a plain-text notice at the top of up to 500 selected servers' pages to everyone who can view them, until each person dismisses it, it expires or it is withdrawn. It is not an email or a Discord message.",
@@ -87,17 +88,16 @@ const OPERATION_EXPLANATIONS: Record<string, string> = {
     "retry-job": "Moves an eligible failed or retry-wait job back to the durable queue without creating a duplicate operation.",
     "acknowledge-job-failure": "Acknowledges one exact failed attempt. The job and audit evidence remain retained, but that attempt no longer contributes to the Overview failed-job alert.",
     "revoke-build": "Withdraws a validated build from future selection while retaining its immutable receipt and audit history.",
-    "rollback-server": "Reinstalls and pins the previous release in this channel while keeping the current campaign and taking a safety backup.",
+    "rollback-server": "Temporarily reinstalls the previous release in this channel while keeping the current campaign and taking a safety backup. It pins nothing: the server returns to its channel's current build at the next maintenance window, Batch maintenance or Update server.",
     "server-operation": "Queues a lifecycle action for the selected server generation. Stop affects only the game container; provider-host actions use separate guarded paths.",
     "set-bonus-quota": "Replaces one owner's administrative bonus quota; it does not manufacture a membership entitlement.",
-    "set-build-pin": "Pins one exact validated build or clears the pin so the server follows its selected release channel.",
     "set-global-controls": "Atomically replaces all four live pause switches and records the administrator reason. Checked means that workflow is currently paused.",
     "set-placement-executor": "Switches the automatic placement executor on or off. While it is on, the control plane follows the placement plan by itself, one relocation at a time, under fixed rules: each move saves at least 20 pair-hours a week or removes at least 1 core-hour a week of expected CPU shortage (or a mix of the two), a stopped server moves at once and stays stopped, a running server moves after an hour's notice on its page and in-game warnings, and always-on servers move only to one-slot VPSs.",
     "set-manager": "Grants or revokes bounded manager access. Managers do not receive ownership, deletion, export, or administrative capabilities.",
     "suspend-server": "Places an administrative hold on the server, blocks owner operations, cancels unsafe expanding jobs, and queues a graceful stop.",
     "transfer-owner": "Transfers ownership only after recipient entitlement, quota, active-job, and provider-generation checks.",
     "update-vps-runner": "Deploys the control plane's current reviewed runner revision across every isolated slot on one onboarded VPS. The durable workflow quiesces and restores the slots, verifies build and save continuity, and rolls back on failed validation; it accepts no browser-supplied SSH or executable input.",
-    "update-server": "Installs the selected version. Choose a specific GHCR version to pin it, or Follow channel to remove the pin and resume automatic updates.",
+    "update-server": "Installs the current build of the server's release channel. Servers always follow their channel; GHCR is the only source of truth, so fix a bad release by publishing a new build.",
     "update-settings": "Changes the release channel or maintenance window with a stale-state guard; it does not immediately install a build.",
     "withdraw-notice": "Hides a server notice for everyone at once. Its record, targets and dismissal counts are kept.",
     "validate-build": "Re-verifies the exact persisted release receipt and promotes a pending build only if all provenance and artifact checks still agree.",
@@ -155,6 +155,18 @@ const AUDIT_ACTION_EXPLANATIONS: Record<string, string> = {
 export function stateExplanation(value: string, desiredState?: string) {
     if (isColdSleeping(value, desiredState)) return COLD_SLEEP_LABEL;
     return STATE_EXPLANATIONS[value] ?? "This is the control plane's current durable state for the item.";
+}
+
+/** Labels the shared fleet status and supports earlier responses that carry only the lifecycle state. */
+export function serverStatePresentation(value: string, desiredState?: string, fleetStatus?: ManagedServer["fleetStatus"]) {
+    if (fleetStatus === "waking") return {
+        state: "waking", label: "Waking", explanation: "Wake is in progress or awaiting confirmation. Retry joining in about 2 minutes.",
+    };
+    if (fleetStatus === "sleeping" || (fleetStatus === undefined && isColdSleeping(value, desiredState))) {
+        return { state: "sleeping", label: COLD_SLEEP_LABEL, explanation: COLD_SLEEP_LABEL };
+    }
+    if (fleetStatus === "suspended") return { state: "suspended", label: "On hold", explanation: stateExplanation("suspended") };
+    return { state: value, label: value, explanation: stateExplanation(value) };
 }
 
 export function jobActionExplanation(action: string) {

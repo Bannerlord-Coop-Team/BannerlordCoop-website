@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "provenance": {
+    "scenario": "Synthetic PostgreSQL fixture through the Control Plane admin HTTP endpoint",
+    "capture": "Response projection retains only the overview counters and the Servers list fields used to verify status display."
+  },
+  "overview": {
+    "request": {
+      "operation": "overview",
+      "input": {
+        "compact": true
+      }
+    },
+    "response": {
+      "fleet": {
+        "usedQuota": 14,
+        "running": 2,
+        "stopped": 1,
+        "sleeping": 5,
+        "suspended": 5,
+        "pendingDeletion": 1
+      }
+    }
+  },
+  "servers": {
+    "request": {
+      "operation": "servers",
+      "input": { "filter": {}, "cursor": null, "limit": 100 }
+    },
+    "response": {
+      "nextCursor": null,
+      "items": [
+        {"displayName": "Running", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "running"},
+        {"displayName": "Stopped", "operationState": "stopped", "desiredState": "stopped", "observedVmState": "running", "observedGameState": "stopped", "fleetStatus": "stopped"},
+        {"displayName": "Cold sleeper", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "stopped", "fleetStatus": "sleeping"},
+        {"displayName": "Native sleeper", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "sleeping"},
+        {"displayName": "Native hold", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
+        {"displayName": "Admin hold", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "suspended"},
+        {"displayName": "Unconfirmed sleep", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
+        {"displayName": "Restored checkpoint", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "suspended"},
+        {"displayName": "Active payment grace", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "suspended"},
+        {"displayName": "Former owner grace", "operationState": "running", "desiredState": "running", "observedVmState": "running", "observedGameState": "running", "fleetStatus": "running"},
+        {"displayName": "Pending grace deletion", "operationState": "deletion-pending", "desiredState": "deleted", "observedVmState": "running", "observedGameState": "stopped", "fleetStatus": "pending-deletion"},
+        {"displayName": "Cold wake", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "starting", "fleetStatus": "waking"},
+        {"displayName": "Native restoring", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "waking"},
+        {"displayName": "Native unresolved", "operationState": "suspended", "desiredState": "running", "observedVmState": "running", "observedGameState": "unknown", "fleetStatus": "waking"}
+      ]
+    }
+  },
+  "emptyServers": {
+    "request": {
+      "operation": "servers",
+      "input": { "filter": { "query": "no matching fixture server" }, "cursor": null, "limit": 100 }
+    },
+    "response": { "items": [], "nextCursor": null }
+  }
+}

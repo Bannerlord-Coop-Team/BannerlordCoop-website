@@ -28,7 +28,7 @@ export type OnboardingSummary = {
 };
 export type OnboardingResult =
     | { action: "create-server"; serverId: string; displayName: string; releaseChannel?: OnboardingReleaseChannel; region: string; state: "stopped"; createdAt: string; passwordManagement: "website-owner-controls" | "discord-owner-controls" }
-    | { action: "request-region"; request: RegionRequest };
+    | { action: "request-region"; request: RegionRequest; requesterEmailStored?: true };
 /** The exact control-plane operations onboarding sends; owners never send placements. */
 type OnboardingControlPlaneRequest =
     | { operation: "server-onboarding"; input: { version: typeof ONBOARDING_SUMMARY_VERSION } }
@@ -101,11 +101,13 @@ export function parseOnboardingSummary(value: unknown): OnboardingSummary {
 export function parseOnboardingResult(value: unknown, expected: OnboardingMutation): OnboardingResult {
     if (!isRecord(value) || value.action !== expected.action) throw invalid();
     if (expected.action === "create-server") return parseCreatedServer(value, expected);
-    if (!hasExactKeys(value, ["action", "request"])) throw invalid();
+    const hasEmailProof = Object.hasOwn(value, "requesterEmailStored");
+    if (!hasExactKeys(value, ["action", "request", ...(hasEmailProof ? ["requesterEmailStored"] : [])])
+        || (hasEmailProof && value.requesterEmailStored !== true)) throw invalid();
     const request = parseRegionRequest(value.request);
     // Dedupe may return another UUID for the same owner's outstanding region request.
     if (request.region !== expected.region) throw invalid();
-    return { action: expected.action, request };
+    return { action: expected.action, request, ...(hasEmailProof ? { requesterEmailStored: true } : {}) };
 }
 /** Parses a Create receipt that echoes the expected name, region and channel. */
 function parseCreatedServer(value: Record<string, unknown>, expected: Extract<OnboardingMutation, { action: "create-server" }>): OnboardingResult {

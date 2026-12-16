@@ -39,6 +39,10 @@ verify_jwt = false
 [functions.patreon-complete]
 verify_jwt = false
 
+# Start and completion both verify the bearer token with Supabase Auth itself.
+[functions.afdian-link]
+verify_jwt = false
+
 # Dedicated closed credential verification, not Supabase JWT authority.
 [functions.control-plane-membership-v1]
 verify_jwt = false
@@ -64,6 +68,15 @@ verify_jwt = false
 
 # Hourly pg_cron owner removal warning; authenticates with the Patreon scheduler secret.
 [functions.subscription-grace-alert]
+verify_jwt = false
+
+# GitHub workflow_run webhook; authenticates with its own HMAC secret (x-hub-signature-256).
+[functions.afdian-nightly-post]
+verify_jwt = false
+
+# Installer routes are unauthenticated device-flow calls relayed by the nightly Worker;
+# website routes require the x-nightly-website-key shared secret. No Supabase JWT is involved.
+[functions.nightly-gateway]
 verify_jwt = false
 
 # Called anonymously by the mod; abuse is limited by the network-id blacklist and upload size caps.

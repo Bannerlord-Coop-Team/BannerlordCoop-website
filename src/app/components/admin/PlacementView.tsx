@@ -460,7 +460,7 @@ function PlacementHosts({ plan, names }: { plan: HostingAdminPlacementPlan; name
                     <tbody className="divide-y divide-white/10">{hosts.map((host) => (
                         <tr key={host.serviceName}>
                             <td className="p-4 align-top"><p className="font-mono text-xs text-foreground">{host.serviceName}</p><p className="mt-1 text-xs text-foreground-muted">{host.regionKeys.length === 0 ? "No region" : host.regionKeys.map(hostingRegionLabel).join(", ")}</p></td>
-                            <td className="p-4 align-top text-xs text-foreground-muted">{host.vCpu} vCPU · {host.slots} {host.slots === 1 ? "slot" : "slots"} · {host.freeSlots} free</td>
+                            <td className="p-4 align-top text-xs text-foreground-muted">{host.vCpu} vCPU · {host.effectiveSlots ?? host.slots} {(host.effectiveSlots ?? host.slots) === 1 ? "slot" : "slots"} · {host.freeSlots} relocation-ready</td>
                             <td className="p-4 align-top text-xs">{host.acceptsRelocations ? <span className="text-emerald-300">Accepts</span> : <span className="text-foreground-muted" title="Not onboarded with the configured image, so relocation cannot target it. It keeps its servers.">Keeps its servers</span>}</td>
                             <HostMeasure host={host} measure="pairHoursPerWeek" />
                             <HostMeasure host={host} measure="contendedHoursPerWeek" />

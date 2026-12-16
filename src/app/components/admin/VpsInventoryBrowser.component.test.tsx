@@ -9,10 +9,9 @@ import {
     setRememberedVpsPageSize,
     regionSlotOutline,
     summarizeVpsSlots,
-    vpsOwnerEmails,
+    vpsOwnerIds,
     vpsRegionOptions,
 } from "@/app/lib/control-plane/vps-inventory-query";
-import type { WebsiteAccountSummary } from "@/app/lib/supabase/users";
 import { hostingRegionCatalogPayload } from "../../../../supabase/functions/_shared/hosting-regions";
 import { VpsInventoryBrowser } from "./VpsInventoryBrowser";
 import { VpsSlotSummary } from "./VpsSlotSummary";
@@ -23,17 +22,24 @@ vi.mock("@/app/components/admin/RunnerOnboardingStatus", () => ({
 
 const ADA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const BEA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const CARA = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const accounts: WebsiteAccountSummary[] = [
-    { accountId: ADA, label: "ada@example.com", email: "ada@example.com", discordUserId: null },
-    { accountId: BEA, label: "bea@example.com", email: "Bea@Example.com", discordUserId: null },
-    { accountId: CARA, label: "cara@example.com", email: "cara@example.com", discordUserId: "123456789012345678" },
-];
 
 let container: HTMLDivElement;
 let root: Root;
 
+function memoryStorage(): Storage {
+    const values = new Map<string, string>();
+    return {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => { values.set(key, String(value)); },
+        removeItem: key => { values.delete(key); },
+        clear: () => { values.clear(); },
+        key: index => [...values.keys()][index] ?? null,
+        get length() { return values.size; },
+    } as Storage;
+}
+
 beforeEach(() => {
+    if (typeof globalThis.localStorage === "undefined") vi.stubGlobal("localStorage", memoryStorage());
     localStorage.clear();
     setRememberedVpsPageSize(10);
     localStorage.clear();
@@ -57,6 +63,9 @@ describe("VPS region cards", () => {
             { ...host("open", "poland", 2, ADA), totalSlots: 4, occupiedSlots: occupied(1) },
         ];
         await act(async () => root.render(<VpsSlotSummary hosts={hosts} />));
+        expect(container.textContent).toContain("Unavailable now1");
+        expect(regionCard("Poland").textContent).toContain("1 unavailable");
+        expect(regionCard("US-West").textContent).not.toContain("unavailable");
         expect(regionCard("US-West").className).toContain("border-crimson");
         expect(regionCard("France").className).toContain("border-yellow-400");
         expect(regionCard("Poland").className).toContain("border-white/10");
@@ -108,7 +117,7 @@ describe("VPS inventory filters", () => {
         const warsaw = { ...host("warsaw", "us-east", 1, ADA), countryCode: "PL", locationId: "os-waw2", region: null };
         const gravelines = { ...host("gravelines", "", 2, BEA), countryCode: "FR", locationId: "gra", region: null };
         await act(async () => root.render(
-            <VpsInventoryBrowser hosts={[warsaw, gravelines]} accounts={accounts} ownerLabels={{}} runnerTargetSourceCommit={null} regionCatalog={hostingRegionCatalogPayload()} />,
+            <VpsInventoryBrowser hosts={[warsaw, gravelines]} runnerTargetSourceCommit={null} regionCatalog={hostingRegionCatalogPayload()} />,
         ));
         expect(regionBox("us-east")).toBeNull();
         expect(regionBox("france")).not.toBeNull();
@@ -117,7 +126,7 @@ describe("VPS inventory filters", () => {
         expect(visibleNames()).toEqual(["warsaw"]);
     });
 
-    it("filters by several regions, owner email, and empty slots", async () => {
+    it("filters by several regions, owner ID, and empty slots", async () => {
         const hosts = [
             host("ada-east", "us-east", 1, ADA),
             host("ada-france", "france", 0, ADA),
@@ -135,13 +144,13 @@ describe("VPS inventory filters", () => {
         await act(async () => regionBox("us-east")!.click());
         expect(visibleNames()).toEqual(["ada-east", "ada-france", "bea-france"]);
 
-        await typeEmail("bea");
-        expect(suggestionButtons().map((suggestion) => suggestion.textContent)).toEqual(["Bea@Example.com"]);
+        await typeOwnerId("BBB");
+        expect(suggestionButtons().map((suggestion) => suggestion.textContent)).toEqual([BEA]);
         await act(async () => suggestionButtons()[0]!.click());
-        expect(emailInput().value).toBe("Bea@Example.com");
+        expect(ownerIdInput().value).toBe(BEA);
         expect(visibleNames()).toEqual(["bea-france"]);
 
-        await typeEmail("");
+        await typeOwnerId("");
         await act(async () => emptySlotsBox().click());
         expect(visibleNames()).toEqual(["ada-east", "bea-france"]);
         expect(container.textContent).not.toContain("ada-france");
@@ -165,7 +174,7 @@ describe("VPS inventory filters", () => {
         expect(container.textContent).toContain("Showing 0 VPS");
         expect(container.textContent).not.toContain("No registered VPS hosts.");
 
-        await act(async () => root.render(<VpsInventoryBrowser hosts={[]} accounts={accounts} ownerLabels={{}} runnerTargetSourceCommit={null} />));
+        await act(async () => root.render(<VpsInventoryBrowser hosts={[]} runnerTargetSourceCommit={null} />));
         expect(container.textContent).toContain("No registered VPS hosts.");
         expect(container.textContent).not.toContain("Rows per page");
         expect(container.textContent).not.toContain("Only show VPS with empty slots");
@@ -179,38 +188,51 @@ describe("VPS inventory query", () => {
             host("cara-host", "poland", 0, null, "123456789012345678"),
             host("unknown-host", "poland", 1, null, "999999999999999999"),
         ];
-        expect(vpsOwnerEmails(hosts, accounts)).toEqual(["ada@example.com", "cara@example.com"]);
-        expect(filterVpsHosts(hosts, accounts, { regions: ["poland"], email: "CARA@", emptySlotsOnly: false }).map((item) => item.name)).toEqual(["cara-host"]);
-        expect(filterVpsHosts(hosts, accounts, { regions: [], email: "", emptySlotsOnly: true }).map((item) => item.name)).toEqual(["ada-host", "unknown-host"]);
+        expect(vpsOwnerIds(hosts)).toEqual(["123456789012345678", "999999999999999999", ADA.toUpperCase()]);
+        expect(filterVpsHosts(hosts, { regions: [], ownerId: "aaaa", emptySlotsOnly: false }).map(item => item.name)).toEqual(["ada-host"]);
+        expect(filterVpsHosts(hosts, { regions: ["poland"], ownerId: "1234567", emptySlotsOnly: false }).map((item) => item.name)).toEqual(["cara-host"]);
+        expect(filterVpsHosts(hosts, { regions: [], ownerId: "", emptySlotsOnly: true }).map((item) => item.name)).toEqual(["ada-host", "unknown-host"]);
         expect(vpsRegionOptions(hosts).map((option) => option.label)).toEqual(["US-West", "Poland"]);
-        expect(summarizeVpsSlots([
+        const summary = summarizeVpsSlots([
             ...hosts,
             host("empty-region", "", 0, null),
             host("later-east", "us-east", 2, ADA),
-        ])).toMatchObject({
-            totalSlots: 15,
+            { ...host("invalid-free", "us-west", 0, null), availableServers: Number.NaN },
+            { ...host("negative-free", "us-west", -1, null), availableServers: -1 },
+        ]);
+        expect(summary).toMatchObject({
+            totalSlots: 21,
             takenSlots: 4,
+            allocatableSlots: 4,
             regions: [
-                { region: "us-west", label: "US-West", totalSlots: 3, takenSlots: 1 },
-                { region: "us-east", label: "US-East", totalSlots: 3, takenSlots: 1 },
-                { region: "poland", label: "Poland", totalSlots: 6, takenSlots: 2 },
-                { region: "unplaced", label: "No stored region", totalSlots: 3, takenSlots: 0 },
+                { region: "us-west", label: "US-West", totalSlots: 9, takenSlots: 1, allocatableSlots: 1 },
+                { region: "us-east", label: "US-East", totalSlots: 3, takenSlots: 1, allocatableSlots: 2 },
+                { region: "poland", label: "Poland", totalSlots: 6, takenSlots: 2, allocatableSlots: 1 },
+                { region: "unplaced", label: "No stored region", totalSlots: 3, takenSlots: 0, allocatableSlots: 0 },
             ],
+        });
+        expect(summary.regions.find(region => region.region === "us-west")).toMatchObject({ allocatableSlots: 1 });
+        expect(summarizeVpsSlots([{ ...host("us-west-stuck", "us-west", 0, null), totalSlots: 2, occupiedSlots: [host("occupied", "us-west", 0, ADA).occupiedSlots[0]!] }])).toMatchObject({
+            totalSlots: 2, takenSlots: 1, allocatableSlots: 0,
+            regions: [{ region: "us-west", totalSlots: 2, takenSlots: 1, allocatableSlots: 0 }],
         });
         const catalog = hostingRegionCatalogPayload();
         const warsaw = { ...host("warsaw", "us-east", 1, ADA), countryCode: "PL", locationId: "os-waw2", region: null };
         const gravelines = { ...host("gravelines", "", 0, null), countryCode: "FR", locationId: "gra", region: null };
         expect(vpsRegionOptions([warsaw, gravelines], catalog).map((option) => option.label)).toEqual(["France", "Poland"]);
-        expect(filterVpsHosts([warsaw], accounts, { regions: ["us-east"], email: "", emptySlotsOnly: false }, catalog)).toEqual([]);
-        expect(filterVpsHosts([warsaw], accounts, { regions: ["poland"], email: "", emptySlotsOnly: false }, catalog).map((item) => item.name)).toEqual(["warsaw"]);
+        expect(filterVpsHosts([warsaw], { regions: ["us-east"], ownerId: "", emptySlotsOnly: false }, catalog)).toEqual([]);
+        expect(filterVpsHosts([warsaw], { regions: ["poland"], ownerId: "", emptySlotsOnly: false }, catalog).map((item) => item.name)).toEqual(["warsaw"]);
         expect(summarizeVpsSlots([warsaw, gravelines], catalog)).toMatchObject({
             totalSlots: 6,
             takenSlots: 1,
+            allocatableSlots: 1,
             regions: [
-                { region: "france", label: "France", totalSlots: 3, takenSlots: 0 },
-                { region: "poland", label: "Poland", totalSlots: 3, takenSlots: 1 },
+                { region: "france", label: "France", totalSlots: 3, takenSlots: 0, allocatableSlots: 0 },
+                { region: "poland", label: "Poland", totalSlots: 3, takenSlots: 1, allocatableSlots: 1 },
             ],
         });
+        expect(regionSlotOutline(1, 1)).toBe("full");
+        expect(regionSlotOutline(1, 2)).toBe("one-left");
         expect(regionSlotOutline(5, 5)).toBe("full");
         expect(regionSlotOutline(1, 1)).toBe("full");
         expect(regionSlotOutline(3, 4)).toBe("one-left");
@@ -224,7 +246,7 @@ describe("VPS inventory query", () => {
 
 function render(hosts: HostingAdminVpsHost[]) {
     return act(async () => root.render(
-        <VpsInventoryBrowser hosts={hosts} accounts={accounts} ownerLabels={{}} runnerTargetSourceCommit={null} />,
+        <VpsInventoryBrowser hosts={hosts} runnerTargetSourceCommit={null} />,
     ));
 }
 
@@ -280,9 +302,9 @@ function emptySlotsBox() {
     return input;
 }
 
-function emailInput() {
+function ownerIdInput() {
     const input = container.querySelector('input[type="search"]');
-    if (!(input instanceof HTMLInputElement)) throw new Error("Missing email filter");
+    if (!(input instanceof HTMLInputElement)) throw new Error("Missing owner ID filter");
     return input;
 }
 
@@ -290,8 +312,8 @@ function suggestionButtons() {
     return [...container.querySelectorAll<HTMLButtonElement>('[role="listbox"] button')];
 }
 
-async function typeEmail(value: string) {
-    const input = emailInput();
+async function typeOwnerId(value: string) {
+    const input = ownerIdInput();
     await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -333,3 +355,4 @@ function host(name: string, region: string, availableServers: number, ownerAccou
         runnerOnboarding: null,
     };
 }
+

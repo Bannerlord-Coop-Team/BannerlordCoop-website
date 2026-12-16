@@ -5,22 +5,27 @@ import type {
     DirectoryServer,
     HostedServerStatus,
 } from "@/app/lib/hosting/servers";
-import { ChevronRight, Server } from "lucide-react";
+import { ChevronRight, LockKeyhole, Server } from "lucide-react";
 import { CopyJoinButton } from "./CopyJoinButton";
 import Link from "next/link";
+import type { ReleaseChannel } from "../../../../supabase/functions/_shared/server-release-contract";
 
 export type ManagedServerDirectoryEntry = Omit<
     DirectoryServer,
     "players" | "status"
 > & {
     players: number | null;
+    playerCountExpiresAt?: string | null;
     status: HostedServerStatus | "Unknown" | "Asleep" | "Starting";
+    releaseChannel?: ReleaseChannel;
+    passwordProtected?: boolean | null;
     manageUrl?: string;
 };
 
 type ServerDirectoryTableProps = {
     servers: readonly ManagedServerDirectoryEntry[];
     showManage?: boolean;
+    compact?: boolean;
     emptyMessage: string;
 };
 
@@ -29,11 +34,14 @@ const connectionTypeStyles = {
     Steam: "border-indigo-400/20 bg-indigo-400/[0.07] text-indigo-300",
     GOG: "border-violet-400/20 bg-violet-400/[0.07] text-violet-300",
 } as const;
+const badgeClass = "inline-flex border px-1.5 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-[0.14em] sm:px-2.5";
+const compactTableClass = "max-sm:block max-sm:[&_thead]:sr-only max-sm:[&_tbody]:block max-sm:[&_tbody_tr]:grid max-sm:[&_tbody_tr]:grid-cols-[minmax(0,1fr)_auto] max-sm:[&_tbody_tr]:items-start max-sm:[&_td]:min-w-0 max-sm:[&_td]:px-3 max-sm:[&_td]:py-1 max-sm:[&_td:first-child]:pt-3 sm:min-w-240";
 
 /** Renders localized inventory labels while preserving names, state codes and management routes. */
 export function ServerDirectoryTable({
     servers,
     showManage = false,
+    compact = false,
     emptyMessage,
 }: ServerDirectoryTableProps) {
     const { t, number } = useTranslations("servers");
@@ -47,9 +55,9 @@ export function ServerDirectoryTable({
 
     return (
         <div className="overflow-x-auto border border-white/10 bg-surface">
-            <table className="w-full min-w-240 border-collapse text-left">
-                <thead className="border-b border-white/10 bg-white/[0.025]">
-                    <tr>
+            <table role="table" className={`w-full border-collapse text-left ${compact ? compactTableClass : "min-w-240"}`}>
+                <thead role="rowgroup" className="border-b border-white/10 bg-white/[0.025]">
+                    <tr role="row">
                         <th scope="col" className="px-5 py-3.5 font-label text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-foreground-dim sm:px-6">
                             {t("table.name")}
                         </th>
@@ -64,7 +72,7 @@ export function ServerDirectoryTable({
                         </th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     {servers.map((server) => {
                         const isOnline = server.status === "Online";
                         const manageUrl = server.manageUrl ?? (showManage
@@ -72,14 +80,14 @@ export function ServerDirectoryTable({
                             : null);
 
                         return (
-                            <tr key={server.id} className="group border-b border-white/10 last:border-b-0 hover:bg-white/[0.025]">
-                                <td className="px-5 py-4 sm:px-6 sm:py-5">
+                            <tr key={server.id} role="row" className="group border-b border-white/10 last:border-b-0 hover:bg-white/[0.025]">
+                                <td role="cell" className="px-5 py-4 sm:px-6 sm:py-5">
                                     <div className="flex items-center gap-3">
-                                        <span className="flex size-9 shrink-0 items-center justify-center border border-white/10 bg-background text-gold-muted">
+                                        <span className="hidden size-9 shrink-0 items-center justify-center border border-white/10 bg-background text-gold-muted sm:flex">
                                             <Server aria-hidden="true" className="size-4" />
                                         </span>
                                         <div className="min-w-0">
-                                            <p className="truncate font-label text-sm font-semibold uppercase tracking-[0.07em] text-foreground transition-colors group-hover:text-gold">
+                                            <p className="font-label text-sm font-semibold uppercase tracking-[0.07em] text-foreground transition-colors group-hover:text-gold max-sm:wrap-anywhere sm:truncate">
                                                 {server.name}
                                             </p>
                                             <p className="mt-1 flex items-center gap-1.5 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted">
@@ -90,15 +98,25 @@ export function ServerDirectoryTable({
                                         </div>
                                     </div>
                                 </td>
-                                <td className="whitespace-nowrap px-5 py-4 font-label text-sm font-semibold tabular-nums text-foreground sm:px-6 sm:py-5">
-                                    {server.players === null ? t("table.unknownPlayers") : number(server.players)}
+                                <td role="cell" className={`px-5 py-4 font-label text-sm font-semibold tabular-nums text-foreground sm:whitespace-nowrap sm:px-6 sm:py-5 ${compact ? "max-sm:col-start-1 max-sm:row-start-2" : ""}`}>
+                                    {compact && <span aria-hidden="true" className="mr-2 font-normal text-foreground-muted sm:hidden">{t("table.players")}</span>}
+                                    <span>{server.players === null ? t("table.unknownPlayers") : number(server.players)}</span>
                                 </td>
-                                <td className="whitespace-nowrap px-5 py-4 sm:px-6 sm:py-5">
-                                    <span className={`inline-flex border px-2.5 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-[0.14em] ${connectionTypeStyles[server.connectionType]}`}>
-                                        {server.connectionType === "Direct" ? t("table.direct") : server.connectionType}
-                                    </span>
+                                <td role="cell" className={`px-5 py-4 sm:px-6 sm:py-5 ${compact ? "max-sm:col-span-2 max-sm:row-start-3 max-sm:pb-3!" : ""}`}>
+                                    <div className="flex flex-wrap items-start gap-1.5">
+                                        <span className={`${badgeClass} ${connectionTypeStyles[server.connectionType]}`}>
+                                            {server.connectionType === "Direct" ? t("table.direct") : server.connectionType}
+                                        </span>
+                                        {server.releaseChannel && <span className={`${badgeClass} border-gold/25 bg-gold/[0.07] text-gold`}>
+                                            {t(`table.release.${server.releaseChannel}`)}
+                                        </span>}
+                                        {server.passwordProtected !== undefined && <span className={`${badgeClass} items-center gap-1 border-white/15 text-foreground-muted max-sm:wrap-anywhere`}>
+                                            {server.passwordProtected && <LockKeyhole aria-hidden="true" className="size-3 shrink-0" />}
+                                            {t(server.passwordProtected === null ? "table.passwordUnknown" : server.passwordProtected ? "table.passwordRequired" : "table.noPassword")}
+                                        </span>}
+                                    </div>
                                 </td>
-                                <td className="px-5 py-4 sm:px-6 sm:py-5">
+                                <td role="cell" className={`px-5 py-4 sm:px-6 sm:py-5 ${compact ? "max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1 max-sm:pt-3!" : ""}`}>
                                     <div className="flex flex-wrap items-start justify-end gap-2">
                                         <CopyJoinButton
                                             address={server.connectionAddress ?? null}
