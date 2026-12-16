@@ -1,4 +1,4 @@
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
 import { requireUuid } from "./server-file-contract.ts";
 
 // Mirrors the control plane's direct runner configuration contract
@@ -49,6 +49,7 @@ export function parseRunnerConfigurationFile(value: unknown): RunnerConfiguratio
     : { configPart: "mod", revision: value.revision, settings: parseRunnerConfigurationSettings("mod", value.settings, "read") };
 }
 
+/** Validates a configuration write and returns its settings in the form sent to the next service. */
 export function parseRunnerConfigurationMutation(value: unknown): RunnerConfigurationMutation {
   if (!record(value)) throw new Error("Invalid configuration request");
   exact(value, ["serverId", "configPart", "expectedRevision", "settings"]);
@@ -59,7 +60,13 @@ export function parseRunnerConfigurationMutation(value: unknown): RunnerConfigur
   // This full-file transport has no baseline. The editor checks changed ranges and CP admits the write.
   return value.configPart === "server"
     ? { ...common, configPart: "server", settings: parseRunnerConfigurationSettings("server", value.settings, "read") }
-    : { ...common, configPart: "mod", settings: parseRunnerConfigurationSettings("mod", value.settings, "read") };
+    : { ...common, configPart: "mod", settings: wireModConfiguration(parseRunnerConfigurationSettings("mod", value.settings, "read")) };
+}
+
+/** Returns a configuration file in the form sent to another service, which may predate a default-valued setting. */
+export function wireRunnerConfigurationFile(file: RunnerConfigurationFile): RunnerConfigurationFile {
+  if (file.configPart !== "mod") return file;
+  return { ...file, settings: wireModConfiguration(file.settings) };
 }
 
 function record(value: unknown): value is Record<string, unknown> {

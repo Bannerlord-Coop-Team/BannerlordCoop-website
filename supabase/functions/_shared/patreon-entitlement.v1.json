@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "accountId": "aaaaaaaa-1111-4111-8111-111111111111",
+  "linked": true,
+  "patreonUserId": "900000001",
+  "verification": "qualifying",
+  "tierIds": ["20"],
+  "validUntil": "2099-01-01T12:00:00.000Z"
+}

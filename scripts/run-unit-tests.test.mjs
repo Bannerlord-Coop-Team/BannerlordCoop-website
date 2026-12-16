@@ -40,3 +40,12 @@ test("leaves out vitest component tests, live-service suites, dependencies and b
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test("leaves out the separate subscription app, whose suites run with its own vitest", () => {
+    const root = tree(["src/kept.test.ts", "subscription/test/auth.test.ts", "supabase/functions/subscription-grace-alert/index.test.ts"]);
+    try {
+        assert.deepEqual(selectUnitTestFiles(root), ["src/kept.test.ts", "supabase/functions/subscription-grace-alert/index.test.ts"]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

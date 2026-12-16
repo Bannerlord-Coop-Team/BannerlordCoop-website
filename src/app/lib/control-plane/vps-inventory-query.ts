@@ -1,12 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { hostServedRegionKeys, slotOwnerAccountId } from "@/app/lib/control-plane/presentation";
-import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
-import type { WebsiteAccountSummary } from "@/app/lib/supabase/users";
+import { hostServedRegionKeys } from "@/app/lib/control-plane/presentation";
+import { classifyRunnerUpdate } from "@/app/lib/control-plane/runner-update-status";
+import type { HostingAdminVpsHost, VpsCapacityCaps } from "@/app/lib/control-plane/types";
 import { paginateItems } from "@/app/lib/pagination";
 import { HOSTING_REGIONS, hostingRegionLabel, type HostingRegionPayload } from "../../../../supabase/functions/_shared/hosting-regions";
 
 type RegionCatalog = readonly HostingRegionPayload[] | null;
-type PlacedHost = Pick<HostingAdminVpsHost, "countryCode" | "locationId" | "region" | "totalSlots" | "occupiedSlots" | "availableServers">;
+type CapacityHost = Pick<HostingAdminVpsHost, "totalSlots" | "occupiedSlots" | "availableServers" | "slotSizing">;
+export type PlacedHost = CapacityHost & Pick<HostingAdminVpsHost, "countryCode" | "locationId" | "region">;
 const UNPLACED_REGION = "unplaced";
 
 export const VPS_PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -16,15 +17,11 @@ const DEFAULT_VPS_PAGE_SIZE: VpsPageSize = 10;
 
 export type VpsInventoryFilters = {
     regions: readonly string[];
-    email: string;
+    ownerId: string;
     emptySlotsOnly: boolean;
 };
 
 type OccupiedSlot = HostingAdminVpsHost["occupiedSlots"][number];
-type EmailLookup = {
-    byAccount: Map<string, string>;
-    byDiscord: Map<string, string>;
-};
 
 const pageSizeListeners = new Set<() => void>();
 let rememberedPageSize: VpsPageSize = DEFAULT_VPS_PAGE_SIZE;
@@ -104,20 +101,54 @@ export function vpsRegionOptions(hosts: readonly PlacedHost[], catalog: RegionCa
     return unplaced ? [...options, { value: UNPLACED_REGION, label: "No stored region" }] : options;
 }
 
-export type VpsRegionSlotSummary = {
-    region: string;
-    label: string;
+type SlotCounts = {
     totalSlots: number;
     takenSlots: number;
     allocatableSlots: number;
+    unavailableSlots: number;
+    capped: VpsCapacityCaps;
 };
 
-export type VpsFleetSlotSummary = {
-    totalSlots: number;
-    takenSlots: number;
-    allocatableSlots: number;
-    regions: VpsRegionSlotSummary[];
-};
+export type VpsRegionSlotSummary = SlotCounts & { region: string; label: string };
+export type VpsFleetSlotSummary = SlotCounts & { regions: VpsRegionSlotSummary[] };
+
+const CAP_LABELS = { ram: "RAM", pressure: "pressure", cpuSteal: "CPU steal", disk: "disk", target: "other target" } as const;
+const CAP_REASONS = Object.keys(CAP_LABELS) as (keyof VpsCapacityCaps)[];
+const emptyCounts = (): SlotCounts => ({
+    totalSlots: 0, takenSlots: 0, allocatableSlots: 0, unavailableSlots: 0,
+    capped: { ram: 0, pressure: 0, cpuSteal: 0, disk: 0, target: 0 },
+});
+
+export function vpsCapacityCapLabel(capped: VpsCapacityCaps) {
+    const count = CAP_REASONS.reduce((sum, key) => sum + capped[key], 0);
+    if (count === 0) return null;
+    const reasons = CAP_REASONS.filter(key => capped[key] > 0).map(key => `${CAP_LABELS[key]} ${capped[key]}`);
+    return `Capped by sizing: ${count} (${reasons.join(", ")})`;
+}
+
+export function vpsHostSlotCounts(host: CapacityHost): SlotCounts {
+    const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    const takenSlots = Array.isArray(host.occupiedSlots) ? host.occupiedSlots.length : 0;
+    const allocatableSlots = validCount(host.availableServers) ? host.availableServers : 0;
+    const physical = validCount(host.totalSlots) ? host.totalSlots : 0;
+    const sizing = host.slotSizing;
+    const known = sizing && validCount(sizing.effectiveSlots) && sizing.effectiveSlots >= takenSlots + allocatableSlots
+        && sizing.capped && CAP_REASONS.every(key => validCount(sizing.capped[key]))
+        && CAP_REASONS.reduce((sum, key) => sum + sizing.capped[key], sizing.effectiveSlots) === physical;
+    const totalSlots = known ? sizing.effectiveSlots : Math.max(physical, takenSlots + allocatableSlots);
+    return {
+        totalSlots, takenSlots, allocatableSlots, unavailableSlots: totalSlots - takenSlots - allocatableSlots,
+        capped: known ? sizing.capped : emptyCounts().capped,
+    };
+}
+
+function addSlotCounts(total: SlotCounts, next: SlotCounts) {
+    total.totalSlots += next.totalSlots;
+    total.takenSlots += next.takenSlots;
+    total.allocatableSlots += next.allocatableSlots;
+    total.unavailableSlots += next.unavailableSlots;
+    for (const key of CAP_REASONS) total.capped[key] += next.capped[key];
+}
 
 export type RegionSlotOutline = "full" | "one-left" | "open";
 
@@ -131,25 +162,17 @@ export function regionSlotOutline(takenSlots: number, totalSlots: number): Regio
     return "open";
 }
 
-/** Counts prepared slots and slots assigned to a server, for the whole fleet and each region it serves. */
+/** Counts effective capacity for the whole fleet and for every region a host serves. */
 export function summarizeVpsSlots(hosts: readonly PlacedHost[], catalog: RegionCatalog = null): VpsFleetSlotSummary {
-    const totals = new Map<string, { totalSlots: number; takenSlots: number; allocatableSlots: number }>();
-    let totalSlots = 0;
-    let takenSlots = 0;
-    let allocatableSlots = 0;
+    const fleet = emptyCounts();
+    const totals = new Map<string, SlotCounts>();
     for (const host of hosts) {
-        const total = Number.isSafeInteger(host.totalSlots) && host.totalSlots > 0 ? host.totalSlots : 0;
-        const taken = Array.isArray(host.occupiedSlots) ? host.occupiedSlots.length : 0;
-        totalSlots += total;
-        takenSlots += taken;
-        allocatableSlots += Number.isSafeInteger(host.availableServers) && host.availableServers > 0 ? host.availableServers : 0;
+        const counts = vpsHostSlotCounts(host);
+        addSlotCounts(fleet, counts);
         const keys = hostServedRegionKeys(host, catalog);
-        // A host that satisfies more than one placement is capacity for each of those regions.
         for (const region of keys.length > 0 ? keys : [UNPLACED_REGION]) {
-            const current = totals.get(region) ?? { totalSlots: 0, takenSlots: 0, allocatableSlots: 0 };
-            current.totalSlots += total;
-            current.takenSlots += taken;
-            current.allocatableSlots += Number.isSafeInteger(host.availableServers) && host.availableServers > 0 ? host.availableServers : 0;
+            const current = totals.get(region) ?? emptyCounts();
+            addSlotCounts(current, counts);
             totals.set(region, current);
         }
     }
@@ -160,28 +183,28 @@ export function summarizeVpsSlots(hosts: readonly PlacedHost[], catalog: RegionC
             label: region === UNPLACED_REGION ? "No stored region" : hostingRegionLabel(region),
             ...counts,
         }));
-    return { totalSlots, takenSlots, allocatableSlots, regions };
+    return { ...fleet, regions };
 }
 
-export function vpsOwnerEmails(hosts: readonly HostingAdminVpsHost[], accounts: readonly WebsiteAccountSummary[]) {
-    const lookup = emailLookup(accounts);
-    const emails = new Set<string>();
+export function vpsSlotOwnerId(slot: OccupiedSlot) {
+    return slot.ownerAccountId ?? slot.ownerDiscordUserId;
+}
+
+export function vpsOwnerIds(hosts: readonly HostingAdminVpsHost[]) {
+    const ownerIds = new Set<string>();
     for (const host of hosts) {
-        for (const slot of occupiedSlots(host)) {
-            const email = slotOwnerEmail(slot, lookup);
-            if (email !== null) emails.add(email);
-        }
+        for (const slot of occupiedSlots(host)) ownerIds.add(vpsSlotOwnerId(slot));
     }
-    return [...emails].sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }));
+    return [...ownerIds].sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }));
 }
 
-export function emailSuggestions(emails: readonly string[], query: string, limit = 8) {
+export function ownerIdSuggestions(ownerIds: readonly string[], query: string, limit = 8) {
     const needle = query.trim().toLowerCase();
     if (needle.length === 0 || limit <= 0) return [];
     const matches: string[] = [];
-    for (const email of emails) {
-        if (!email.toLowerCase().includes(needle)) continue;
-        matches.push(email);
+    for (const ownerId of ownerIds) {
+        if (!ownerId.toLowerCase().includes(needle)) continue;
+        matches.push(ownerId);
         if (matches.length === limit) break;
     }
     return matches;
@@ -189,20 +212,15 @@ export function emailSuggestions(emails: readonly string[], query: string, limit
 
 export function filterVpsHosts(
     hosts: readonly HostingAdminVpsHost[],
-    accounts: readonly WebsiteAccountSummary[],
     filters: VpsInventoryFilters,
     catalog: RegionCatalog = null,
 ) {
     const regions = new Set(filters.regions);
-    const needle = filters.email.trim().toLowerCase();
-    const lookup = needle.length > 0 ? emailLookup(accounts) : null;
+    const needle = filters.ownerId.trim().toLowerCase();
     return hosts.filter((host) => {
         if (regions.size > 0 && !hostMatchesRegions(host, regions, catalog)) return false;
         if (filters.emptySlotsOnly && !hostHasEmptySlot(host)) return false;
-        if (lookup !== null && !occupiedSlots(host).some((slot) => {
-            const email = slotOwnerEmail(slot, lookup);
-            return email !== null && email.toLowerCase().includes(needle);
-        })) return false;
+        if (needle && !occupiedSlots(host).some(slot => vpsSlotOwnerId(slot).toLowerCase().includes(needle))) return false;
         return true;
     });
 }
@@ -210,8 +228,8 @@ export function filterVpsHosts(
 /** Keeps VPS hosts with a terminal runner error ahead of healthy or in-progress hosts. */
 export function sortVpsHosts(hosts: readonly HostingAdminVpsHost[]) {
     return hosts
-        .map((host, index) => ({ host, index }))
-        .sort((left, right) => runnerErrorRank(right.host) - runnerErrorRank(left.host) || left.index - right.index)
+        .map((host, index) => ({ host, index, errorRank: runnerErrorRank(host) }))
+        .sort((left, right) => right.errorRank - left.errorRank || left.index - right.index)
         .map(({ host }) => host);
 }
 
@@ -220,33 +238,12 @@ export function paginateVpsHosts<T>(items: readonly T[], page: number, pageSize:
     return paginateItems(items, page, safeSize);
 }
 
-function emailLookup(accounts: readonly WebsiteAccountSummary[]): EmailLookup {
-    const byAccount = new Map<string, string>();
-    const byDiscord = new Map<string, string>();
-    for (const account of accounts) {
-        const email = account.email?.trim() ?? "";
-        if (email.length === 0) continue;
-        byAccount.set(account.accountId.toLowerCase(), email);
-        if (account.discordUserId) byDiscord.set(account.discordUserId, email);
-    }
-    return { byAccount, byDiscord };
-}
-
-function slotOwnerEmail(slot: OccupiedSlot, lookup: EmailLookup) {
-    const accountId = slotOwnerAccountId(slot);
-    if (accountId !== null) {
-        const email = lookup.byAccount.get(accountId.toLowerCase());
-        if (email !== undefined) return email;
-    }
-    return lookup.byDiscord.get(slot.ownerDiscordUserId) ?? null;
-}
-
 function occupiedSlots(host: HostingAdminVpsHost) {
     return Array.isArray(host.occupiedSlots) ? host.occupiedSlots : [];
 }
 
 function runnerErrorRank(host: HostingAdminVpsHost) {
-    return host.runnerOnboarding?.state === "failed" || host.runnerUpdate?.state === "failed" ? 1 : 0;
+    return host.runnerOnboarding?.state === "failed" || classifyRunnerUpdate(host.runnerUpdate)?.label === "failed" ? 1 : 0;
 }
 
 function hostMatchesRegions(host: PlacedHost, regions: ReadonlySet<string>, catalog: RegionCatalog) {

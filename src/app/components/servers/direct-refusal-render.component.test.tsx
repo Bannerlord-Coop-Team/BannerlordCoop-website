@@ -82,6 +82,8 @@ it.each(["direct save", "import"] as const)("renders the captured CP installed-b
     const updatedAt = "2026-11-21T00:00:00.000Z";
     const token = "synthetic-access-token-with-enough-characters";
     const settings = { ...config.modConfig, modOptions: { ...config.modConfig.modOptions, ...change } };
+    // Default map clicks are omitted on the wire for older runners.
+    delete settings.modOptions.mapClickChangesTime;
     const expectedInput = direct
         ? { requestId: capture.body.requestId, serverId, configPart: "mod", expectedRevision: revision, settings }
         : { version: 1, requestId: capture.body.requestId, operation: "file-transfer", input: {

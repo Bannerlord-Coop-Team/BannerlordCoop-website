@@ -89,6 +89,14 @@ function withReadWarSails(settings: Settings, read: Settings | null): Settings {
     if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
     return withValue(settings, "modOptions", "warSails", read.modConfig.modOptions.warSails);
 }
+// Returns the War Sails value JSON text asks for when it differs from the one the active campaign set, otherwise null.
+function requestedWarSailsChange(text: string, read: Settings | null): boolean | null {
+    if (!read) return null;
+    let requested: unknown;
+    try { requested = JSON.parse(text)?.modConfig?.modOptions?.warSails; } catch { return null; }
+    if (typeof requested !== "boolean" || requested === read.modConfig.modOptions.warSails) return null;
+    return requested;
+}
 // Keeps the editor's layout visible while live values are being fetched.
 function ConfigLoadingSkeleton({ groups, label }: { groups: readonly { title: string; fields: readonly Field[] }[]; label: string }) {
     return <div role="status" aria-label={label} className="space-y-6" data-config-loading-skeleton>
@@ -162,7 +170,8 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         .filter((option) => option.key !== "warSails" && isManagedConfigOptionAvailable(option, access?.installedVersion) !== false)
         .map((option) => {
             const label = t(`configuration.field.${option.key}`);
-            if (option.type === "boolean") return { key: option.key, label, kind: "boolean" };
+            if (option.type === "boolean") return { key: option.key, label, kind: "boolean",
+                ...(option.key === "mapClickChangesTime" ? { help: t("configEditor.mapClickChangesTimeHelp") } : {}) };
             if (option.type === "enum") return { key: option.key, label, kind: "choice", options: option.values ?? [] };
             if (option.type === "stringList") return { key: option.key, label, kind: "stringList" };
             const { min, max } = managedConfigNumericBounds(option, battleSizeLimit);
@@ -250,6 +259,8 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         const problem = isSavedValue(group, field, value) ? numberProblem(field, value, t, number) : null;
         return problem === null ? [] : [{ key: `${group}-${field.key}`, label: field.label, problem }];
     })) : [];
+
+    const warSailsRequest = mode === "json" ? requestedWarSailsChange(jsonText, baseline) : null;
 
     // Reloads current configuration, confirming first when that would discard unsaved edits.
     function reload() {
@@ -365,11 +376,12 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         </p>
         {loadState === "loading" ? <ConfigLoadingSkeleton groups={GROUPS} label={t("configEditor.loadingSkeleton")} /> : draft && mode === "json" && <>
             <label htmlFor="config-json" className="mb-2 block text-xs text-foreground-muted">{t("configEditor.managedConfigurationJson")}</label>
-            <textarea id="config-json" spellCheck={false} disabled={!editable} value={jsonText} onChange={(event) => editJson(event.target.value)} aria-invalid={jsonError ? true : undefined} aria-describedby={["config-help", jsonError && "config-json-error", jsonWarnings.length > 0 && "config-json-warnings"].filter(Boolean).join(" ")} className="min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400" />
+            <textarea id="config-json" spellCheck={false} disabled={!editable} value={jsonText} onChange={(event) => editJson(event.target.value)} aria-invalid={jsonError ? true : undefined} aria-describedby={["config-help", jsonError && "config-json-error", jsonWarnings.length > 0 && "config-json-warnings", warSailsRequest !== null && "config-json-war-sails"].filter(Boolean).join(" ")} className="min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400" />
             {jsonError && <p id="config-json-error" role="alert" className="mt-2 text-sm text-red-200">{jsonError}</p>}
             {jsonWarnings.length > 0 && <ul id="config-json-warnings" className="mt-2 space-y-1 text-xs text-amber-200">
                 {jsonWarnings.map(({ key, label, problem }) => <li key={key}>{label}. {t("configEditor.savedValueOutsideEditRange", { range: problem })}</li>)}
             </ul>}
+            {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
             {GROUPS.map(({ group, title, fields }) => <fieldset key={group} disabled={!editable} className="min-w-0">

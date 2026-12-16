@@ -177,6 +177,15 @@ it.each([undefined, ...OWNER_FILE_REJECTION_REASONS])("shows descriptive pre-job
     expect(mocks.refresh).toHaveBeenCalled();
 });
 
+it("shows the control plane's explanation for a refused configuration import", async () => {
+    const message = "mapClickChangesTime is unavailable in the installed build; install version 0.1.9 or later before changing it";
+    mocks.submit.mockResolvedValue({ ok: true, result: { kind: "rejected", configurationError: { code: "configuration_option_unavailable", message } } });
+    await render(); await click("Export save");
+    expect(container.textContent).toContain(message);
+    expect(container.textContent).toContain("Support reference:");
+    expect(sessionStorage.getItem(key)).toBeNull();
+});
+
 it("shows a rejection reason immediately after submission", async () => {
     mocks.submit.mockResolvedValue({ ok: true, result: { kind: "rejected", failureReason: "storage-unavailable" } });
     await render(); await click("Export save");
@@ -310,14 +319,7 @@ it("rejects invisible campaign names and allows corrected input after a local su
             input.dispatchEvent(new Event("input", { bubbles: true }));
         });
     }
-    async function chooseFile() {
-        const file = new File(["save"], "campaign.blcexport");
-        Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1, 2, 3]).buffer });
-        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-        Object.defineProperty(input, "files", { configurable: true, value: [file] });
-        await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
-    }
-    await chooseFile();
+    await chooseSaveFiles();
     for (const name of ["Bad\u200BName", "Bad\u0001Name"]) {
         await enterName(name); await click("Review import");
         expect(container.textContent).toContain("contains invisible characters");
@@ -337,12 +339,139 @@ it("rejects invisible campaign names and allows corrected input after a local su
     await render();
     for (const label of ["Import save", "Export save", "Import config", "Export config"]) expect(button(label).disabled).toBe(false);
     mocks.submit.mockResolvedValue({ ok: true, result: { ...job, action: "import-save", state: "succeeded" } });
-    await click("Import save"); await enterName("Corrected campaign"); await chooseFile();
+    await click("Import save"); await enterName("Corrected campaign"); await chooseSaveFiles();
     await click("Review import"); await click("Confirm import");
     expect(mocks.submit).toHaveBeenCalledTimes(2);
     expect(mocks.submit.mock.calls[1][0].get("requestId")).not.toBe(rejectedId!);
     expect(mocks.submit.mock.calls[1][0].get("displayName")).toBe("Corrected campaign");
     expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+async function chooseSaveFiles(selection: readonly (readonly [string, number])[] = [["campaign.sav", 3], ["campaign.json", 3]]) {
+    const files = selection.map(([name, size]) => {
+        const file = new File(["save"], name);
+        Object.defineProperties(file, {
+            size: { value: size },
+            arrayBuffer: { value: async () => new Uint8Array([1, 2, 3]).buffer },
+        });
+        return file;
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+}
+
+it("shows the exact limit when selecting oversized save files", async () => {
+    await render(); await click("Import save");
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.textContent).toContain("Up to 30 MiB combined, including up to 5 MiB for the companion .json");
+    await chooseSaveFiles([["campaign.sav", 1], ["campaign.json", 5 * 1_048_576 + 1]]);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("The companion .json file must be 5 MiB or less.");
+    await chooseSaveFiles([["campaign.sav", 25 * 1_048_576 + 1], ["campaign.json", 5 * 1_048_576]]);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("The save and companion together must be 30 MiB or less.");
+    await click("Review import");
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("The save and companion together must be 30 MiB or less.");
+    await chooseSaveFiles([["campaign.sav", 25 * 1_048_576], ["campaign.json", 5 * 1_048_576]]);
+    expect(dialog.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+it("releases an oversized submission and lets the owner pick corrected files in the open dialog", async () => {
+    vi.stubGlobal("crypto", { randomUUID, subtle: { digest: async () => new Uint8Array(32).buffer } });
+    const message = "The save and companion together must be 30 MiB or less.";
+    mocks.submit.mockResolvedValueOnce({ ok: false, notSubmitted: false, rejected: true, sizeRejected: true, message })
+        .mockResolvedValueOnce({ ok: true, result: { ...job, action: "import-save", state: "succeeded" } });
+    await render(); await click("Import save");
+    const name = container.querySelector<HTMLInputElement>('dialog input:not([type="file"])')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Campaign");
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await chooseSaveFiles();
+    await click("Review import"); await click("Confirm import");
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(container.querySelector('dialog[open] [role="alert"]')?.textContent).toBe(message);
+    await chooseSaveFiles([["corrected.sav", 3], ["corrected.json", 3]]);
+    await click("Review import"); await click("Confirm import");
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(mocks.submit.mock.calls[1][0].get("requestId")).not.toBe(mocks.submit.mock.calls[0][0].get("requestId"));
+    expect(mocks.submit.mock.calls[1][0].get("displayName")).toBe("Campaign");
+});
+
+const busyMessage = "Another file transfer is still running. Try again in a few seconds.";
+const busyRefusal = { ok: false, busy: true, rejected: true, stale: false, notSubmitted: false, message: busyMessage };
+
+it("lets the owner retry a busy export directly without a pending receipt", async () => {
+    mocks.submit.mockResolvedValueOnce(busyRefusal).mockResolvedValueOnce({ ok: true, result: job });
+    await render(); await click("Export save");
+    expect(container.textContent).toContain(busyMessage);
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(button("Export save").disabled).toBe(false);
+    await click("Export save");
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain(busyMessage);
+});
+
+async function reviewConfigImport() {
+    vi.stubGlobal("crypto", { randomUUID, subtle: { digest: async () => new Uint8Array(32).buffer } });
+    await render(); await click("Import config");
+    const text = '{"autosaveMinutes":10}';
+    const file = new File([text], "server-config.json");
+    Object.defineProperties(file, {
+        text: { value: async () => text },
+        arrayBuffer: { value: async () => new TextEncoder().encode(text).buffer },
+    });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [file] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await click("Review import");
+    return file;
+}
+
+it("keeps the reviewed file selected so a busy import can be retried", async () => {
+    mocks.submit.mockResolvedValueOnce(busyRefusal).mockResolvedValueOnce({
+        ok: true, result: { kind: "configuration", outcome: "updated", updatedAt: status.updatedAt },
+    });
+    const file = await reviewConfigImport();
+    await click("Import these settings");
+
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(busyMessage);
+    expect(sessionStorage.getItem(key)).toBeNull();
+    await click("Import these settings");
+    expect(dialog.open).toBe(false);
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    for (const [form] of mocks.submit.mock.calls) expect(form.get("config")).toBe(file);
+});
+
+it("shows unconfirmed guidance and keeps the receipt if a configuration upload loses its response", async () => {
+    const transportError = "Failed to fetch";
+    mocks.submit.mockRejectedValueOnce(new TypeError(transportError));
+    mocks.check.mockResolvedValueOnce({ ok: true, result: null });
+    await reviewConfigImport();
+    await click("Import these settings");
+
+    const [form] = mocks.submit.mock.calls[0];
+    const receipt = JSON.parse(sessionStorage.getItem(key)!);
+    expect(receipt).toMatchObject({ action: "import-config", requestId: form.get("requestId") });
+    expect(container.querySelector("dialog")!.open).toBe(false);
+    expect(container.textContent).toContain("The transfer outcome could not be confirmed. Check its status or retry the same request.");
+    expect(container.textContent).not.toContain(transportError);
+    expect(button("Retry same request").disabled).toBe(false);
+    await click("Check status");
+    expect(mocks.check).toHaveBeenCalledExactlyOnceWith(status.serverId, receipt.requestId, "owner");
+});
+
+it("preserves an uncertain earlier request if its retry is refused as busy", async () => {
+    mocks.submit.mockResolvedValueOnce({ ok: false, notSubmitted: false, rejected: false, message: "Unconfirmed" })
+        .mockResolvedValueOnce(busyRefusal);
+    await render(); await click("Export save");
+    const original = sessionStorage.getItem(key);
+    await click("Retry same request");
+    expect(sessionStorage.getItem(key)).toBe(original);
+    expect(container.textContent).toContain(busyMessage);
+    expect(button("Retry same request").disabled).toBe(false);
 });
 
 it("retains an earlier uncertain request if its retry fails before submission", async () => {
@@ -502,6 +631,22 @@ it("clears the ready-to-download message together with a dismissed export", asyn
     expect(container.textContent).not.toContain("Your save export is ready to download.");
     expect(container.textContent).not.toContain("Download save export");
     expect(button("Export save").disabled).toBe(false);
+});
+
+it("keeps a completed export available when its download is busy", async () => {
+    mocks.submit.mockResolvedValue({ ok: true, result: { ...job, state: "succeeded" } });
+    mocks.download.mockResolvedValueOnce(busyRefusal).mockResolvedValueOnce({
+        ok: true, download: { kind: "link", url: "https://files.invalid/export", expiresAt: status.updatedAt },
+    });
+    await render(); await click("Export save");
+    await click("Download save export");
+    expect(container.textContent).toContain(busyMessage);
+    expect(button("Download save export").disabled).toBe(false);
+    await click("Download save export");
+    expect(mocks.download).toHaveBeenCalledTimes(2);
+    expect(mocks.download.mock.calls[1]).toEqual(mocks.download.mock.calls[0]);
+    expect(container.querySelector('a[href="https://files.invalid/export"]')).not.toBeNull();
+    expect(container.textContent).not.toContain(busyMessage);
 });
 
 it("shows download progress and names the export after the server and day", async () => {

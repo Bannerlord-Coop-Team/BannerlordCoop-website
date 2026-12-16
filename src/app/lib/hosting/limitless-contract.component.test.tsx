@@ -27,6 +27,7 @@ it('consumes the same versioned CP config/catalog fixture and fails closed for e
                 pvpResponseTimerSeconds: 0,
                 showPlayerNameplates: true,
                 spawnRateWanderers: 1,
+                mapClickChangesTime: true,
                 warSails: false,
             },
         },

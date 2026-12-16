@@ -20,7 +20,7 @@ import { getMyServerFiles } from "@/app/lib/hosting/server-files";
 import { getMyServerSaveGenerations, listAllMyServerSaves } from "@/app/lib/hosting/my-servers";
 import { ManagedServerControls, ManagedServerPassword } from "@/app/components/servers/ManagedServerControls";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
-import { ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
+import { ManagedServerMaintenance, ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
 import { ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
 import { ManagedServerMods } from "@/app/components/servers/ServerModsPanel";
 import { readManagedServerStatusFingerprint } from "@/app/servers/managed-server-actions";
@@ -248,6 +248,7 @@ function ManagedServerSections({
                         : <ServerConsoleWorkspace><UnavailableServerConsole controls={<ManagedServerLifecycleSection server={server} />} /></ServerConsoleWorkspace>}
                 </ServerWorkspacePanel>
                 <ServerWorkspacePanel section="Settings">
+                    <ManagedServerMaintenance serverId={server.serverId} userId={userId} canUpdate={server.accessRole === "owner" || server.accessRole === "manager"} releaseChannel={server.releaseChannel} />
                     <ServerSettingsPanel settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
                     <ManagedServerPassword serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
                     <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />

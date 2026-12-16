@@ -1,10 +1,8 @@
 import "server-only";
 import {
-    CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS,
-    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES,
-    ControlPlaneAdminError,
-    decodeControlPlaneAdminResponse,
-} from "./client";
+    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, ControlPlaneAdminError, decodeControlPlaneAdminResponse,
+} from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
+import { CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS } from "./client";
 import { controlPlaneEndpoint } from "./origin";
 
 const READ_OPERATIONS = ["overview", "vps-hosts", "servers", "server-dashboard", "jobs", "audit", "release-catalog", "hosting-regions"] as const;
@@ -69,7 +67,8 @@ export async function readControlPlaneAdmin<T>(options: {
         // The result still requires bounded decoding and matching envelope correlation.
         options.onAuthenticated?.();
     }
-    const result = decodeControlPlaneAdminResponse<T>(await readResponse(response, signal, requestId), requestId, response.ok);
+    const result = decodeControlPlaneAdminResponse<T>(await readResponse(response, signal, requestId), requestId, response.ok,
+        response.status === 429 ? response.headers.get("retry-after") : null);
     if (!response.ok) throw new ControlPlaneAdminError("invalid_response", "The control plane returned an invalid response.", true, requestId);
     return result;
 }

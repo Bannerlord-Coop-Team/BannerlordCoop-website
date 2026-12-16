@@ -1,4 +1,5 @@
 import { RefreshReleaseCatalog } from "@/app/components/admin/RefreshReleaseCatalog";
+import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import {
     ControlPlaneActionCard,
     type AdminActionField,
@@ -14,7 +15,6 @@ import { RelocateView } from "@/app/components/admin/RelocateView";
 import { PlacementView } from "@/app/components/admin/PlacementView";
 import { FleetCapacityView } from "@/app/components/admin/FleetCapacityView";
 import { NoticesView } from "@/app/components/admin/NoticesView";
-import { ManualVpsOnboardingCard } from "@/app/components/admin/ManualVpsOnboardingCard";
 import { AuditTable, Panel, Definition, SectionHeading, State, Empty, ReleaseMetadata, shortId } from "@/app/components/admin/ControlPlanePresentation";
 import { ClickableTableRow } from "@/app/components/admin/ClickableTableRow";
 import { hasAdminAccess } from "@/app/lib/auth/access";
@@ -22,22 +22,23 @@ import { getLoginRedirect } from "@/app/lib/auth/redirect";
 import { ControlPlaneAdminError } from "@/app/lib/control-plane/client";
 import { serverProgressView } from "@/app/lib/control-plane/server-progress";
 import { readControlPlaneAdmin } from "@/app/lib/control-plane/server-read";
-import { readOperationsVpsInventory } from "@/app/lib/control-plane/operations-inventory";
+import { readRegisteredVpsInventory } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 import { readHostingRegionCatalog } from "@/app/lib/control-plane/hosting-region-catalog";
 import { recordReleaseFirstObservations } from "@/app/lib/control-plane/release-observations";
 import { ADMIN_READ_PAGE_LIMIT, readBoundedHostingPage, type BoundedHostingPage } from "@/app/lib/control-plane/pagination";
-import { vpsHostSelectionValue, vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
-import { MANUAL_VPS_OPERATION, manualEntryProviders } from "@/app/lib/control-plane/manual-vps";
+import { vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
 import {
     destructiveExplanation,
     operationExplanation,
     stateExplanation,
+    serverStatePresentation,
 } from "@/app/lib/control-plane/explanations";
 import {
     adminActionOptionValue,
     createServerProviderOptions,
     createServerRegionOptions,
     formatAccountOwner,
+    slotOwnerAccountId,
     installableBuilds,
     MAINTENANCE_TIME_ZONE,
     maintenanceSlotOptions,
@@ -65,28 +66,25 @@ import type {
     ServerDashboardResult,
 } from "@/app/lib/control-plane/types";
 import { getSupabaseServerReadSession, getSupabaseServerViewer } from "@/app/lib/supabase/server";
-import { getWebsiteAccount, listWebsiteAccounts } from "@/app/lib/supabase/users";
+import { getWebsiteAccount, listWebsiteAccounts, readWebsiteOwnerLabels } from "@/app/lib/supabase/users";
 import type { WebsiteAccountSummary } from "@/app/lib/supabase/users";
 import {
     Activity,
-    ArrowLeft,
     ArrowLeftRight,
     BriefcaseBusiness,
     ChartNetwork,
     Cloud,
-    CloudCog,
     Gauge,
     History,
     ListChecks,
     Megaphone,
     PackageCheck,
     ServerCog,
-    ShieldCheck,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import {
     ControlPlaneViewSkeleton,
     type ControlPlaneView,
@@ -119,6 +117,7 @@ type PageProps = {
     }>;
 };
 
+/** Authorizes the viewer and renders the selected control-plane view; the admin layout supplies navigation. */
 export default async function ControlPlaneAdminPage({ searchParams }: PageProps) {
     const params = await searchParams;
     const loginRedirect = getLoginRedirect("/admin/control-plane", params);
@@ -166,38 +165,16 @@ export default async function ControlPlaneAdminPage({ searchParams }: PageProps)
 
     return (
         <main className="min-h-svh bg-background">
-            <header className="border-b border-white/10 bg-surface">
-                <div className="site-container flex min-h-18 flex-wrap items-center justify-between gap-4 py-3">
-                    <Link href="/" className="inline-flex items-center gap-2 font-label text-xs font-semibold uppercase tracking-[0.14em] text-foreground-muted transition-colors hover:text-gold">
-                        <ArrowLeft aria-hidden="true" className="size-4" /> Back to site
-                    </Link>
-                    <nav aria-label="Administration" className="flex items-center gap-2">
-                        <Link href="/admin" className="border border-white/15 px-3 py-2 font-label text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:border-gold/40 hover:text-gold">
-                            Members
-                        </Link>
-                        <span className="inline-flex items-center gap-2 border border-gold/30 bg-gold/8 px-3 py-2 font-label text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-gold">
-                            <CloudCog aria-hidden="true" className="size-4" /> Control Plane
-                        </span>
-                    </nav>
-                </div>
-            </header>
-
             <div className="site-container py-10 sm:py-14">
-                <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-                    <div>
-                        <p className="font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">Managed hosting command</p>
-                        <h1 className="mt-3 font-display text-4xl font-semibold text-foreground sm:text-5xl">Control Plane</h1>
-                        <p className="mt-3 max-w-3xl text-sm leading-6 text-foreground-muted">
-                            Fleet state and every supported administrator operation come from the durable control plane. Requests are reauthorized, generation-checked, idempotent, and audited at execution time.
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2 text-gold">
-                        <ShieldCheck aria-hidden="true" className="size-5" />
-                        <span className="font-label text-xs font-semibold uppercase tracking-[0.16em]">Admin only</span>
-                    </div>
+                <div>
+                    <p className="font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">Managed hosting command</p>
+                    <h1 className="mt-3 font-display text-4xl font-semibold text-foreground sm:text-5xl">Control Plane</h1>
+                    <p className="mt-3 max-w-3xl text-sm leading-6 text-foreground-muted">
+                        Fleet state and every supported administrator operation come from the durable control plane. Requests are reauthorized, generation-checked, idempotent, and audited at execution time.
+                    </p>
                 </div>
 
-                <ViewTabs active={view} />
+                <AdminViewTabs baseHref="/admin/control-plane" label="Control plane" tabs={VIEW_TABS} active={view} isActive={(tab) => tab === view || (view === "server" && tab === "servers")} />
                 <Suspense
                     key={`${view}:${query}:${serverId}:${jobState ?? "all"}:${jobAction ?? "all"}:${unacknowledgedOnly ? "unacknowledged" : "any"}:${jobCursor ?? "newest"}`}
                     fallback={<ControlPlaneViewSkeleton view={view} />}
@@ -241,7 +218,7 @@ async function ControlPlaneViewContent({
     let accounts: WebsiteAccountSummary[] = [];
     let error = "";
     try {
-        const needsAccounts = view === "vps" || view === "servers" || view === "operations" || view === "relocate";
+        const needsAccounts = view === "servers" || view === "operations" || view === "relocate";
         const [viewResult, usersResult] = await Promise.allSettled([
             read.then(result => {
                 if (result.status === "rejected") throw result.reason;
@@ -277,7 +254,7 @@ async function ControlPlaneViewContent({
                 </div>
             )}
             {!error && view === "overview" && <OverviewView overview={data as OverviewSummary} />}
-            {!error && view === "vps" && <VpsView {...data as VpsViewData} accounts={accounts} />}
+            {!error && view === "vps" && <VpsView {...data as VpsViewData} />}
             {!error && view === "servers" && <ServersView page={data as HostingPage<ManagedServer>} query={query} accounts={accounts} />}
             {!error && view === "server" && <ControlPlaneServerView key={serverId} initial={serverProgressView(data as ServerDashboardResult)} accounts={accounts} />}
             {!error && view === "jobs" && <JobsView page={data as HostingPage<HostingJob>} state={jobState} action={jobAction} unacknowledgedOnly={unacknowledgedOnly} cursor={jobCursor} serverId={serverId} />}
@@ -310,7 +287,8 @@ async function loadView(token: string, view: View, query: string, serverId: stri
                 readBoundedHostingPage((cursor) => readControlPlaneAdmin<HostingPage<HostingJob>>({
                     accessToken: token, signal, ...identity, operation: "jobs", input: { filter: {}, cursor, limit: ADMIN_READ_PAGE_LIMIT },
                 })),
-                readOperationsVpsInventory((input) => readControlPlaneAdmin<HostingAdminVpsInventory>({ accessToken: token, signal, ...identity, operation: "vps-hosts", input })),
+                // Create server needs only the registered hosts' providers.
+                readRegisteredVpsHosts(token, signal, identity),
                 serverId
                     ? readControlPlaneAdmin<ServerDashboardResult>({
                         accessToken: token, signal, ...identity,
@@ -322,19 +300,24 @@ async function loadView(token: string, view: View, query: string, serverId: stri
             ]);
             return {
                 overview: { ...overview, servers, jobs },
-                inventory: inventory.inventory,
-                vpsProviderError: inventory.providerError,
+                inventory,
                 selectedServer: selectedDashboard?.dashboard.server ?? null,
                 hostingRegions,
             } satisfies OperationsData;
         }
         case "vps": {
             const [inventory, hostingRegions] = await Promise.all([
-                readControlPlaneAdmin<HostingAdminVpsInventory>({ accessToken: token, signal, ...identity, operation: "vps-hosts", input: { includeLiveData: false } }),
+                readRegisteredVpsInventory((input, pageSignal) => readControlPlaneAdmin<HostingAdminVpsInventory>({
+                    accessToken: token, signal: pageSignal, ...identity, operation: "vps-hosts", input,
+                }), false, signal),
                 loadHostingRegionCatalog(token, signal, identity),
             ]);
-            // Host labels match the stored placements; an unreadable catalog leaves the hosts listed without regions.
-            return { inventory, regionCatalog: hostingRegions.regions } satisfies VpsViewData;
+            // Host labels match the stored placements; an unreadable catalog leaves the hosts listed without regions
+            // and the Add capacity dialog's manual entry explains why it is unavailable.
+            const accountIds = [...new Set(inventory.hosts.flatMap(host => host.occupiedSlots ?? [])
+                .map(slotOwnerAccountId).filter(id => id !== null))];
+            const ownerLabels = await readWebsiteOwnerLabels(accountIds).catch(() => ({}));
+            return { inventory, hostingRegions, ownerLabels } satisfies VpsViewData;
         }
         case "servers":
             return readBoundedHostingPage((cursor) => readControlPlaneAdmin<HostingPage<ManagedServer>>({
@@ -378,7 +361,7 @@ async function loadView(token: string, view: View, query: string, serverId: stri
                     operation: "servers",
                     input: { filter: query ? { query } : {}, cursor, limit: ADMIN_READ_PAGE_LIMIT },
                 }), jobCursor),
-                readControlPlaneAdmin<HostingAdminVpsInventory>({ accessToken: token, signal, ...identity, operation: "vps-hosts", input: { includeLiveData: false } }),
+                readRegisteredVpsHosts(token, signal, identity),
                 loadHostingRegionCatalog(token, signal, identity),
                 readBoundedHostingPage((cursor) => readControlPlaneAdmin<HostingPage<HostingJob>>({ accessToken: token, signal, ...identity, operation: "jobs", input: { filter: { activeOnly: true }, cursor, limit: ADMIN_READ_PAGE_LIMIT } })),
             ]);
@@ -389,7 +372,7 @@ async function loadView(token: string, view: View, query: string, serverId: stri
             // The dry run itself is slow and rate limited, so the browser requests it on demand.
             // These reads let each planned step open a relocation against current slots and jobs.
             const [inventory, hostingRegions, activeJobs] = await Promise.all([
-                readControlPlaneAdmin<HostingAdminVpsInventory>({ accessToken: token, signal, ...identity, operation: "vps-hosts", input: { includeLiveData: false } }),
+                readRegisteredVpsHosts(token, signal, identity),
                 loadHostingRegionCatalog(token, signal, identity),
                 readBoundedHostingPage((cursor) => readControlPlaneAdmin<HostingPage<HostingJob>>({ accessToken: token, signal, ...identity, operation: "jobs", input: { filter: { activeOnly: true }, cursor, limit: ADMIN_READ_PAGE_LIMIT } })),
             ]);
@@ -409,6 +392,11 @@ async function loadView(token: string, view: View, query: string, serverId: stri
             return { servers } satisfies NoticesViewData;
         }
     }
+}
+
+/** Reads the registered VPS hosts without live or provider data, the fast inventory every server-rendered view starts from. */
+function readRegisteredVpsHosts(token: string, signal: AbortSignal, identity: ReadIdentity) {
+    return readControlPlaneAdmin<HostingAdminVpsInventory>({ accessToken: token, signal, ...identity, operation: "vps-hosts", input: { includeLiveData: false } });
 }
 
 /** Reads the stored hosting-region catalog; a failed read becomes a message so the rest of the view still loads. */
@@ -444,35 +432,20 @@ async function loadReleaseCatalog(token: string, signal: AbortSignal, identity: 
     } satisfies { stable: BoundedHostingPage<ReleaseBuild>; nightly: BoundedHostingPage<ReleaseBuild> };
 }
 
-function ViewTabs({ active }: { active: View }) {
-    const tabs: Array<{ view: View; label: string; icon: typeof Activity }> = [
-        { view: "overview", label: "Overview", icon: Activity },
-        { view: "vps", label: "VPS", icon: Cloud },
-        { view: "servers", label: "Servers", icon: ServerCog },
-        { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
-        { view: "releases", label: "Releases", icon: PackageCheck },
-        { view: "audit", label: "Audit", icon: History },
-        { view: "operations", label: "Operations", icon: ListChecks },
-        { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
-        { view: "placement", label: "Placement", icon: ChartNetwork },
-        { view: "capacity", label: "Capacity", icon: Gauge },
-        { view: "notices", label: "Notices", icon: Megaphone },
-    ];
-    return (
-        <nav aria-label="Control plane" className="mt-9 flex gap-2 overflow-x-auto border-b border-white/10 pb-3">
-            {tabs.map(({ view, label, icon: Icon }) => (
-                <Link
-                    key={view}
-                    href={`/admin/control-plane?view=${view}`}
-                    aria-current={active === view || (active === "server" && view === "servers") ? "page" : undefined}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 border px-4 font-label text-[0.68rem] font-semibold uppercase tracking-[0.12em] ${active === view || (active === "server" && view === "servers") ? "border-gold/40 bg-gold/10 text-gold" : "border-white/10 text-foreground-muted hover:border-white/25 hover:text-foreground"}`}
-                >
-                    <Icon aria-hidden="true" className="size-3.5" /> {label}
-                </Link>
-            ))}
-        </nav>
-    );
-}
+// The control plane's view tabs, in display order; the server detail view has no tab of its own.
+const VIEW_TABS: readonly AdminViewTab<View>[] = [
+    { view: "overview", label: "Overview", icon: Activity },
+    { view: "vps", label: "VPS", icon: Cloud },
+    { view: "servers", label: "Servers", icon: ServerCog },
+    { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+    { view: "releases", label: "Releases", icon: PackageCheck },
+    { view: "audit", label: "Audit", icon: History },
+    { view: "operations", label: "Operations", icon: ListChecks },
+    { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
+    { view: "placement", label: "Placement", icon: ChartNetwork },
+    { view: "capacity", label: "Capacity", icon: Gauge },
+    { view: "notices", label: "Notices", icon: Megaphone },
+];
 
 
 function OverviewView({ overview }: { overview: OverviewSummary }) {
@@ -480,7 +453,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
     const baseStats = [
         { label: "Running", value: fleet.running, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("running") },
         { label: "Stopped", value: fleet.stopped, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("stopped") },
-        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects; retry joining in about 2 minutes." }]),
+        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects. This count includes servers already waking. Retry joining in about 2 minutes." }]),
         { label: fleet.sleeping === undefined ? "Suspended (sleeping or hold)" : "On hold", value: fleet.suspended, href: "/admin/control-plane?view=servers", destination: "servers", help: fleet.sleeping === undefined ? "This control plane combines sleeping servers and holds." : stateExplanation("suspended") },
         { label: "Provisioning", value: fleet.provisioning, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("provisioning") },
         { label: "Failed / degraded", value: fleet.failedOrDegraded, href: "/admin/control-plane?view=servers", destination: "servers", help: `${stateExplanation("failed")} ${stateExplanation("degraded")}` },
@@ -510,7 +483,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
                 <Panel title="Fleet capacity and reconciliation" help="Physical VPS capacity, assigned game-server slots, and the latest comparison between desired state and provider/runner evidence.">
                     <Definition label="Managed VPS" value={String(fleet.managedVpsCount)} help="Runner-onboarded VPS hosts plus legacy registered hosts that still own a managed slot." />
                     <Definition label="Managed Bannerlord server instances" value={String(fleet.usedQuota)} help="Slots currently assigned to website accounts as managed Bannerlord servers." />
-                    <Definition label="Total slots" value={String(fleet.totalSlots)} help="Declared game-server capacity across managed VPS inventory. Capacity is one slot per two vCPUs." />
+                    <Definition label="Total slots" value={String(fleet.totalSlots)} help="Effective game-server capacity under current sizing limits, including every assigned slot." />
                     <Definition label="Available slots" value={String(fleet.availableSlots)} help="Prepared, healthy runner slots that are ready to be assigned to a managed server." />
                     <Definition label="Last reconciled" value={<LocalDateTime value={fleet.lastReconciledAt} />} help="When the latest complete desired-versus-observed fleet comparison finished." />
                 </Panel>
@@ -548,7 +521,7 @@ function ServersView({ page, query, accounts }: { page: HostingPage<ManagedServe
                         >
                             <td className="p-4"><p className="font-semibold text-gold group-hover:underline">{server.displayName}</p><p className="mt-1 font-mono text-[0.65rem] text-foreground-dim">{server.serverId}</p></td>
                             <td className="p-4 text-xs text-foreground-muted"><p className="font-semibold text-foreground">{formatAccountOwner(server, ownerLabels)}</p><p className="mt-1 font-mono text-[0.65rem] text-foreground-dim">{server.ownerAccountId ?? server.ownerDiscordUserId}</p></td>
-                            <td className="p-4"><State value={server.operationState} desiredState={server.desiredState} /></td>
+                            <td className="p-4"><State value={server.operationState} desiredState={server.desiredState} fleetStatus={server.fleetStatus} /></td>
                             <td className="p-4"><RuntimeObservation server={server} /></td>
                             <td className="p-4 text-xs text-foreground-muted">{releaseChannelLabel(server.releaseChannel)}<br />{shortId(server.installedBuildId)}</td>
                             <td className="p-4 text-xs text-foreground-muted">{vpsProviderLabel(server.provider)}<br />{shortId(server.providerResourceId)}</td>
@@ -660,20 +633,17 @@ function BoundedPageNotice({ page, href, label }: { page: HostingPage<unknown>; 
 
 /** Lays out every administrator operation card, grouped, with choices built from the loaded fleet, server and catalog state. */
 function OperationsView({ data, accounts }: { data: OperationsData; accounts: WebsiteAccountSummary[] }) {
-    const { overview, inventory, selectedServer, vpsProviderError, hostingRegions } = data;
+    const { overview, inventory, selectedServer, hostingRegions } = data;
     const listedServers = selectedServer !== null
         && !overview.servers.items.some((server) => server.serverId === selectedServer.serverId)
         ? [selectedServer, ...overview.servers.items]
         : overview.servers.items;
-    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${server.operationState}`, value: server.serverId, updatedAt: server.updatedAt }));
-    const serverPlainOptions = serverOptions.map(({ label, value }) => ({ label, value }));
+    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${serverStatePresentation(server.operationState, server.desiredState, server.fleetStatus).label}`, value: server.serverId, updatedAt: server.updatedAt }));
     const selectedServerOption = selectedServer === null
         ? undefined
         : serverOptions.find((option) => option.value === selectedServer.serverId);
     const jobOptions: AdminActionOption[] = overview.jobs.items.map((job) => ({ label: `${job.action} · ${job.state} · ${shortId(job.jobId)}`, value: job.jobId, updatedAt: job.updatedAt }));
     const accountOptions: AdminActionOption[] = accounts.map(user => ({ label: user.label, value: user.accountId }));
-    // Each option carries the provider the control plane listed with the host, so onboarding never guesses it.
-    const availableVpsOptions: AdminActionOption[] = (Array.isArray(inventory.availableHosts) ? inventory.availableHosts : []).map((host) => ({ label: host.label, value: vpsHostSelectionValue(host) }));
     // Region choices come from the stored catalog, so without it Create server is offered as unavailable with the read error.
     const createRegionOptions: AdminActionOption[] = hostingRegions.regions === null ? [] : createServerRegionOptions(hostingRegions.regions);
     const createProviderOptions: AdminActionOption[] = createServerProviderOptions(inventory.hosts);
@@ -682,23 +652,15 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
     const accountField = (name: string, label: string): AdminActionField => ({ name, label, kind: "account", required: true, options: accountOptions, help: "Choose a website account by its email or account ID." });
     const reasonField: AdminActionField = { name: "reason", label: "Reason", kind: "textarea", placeholder: "Optional context for this action", help: "Optional context stored in the immutable administrative audit event. When blank, the control plane records a fixed portal-action reason." };
     const serverField: AdminActionField = { name: "serverId", label: "Server", kind: "server", required: true, options: serverOptions, defaultValue: selectedServerOption === undefined ? "" : adminActionOptionValue("server", selectedServerOption), help: "The selected row carries its current update generation so a stale action fails safely." };
-    const plainServerField: AdminActionField = { name: "serverId", label: "Server", kind: "select", required: true, options: serverPlainOptions, defaultValue: selectedServerOption?.value ?? "" };
-    // Providers without an account API whose hosts are typed in by hand; an older backend omits the list.
-    const manualProviders = manualEntryProviders(inventory);
-    // `custom` replaces the generic card for forms whose fields depend on each other; its `fields` only size the layout.
-    const cards: Array<{ group: string; operation: string; title: string; description: string; fields: AdminActionField[]; destructive?: boolean; layoutPriority?: number; unavailableReason?: string; custom?: ReactNode }> = [
-        { group: "Fleet", operation: "onboard-vps-host", title: "Onboard provider-account VPS", description: "For OVHcloud and Contabo, whose account APIs list purchased VPSes. Choose one already-purchased VPS, then click Onboard VPS. The control plane revalidates it against its provider account (identity, location, vCPU capacity, and primary IPv4); acquires and pins its Ed25519 host identity; uses the preinstalled fleet-operator key; installs and hardens every managed runner slot; establishes private mTLS routes; and publishes capacity only after health checks. It never buys, renews, or cancels a VPS.", fields: [
-            { name: "host", label: "Available VPS", kind: "select", required: true, options: availableVpsOptions, defaultValue: availableVpsOptions.length === 1 ? availableVpsOptions[0]!.value : "", help: "Only unregistered VPS products discovered in the authenticated provider accounts are shown, each with its provider. Select the saved bannerlord-fleet-operator key when installing the VPS; no SSH key, IP address, vCPU count, region, or audit reason is entered here. For a provider without an account API, use Add manual VPS." },
-        ] },
-        { group: "Fleet", operation: MANUAL_VPS_OPERATION, title: "Add manual VPS", description: "", fields: [],
-            custom: <ManualVpsOnboardingCard key={MANUAL_VPS_OPERATION} providers={manualProviders} regions={hostingRegions.regions} regionsError={hostingRegions.error} help={operationExplanation(MANUAL_VPS_OPERATION)} /> },
+    const plainServerField: AdminActionField = { name: "serverId", label: "Server", kind: "searchable", required: true, options: serverOptions, defaultValue: selectedServerOption?.value ?? "" };
+    const cards: Array<{ group: string; operation: string; title: string; description: string; fields: AdminActionField[]; destructive?: boolean; layoutPriority?: number; unavailableReason?: string }> = [
         { group: "Fleet", operation: "create-server", title: "Create server", description: "Assign one prepared slot from existing registered VPS capacity in stopped state. New servers use Public by default; choose Nightly later with Change release settings if needed. Copy the generated password, then use Lifecycle operation → Start; that durable job reports live progress. The owner's current entitlement comes from an explicit administrator grant. This never orders or bills a new VPS; unavailable regional capacity makes the request fail without creating anything.",
             ...createUnavailable,
             fields: [
             accountField("ownerDiscordUserId", "Owner account"),
-            { name: "displayName", label: "Display name", required: true }, { name: "friendlyRegion", label: "Region", kind: "select", required: true, options: createRegionOptions, help: "Only stored-catalog regions the control plane reports as having a free admissible slot are shown. Only the region key is sent: the control plane revalidates capacity when you submit; no VPS is purchased automatically." },
+            { name: "displayName", label: "Display name", required: true }, { name: "friendlyRegion", label: "Region", kind: "searchable", required: true, options: createRegionOptions, help: "Only stored-catalog regions the control plane reports as having a free admissible slot are shown. Only the region key is sent: the control plane revalidates capacity when you submit; no VPS is purchased automatically." },
             { name: "provider", label: "Provider", kind: "select", required: false, emptyLabel: "Any provider", options: createProviderOptions, help: "Optional. Pins the server to one provider's VPSs, for example to verify a newly onboarded provider end to end; the region must have a free slot on that provider. Any provider tries the enabled providers in their configured order." },
-            { name: "maintenanceSlot", label: "Maintenance slot", kind: "select", required: true, options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` },
+            { name: "maintenanceSlot", label: "Maintenance slot", kind: "searchable", required: true, options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` },
         ] },
         { group: "Fleet", operation: "set-global-controls", title: "Global controls", description: `Replace all four live pause switches as one audited update.${overview.controls.reason ? ` Last recorded reason: ${overview.controls.reason}` : " No override reason is recorded."}`, fields: [
             { name: "provisioningPaused", label: "Pause provisioning", kind: "checkbox", defaultValue: overview.controls.provisioningPaused, help: "Checked means new server provisioning is currently paused." },
@@ -710,7 +672,7 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
         { group: "Server lifecycle", operation: "rollback-server", title: "Reinstall previous build", description: "Temporarily reinstall the previous release in this channel, keeping the current campaign. Takes a safety backup first. To recover an older campaign instead, use Restore backup.", destructive: true, fields: [serverField, reasonField] },
         { group: "Server lifecycle", operation: "restore-backup", title: "Restore backup", description: "Choose a server to browse its retained backups. Restoring replaces the current campaign and takes a safety backup first.", destructive: true, fields: [serverField, { name: "backupId", label: "Backup", kind: "backup", required: true }, reasonField] },
         { group: "Server lifecycle", operation: "collect-diagnostics", title: "Collect diagnostics", description: "Queue bounded, sanitized diagnostics. Raw secrets and arbitrary files remain inaccessible.", fields: [serverField, { name: "lookbackSeconds", label: "Lookback seconds", kind: "number", required: true, minimum: 60, maximum: 86400, defaultValue: 3600 }, reasonField] },
-        { group: "Server lifecycle", operation: "update-settings", title: "Change release settings", description: "Change channel and/or maintenance slot with a stale-state guard.", fields: [serverField, { name: "patch.releaseChannel", label: "Release channel", kind: "select", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, { name: "patch.maintenanceSlot", label: "Maintenance slot", kind: "select", options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` }, reasonField] },
+        { group: "Server lifecycle", operation: "update-settings", title: "Change release settings", description: "Change channel and/or maintenance slot with a stale-state guard.", fields: [serverField, { name: "patch.releaseChannel", label: "Release channel", kind: "select", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, { name: "patch.maintenanceSlot", label: "Maintenance slot", kind: "searchable", options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` }, reasonField] },
         { group: "Server lifecycle", operation: "reset-password", title: "Reset game password", description: "Generate a password or set a custom value; generated output is shown once.", destructive: true, fields: [serverField, { name: "choice.kind", label: "Password source", kind: "select", required: true, options: enumOptions(["generated", "custom"]) }, { name: "choice.password", label: "Custom password", kind: "password", placeholder: "Required only for custom" }, reasonField] },
         { group: "Server lifecycle", operation: "suspend-server", title: "Suspend server", description: "Durably suspend owner operations and queue a safe stop.", destructive: true, fields: [plainServerField, reasonField] },
         { group: "Server lifecycle", operation: "reactivate-server", title: "Reactivate server", description: "Clear administrative suspension after entitlement checks.", fields: [plainServerField, reasonField] },
@@ -723,18 +685,15 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
         { group: "Jobs", operation: "retry-job", title: "Retry job", description: "Move an eligible failed/retry-wait job back to the durable queue.", fields: [{ name: "jobId", label: "Job", kind: "job", required: true, options: jobOptions }, reasonField] },
         { group: "Jobs", operation: "cancel-job", title: "Cancel job", description: "Request cancellation at the next safe checkpoint.", destructive: true, fields: [{ name: "jobId", label: "Job", kind: "job", required: true, options: jobOptions }, reasonField] },
         { group: "Jobs", operation: "diagnostics", title: "Open diagnostics result", description: "Read the sanitized result of a completed diagnostics job.", fields: [{ name: "jobId", label: "Diagnostics job UUID", required: true }] },
-        { group: "Maintenance", operation: "batch-maintenance", title: "Batch maintenance", description: "Queue updates for a bounded fleet snapshot, optionally limited to one channel.", fields: [{ name: "releaseChannel", label: "Channel", kind: "select", valueType: "nullable", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, reasonField] },
+        { group: "Maintenance", operation: "batch-maintenance", title: "Batch maintenance", description: "Queue eligible server updates across the fleet, optionally limited to one channel.", fields: [{ name: "releaseChannel", label: "Channel", kind: "select", valueType: "nullable", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, reasonField] },
     ];
     const groups = [...new Set(cards.map((card) => card.group))];
     const serverOlder = overview.servers.nextCursor ? `/admin/control-plane?view=servers&cursor=${encodeURIComponent(overview.servers.nextCursor)}` : null;
     const jobOlder = overview.jobs.nextCursor ? `/admin/control-plane?view=jobs&cursor=${encodeURIComponent(overview.jobs.nextCursor)}` : null;
-    return <div className="mt-8 space-y-12">{(overview.servers.partial || overview.jobs.partial) && <div role="status" className="border-l-2 border-amber-400 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">Server and job choices reached the bounded read budget. Open the full Servers or Jobs view to continue through older rows. <span className="ml-2 inline-flex gap-3 font-semibold underline underline-offset-2">{serverOlder && <Link href={serverOlder}>Older servers</Link>}{jobOlder && <Link href={jobOlder}>Older jobs</Link>}</span></div>}{vpsProviderError && <div role="status" className="border-l-2 border-gold bg-gold/10 px-4 py-3 text-sm text-foreground">
-        <p>Provider account inventory is unavailable, so unregistered VPS products cannot be listed for onboarding. Other operations, including Add manual VPS, still work.</p>
-        <p className="mt-1 text-xs text-foreground-muted">{vpsProviderError}</p>
-    </div>}{groups.map((group) => {
+    return <div className="mt-8 space-y-12">{(overview.servers.partial || overview.jobs.partial) && <div role="status" className="border-l-2 border-amber-400 bg-amber-400/10 px-4 py-3 text-xs text-amber-100">Server and job choices reached the bounded read budget. Open the full Servers or Jobs view to continue through older rows. <span className="ml-2 inline-flex gap-3 font-semibold underline underline-offset-2">{serverOlder && <Link href={serverOlder}>Older servers</Link>}{jobOlder && <Link href={jobOlder}>Older jobs</Link>}</span></div>}{groups.map((group) => {
         const groupCards = cards.filter((card) => card.group === group);
-        const rows = operationCardRows(groupCards, group === "Fleet" ? 2 : 0);
-        return <section key={group}><SectionHeading eyebrow="Administrative actions" title={group} count={groupCards.length} /><div className="mt-5 space-y-5">{rows.map((row) => <div key={row.map((card) => card.operation).join(":")} className={`grid gap-5 ${operationCardRowClass(row.length)}`}>{row.map((card) => card.custom ?? <ControlPlaneActionCard key={card.operation} {...card} help={operationExplanation(card.operation)} destructiveReason={card.destructive ? destructiveExplanation(card.operation) : undefined} />)}</div>)}</div></section>;
+        const rows = operationCardRows(groupCards);
+        return <section key={group}><SectionHeading eyebrow="Administrative actions" title={group} count={groupCards.length} /><div className="mt-5 space-y-5">{rows.map((row) => <div key={row.map((card) => card.operation).join(":")} className={`grid gap-5 ${operationCardRowClass(row.length)}`}>{row.map((card) => <ControlPlaneActionCard key={card.operation} {...card} help={operationExplanation(card.operation)} destructiveReason={card.destructive ? destructiveExplanation(card.operation) : undefined} />)}</div>)}</div></section>;
     })}</div>;
 }
 
@@ -761,12 +720,12 @@ function BuildTable({ builds }: { builds: ReleaseBuild[] }) {
 
 function Stat({ label, value, href, destination, help }: { label: string; value: number; href: string; destination: string; help: string }) { return <Link href={href} className="group bg-surface px-5 py-4 outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-gold" title={help} aria-label={`${label}: ${value}. ${help} Open ${destination}.`}><p className="font-display text-3xl font-semibold text-foreground">{value}</p><p className="mt-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.13em] text-foreground-muted group-hover:text-gold">{label}</p></Link>; }
 function RuntimeObservation({ server }: { server: ManagedServer }) {
-    const suspendedWhileRunning = server.operationState === "suspended" && server.observedGameState === "running";
+    const suspendedWhileRunning = (server.fleetStatus ?? server.operationState) === "suspended" && server.observedGameState === "running";
     const runtimeHelp = `Observed VM state is ${server.observedVmState}; the shared host may remain running while a game is stopped. Observed game state is ${server.observedGameState}; this is the latest runner-confirmed game-container state.`;
     const failedStopHref = `/admin/control-plane?view=jobs&state=failed&action=stop&serverId=${encodeURIComponent(server.serverId)}`;
     const stopHelp = server.provider === "experiment-host"
         ? "This retired experiment-provider server cannot be operated by the current manual-VPS runtime. Its last Stop failed and automatic VPS reconciliation intentionally excludes it."
-        : "The administrative hold is active, but the runner has not confirmed a graceful Stop. Review the failed Stop evidence.";
+        : "The hold is active and the runner still reports the game running. Review the Stop job evidence.";
     return <div className="text-xs text-foreground-muted" title={runtimeHelp}><p className="cursor-help">VM {server.observedVmState} · Game {server.observedGameState}</p>{suspendedWhileRunning && <Link href={failedStopHref} className="mt-1 block cursor-help font-semibold text-amber-300 underline decoration-dotted underline-offset-4" title={stopHelp}>Suspended · stop not confirmed</Link>}</div>;
 }
 

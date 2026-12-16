@@ -17,7 +17,7 @@ import { useRouter } from "next/navigation";
 import { checkManagedServerFile, downloadManagedServerSave, exportManagedServerConfig, readManagedServerFileStatus, submitManagedServerFile } from "@/app/servers/managed-server-file-actions";
 import { readConfigurationFile, applyConfigurationImport, type ConfigurationPart } from "../../../../supabase/functions/_shared/configuration-file-import";
 import { MANAGED_CONFIG_CATALOG_OPTIONS, managedConfigNumericBounds } from "../../../../supabase/functions/_shared/managed-server-configuration";
-import { MAXIMUM_WEB_SAVE_BYTES, MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
+import { MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, saveImportSizeIssue, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
 
 type Intent = {
     requestId: string; serverId: string; expectedUpdatedAt: string;
@@ -245,14 +245,20 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             }
             return changes;
         }
-        if (![1, 2].includes(files.length) || files.some((file) => file.size === 0)
-            || files.reduce((total, file) => total + file.size, 0) > MAXIMUM_WEB_SAVE_BYTES) throw new Error(t("transfers.chooseABlcexportOrAMatchingSavAndJsonPair"));
+        const sizeMessage = saveSizeMessage(files);
+        if (sizeMessage) throw new Error(sizeMessage);
+        if (![1, 2].includes(files.length) || files.some((file) => file.size === 0)) throw new Error(t("transfers.chooseABlcexportOrAMatchingSavAndJsonPair"));
         if (files.some((file) => !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,118}\.(?:sav|json|blcexport)$/u.test(file.name) || file.name.includes(".."))) throw new Error(t("transfers.useFilenamesContainingLettersNumbersSpacesUnderscoresHyphensAndA"));
         const save = files.find((file) => file.name.endsWith(".sav"));
         if (!(files.length === 1 && files[0].name.endsWith(".blcexport")) && (!save || !files.some((file) => file.name === save.name.slice(0, -4) + ".json"))) throw new Error(t("transfers.theSavAndJsonFilenamesMustMatch"));
         if (displayName.trim().length < 3 || displayName.trim().length > 48) throw new Error(t("transfers.enterACampaignNameBetween3And48Characters"));
         if (/[\p{Cc}\p{Cf}]/u.test(displayName.trim())) throw new Error(t("transfers.theCampaignNameContainsInvisibleCharactersDeleteTheNameAnd"));
         return [t("transfers.thisAddsASeparateCampaignAfterServerValidation"), t("transfers.yourCurrentCampaignAndExistingSavesWillNotBeReplaced")];
+    }
+
+    function saveSizeMessage(selection: File[]) {
+        const issue = saveImportSizeIssue(selection);
+        return issue ? t(issue === "companion" ? "transfers.saveImportCompanionTooLarge" : "transfers.saveImportCombinedTooLarge") : "";
     }
 
     // Hashes original file bytes to preserve transfer retry identity.
@@ -272,6 +278,16 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
         return form;
     }
 
+    function dispatchTransfer(next: Intent) {
+        return submitManagedServerFile(transferForm(next), userId).catch(() => ({
+            ok: false as const,
+            notSubmitted: false,
+            rejected: false,
+            stale: false,
+            message: t("action.file.theTransferOutcomeCouldNotBeConfirmedCheckItsStatus"),
+        }));
+    }
+
     // Submits the retained transfer request without changing operation inputs.
     function submit(action: Intent["action"]) {
         if (submitting.current || status === null) return;
@@ -289,7 +305,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
                     || action === "import-save" && next.displayName !== displayName.trim()) throw new Error(t("transfers.retryRequiresTheSameFilesAndCampaignNameAsThe"));
                 if (!remember(next)) return;
                 setResult(null); setDownloadLink(null); setFeedback(null);
-                let response = await submitManagedServerFile(transferForm(next), userId);
+                let response = await dispatchTransfer(next);
                 if (!stillCurrent(next.requestId)) return;
                 if (!response.ok && response.stale && action === "export-save" && previous === null) {
                     // Export never changes the server, so a stale page is refreshed and the export retried once.
@@ -304,10 +320,26 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
                     } else if (fresh?.ok && activeSave) {
                         const retry: Intent = { ...next, requestId: crypto.randomUUID(), expectedUpdatedAt: fresh.status.updatedAt, saveId: activeSave.saveId };
                         if (!remember(retry)) return;
-                        response = await submitManagedServerFile(transferForm(retry), userId);
+                        response = await dispatchTransfer(retry);
                         if (!stillCurrent(retry.requestId)) return;
                         if (!response.ok && response.stale) response = { ...response, message: t("transfers.theServerIsStillChangingWaitAMomentAndTryExportSaveAgain") };
                     }
+                }
+                if (!response.ok && "busy" in response && response.busy) {
+                    // This refusal settles only the latest attempt. Keep any earlier uncertain request.
+                    if (!previous) remember(null);
+                    setDeadline(null);
+                    if (dialogKind) setDialogError(response.message);
+                    else say(response.message, scope);
+                    return;
+                }
+                if (!response.ok && "sizeRejected" in response && response.sizeRejected && (!previous || response.rejected)) {
+                    remember(null);
+                    setDeadline(null);
+                    setFiles([]);
+                    setReview(null);
+                    setDialogError(response.message);
+                    return;
                 }
                 setDialogKind(null);
                 if (response.ok) {
@@ -351,6 +383,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
                 if (!response.ok) { say(response.message, "save"); return; }
                 if (response.download.kind === "link") setDownloadLink(response.download);
                 else saveDownload(Uint8Array.from(atob(response.download.base64), (char) => char.charCodeAt(0)), saveExportFileName(serverName, response.download.fileName));
+                say(t("transfers.yourSaveExportIsReadyToDownload"), "save");
             } finally { setDownloading(false); }
         });
     }
@@ -413,7 +446,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             saveName={status ? status.activeSave?.displayName ?? t("transfers.noActiveCampaignSave") : undefined}
             campaigns={campaigns}
             configuration={status?.managedConfig}
-             configAccess={canEditConfig ? { serverId, userId, canEdit: true, installedVersion } : undefined}
+            configAccess={canEditConfig ? { serverId, userId, canEdit: true, installedVersion } : undefined}
             saveActions={<>
                 <DisabledControlHint disabled={importSaveDisabled} message={importSaveHint}>
                     <button className={buttonClass} disabled={importSaveDisabled} onClick={() => openImport("import-save")}><Upload aria-hidden className="size-4" />{t("transfers.importSave")}</button>
@@ -455,7 +488,11 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
                     </div>
                 </>}
                 {dialogKind === "import-save" && <label className="block text-sm">{t("transfers.campaignName")}<input className={inputClass} maxLength={48} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>}
-                <label className="block text-sm">{dialogKind === "import-save" ? t("transfers.saveAndCompanionFiles") : t("transfers.3ChooseYourFile")}<input className={`${inputClass} file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} key={dialogKind === "import-config" ? configPart : "save"} type="file" accept={dialogKind === "import-save" ? ".sav,.json,.blcexport" : ".json"} multiple={dialogKind === "import-save"} onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>
+                <label className="block text-sm">{dialogKind === "import-save" ? t("transfers.saveAndCompanionFiles") : t("transfers.3ChooseYourFile")}<input className={`${inputClass} file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} key={dialogKind === "import-config" ? configPart : "save"} type="file" accept={dialogKind === "import-save" ? ".sav,.json,.blcexport" : ".json"} multiple={dialogKind === "import-save"} onChange={(event) => {
+                    const selection = Array.from(event.target.files ?? []);
+                    setFiles(selection);
+                    if (dialogKind === "import-save") setDialogError(saveSizeMessage(selection));
+                }} /></label>
             </div> : <div className="mt-5">
                 {dialogKind === "import-config" && <p className="mb-3 text-sm font-semibold">{configPart === "server" ? t("transfers.importingServerSettingsOnly") : configPart === "mod" ? t("transfers.importingGameplaySettingsOnly") : t("transfers.importingBothSetsOfSettings")}</p>}
                 <p className="break-words text-sm text-foreground-muted">{files.map((file) => file.name).join(" + ")}</p>

@@ -11,6 +11,7 @@ import {
   parseManagedServerConfiguration,
   validateCatalogManagedOptions,
   validateManagedConfigCatalog,
+  wireModConfiguration,
   type ManagedConfigurationMessages,
 } from './managed-server-configuration';
 
@@ -53,6 +54,22 @@ test('injected messages preserve accepted values and recursive freezing', () => 
   assert.equal(Object.isFrozen(input), false);
 });
 
+test('catalog mod options match the ControlPlane Int32 and Single bounds', () => {
+  const input = configuration();
+  const options = input.modConfig.modOptions;
+  options.wandererLimit = -2_147_483_648;
+  options.playerBattleAiJoinWindowHours = 2_147_483_647;
+  options.playerKingdomClanTierRequired = 7;
+  options.smithingStaminaRecoveryMultiplier = -3.4028234663852886e38;
+  options.maximumLootersMultiplier = 3.4028234663852886e38;
+  assert.deepEqual(parseManagedServerConfiguration(input, messages, 'read').modConfig.modOptions, options);
+  options.wandererLimit -= 1;
+  assert.throws(() => parseManagedServerConfiguration(input, messages, 'read'), { message: messages.integer });
+  options.wandererLimit += 1;
+  options.maximumLootersMultiplier = 3.5e38;
+  assert.throws(() => parseManagedServerConfiguration(input, messages, 'read'), { message: messages.number });
+});
+
 test('battle size defaults when omitted and accepts only whole sizes the game applies', () => {
   const omitted = configuration() as { modConfig: { modOptions: Partial<typeof DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions> } };
   delete omitted.modConfig.modOptions.battleSize;
@@ -88,9 +105,9 @@ test('the website schema matches the generated build catalog and round-trips all
     Object.keys(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions).sort(),
     catalog.options.map(option => option.key).sort(),
   );
-  assert.equal(catalog.contentDigest, 'ec2faa9b93477e6a0627f88859f5c627a179c5ceb07e111f92d856b4e5c817eb');
+  assert.equal(catalog.contentDigest, '372c240ffafc04339cb933b2b2755e4f6ac6f4be33b9d97ece46f5a09e28dfb1');
   assert.equal(source.contentDigest, catalog.contentDigest);
-  assert.equal(source.sourceCommit, '0a586b954ab9dcd59b136801184ac85e495b4779');
+  assert.equal(source.sourceCommit, '5dccdc445bc7e4e43535d4a125d6865addc9907c');
   assert.deepEqual(generatedCatalog, catalog);
   const value = configuration();
   Object.assign(value.modConfig.modOptions, {
@@ -201,4 +218,27 @@ test('enforces Steam ID format without a pattern and rejects fractional timer in
   assert.doesNotThrow(() => validateCatalogManagedOptions({ ...defaults, preferredBattleHosts: ['76561198000000001'] }, messages, options));
   assert.throws(() => validateCatalogManagedOptions({ ...defaults, pvpResponseTimerSeconds: 1.5 }, messages), { message: messages.integer });
   assert.equal(validateCatalogManagedOptions({ ...defaults, pvpResponseTimerSeconds: 1 }, messages).pvpResponseTimerSeconds, 10);
+});
+
+test('map clicks changing time defaults to on when omitted and accepts only a boolean', () => {
+  const omitted = configuration();
+  delete omitted.modConfig.modOptions.mapClickChangesTime;
+  assert.equal(parseManagedServerConfiguration(omitted).modConfig.modOptions.mapClickChangesTime, true);
+  for (const mapClickChangesTime of [true, false]) {
+    const value = configuration();
+    value.modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
+    assert.equal(parseManagedServerConfiguration(value).modConfig.modOptions.mapClickChangesTime, mapClickChangesTime);
+  }
+  const invalid = configuration();
+  Object.assign(invalid.modConfig.modOptions, { mapClickChangesTime: 'true' });
+  assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
+});
+
+test('the wire form omits map clicks changing time only at its default, without altering the input', () => {
+  const on = parseManagedServerConfiguration(configuration()).modConfig;
+  assert.equal(Object.hasOwn(wireModConfiguration(on).modOptions, 'mapClickChangesTime'), false);
+  assert.equal(on.modOptions.mapClickChangesTime, true);
+  const value = configuration();
+  value.modConfig.modOptions.mapClickChangesTime = false;
+  assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });

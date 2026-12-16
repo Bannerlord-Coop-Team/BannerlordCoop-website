@@ -336,7 +336,7 @@ function Expand-SevenZipArchive {
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll') -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $Destination 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Core.dll') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Destination 'server-data\Game Saves') -Force | Out-Null
-    New-Item -ItemType File -Path (Join-Path $Destination 'BannerlordCoopServer.exe') -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $Destination $script:FixtureServerExecutable) -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $Destination 'release-info.txt') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\server-config.json') -Value 'new default'
     New-Item -ItemType File -Path (Join-Path $Destination 'server-data\Game Saves\default_new_game.sav') -Force | Out-Null
@@ -344,6 +344,7 @@ function Expand-SevenZipArchive {
     Set-Content -LiteralPath (Join-Path $Destination 'server-data\mod-config.json') -Value 'nightly seed'
 }
 
+$script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
 $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('BannerlordCoopInstallBehaviorTests-' + [guid]::NewGuid().ToString('N'))
 try {
     $modules = Join-Path $installRoot 'game\Modules'
@@ -382,6 +383,15 @@ try {
         throw 'An access-denied client replacement did not name the locked file.'
     }
 
+    foreach ($serverExecutable in @('BannerlordCoopServer.exe', 'ServerTUI.exe')) {
+        $script:FixtureServerExecutable = $serverExecutable
+        $freshServer = Join-Path $installRoot "fresh-$serverExecutable"
+        Install-Server $validManifest.server $freshServer 'unused.exe'
+        if (-not (Test-Path -LiteralPath (Join-Path $freshServer $serverExecutable) -PathType Leaf)) {
+            throw "The fresh dedicated server install did not publish $serverExecutable."
+        }
+    }
+    $script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
     $server = Join-Path $installRoot 'server'
     New-Item -ItemType Directory -Path (Join-Path $server 'server-data\Game Saves') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $server 'server-data\server-config.json') -Value 'my configuration'
@@ -426,7 +436,12 @@ try {
     $nextRelease.incremental.update.sha256 = '9' * 64
     $nextRelease.incremental.update.publicUrl = 'https://nightly.bannerlordcoop.com/v1/artifacts/nightly/windows/updates/' + ('a' * 40) + '/' + ('1' * 40) + '/' + ('9' * 64) + '/server-update.7z'
     $script:DownloadedLabels = @()
+    $script:FixtureServerExecutable = 'ServerTUI.exe'
     Install-Server $nextRelease $server 'unused.exe'
+    $script:FixtureServerExecutable = 'BannerlordCoopServer.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $server 'ServerTUI.exe') -PathType Leaf)) {
+        throw 'The incremental update did not publish ServerTUI.exe.'
+    }
     if ($script:DownloadedLabels.Count -ne 1 -or $script:DownloadedLabels[0] -ne 'dedicated server update') {
         throw 'A routine incremental update did not download exactly one small update artifact.'
     }

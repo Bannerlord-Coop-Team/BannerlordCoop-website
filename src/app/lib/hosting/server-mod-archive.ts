@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough, zipSync, type Zippable } from "fflate";
 
 import type { ServerModArchive } from "./server-mods";
 import { createPreparedModArchiveWriter, prunePreparedModArchives, type PreparedModArchiveWriter } from "./server-mod-upload-cache";
+import { preserveAttributeWhitespace } from "./xml-attribute-whitespace";
 import {
     MOD_ARCHIVE_MAXIMUM_COMPRESSION_RATIO,
     MOD_ARCHIVE_MAXIMUM_ENTRIES,
@@ -145,7 +146,8 @@ export function folderEntries(files: readonly ModFolderFile[]) {
 export function readSubModuleIdentity(xml: string, parseXml: XmlParser = defaultXmlParser) {
     // The runner refuses these constructs outright, so they are refused here before parsing.
     if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[|&#/iu.test(xml)) throw new ModArchiveError("submodule-invalid");
-    const document = parseXml(xml);
+    // The original text was checked for references above; only the parser's copy gains them.
+    const document = parseXml(preserveAttributeWhitespace(xml));
     const root = document.documentElement;
     if (!root || root.nodeName !== "Module" || document.getElementsByTagName("parsererror").length > 0) throw new ModArchiveError("submodule-invalid");
     const value = (name: string) => singleValue(root, name);

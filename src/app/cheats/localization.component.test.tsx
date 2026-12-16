@@ -164,6 +164,7 @@ it.each(["command", "search"] as const)("keeps copied English %s links English u
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
     const container = document.createElement("div");
     const root = createRoot(container);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
         await act(async () => root.render(await pageTree(params)));
         expect(container.querySelector("main")?.lang).toBe("en");
@@ -172,13 +173,22 @@ it.each(["command", "search"] as const)("keeps copied English %s links English u
         const label = kind === "command" ? "Copy link" : "Copy search link";
         const copy = [...scope.querySelectorAll("button")].find(button => button.textContent === label)!;
         await act(async () => copy.click());
+        expect(copy.textContent).toBe(english["ui.copiedLink"]);
+        expect(vi.getTimerCount()).toBe(1);
         const shared = new URL(clipboard.mock.calls[0][0]);
         expect(Object.fromEntries(shared.searchParams)).toEqual(kind === "command"
             ? { cheat: "coop.debug.hero.set_gold", lang: "en" }
             : params);
         expect((await getCheatsLocalization(shared.searchParams.get("lang") ?? undefined)).locale).toBe("en");
         expect(request.cookie).toBe("ru");
-    } finally { await act(async () => root.unmount()); }
+    } finally {
+        try {
+            await act(async () => root.unmount());
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    }
 });
 
 /** English metadata destinations must resolve English without relying on the global cookie. */

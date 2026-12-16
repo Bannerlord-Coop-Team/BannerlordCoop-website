@@ -12,7 +12,12 @@ const CATALOG_MAX_STRING_LENGTH = 128;
 const CATALOG_MAX_ENUM_VALUES = 32;
 const CATALOG_MAX_RULES = 8;
 const MANAGED_LIST_MAX_ITEMS = 32;
-const CATALOG_MAX_NUMERIC_BOUND = 1_000_000_000;
+// Match the CLR Int32 and Single limits enforced by ControlPlane, including on reads.
+function matchesNumber(type: string, value: unknown): value is number {
+  if (typeof value !== 'number') return false;
+  return type === 'integer' ? Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647
+    : type === 'number' && Math.abs(value) <= 3.4028234663852886e38;
+}
 
 function catalogEnumValues<const T extends readonly string[]>(key: string): T {
   const option = catalog.options.find(candidate => candidate.key === key);
@@ -40,14 +45,13 @@ export function validateManagedConfigCatalog(value: unknown): asserts value is C
       || option.default === undefined) throw new Error(`Managed configuration catalog option is malformed: ${option.key}`);
     keys.add(option.key);
     if (option.type === 'boolean' && typeof option.default !== 'boolean') throw new Error(`Managed configuration catalog default is malformed: ${option.key}`);
-    if (option.type === 'integer' && !Number.isSafeInteger(option.default)) throw new Error(`Managed configuration catalog default is malformed: ${option.key}`);
-    if (option.type === 'number' && (typeof option.default !== 'number' || !Number.isFinite(option.default))) throw new Error(`Managed configuration catalog default is malformed: ${option.key}`);
+    if ((option.type === 'integer' || option.type === 'number') && !matchesNumber(option.type, option.default)) throw new Error(`Managed configuration catalog default is malformed: ${option.key}`);
     if (option.type === 'enum' && (!Array.isArray(option.values) || option.values.length === 0 || option.values.length > CATALOG_MAX_ENUM_VALUES
       || option.values.some((candidate: unknown) => typeof candidate !== 'string' || candidate.length === 0 || candidate.length > CATALOG_MAX_STRING_LENGTH)
       || new Set(option.values).size !== option.values.length || !option.values.includes(String(option.default)))) throw new Error(`Managed configuration catalog enum is malformed: ${option.key}`);
     if (option.type !== 'enum' && option.values !== undefined) throw new Error(`Managed configuration catalog enum is malformed: ${option.key}`);
-    if (option.min !== undefined && (typeof option.min !== 'number' || !Number.isFinite(option.min) || Math.abs(option.min) > CATALOG_MAX_NUMERIC_BOUND || option.type === 'integer' && !Number.isSafeInteger(option.min))) throw new Error(`Managed configuration catalog bounds are malformed: ${option.key}`);
-    if (option.max !== undefined && (typeof option.max !== 'number' || !Number.isFinite(option.max) || Math.abs(option.max) > CATALOG_MAX_NUMERIC_BOUND || option.type === 'integer' && !Number.isSafeInteger(option.max))) throw new Error(`Managed configuration catalog bounds are malformed: ${option.key}`);
+    if (option.min !== undefined && !matchesNumber(option.type, option.min)) throw new Error(`Managed configuration catalog bounds are malformed: ${option.key}`);
+    if (option.max !== undefined && !matchesNumber(option.type, option.max)) throw new Error(`Managed configuration catalog bounds are malformed: ${option.key}`);
     if (option.min !== undefined && option.max !== undefined && option.min > option.max) throw new Error(`Managed configuration catalog bounds are malformed: ${option.key}`);
     if ((option.itemPattern !== undefined || option.itemFormat !== undefined || option.uniqueItems !== undefined) && option.type !== 'stringList'
       || option.itemFormat !== undefined && option.itemFormat !== 'steamId64'
@@ -139,6 +143,8 @@ export interface ManagedModOptionsConfiguration {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
   allowClientTimeControls: boolean;
+  /** Parsing always fills it; absent only in the wire form at its default. */
+  mapClickChangesTime?: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -199,7 +205,7 @@ const RELEASED_REQUIRED_MOD_OPTION_KEYS = new Set<string>([
   'smithingStaminaRecoveryMultiplier', 'maximumLootersMultiplier', 'looterPartySizeMultiplier',
   'lordDefectionRetries', 'enableHeroExecutions', 'enablePlayerClanMemberExecutions',
 ]);
-const CATALOG_ADDED_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
+export const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
   catalog.options.filter(({ key }) => !RELEASED_REQUIRED_MOD_OPTION_KEYS.has(key)).map(({ key, default: value }) => [key, value]),
 ));
 
@@ -309,7 +315,7 @@ export function parseManagedServerConfiguration(
     'birthAndDeath',
     'autoAllocateClanMemberPerks',
   ], messages);
-  const modOptions = requireCompatibleRecord(modConfig.modOptions, [...RELEASED_REQUIRED_MOD_OPTION_KEYS], CATALOG_ADDED_MOD_OPTION_DEFAULTS, messages);
+  const modOptions = requireCompatibleRecord(modConfig.modOptions, [...RELEASED_REQUIRED_MOD_OPTION_KEYS], CATALOG_MOD_OPTION_DEFAULTS, messages);
   const validatedModOptions = validateCatalogManagedOptions(modOptions, messages, catalog.options, mode);
   return deepFreeze({
     schemaVersion: 1,
@@ -357,11 +363,11 @@ export function validateCatalogManagedOptions(
   for (const option of options) {
     const raw = value[option.key];
     if (raw === undefined) throw new Error(messages.shape);
-    if (option.type === 'integer' && !Number.isSafeInteger(raw)) throw new Error(messages.integer);
+    if (option.type === 'integer' && !matchesNumber(option.type, raw)) throw new Error(messages.integer);
     const coercion = option.coerceRanges?.find(([from, to]) => typeof raw === 'number' && raw >= from && raw <= to);
     const actual = coercion === undefined ? raw : coercion[2];
     if (option.type === 'boolean' && typeof actual !== 'boolean') throw new Error(messages.boolean);
-    if (option.type === 'number' && (typeof actual !== 'number' || !Number.isFinite(actual))) throw new Error(messages.number);
+    if (option.type === 'number' && !matchesNumber(option.type, actual)) throw new Error(messages.number);
     if (option.type === 'enum' && (typeof actual !== 'string' || option.values?.includes(actual) !== true)) throw new Error(messages.choice);
     if (option.type === 'stringList' && (!Array.isArray(actual) || actual.some((entry) => typeof entry !== 'string'))) throw new Error(messages.shape);
     const checkReleasedRange = mode === 'edit' || baseline !== undefined && actual !== baseline[option.key];
@@ -378,6 +384,17 @@ export function validateCatalogManagedOptions(
     validated[option.key] = actual;
   }
   return validated as unknown as ManagedModOptionsConfiguration;
+}
+
+// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
+// peers that predate the setting still accept them.
+export function wireModConfiguration(
+  modConfig: ManagedServerConfiguration['modConfig'],
+): ManagedServerConfiguration['modConfig'] {
+  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
+  const modOptions = { ...modConfig.modOptions };
+  delete modOptions.mapClickChangesTime;
+  return { ...modConfig, modOptions };
 }
 
 export function cloneManagedServerConfiguration(

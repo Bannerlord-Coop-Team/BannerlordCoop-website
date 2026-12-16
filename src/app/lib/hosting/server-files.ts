@@ -1,5 +1,5 @@
 import { serverLogDownloadHeaders } from "../../../../supabase/functions/_shared/server-log-contract";
-import { requestMyServersApi, myServersEndpoint } from "./my-servers";
+import { MyServersApiError, requestMyServersApi, myServersEndpoint } from "./my-servers";
 import {
     MAXIMUM_WEB_FILE_RESPONSE_BYTES,
     parseOwnerFileStatus,
@@ -17,14 +17,53 @@ export async function getMyServerFiles(accessToken: string, serverId: string) {
     return result;
 }
 
+function isSaveImportBusy(error: unknown): error is MyServersApiError {
+    return error instanceof MyServersApiError && error.parsedEnvelope && error.status === 503
+        && error.code === "busy" && error.retryable && error.operationId === undefined;
+}
+
+function retryAfterDelay(header: string | null): number {
+    const value = header?.trim() ?? "";
+    if (/^\d+$/u.test(value)) return Number(value) * 1_000;
+    const now = Date.now();
+    // The obsolete RFC 850 date uses a rolling 50-year window for its two-digit year.
+    const obsolete = /^([A-Za-z]+, \d{2}-[A-Za-z]{3}-)(\d{2})( \d{2}:\d{2}:\d{2} GMT)$/u.exec(value);
+    if (obsolete) {
+        const [, prefix, shortYear, time] = obsolete;
+        const cutoff = new Date(now);
+        const cutoffYear = cutoff.getUTCFullYear() + 50;
+        cutoff.setUTCFullYear(cutoffYear);
+        const year = cutoffYear - (cutoffYear - Number(shortYear)) % 100;
+        const candidate = Date.parse(`${prefix}${year}${time}`);
+        const timestamp = candidate > cutoff.getTime() ? Date.parse(`${prefix}${year - 100}${time}`) : candidate;
+        return Number.isNaN(timestamp) ? 2_000 : Math.max(0, timestamp - now);
+    }
+    // HTTP also permits an asctime date, whose timezone is implicitly GMT.
+    const asctime = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/u.test(value);
+    const date = asctime ? `${value} GMT` : value;
+    const timestamp = asctime || /^[A-Za-z]{3}, .+ GMT$/u.test(date) ? Date.parse(date) : NaN;
+    return Number.isNaN(timestamp) ? 2_000 : Math.max(0, timestamp - now);
+}
+
 export async function submitMyServerFile(accessToken: string, requestId: string, input: OwnerFileMutation) {
-    const result = parseOwnerFileResult(await requestMyServersApi(accessToken, {
-        method: "POST", body: JSON.stringify(input), requestId,
-        configureEndpoint(url) { url.searchParams.set("resource", "file-transfer"); },
-    }));
-    if (result === null || result.kind !== "rejected" && (input.action === "import-config" ? result.kind !== "configuration"
-        : result.kind !== "job" || result.action !== input.action)) throw new Error("File response does not match the request");
-    return result;
+    const body = JSON.stringify(input);
+    for (let retry = 0; ; retry++) {
+        try {
+            const result = parseOwnerFileResult(await requestMyServersApi(accessToken, {
+                method: "POST", body, requestId,
+                configureEndpoint(url) { url.searchParams.set("resource", "file-transfer"); },
+            }));
+            if (result === null || result.kind !== "rejected" && (input.action === "import-config" ? result.kind !== "configuration"
+                : result.kind !== "job" || result.action !== input.action)) throw new Error("File response does not match the request");
+            return result;
+        } catch (error) {
+            if (input.action !== "import-save" || !isSaveImportBusy(error) || retry >= 3) throw error;
+            const delay = retryAfterDelay(error.retryAfter);
+            // Leave a long server-directed wait to the owner.
+            if (delay > 10_000) throw error;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+    }
 }
 
 export async function getMyServerFileResult(accessToken: string, serverId: string, transferRequestId: string) {
