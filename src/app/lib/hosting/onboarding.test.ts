@@ -4,6 +4,7 @@ import test from "node:test";
 import { requestServerOnboarding, MyServersApiError } from "./my-servers";
 import { createMyServersHandler } from "../../../../supabase/functions/_shared/my-servers";
 import { onboardingCreated, ONBOARDING_TEST_ID } from "../../../../tests/onboarding-fixtures";
+import receiptFixture from "../../../../tests/fixtures/region-request-receipt-v1.json";
 import { clearOnboardingIntent, onboardingIntentKey, readOnboardingIntent, storeOnboardingIntent } from "../../servers/onboarding-intent";
 
 const intent = { action: "create-server", displayName: "My Campaign", region: "us-west", requestId: ONBOARDING_TEST_ID } as const;
@@ -17,6 +18,7 @@ test("real website facade → real strict Edge → synthetic upstream preserves 
     const edge = createMyServersHandler({ allowedOrigins: ["https://web.example.test"], controlPlaneUrl: "https://backend.example.test", waitUntil: () => {}, fetchImplementation: async (_url, init) => {
         const body = JSON.parse(init?.body as string); calls.push(body);
         assert.equal(new Headers(init?.headers).get("authorization"), "Bearer synthetic-test-access-token");
+        if (body.operation === "request-region") return Response.json(receiptFixture.response);
         return Response.json({ version: 1, requestId: body.requestId, ok: true, result: { ...onboardingCreated(), ...(body.input.releaseChannel ? { releaseChannel: body.input.releaseChannel } : {}) } });
     } });
     globalThis.fetch = async (url, init) => {
@@ -29,6 +31,9 @@ test("real website facade → real strict Edge → synthetic upstream preserves 
         const nightly = { ...intent, releaseChannel: "nightly" as const };
         assert.deepEqual(await requestServerOnboarding("synthetic-test-access-token", nightly), { ...onboardingCreated(), releaseChannel: "nightly" });
         assert.equal((calls[1].input as Record<string, unknown>).releaseChannel, "nightly");
+        const regionRequest = { action: "request-region", requestId: ONBOARDING_TEST_ID, region: "france" } as const;
+        assert.deepEqual(await requestServerOnboarding("synthetic-test-access-token", regionRequest), receiptFixture.response.result);
+        assert.deepEqual(calls[2], receiptFixture.request);
         assert.throws(() => parseOnboardingResult(onboardingCreated(), nightly));
         assert.throws(() => parseOnboardingMutation({ action: "create-server", displayName: "My Campaign", region: "us-west", releaseChannel: "preview" }));
         globalThis.fetch = async (_url, init) => Response.json({ version: 1, requestId: new Headers(init?.headers).get("x-request-id"), ok: true, result: { ...onboardingCreated(), credential: "private" } });

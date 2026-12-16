@@ -1,5 +1,7 @@
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "../../../../supabase/functions/_shared/server-release-contract";
+import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
 import { parseSaveDeletionStatus } from "../../../../supabase/functions/_shared/server-save-deletion-contract";
+import { parseStartCancellationInput, parseStartCancellationResult, type StartCancellationInput } from "../../../../supabase/functions/_shared/server-start-queue-contract";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "../../../../supabase/functions/_shared/server-settings-contract";
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import { parseSaveGenerationList, parseSaveGenerationRestoreMutation, parseSaveGenerationRestoreResult, type RestorableSaveGeneration } from "../../../../supabase/functions/_shared/server-save-generation-contract";
@@ -65,6 +67,20 @@ export async function requestMyServerDeletion(accessToken: string, intent: Serve
 }
 
 export type MyServerOperation = "start" | "stop" | "restart-game";
+
+export async function cancelMyServerStart(accessToken: string, input: StartCancellationInput, requestId: string) {
+    if (!REQUEST_ID.test(requestId)) throw new MyServersApiError("invalid_request", "Invalid Start cancellation request ID.");
+    let parsed: StartCancellationInput;
+    try { parsed = parseStartCancellationInput(input); }
+    catch { throw new MyServersApiError("invalid_request", "Invalid Start cancellation."); }
+    const value = await requestMyServersApi(accessToken, { method: "POST", requestId,
+        body: JSON.stringify({ action: "cancel-server-start", ...parsed }) });
+    try {
+        const result = parseStartCancellationResult(value);
+        if (result.serverId !== parsed.serverId || result.jobId !== parsed.jobId) throw invalidResponse();
+        return result;
+    } catch { throw invalidResponse(); }
+}
 export type MyServerBackupOperation = "create-backup" | "restore-backup" | "restore-save-generation";
 
 export type MyServerOperationResult = { exitCode: 0 };
@@ -103,6 +119,8 @@ export class MyServersApiError extends Error {
         readonly retryable = false,
         readonly operationId?: string,
         readonly parsedEnvelope = false,
+        readonly retryAfter: string | null = null,
+        readonly status?: number,
     ) {
         super(message);
         this.name = "MyServersApiError";
@@ -326,6 +344,17 @@ export async function requestMyServerRelease(accessToken: string, input: Release
     return result as MyServerUpdateResult;
 }
 
+/** Reads the phase-by-phase state of the server's current or latest update job. */
+export async function getMyServerBuildStatus(accessToken: string, serverId: string): Promise<BuildStatus> {
+    if (!RESOURCE_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid server ID.");
+    return parseBuildStatus(await requestMyServersApi(accessToken, {
+        method: "GET", configureEndpoint(endpoint) {
+            endpoint.searchParams.set("resource", "build-status");
+            endpoint.searchParams.set("serverId", serverId);
+        },
+    }), serverId);
+}
+
 export async function requestMyServerUpdate(
     accessToken: string,
     input: { serverId: string; expectedUpdatedAt: string },
@@ -532,7 +561,7 @@ export async function readMyServersResponse(
     if (operationId !== undefined && typeof operationId !== "string") throw invalidResponse();
     if (operationId !== undefined && !REQUEST_ID.test(operationId)) throw invalidResponse();
 
-    throw new MyServersApiError(code, message, retryable, operationId, true);
+    throw new MyServersApiError(code, message, retryable, operationId, true, response.headers.get("retry-after"), response.status);
 }
 
 // Resolves the configured endpoint with optional website presentation, preserving URL/security checks.
@@ -574,8 +603,12 @@ function parseSavePage(value: unknown): MyServerSavePage {
     return { serverId: value.serverId, updatedAt: value.updatedAt, activeSaveId: value.activeSaveId, items: value.items.map(parseSave), nextCursor: value.nextCursor };
 }
 
+const SAVE_KEYS = ["byteSize", "createdAt", "displayName", "importedBy", "lastUsedAt", "saveId"];
+
+/** Validates one listed save; its optional War Sails label must be a boolean or null when present. */
 function parseSave(value: unknown): MyServerSaveSummary {
-    if (!isRecord(value) || !hasExactKeys(value, ["byteSize", "createdAt", "displayName", "importedBy", "lastUsedAt", "saveId"]) || typeof value.saveId !== "string" || !RESOURCE_ID.test(value.saveId) || typeof value.displayName !== "string" || value.displayName.length < 1 || value.displayName.length > 48 || typeof value.byteSize !== "number" || !Number.isSafeInteger(value.byteSize) || value.byteSize < 0 || !isTimestamp(value.createdAt) || (value.lastUsedAt !== null && !isTimestamp(value.lastUsedAt)) || (value.importedBy !== "system" && value.importedBy !== "owner")) throw invalidResponse();
+    if (!isRecord(value) || !hasExactKeys(value, Object.hasOwn(value, "warSails") ? [...SAVE_KEYS, "warSails"] : SAVE_KEYS)
+        || (Object.hasOwn(value, "warSails") && value.warSails !== null && typeof value.warSails !== "boolean") || typeof value.saveId !== "string" || !RESOURCE_ID.test(value.saveId) || typeof value.displayName !== "string" || value.displayName.length < 1 || value.displayName.length > 48 || typeof value.byteSize !== "number" || !Number.isSafeInteger(value.byteSize) || value.byteSize < 0 || !isTimestamp(value.createdAt) || (value.lastUsedAt !== null && !isTimestamp(value.lastUsedAt)) || (value.importedBy !== "system" && value.importedBy !== "owner")) throw invalidResponse();
     return value as MyServerSaveSummary;
 }
 

@@ -1,4 +1,11 @@
+import { VpsSlotSummary } from "./VpsSlotSummary";
 import { act } from "react";
+import { readFileSync } from "node:fs";
+import { decodeControlPlaneAdminResponse } from "@/app/lib/control-plane/client";
+import { parseSlotAvailability } from "@/app/lib/control-plane/slot-availability";
+import shared from "../../../../test/fixtures/slot-storage/v1.json";
+import capture from "../../../../test/fixtures/slot-storage/capture-v1.json";
+import { readSlotStorage } from "@/app/lib/control-plane/slot-storage";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostingAdminHostResources, HostingAdminVpsHost } from "@/app/lib/control-plane/types";
@@ -36,11 +43,137 @@ afterEach(async () => {
 });
 
 describe("compact VPS host inventory", () => {
+    it.each([
+        ["cappedAndHeld", 1, 1], ["stale", 0, 2],
+    ] as const)("renders the captured effective slot counts for %s", async (scenario, available, unavailable) => {
+        const fixture = JSON.parse(readFileSync("test/fixtures/vps-effective-capacity/v1.json", "utf8")) as {
+            schemaVersion: number;
+            captured: Record<typeof scenario, Pick<HostingAdminVpsHost, "totalSlots" | "availableServers" | "slotSizing"> & { takenSlots: number }>;
+        };
+        expect(fixture.schemaVersion).toBe(1);
+        const { takenSlots, ...counts } = fixture.captured[scenario];
+        const seed = host("capped-host", resources(60, 40), 0);
+        const current: HostingAdminVpsHost = { ...seed, ...counts, region: "us-east",
+            occupiedSlots: Array.from({ length: takenSlots }, (_, slotIndex) => ({
+                ...seed.occupiedSlots[0]!, slotIndex, serverId: `server-${slotIndex}`,
+            })),
+        };
+        const requestId = "11111111-1111-4111-8111-111111111111";
+        const result = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
+            version: 1, requestId, ok: true, result: { hosts: [current] },
+        }), requestId, true);
+        await act(async () => root.render(<>
+            <VpsSlotSummary hosts={result.hosts} />
+            <VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />
+        </>));
+        expect(container.querySelector(`dl[aria-label="5 total slots, 3 taken, 1 running, ${available} free"]`)?.textContent)
+            .toBe(`Total5Taken3Running1Free${available}`);
+        expect(container.textContent).toContain(`${available} free now · ${unavailable} unavailable`);
+        expect(container.textContent?.match(/Capped by sizing: 3 \(RAM 3\)/gu)).toHaveLength(3);
+    });
+
+
+
+    it("renders Total, Taken, Running and Free for the shared incident fixture", async () => {
+        const fixture = JSON.parse(readFileSync("test/fixtures/vps-slot-availability/v1.json", "utf8"));
+        const requestId = "11111111-1111-4111-8111-111111111111";
+        const result = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
+            version: 1, requestId, ok: true, result: { hosts: [{ ...host("fixture-host", resources(60, 40), 0), ...fixture.expectedHost }] },
+        }), requestId, true);
+        const details = result.hosts[0].slotAvailability!;
+        expect(parseSlotAvailability(details)).toEqual(details);
+        await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
+        expect(container.textContent).not.toContain("Storage evidence is stale");
+        const capacity = container.querySelector('[data-label="Capacity"]')!;
+        expect(capacity.textContent).not.toMatch(/Admissible|Ready|launch-proven|relocation candidates/);
+        expect(capacity.querySelector('dl')?.parentElement?.classList.contains('max-w-32')).toBe(true);
+        for (const invalid of [{ reasons: ["unknown"] }, { ready: 33 }, { launchProven: 6 }, { extra: true }]) {
+            expect(parseSlotAvailability({ ...details, ...invalid })).toBeUndefined();
+        }
+    });
+    it.each([
+        ["host_memory", "Host memory evidence is missing, stale, or below the admission minimum."],
+        ["shared_image_commission", "Shared game image commissioning holds admission."],
+        ["slot_health", "Slot health checks hold admission."],
+    ])("keeps the capacity view compact for %s", async (reason, label) => {
+        const requestId = "11111111-1111-4111-8111-111111111111";
+        const result = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
+            version: 1, requestId, ok: true, result: { hosts: [{ ...host("blocked-host", resources(60, 40), 0),
+                totalSlots: 8, runningServers: 0, availableServers: 0, provenServers: 0,
+                slotAvailability: { ready: 5, launchProven: 2, storageObservedAt: "2026-11-11T03:32:28.000Z", reasons: [reason] },
+            }] },
+        }), requestId, true);
+        expect(parseSlotAvailability(result.hosts[0].slotAvailability)).toEqual(result.hosts[0].slotAvailability);
+        await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
+        expect(container.textContent).not.toContain(label);
+    });
+
+    it("keeps free capacity visible when a future reason makes optional details unreadable", async () => {
+        const details = { ready: 5, launchProven: 2, storageObservedAt: null, reasons: ["host_memory", "future_gate"] };
+        for (const reason of ["future_gate", "host-memory", "SLOT_HEALTH", "shared_image_commission_extra"]) {
+            expect(parseSlotAvailability({ ...details, reasons: [reason] })).toBeUndefined();
+        }
+        expect(parseSlotAvailability(details)).toBeUndefined();
+        const requestId = "11111111-1111-4111-8111-111111111111";
+        const result = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
+            version: 1, requestId, ok: true, result: { hosts: [{ ...host("future-host", resources(60, 40), 0),
+                totalSlots: 8, runningServers: 0, availableServers: 0, slotAvailability: details,
+            }] },
+        }), requestId, true);
+        await act(async () => root.render(<VpsHostInventory hosts={result.hosts} runnerTargetSourceCommit={null} />));
+        expect(container.querySelector('dl[aria-label="8 total slots, 1 taken, 0 running, 0 free"]')?.textContent)
+            .toBe("Total8Taken1Running0Free0");
+        expect(container.textContent).toContain("future-host");
+        expect(container.textContent).not.toContain("future_gate");
+    });
+    it("decodes and renders the captured CP HTTP/IPC response and rejects an incompatible envelope", async () => {
+        const decoded = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify(capture), capture.requestId, true);
+        await act(async () => root.render(<VpsHostInventory hosts={decoded.hosts} runnerTargetSourceCommit={null} />));
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click());
+        expect(container.querySelector('[data-label="Storage"]')?.textContent).toBe(shared.cases[0]!.text);
+        expect(() => decodeControlPlaneAdminResponse(JSON.stringify({ ...capture, version: 99 }), capture.requestId, true)).toThrow();
+    });
+
+    it.each(shared.cases)("consumes shared v1 storage case $name through the real decoder and table", async ({ storage, text, tone }) => {
+        expect(shared.schemaVersion).toBe(1);
+        const inventoryHost = host("host-storage", resources(60, 40), 0);
+        inventoryHost.occupiedSlots[0]!.storage = storage;
+        const decoded = decodeControlPlaneAdminResponse<{ hosts: HostingAdminVpsHost[] }>(JSON.stringify({
+            version: 1, requestId: shared.requestId, ok: true, result: { hosts: [inventoryHost] },
+        }), shared.requestId, true);
+        await act(async () => root.render(<VpsHostInventory hosts={decoded.hosts} runnerTargetSourceCommit={null} />));
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-storage"]')!.click());
+        const cell = container.querySelector('[data-label="Storage"]');
+        expect(cell?.textContent).toBe(text);
+        expect(cell?.querySelector("p")?.classList.contains(tone)).toBe(true);
+        expect(container.querySelectorAll('[aria-label="Occupied slots for host-storage"] [role="columnheader"]')).toHaveLength(6);
+    });
+
+    it.each(shared.invalidStorage)("rejects incompatible storage: %j", storage => {
+        expect(readSlotStorage(storage)).toBeNull();
+    });
+
+    it.each([
+        { storage: undefined, pending: false, text: "Unknown" },
+        { storage: shared.usedOnly, pending: false, text: "2.1 GiB" },
+        { storage: shared.cases[0]!.storage, pending: true, text: "Loading…" },
+    ])("renders storage $text for missing limits, older peers and pending reads", async ({ storage, pending, text }) => {
+        const inventoryHost = host("host-storage", resources(60, 40), 0);
+        inventoryHost.occupiedSlots[0]!.storage = storage;
+        await act(async () => root.render(<VpsHostInventory hosts={[inventoryHost]} runnerTargetSourceCommit={null} liveDataPending={pending} />));
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-storage"]')!.click());
+        expect(container.querySelector('[data-label="Storage"]')?.textContent).toBe(text);
+    });
+
     it("renders healthy hosts beside a timed-out host and retains its inventory", async () => {
         const timedOut: HostingAdminVpsHost = { ...host("host-frozen", resources(60, 40), 1),
             resources: null, liveData: { status: "unavailable", reason: "timeout" } };
         await act(async () => root.render(<VpsHostInventory hosts={[host("host-healthy", resources(60, 40), 0), timedOut]}
-            ownerLabels={{}} runnerTargetSourceCommit={null} />));
+            runnerTargetSourceCommit={null} />));
         expect(container.textContent).toContain("host-healthy");
         expect(container.textContent).toContain("host-frozen");
         expect(container.textContent).toContain("Live readings timed out.");
@@ -58,7 +191,6 @@ describe("compact VPS host inventory", () => {
     ])("shows $status beneath the price in a collapsed row", async ({ autoRenew, expirationDate, status }) => {
         await act(async () => root.render(<VpsHostInventory
             hosts={[{ ...host("host-billing", resources(60, 40), 0), autoRenew, expirationDate }]}
-            ownerLabels={{}}
             runnerTargetSourceCommit={null}
         />));
 
@@ -67,18 +199,36 @@ describe("compact VPS host inventory", () => {
         expect(container.querySelector('[role="region"]')).toBeNull();
     });
 
+    it.each([
+        ["failed", "runner_isolated_rolled_back", "settled"],
+        ["failed", "runner_isolated_applied_recovery_incomplete", "failed"],
+        ["settled", null, "unknown"],
+    ] as const)("shows wire state %s with %s as %s in expanded runner details", async (wireState, errorCode, label) => {
+        const row = host("host-a", resources(70, 30), 0, true);
+        row.runnerUpdate = { ...row.runnerUpdate!, state: wireState as NonNullable<typeof row.runnerUpdate>["state"], progressStage: "failed", errorCode };
+        await act(async () => root.render(<VpsHostInventory hosts={[row]} runnerTargetSourceCommit={null} />));
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-a"]')!.click());
+        const details = container.querySelector('[role="region"][aria-label="Details for host-a"]');
+        expect(details?.textContent).toContain(`Latest update ${label}`);
+        if (errorCode !== null) expect(details?.textContent).toContain(errorCode);
+        expect(details?.textContent?.includes(" · Failed")).toBe(label === "failed");
+        if (label === "unknown") expect(details?.textContent).not.toContain("Latest update settled");
+    });
+
     it("keeps summaries compact and reveals only one host detail panel at a time", async () => {
         await act(async () => root.render(<VpsHostInventory
             hosts={[host("host-a", resources(70, 30), 0, true), host("host-b", resources(80, 20), 1)]}
-            ownerLabels={{ [ACCOUNT_ID]: "owner@example.com" }}
+            ownerLabels={{ [ACCOUNT_ID]: "slot-owner@example.test" }}
             runnerTargetSourceCommit="target-source"
         />));
 
         expect(container.textContent).toContain("host-a");
-        expect(container.textContent).toContain("owner@example.com (testserver)");
-        const capacity = container.querySelector('dl[aria-label="3 total slots, 1 running, 2 free"]');
-        expect(capacity?.querySelectorAll("dt")).toHaveLength(3);
-        expect(capacity?.textContent).toBe("Slots3Running1Free2");
+        expect(container.textContent).toContain("slot-owner@example.test (testserver)");
+        const capacity = container.querySelector('dl[aria-label="3 total slots, 1 taken, 1 running, 2 free"]');
+        expect(capacity?.querySelectorAll("dt")).toHaveLength(4);
+        expect(capacity?.textContent).toBe("Total3Taken1Running1Free2");
+        expect(container.querySelector('[data-label="Capacity"]')?.textContent).not.toMatch(/Admissible|Ready|launch-proven/);
+        expect(container.textContent).toContain("2 available");
         expect(container.textContent).not.toContain("UDP 4200");
         expect([...container.querySelectorAll("button")].filter((button) => button.textContent === "Runner current")).toHaveLength(2);
 
@@ -91,13 +241,13 @@ describe("compact VPS host inventory", () => {
         expect(container.querySelector('form[aria-label="Decommission slots of host-a"]')?.getAttribute("data-refresh")).toBe("router");
         expect(container.querySelector('[role="region"][aria-label="Details for host-a"] form[aria-label="Decommission slots of host-a"]')).not.toBeNull();
         expect(container.textContent).toContain("Slot 1 · UDP 4200");
-        expect(container.textContent).toContain("owner@example.com");
+        expect(container.textContent).toContain("slot-owner@example.test");
         expect(container.textContent).toContain("Player / Server");
         expect(container.textContent).toContain("Target target-sourc");
         expect(container.textContent).toContain("Verifying Capabilities");
         const slotTable = container.querySelector('[role="table"][aria-label="Occupied slots for host-a"]');
         expect(slotTable).not.toBeNull();
-        expect(slotTable?.textContent?.indexOf("owner@example.com")).toBeLessThan(slotTable?.textContent?.indexOf("testserver") ?? 0);
+        expect(slotTable?.textContent?.indexOf("slot-owner@example.test")).toBeLessThan(slotTable?.textContent?.indexOf("testserver") ?? 0);
 
         const secondToggle = container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-b"]')!;
         await act(async () => secondToggle.click());
@@ -112,7 +262,6 @@ describe("compact VPS host inventory", () => {
         try {
             await act(async () => root.render(<VpsHostInventory
                 hosts={[host("shared-name", resources(70, 30), 0), { ...host("shared-name", resources(80, 20), 1), provider: "contabo-vps" }]}
-                ownerLabels={{}}
                 runnerTargetSourceCommit={null}
             />));
 
@@ -135,18 +284,25 @@ describe("compact VPS host inventory", () => {
             { region: "us-west", placement: { countryCodes: ["US"], locationIds: ["us-west-or"] } },
             { region: "north-america", placement: { countryCodes: ["US", "CA"] } },
         ];
-        await act(async () => root.render(<VpsHostInventory hosts={[host("host-a", resources(60, 40), 0)]} ownerLabels={{}}
+        await act(async () => root.render(<VpsHostInventory hosts={[host("host-a", resources(60, 40), 0)]}
             runnerTargetSourceCommit={null} regionCatalog={stored} />));
         expect(container.textContent).toContain("OVHcloud · US-East, North America · US · os-us-east-va-2");
-        await act(async () => root.render(<VpsHostInventory hosts={[host("host-a", resources(60, 40), 0)]} ownerLabels={{}}
+        await act(async () => root.render(<VpsHostInventory hosts={[host("host-a", resources(60, 40), 0)]}
             runnerTargetSourceCommit={null} regionCatalog={null} />));
         expect(container.textContent).toContain("Regions unavailable · US · os-us-east-va-2");
+    });
+
+    it("names a manual-entry provider in the host's placement label", async () => {
+        const stored = [{ region: "turkiye", placement: { countryCodes: ["TR"] } }];
+        const istanbul: HostingAdminVpsHost = { ...host("vpstc-ist-1", resources(60, 40), 0), provider: "vpstc-vps", countryCode: "TR", locationId: "ist" };
+        await act(async () => root.render(<VpsHostInventory hosts={[istanbul]} runnerTargetSourceCommit={null} regionCatalog={stored} />));
+        expect(container.textContent).toContain("VPS.TC · Türkiye · TR · ist");
+        expect(container.textContent).not.toContain("vpstc-vps");
     });
 
     it("surfaces disk warning state in a collapsed row", async () => {
         await act(async () => root.render(<VpsHostInventory
             hosts={[host("host-warning", resources(82, 18), 0)]}
-            ownerLabels={{}}
             runnerTargetSourceCommit="target-source"
         />));
 
@@ -156,18 +312,15 @@ describe("compact VPS host inventory", () => {
         expect(container.textContent).not.toContain("UDP 4200");
     });
 
-    it("uses the bound account email for a legacy numeric owner", async () => {
+    it("falls back to the legacy Discord ID when the account label is unavailable", async () => {
         await act(async () => root.render(<VpsHostInventory
-            hosts={[host("host-email", resources(60, 40), 0)]}
-            ownerLabels={{ [ACCOUNT_ID]: "owner@example.com" }}
+            hosts={[host("host-legacy", resources(60, 40), 0)]}
             runnerTargetSourceCommit="target-source"
         />));
 
-        expect(container.textContent).toContain("owner@example.com (testserver)");
-        expect(container.textContent).not.toContain("763278507085922325");
-        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-email"]')!.click());
-        expect(container.querySelector('[aria-label="Occupied slots for host-email"]')?.textContent).toContain("owner@example.com");
-        expect(container.textContent).not.toContain("763278507085922325");
+        expect(container.textContent).toContain("763278507085922325 (testserver)");
+        await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for host-legacy"]')!.click());
+        expect(container.querySelector('[aria-label="Occupied slots for host-legacy"]')?.textContent).toContain("763278507085922325");
     });
 });
 
@@ -253,3 +406,21 @@ function resources(used: number, free: number): HostingAdminHostResources {
         diskTotalBytes: 100 * 1024,
     };
 }
+
+it("uses neutral suspended wording when slot desired state is unavailable", async () => {
+    const value = host("sleep-host", resources(60, 40), 0);
+    value.occupiedSlots[0].operationState = "suspended";
+    await act(async () => root.render(<VpsHostInventory hosts={[value]} runnerTargetSourceCommit={null} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for sleep-host"]')!.click());
+    expect(container.textContent).toContain("Suspended (sleeping or hold)");
+    expect(container.textContent).not.toContain("Sleeping — wakes when a player connects");
+    expect(container.innerHTML).not.toContain("Check its subscription or administrator notice");
+});
+
+it("uses the fleet status in the occupied slot badge", async () => {
+    const value = host("wake-host", resources(60, 40), 0);
+    Object.assign(value.occupiedSlots[0], { operationState: "suspended", fleetStatus: "waking" });
+    await act(async () => root.render(<VpsHostInventory hosts={[value]} runnerTargetSourceCommit={null} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand details for wake-host"]')!.click());
+    expect(container.querySelector('[data-label="Status"]')?.textContent).toBe("Waking");
+});

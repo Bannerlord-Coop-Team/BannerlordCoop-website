@@ -1,15 +1,17 @@
 import { MAXIMUM_CONSOLE_RESPONSE_BYTES, parseConsoleSubmission, parseConsoleReference, parseConsoleReceipt, parseConsoleResult, parseConsoleAcknowledgement, type ConsoleSubmission, type ConsoleReference } from "./server-console-contract.ts";
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "./server-release-contract.ts";
+import { parseBuildStatus } from "./server-build-contract.ts";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "./server-settings-contract.ts";
 import { serverLogDownloadHeaders } from "./server-log-contract.ts";
-import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, type OwnerFileMutation } from "./server-file-contract.ts";
+import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, SaveImportSizeError, type OwnerFileMutation } from "./server-file-contract.ts";
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
-import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
-import { MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignSelection } from "./server-campaign-contract.ts";
+import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, wireRunnerConfigurationFile, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
+import { MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignResetStatus, parseCampaignSelection } from "./server-campaign-contract.ts";
 import { requesterFromToken, type RegionFullEvent, type RegionRequestedEvent } from "./region-alerts.ts";
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
 import { parseSaveDeletionStatus } from "./server-save-deletion-contract.ts";
+import { parseStartCancellationInput, parseStartCancellationResult, type StartCancellationInput } from "./server-start-queue-contract.ts";
 import { errorResponse, isControlPlaneEnvelope, readBoundedText, RequestTooLargeError, type ControlPlaneEnvelope } from "./edge-http.ts";
 import { createModsForwarder, isModsEdgeRequest } from "./my-servers-mods.ts";
 
@@ -45,12 +47,15 @@ export type MyServersHandlerOptions = {
 };
 
 type UpstreamRequest =
+    | { operation: "cancel-server-start"; input: StartCancellationInput }
     | { operation: "delete-save-status"; input: { serverId: string; jobId: string } }
+    | { operation: "reset-campaign-status"; input: { serverId: string; jobId: string } }
     | { operation: "save-server-settings"; input: OwnerSettingsMutation }
     | { operation: "console-command"; input: ConsoleSubmission }
     | { operation: "console-command-result" | "acknowledge-console-command"; input: ConsoleReference }
     | { operation: "set-release-channel"; input: Omit<ReleaseMutation, "action"> }
     | { operation: "server-update-status"; input: { serverId: string } }
+    | { operation: "server-build-status"; input: { serverId: string } }
     | { operation: "server-files" | "my-server-latest-log"; input: { serverId: string } }
     | { operation: "file-transfer-status" | "download-save-export"; input: { serverId: string; transferRequestId: string } }
     | { operation: "file-transfer"; input: OwnerFileMutation }
@@ -68,7 +73,7 @@ type UpstreamRequest =
     | { operation: "restore-save-generation"; input: Omit<SaveGenerationRestoreMutation, "action"> }
     | { operation: "select-save"; input: { serverId: string; saveId: string; expectedUpdatedAt: string } }
     | { operation: "delete-save"; input: { serverId: string; saveId: string; expectedUpdatedAt: string; confirmationText: string } }
-    | { operation: "reset-campaign"; input: { serverId: string; expectedUpdatedAt: string } }
+    | { operation: "reset-campaign"; input: { serverId: string; expectedUpdatedAt: string; warSails?: true } }
     | { operation: "server-backup-status"; input: { serverId: string } }
     | { operation: "server-deletion-status"; input: { serverId: string } }
     | { operation: "update-server"; input: { serverId: string; expectedUpdatedAt: string } }
@@ -182,7 +187,13 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             if (error instanceof MethodNotAllowedError) {
                 return errorResponse(405, requestId, "method_not_allowed", "Only GET and POST are allowed.", false, cors);
             }
+            if (error instanceof SaveImportSizeError) {
+                return errorResponse(413, requestId, "payload_too_large", error.message, false, cors);
+            }
             if (error instanceof RequestTooLargeError) {
+                if (new URL(request.url).searchParams.get("resource") === "file-transfer") {
+                    return errorResponse(413, requestId, "payload_too_large", "The JSON request body must be 42 MiB or less.", false, cors);
+                }
                 return errorResponse(413, requestId, "request_too_large", "The request body is too large.", false, cors);
             }
             if (error instanceof ContentTypeError) {
@@ -257,6 +268,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             });
         }
 
+        let retryAfter: string | null = null;
         let responseBody: string;
         let regionRequested: RegionRequestedEvent | null = null;
         let created: RegionFullEvent | null = null;
@@ -276,6 +288,10 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             if (isDirectCommand || isConfigurationFile) responseBody = JSON.stringify(normalized);
             const envelope = checkedEnvelope(normalized, requestId, upstream.ok);
             if (envelope.ok) {
+                if (upstreamRequest.operation === "cancel-server-start") {
+                    const result = parseStartCancellationResult(envelope.result);
+                    if (result.serverId !== upstreamRequest.input.serverId || result.jobId !== upstreamRequest.input.jobId) throw new Error("Mismatched Start cancellation");
+                }
                 if (upstreamRequest.operation === "my-server-latest-log") {
                     throw new Error("Expected a binary log response");
                 }
@@ -285,7 +301,9 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                 if (upstreamRequest.operation === "delete-server") parseServerDeletionResult(envelope.result);
                 if (upstreamRequest.operation === "set-password" && (!isRecord(envelope.result) || !hasExactKeys(envelope.result, ["changed", "restartQueued"]) || envelope.result.changed !== true || typeof envelope.result.restartQueued !== "boolean")) throw new Error("Invalid password response");
                 if (upstreamRequest.operation === "server-update-status") parseReleaseStatus(envelope.result, upstreamRequest.input.serverId);
+                if (upstreamRequest.operation === "server-build-status") parseBuildStatus(envelope.result, upstreamRequest.input.serverId);
                 if (upstreamRequest.operation === "delete-save-status") parseSaveDeletionStatus(envelope.result, upstreamRequest.input.serverId, upstreamRequest.input.jobId);
+                if (upstreamRequest.operation === "reset-campaign-status") parseCampaignResetStatus(envelope.result, upstreamRequest.input.serverId, upstreamRequest.input.jobId);
                 if (upstreamRequest.operation === "server-deletion-status") parseServerDeletionStatus(envelope.result, upstreamRequest.input.serverId);
                 if (upstreamRequest.operation === "save-server-settings") parseOwnerSettingsResult(envelope.result, upstreamRequest.input.serverId);
                 if (upstreamRequest.operation === "server-files") parseOwnerFileStatus(envelope.result);
@@ -323,6 +341,11 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                         regionRequested = { requestId, region: result.request.region, createdAt: result.request.createdAt, requester: requesterFromToken(token) };
                     }
                 }
+            } else if ((upstreamRequest.operation === "file-transfer" || upstreamRequest.operation === "download-save-export"
+                || upstreamRequest.operation === "my-server-latest-log")
+                && ((upstream.status === 429 && envelope.error.code === "rate_limited")
+                    || (upstream.status === 503 && envelope.error.code === "busy"))) {
+                retryAfter = upstream.headers.get("retry-after");
             }
         } catch {
             return errorResponse(
@@ -355,6 +378,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                 "cache-control": "private, no-store",
                 "content-type": "application/json",
                 "x-request-id": requestId,
+                ...(retryAfter ? { "retry-after": retryAfter } : {}),
             },
         });
     };
@@ -423,11 +447,23 @@ function listRequest(request: Request): UpstreamRequest {
         return { operation: "server-update-status", input: { serverId: readServerId(url) } };
     }
 
+    if (resource === "build-status") {
+        assertQueryParameters(url, ["resource", "serverId"]);
+        return { operation: "server-build-status", input: { serverId: readServerId(url) } };
+    }
+
     if (resource === "delete-save-status") {
         assertQueryParameters(url, ["resource", "serverId", "jobId"]);
         const jobId = url.searchParams.get("jobId");
         requireUuid(jobId);
         return { operation: "delete-save-status", input: { serverId: readServerId(url), jobId } };
+    }
+
+    if (resource === "reset-campaign-status") {
+        assertQueryParameters(url, ["resource", "serverId", "jobId"]);
+        const jobId = url.searchParams.get("jobId");
+        requireUuid(jobId);
+        return { operation: "reset-campaign-status", input: { serverId: readServerId(url), jobId } };
     }
 
     if (resource === "backup-status") {
@@ -478,6 +514,10 @@ async function operationRequest(request: Request): Promise<UpstreamRequest> {
     if (value.action === "save-server-settings") {
         const { action, ...input } = value;
         return { operation: action, input: parseOwnerSettingsMutation(input) };
+    }
+    if (value.action === "cancel-server-start") {
+        const { action, ...input } = value;
+        return { operation: action, input: parseStartCancellationInput(input) };
     }
     if (value.action === "save-config") {
         const input: Record<string, unknown> = { ...value };
@@ -547,7 +587,9 @@ async function operationRequest(request: Request): Promise<UpstreamRequest> {
     }
     if (value.action === "reset-campaign") {
         const parsed = parseCampaignMutation(value);
-        return { operation: "reset-campaign", input: { serverId: parsed.serverId, expectedUpdatedAt: parsed.expectedUpdatedAt } };
+        if (parsed.action !== "reset-campaign") throw new Error("Invalid campaign reset request");
+        // Only a War Sails choice adds the key, so a Classic reset reaches the control plane exactly as before.
+        return { operation: "reset-campaign", input: { serverId: parsed.serverId, expectedUpdatedAt: parsed.expectedUpdatedAt, ...(parsed.warSails ? { warSails: true as const } : {}) } };
     }
     if (value.action === "create-backup") {
         if (!hasExactKeys(value, ["action", "expectedUpdatedAt", "serverId"])) {
@@ -697,7 +739,7 @@ function corsHeaders(origin: string) {
         "access-control-allow-headers": "authorization, apikey, content-type, x-chunk-sha256, x-client-info, x-request-id",
         "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
         "access-control-allow-origin": origin,
-        "access-control-expose-headers": "x-request-id, content-disposition, content-length",
+        "access-control-expose-headers": "x-request-id, content-disposition, content-length, retry-after",
         "access-control-max-age": "600",
         vary: "Origin",
     };
@@ -737,14 +779,14 @@ function directCommandEnvelope(value: unknown, requestId: string, status: number
     } };
 }
 
-// The direct configuration routes answer success without a version and may correlate
-// read failures with the adapter's own request ID; present the website's envelope instead.
+// Presents the website's envelope for the direct configuration routes, which answer success without
+// a version and may correlate read failures with the adapter's own request ID.
 function configurationEnvelope(value: unknown, requestId: string, status: number, expectRequestId: boolean): unknown {
     if (!isRecord(value) || typeof value.ok !== "boolean") throw new Error("Invalid configuration response");
     if (value.ok) {
         if (status !== 200 || !hasExactKeys(value, ["ok", "requestId", "result"])) throw new Error("Invalid configuration response");
         if (expectRequestId && value.requestId !== requestId) throw new Error("Configuration response belongs to another request");
-        return { version: 1, requestId, ok: true, result: parseRunnerConfigurationFile(value.result) };
+        return { version: 1, requestId, ok: true, result: wireRunnerConfigurationFile(parseRunnerConfigurationFile(value.result)) };
     }
     if (status < 400 || !hasExactKeys(value, ["error", "ok", "requestId", "version"]) || typeof value.requestId !== "string") {
         throw new Error("Invalid configuration error");

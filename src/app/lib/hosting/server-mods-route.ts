@@ -10,7 +10,7 @@ import {
     MOD_UPLOAD_CHUNK_BYTES,
     isModJsonRoute,
     isModUuid,
-    modIdFromErrorMessage,
+    modRefusalFromErrorMessage,
     parseModChunkDigest,
     parseModChunkQuery,
     parseModsRequest,
@@ -29,8 +29,8 @@ const ERROR_STATUS: Readonly<Record<string, number>> = {
     identity_unavailable: 503, server_api_unavailable: 503, control_plane_unavailable: 503, invalid_response: 502,
 };
 
-/** The browser-facing failure: a closed code, whether an identical resend may succeed, and a module the refusal names. */
-export type ServerModsRouteError = { code: string; retryable: boolean; modId: string | null };
+/** The browser-facing failure: a closed code, whether an identical resend may succeed, the module a refusal names, and its issue when the control plane named one. */
+export type ServerModsRouteError = { code: string; retryable: boolean; modId: string | null; issue?: string };
 
 export type ServerModsRouteDependencies = Readonly<{
     getAuthClient: () => Promise<Pick<SupabaseClient, "auth">>;
@@ -49,6 +49,8 @@ export function createServerModsJsonHandler(dependencies: ServerModsRouteDepende
         const route = url.searchParams.getAll("route");
         if ([...url.searchParams.keys()].length !== 1 || route.length !== 1 || !isModJsonRoute(route[0])) return new Response("Not found.", { status: 404 });
         if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return failure("invalid_content_type", false);
+        const token = await currentAccessToken(dependencies, request);
+        if (token === null) return failure("unauthenticated", false);
         let parsed: ModsRequest;
         try {
             parsed = parseModsRequest(route[0], JSON.parse(await readBoundedText(request, MAXIMUM_MODS_REQUEST_BYTES)));
@@ -56,8 +58,6 @@ export function createServerModsJsonHandler(dependencies: ServerModsRouteDepende
             return failure(error instanceof RequestTooLargeError ? "request_too_large" : "invalid_request", false);
         }
         if ("serverId" in parsed.body && parsed.body.serverId.toLowerCase() !== serverId.toLowerCase()) return failure("invalid_request", false);
-        const token = await currentAccessToken(dependencies, request);
-        if (token === null) return failure("unauthenticated", false);
         return relay(() => dependencies.api.request(token, parsed));
     };
 }
@@ -77,6 +77,8 @@ export function createServerModChunkHandler(dependencies: ServerModsRouteDepende
             return failure("invalid_request", false);
         }
         if (request.headers.get("content-type")?.toLowerCase().split(";")[0]?.trim() !== "application/octet-stream") return failure("invalid_content_type", false);
+        const token = await currentAccessToken(dependencies, request);
+        if (token === null) return failure("unauthenticated", false);
         let bytes: Uint8Array<ArrayBuffer>;
         try {
             bytes = await readBoundedBytes(request, MOD_UPLOAD_CHUNK_BYTES);
@@ -84,8 +86,6 @@ export function createServerModChunkHandler(dependencies: ServerModsRouteDepende
             return failure(error instanceof RequestTooLargeError ? "request_too_large" : "invalid_request", false);
         }
         if (bytes.byteLength === 0) return failure("invalid_request", false);
-        const token = await currentAccessToken(dependencies, request);
-        if (token === null) return failure("unauthenticated", false);
         try {
             return await relay(() => dependencies.api.putChunk(token, { ...target, sha256, bytes }));
         } finally {
@@ -132,15 +132,16 @@ async function relay(call: () => Promise<unknown>): Promise<Response> {
         return Response.json({ ok: true, result: await call() }, { headers: { "cache-control": "private, no-store" } });
     } catch (error) {
         if (error instanceof MyServersApiError) {
-            return failure(error.code, error.retryable, modIdFromErrorMessage(error.message));
+            const refusal = modRefusalFromErrorMessage(error.message);
+            return failure(error.code, error.retryable, refusal?.modId ?? null, refusal?.issue ?? null);
         }
         // A result that broke the contract is an unknown outcome; an identical resend replays safely.
         return failure("invalid_response", true);
     }
 }
 
-/** Answers one failure in the browser envelope. */
-function failure(code: string, retryable: boolean, modId: string | null = null): Response {
-    const error: ServerModsRouteError = { code, retryable, modId };
+/** Answers one failure in the browser envelope, naming the issue only when there is one. */
+function failure(code: string, retryable: boolean, modId: string | null = null, issue: string | null = null): Response {
+    const error: ServerModsRouteError = issue === null ? { code, retryable, modId } : { code, retryable, modId, issue };
     return Response.json({ ok: false, error }, { status: ERROR_STATUS[code] ?? 409, headers: { "cache-control": "private, no-store" } });
 }

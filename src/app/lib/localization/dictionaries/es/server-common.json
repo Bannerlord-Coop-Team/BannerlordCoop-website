@@ -1,4 +1,5 @@
 {
+  "error.maintenance": "El servicio no está disponible temporalmente por mantenimiento. Vuelve a intentarlo en unos minutos.",
   "managementWorkspace.information": "Información",
   "managementWorkspace.listAvailableConsoleCommands": "Mostrar los comandos de consola disponibles",
   "managementWorkspace.showCampaignTimePartiesAndPlayers": "Mostrar el tiempo de campaña, los grupos y los jugadores",
@@ -14,7 +15,6 @@
   "managementWorkspace.browseCommands": "Explorar comandos",
   "managementWorkspace.searchConsoleCommands": "Buscar comandos de consola",
   "managementWorkspace.searchCommands": "Buscar comandos…",
-  "managementWorkspace.selectToInsertThenEditAnyLtArgumentsGtBefore": "Selecciona un comando para insertarlo y edita los <arguments> antes de enviarlo. Los comandos disponibles dependen de la compilación instalada.",
   "managementWorkspace.noCommandsMatchYourSearch": "No hay comandos que coincidan con tu búsqueda.",
   "managementWorkspace.idLookups": "Consultas de ID",
   "managementWorkspace.returnsIds": "Devuelve",

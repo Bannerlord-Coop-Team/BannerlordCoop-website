@@ -36,7 +36,7 @@ export async function Hero() {
 
                         <h1
                             id="hero-heading"
-                            className="mt-5 font-display text-4xl font-semibold leading-[0.8] tracking-tight text-foreground min-[380px]:text-5xl sm:mt-6 sm:text-6xl md:text-7xl lg:text-6xl xl:text-7xl"
+                            className="mt-5 font-display text-4xl font-semibold leading-[0.8] tracking-tight cjk:leading-[1.15] text-foreground min-[380px]:text-5xl sm:mt-6 sm:text-6xl md:text-7xl lg:text-6xl xl:text-7xl"
                         >
                             {t("hero.heading").split("\n").map((line, index, lines) => (
                                 <span key={index} className={index === lines.length - 1 ? "block text-crimson" : "block"}>{line}</span>
@@ -46,8 +46,7 @@ export async function Hero() {
                         <div className="mt-8 flex flex-wrap items-stretch gap-3 sm:mt-10 sm:gap-4">
                             <DownloadModal trigger="hero" detail={t("download.platforms")} />
                             <Link
-                                href="/servers"
-                                prefetch={false}
+                                href="/hosting"
                                 className="inline-flex gap-3 min-h-14 items-center rounded-sm border border-gold/55 bg-gold/10 px-6 py-2 text-left font-label text-sm font-semibold uppercase tracking-[0.14em] text-gold transition-colors duration-300 hover:border-gold hover:bg-gold/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-7 sm:tracking-[0.16em]"
                             >
                                 <Server aria-hidden="true" className="size-4.5 shrink-0" strokeWidth={1.75}/>

@@ -26,10 +26,66 @@ campaign also stays disabled while the list is empty: a server that has never
 started has no game installed on its slot, its first Start creates the campaign,
 and the control plane refuses an earlier reset with `first_start_required`. Each
 mutation carries a durable `x-request-id` so a retry after a lost response is
-replayed rather than queued twice. While a reset is pending the card polls the
-campaign list every five seconds and reports when the selection moved to the
-freshly seeded campaign. ControlPlane PR #297 and `docs/managed-hosting/web-admin.md`
+replayed rather than queued twice. While a reset is pending the card reads that
+exact job through `GET ?resource=reset-campaign-status&serverId=<uuid>&jobId=<uuid>`
+every five seconds, alongside refreshing the campaign list. Each read checks the
+current authenticated account; the control plane checks current save-management
+authority and the job's server/action binding. The result contains only
+`serverId`, `jobId`, `state`, `errorCode` and `instruction`.
+
+A retained runner that cannot safely seed a new campaign refuses before removing
+any saves. The card asks the owner to create a General Help support ticket in
+[our Discord](https://discord.gg/5vJzfz5Zzy) to request a runner update, then
+request Reset Campaign again. Polling never submits another Reset. Other
+terminal failures use fixed safe messages; private worker/runner diagnostics are
+rejected. A successful job is reported even if the selected save ID is unchanged.
+
+Website can deploy before the new control-plane method: only a structured,
+nonretryable `invalid_request` or `operation_unavailable` falls back to observing
+the campaign selection. Authorization, malformed responses and transport errors
+do not mean the operation is unsupported. Polling ends after ten minutes with an
+unconfirmed-outcome instruction, including when a read hangs. An account/server
+change invalidates late reads. ORCH chooses the paired PR merge/deploy order;
+neither PR authorizes a deployment. The shared fixture, source provenance and
+exact-request captures are in `test/fixtures/campaign-reset/`; validate with
+`npm run test:campaign-reset`. These isolated synthetic checks do not establish
+deployed authentication, browser rendering or game/runtime behavior.
+
+ControlPlane PR #297 and `docs/managed-hosting/web-admin.md`
 describe the operations; `server-campaign-contract.ts` mirrors their shapes.
+
+## War Sails campaigns
+
+War Sails (NavalDLC) is fixed when a campaign is created: the dedicated server
+refuses a save whose NavalDLC status disagrees with `modOptions.warSails`. So War
+Sails is a property of the campaign, not a setting. The control plane derives
+`modOptions.warSails` from the active save at Start; switching mode means switching
+campaign (start a new one, import one, or select one). The cross-repo contract is
+fixed; the website reads it before the control plane writes it, and every field is
+optional so today's control plane keeps working:
+
+- **Campaign list** items may carry `warSails: boolean | null` (the save header's
+  label; `null` when unknown). The list shows a "War Sails" or "Classic" badge for
+  `true` or `false` and nothing otherwise. Selecting a campaign whose label differs
+  from the active campaign's notes that switching changes the mode (and that
+  players must enable War Sails for a War Sails campaign).
+- **Owner summary** may carry `warSailsCapable: boolean`, true only when the
+  installed build can run War Sails (an image with War Sails and a Coop build
+  with naval support, on any release channel). Only then does the "Start a new
+  campaign?" dialog offer a Classic / War Sails choice (Classic by default).
+- **New campaign** sends `warSails: true` only when War Sails is chosen. A Classic
+  reset sends exactly the request it sent before (`{ action, serverId,
+  expectedUpdatedAt }`); the Edge Function accepts an optional boolean `warSails`
+  and forwards the key only when it is `true`. A build that cannot run War Sails
+  refuses with `war_sails_unsupported`.
+- **Launch failures** `war_sails_save_mismatch` and `war_sails_unsupported` are
+  accepted as Start refusals, failed-Start codes and runtime-insight codes, and
+  shown with localized owner copy.
+- **Configuration** keeps `modOptions.warSails` in the contract, but the form has
+  no War Sails field and every save (form or JSON) sends back the value it read.
+  When the JSON view asks for the other value, a note under the editor says the
+  campaign sets War Sails and how to switch (New campaign → War Sails, or a
+  Classic campaign to turn it off). Imports never change it either.
 
 ## Inline configuration editing
 
@@ -44,7 +100,8 @@ request ID, are re-wrapped into the website envelope; mismatched write request I
 foreign file parts and unsupported fields are rejected as invalid responses.
 
 - The form is the default editor; JSON shows `{ serverConfig, modConfig }` and
-  validates on every keystroke. Both views share one draft, so switching never
+  validates on every keystroke. War Sails is shown read-only (see
+  [War Sails campaigns](#war-sails-campaigns)); an edit to it is ignored. Both views share one draft, so switching never
   loses edits. Discard restores the last loaded values.
 - Only the managed owner (`manage-settings`) loads and saves live files. Managers,
   support and administrators see the stored managed configuration read-only, and a
@@ -63,8 +120,9 @@ foreign file parts and unsupported fields are rejected as invalid responses.
   until then the owner card shows the load failure and the stored preview.
 
 - Import a downloaded `.blcexport` or a `.sav` and its matching `.json` companion,
-  up to 20 MiB total (including archive metadata/encoding). Both
-  filenames must be simple basenames. Backend/runner limits may be stricter.
+  up to 30 MiB combined, including up to 5 MiB for the companion `.json`.
+  Both filenames must be simple basenames. The control plane also checks the
+  size of the save and companion inside an archive.
   The stopped-server workflow validates the import and adds a separate campaign
   under a unique stable basename. It does not replace existing saves or select
   the imported campaign; selection remains a separate operation.
@@ -107,10 +165,13 @@ Campaign names reject invisible control/format characters before review.
 Storage failures pause transfers.
 The existing backend validates archive shape, companion JSON and all config keys.
 
-The dedicated Edge POST resource `file-transfer` accepts at most 28 MiB of JSON;
-other request limits are unchanged. The Next server-action body allowance is
-22 MiB to carry the bounded 20 MiB multipart pair. Each action still applies its
-own format, count and size limits before encoding. Save downloads allow 36 MiB
+The dedicated Edge POST resource `file-transfer` accepts at most 42 MiB of JSON.
+The Next server-action body allowance is 32 MiB to carry the 30 MiB multipart
+pair. Each action applies its own format, count and size limits before encoding.
+A correlated, nonretryable `413 payload_too_large` releases the submission so
+the owner can select corrected files. A retryable `503 busy` triggers up to three
+save-import retries using the original request ID and body and the server's
+`Retry-After` delay. Save downloads allow 36 MiB
 of JSON for at most 25 MiB of inline attachment data. Larger exports use the
 existing expiring private download service. Responses are private/no-store and
 read with streaming byte limits. Actual worker memory/timeout limits can reduce

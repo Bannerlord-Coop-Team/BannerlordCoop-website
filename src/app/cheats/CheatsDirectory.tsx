@@ -18,7 +18,7 @@ import {
     type CheatSideFilter,
 } from "@/app/cheats/query";
 import { Check, Copy, Link2, Search, Star, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type CheatCommand = {
     command: string;
@@ -124,9 +124,12 @@ function shareUrl(path: string) {
 export function CheatsDirectory({
     commands,
     initialQuery,
+    aside,
 }: {
     commands: readonly CheatCommand[];
     initialQuery: CheatsQuery;
+    /** Optional third column beside the command list, shown from xl up and pinned on viewports at least 50rem tall. */
+    aside?: ReactNode;
 }) {
     const translator = useTranslations("cheats");
     const { t, rich, number, locale } = translator;
@@ -271,13 +274,16 @@ export function CheatsDirectory({
         node.scrollIntoView({ block: "center", behavior: "smooth" });
     }, [filteredCommands, selectedCheat]);
 
+    useEffect(() => {
+        if (copied === null) return;
+        const timeout = window.setTimeout(() => setCopied((current) => (current === copied ? null : current)), 1200);
+        return () => window.clearTimeout(timeout);
+    }, [copied]);
+
     /** Copies executable syntax or share links unchanged and briefly confirms success. */
     async function copyText(value: string, key = value) {
         await navigator.clipboard.writeText(value);
         setCopied(key);
-        window.setTimeout(() => {
-            setCopied((current) => (current === key ? null : current));
-        }, 1200);
     }
 
     /** Copies the complete current-origin share URL. */
@@ -327,8 +333,8 @@ export function CheatsDirectory({
     }
 
     return (
-        <div className="grid min-w-0 grid-cols-1 gap-5 overflow-x-clip min-[800px]:grid-cols-[13rem_minmax(0,1fr)] min-[800px]:items-start min-[800px]:gap-6">
-            <aside className="min-w-0 border border-white/10 bg-surface min-[800px]:sticky min-[800px]:top-20">
+        <div className={`grid min-w-0 grid-cols-1 gap-5 overflow-x-clip min-[800px]:grid-cols-[13rem_minmax(0,1fr)] min-[800px]:items-start min-[800px]:gap-6${aside ? " xl:grid-cols-[13rem_minmax(0,1fr)_18.75rem]" : ""}`}>
+            <aside className="min-w-0 border border-white/10 bg-surface min-[800px]:sticky min-[800px]:top-20 min-[800px]:max-h-[calc(100svh-6rem)] min-[800px]:overflow-y-auto min-[800px]:overscroll-contain">
                 <div className="border-b border-white/10 px-4 py-3">
                     <p className={`${cheatsLabelClass("eyebrow")} text-[0.65rem]`}>
                         {t("ui.categories")}
@@ -555,6 +561,13 @@ export function CheatsDirectory({
                     </div>
                 )}
             </div>
+            {aside && (
+                // Pinned only when the viewport fits the whole column below the top-20 offset; the tallest
+                // locale's hosting card (French, about 693px) plus top-20 needs about 773px of the 800px.
+                <div className="hidden min-w-0 xl:block xl:[@media(min-height:50rem)]:sticky xl:[@media(min-height:50rem)]:top-20">
+                    {aside}
+                </div>
+            )}
         </div>
     );
 }

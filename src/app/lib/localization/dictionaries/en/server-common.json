@@ -1,4 +1,5 @@
 {
+  "error.maintenance": "Temporarily down for maintenance. Please check back in a few minutes.",
   "managementWorkspace.information": "Information",
   "managementWorkspace.listAvailableConsoleCommands": "List available console commands",
   "managementWorkspace.showCampaignTimePartiesAndPlayers": "Show campaign time, parties, and players",
@@ -14,7 +15,6 @@
   "managementWorkspace.browseCommands": "Browse commands",
   "managementWorkspace.searchConsoleCommands": "Search console commands",
   "managementWorkspace.searchCommands": "Search commands…",
-  "managementWorkspace.selectToInsertThenEditAnyLtArgumentsGtBefore": "Select to insert, then edit any <arguments> before sending. Available commands depend on the installed build.",
   "managementWorkspace.noCommandsMatchYourSearch": "No commands match your search.",
   "managementWorkspace.idLookups": "ID lookups",
   "managementWorkspace.returnsIds": "Returns",

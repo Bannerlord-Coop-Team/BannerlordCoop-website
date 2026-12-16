@@ -94,6 +94,7 @@
   "carousel.page": "{page} из {total}",
   "carousel.goTo": "Перейти к странице видео {page}",
   "metadata.description": "Играйте в кампанию Mount & Blade II: Bannerlord с друзьями в общем многопользовательском мире.",
+  "metadata.title": "Bannerlord Co-op – мод для совместной кампании и хостинг серверов",
   "roadmap.status.completed": "Завершено",
   "roadmap.status.experimental": "Экспериментально",
   "roadmap.status.in_progress": "В разработке",

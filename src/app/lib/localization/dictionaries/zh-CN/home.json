@@ -94,6 +94,7 @@
   "carousel.page": "第 {page} 页，共 {total} 页",
   "carousel.goTo": "转到第 {page} 页视频",
   "metadata.description": "与好友在共享的多人世界中，一同畅玩 Mount & Blade II: Bannerlord 战役。",
+  "metadata.title": "Bannerlord Co-op – 多人战役模组与服务器托管",
   "roadmap.status.completed": "已完成",
   "roadmap.status.experimental": "实验性",
   "roadmap.status.in_progress": "开发中",

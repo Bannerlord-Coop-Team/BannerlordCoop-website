@@ -94,6 +94,7 @@
   "carousel.page": "{page} sur {total}",
   "carousel.goTo": "Aller à la page de vidéos {page}",
   "metadata.description": "Jouez à la campagne de Mount & Blade II: Bannerlord entre amis dans un monde multijoueur partagé.",
+  "metadata.title": "Bannerlord Co-op – Mod de campagne multijoueur et hébergement de serveurs",
   "roadmap.status.completed": "Terminé",
   "roadmap.status.experimental": "Expérimental",
   "roadmap.status.in_progress": "En cours",

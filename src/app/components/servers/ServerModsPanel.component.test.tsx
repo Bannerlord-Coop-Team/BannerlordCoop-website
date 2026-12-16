@@ -1,11 +1,14 @@
+import { Blob as NodeBlob } from "node:buffer";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
 import { ServerModsPanel } from "./ServerModsPanel";
-import { moveServerMod, ServerModsError, toggleServerMod, type ServerModCatalog } from "@/app/lib/hosting/server-mods";
-import { createMockServerModCatalog, sampleOwnerMod, sampleServerMods } from "./ServerModsPanel.test-utils";
+import {
+    changedServerModRunsOn, moveServerMod, sameServerModOrder, serverModLoadOrder, ServerModsError, setServerModRunsOn, toggleServerMod, type PendingServerModUpload, type ServerMod, type ServerModCatalog,
+} from "@/app/lib/hosting/server-mods";
+import { createMockServerModCatalog, sampleOwnerMod, sampleServerMods, type MockServerModCatalog } from "./ServerModsPanel.test-utils";
 
 const SERVER_ID = "22222222-2222-4222-8222-222222222222";
 let container: HTMLDivElement;
@@ -14,7 +17,7 @@ beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 /** The baseline list with three owner mods: Alpha (enabled), Beta (disabled, depends on Alpha) and Gamma. */
 function mods() {
@@ -24,6 +27,47 @@ function mods() {
         sampleOwnerMod("Gamma", { issues: ["stripped:0Harmony.dll"] }),
     ]);
 }
+
+it("keeps inline progress and Pause beside the list, restores Resume after interruption, and resumes without choosing a folder", async () => {
+    const catalog = createMockServerModCatalog(mods());
+    let pending: PendingServerModUpload | null = { serverId: SERVER_ID, expectedRevision: catalog.state.revision,
+        createRequestId: "00000000-0000-4000-8000-000000000001", completeRequestId: "00000000-0000-4000-8000-000000000002", sentBytes: 1_000_000_000,
+        archive: { manifest: { id: "LargeMod", name: "Large Mod", version: "v1" }, fileCount: 2, uncompressedBytes: 3_000_000_000, bytes: new Uint8Array(0),
+            source: { id: "00000000-0000-4000-8000-000000000003", sizeBytes: 3_000_000_000, sha256: "a".repeat(64),
+                read: async () => { throw new Error("component must not read archive bytes"); } } } };
+    catalog.pendingServerModUpload = async () => pending;
+    const resume = vi.fn<NonNullable<ServerModCatalog["resumeServerModUpload"]>>((id, report, options) => {
+        expect(id).toBe(SERVER_ID);
+        report?.({ phase: "uploading", sentBytes: 1_500_000_000, totalBytes: 3_000_000_000 });
+        return new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(new ServerModsError("upload_paused")), { once: true }));
+    });
+    catalog.resumeServerModUpload = resume;
+    await render(catalog);
+    expect(container.textContent).toContain("1 GB of 3 GB");
+    expect(button("Upload mod folder")?.disabled).toBe(true);
+    await click(button("Resume upload")!);
+    expect(container.querySelector('progress[aria-label="Uploading… 50%"]')?.getAttribute("value")).toBe("50");
+    expect(container.textContent).toContain("1.5 GB of 3 GB");
+    expect(order()).toContain("Alpha");
+    await click(button("Pause upload")!);
+    expect(button("Resume upload")).toBeDefined();
+    expect(container.textContent).toContain("Your progress is saved in this browser");
+    resume.mockImplementationOnce(async () => { pending = null; return catalog.state; });
+    await click(button("Resume upload")!);
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(button("Resume upload")).toBeUndefined();
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+});
+
+it("shows the measured host refusal and the 5 GB current-set storage meter", async () => {
+    const catalog = createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Existing", { sizeBytes: 4_000_000_000 })]));
+    await render(catalog);
+    expect(container.textContent).toContain("4 GB / 5 GB");
+    vi.spyOn(catalog, "uploadServerMod").mockRejectedValueOnce(new ServerModsError("mod_host_storage_low"));
+    await chooseFolder({ "NewMod/SubModule.xml": submodule("NewMod", "New Mod", "v1") });
+    expect(container.textContent).toContain("This host is low on storage; mod uploads are paused");
+    expect(order()).toContain("Existing");
+});
 
 it("shows a suspended refusal and restores the saved order without replaying the mutation", async () => {
     const catalog = createMockServerModCatalog(mods());
@@ -51,8 +95,8 @@ it("keeps an upload unknown when a suspended reconciliation read cannot confirm 
 });
 
 /** Renders the panel and waits for its first load. */
-async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean } = {}) {
-    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} /></TestLocalization>));
+async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean; warSails?: boolean | Promise<boolean> } = {}) {
+    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} warSails={props.warSails} /></TestLocalization>));
 }
 
 /** Reads the rendered load order as mod names. */
@@ -107,6 +151,50 @@ it("keeps movable mods between the pinned head and tail modules", () => {
     expect(ids(moveServerMod(list, 7, 3))).toEqual(ids(list));
     expect(toggleServerMod(list, "Coop").find(mod => mod.id === "Coop")?.enabled).toBe(true);
     expect(toggleServerMod(list, "Beta").find(mod => mod.id === "Beta")?.enabled).toBe(true);
+});
+
+it("moves core modules independently when the runner reports movement support, keeping toggles and delete locked", async () => {
+    const listed = mods().map(mod => ({ ...mod, reorderable: true }));
+    const ids = ["Native", "Alpha", "SandBoxCore", "Beta", "SandBox", "Coop", "DedicatedServer.Linux", "Gamma"];
+    const catalog = createMockServerModCatalog(ids.map(id => listed.find(mod => mod.id === id)!));
+    const save = vi.spyOn(catalog, "saveServerModOrder");
+    await render(catalog);
+    for (const id of ["Native", "SandBoxCore", "SandBox", "DedicatedServer.Linux"]) {
+        expect(container.querySelector(`[aria-label="Reorder ${id}"]`)).not.toBeNull();
+        expect(checkbox(id).disabled).toBe(true);
+        expect(container.querySelector(`[aria-label="Delete ${id}"]`)).toBeNull();
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const handle = container.querySelector<HTMLButtonElement>('[aria-label="Reorder Native"]')!;
+    await act(async () => { handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0][2].map(entry => entry.id)).toEqual(["Alpha", "Native", ...ids.slice(2)]);
+    expect(order()).toEqual(["Alpha", "Native", ...ids.slice(2)]);
+    // Each core row moves independently: the move did not carry SandBoxCore or SandBox along with Native.
+    expect(order().indexOf("SandBoxCore")).toBe(2);
+    expect(moveServerMod(listed, listed.length - 1, 4)[4].id).toBe("DedicatedServer.Linux");
+});
+
+it("restores a refused core dependency order and displays the control plane's named module", async () => {
+    const initial = mods().map(mod => ({ ...mod, reorderable: true }));
+    const catalog = createMockServerModCatalog(initial);
+    const save = vi.spyOn(catalog, "saveServerModOrder").mockRejectedValueOnce(new ServerModsError("mod_order_invalid", false, "SandBoxCore"));
+    await render(catalog);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const handle = container.querySelector<HTMLButtonElement>('[aria-label="Reorder Native"]')!;
+    await act(async () => { handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(order()).toEqual(initial.map(mod => mod.id));
+    expect(container.textContent).toContain("This order breaks a load rule for SandBoxCore.");
+});
+
+it("honors an explicit non-movable flag without changing legacy movement defaults", () => {
+    const listed = mods();
+    const locked = listed.map(mod => mod.id === "Alpha" ? { ...mod, reorderable: false } : mod);
+    expect(moveServerMod(locked, 4, 3)).toEqual(locked);
+    expect(moveServerMod(listed, 0, 4)).toEqual(listed);
 });
 
 it("loads only once the tab is shown", async () => {
@@ -344,7 +432,7 @@ it("shows the saved list and offers Refresh when the reload after an unknown sav
     vi.spyOn(catalog, "listServerMods").mockRejectedValueOnce(new ServerModsError("control_plane_unavailable", true));
     await click(checkbox("Beta"));
     expect(checkbox("Beta").checked).toBe(false);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be reached");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Temporarily down for maintenance. Please check back in a few minutes.");
     expect(button("Refresh")?.disabled).toBe(false);
     expect(container.querySelector('[aria-label="Delete Alpha"]')).toHaveProperty("disabled", false);
     await click(button("Refresh")!);
@@ -377,4 +465,325 @@ it("is read-only without mod access and never loads the list", async () => {
     expect(container.textContent).toContain("Mod support is experimental and may have bugs.");
     expect(button("Upload mod folder")).toBeUndefined();
     expect(container.querySelector("ol")).toBeNull();
+});
+
+/** Locked runs-on fields with a reason, as the control plane reports them. */
+function locked(runsOnLockReason: string): Partial<ServerMod> {
+    return { runsOnLocked: true, runsOnLockReason };
+}
+
+/**
+ * A list from a control plane that reports runs-on: Harmony (server-provided), a mod whose default is players
+ * (named unlike any curated id, so nothing in the website can recognise it), a server mod and a disabled one.
+ */
+function runsOnMods(overrides: Partial<Record<string, Partial<ServerMod>>> = {}) {
+    const mod = (id: string, values: Partial<ServerMod>) => sampleOwnerMod(id, { runsOn: "server", runsOnDefault: "server", runsOnLocked: false, ...values, ...overrides[id] });
+    return sampleServerMods([
+        mod("Bannerlord.Harmony", { name: "Harmony", version: "v2.4.2.225", runsOn: "players", runsOnDefault: "players", ...locked("server-provided") }),
+        mod("ClientUi", { name: "Client UI", version: "v1.0.3", runsOn: "players", runsOnDefault: "players" }),
+        mod("Gamma", { version: "v3.1.0", issues: ["no-render-tag-removed"] }),
+        mod("Delta", { enabled: false }),
+    ]);
+}
+
+/** Finds a mod's load-order row by its shown name. */
+function row(name: string) {
+    return [...container.querySelectorAll("ol > li")].find(item => item.querySelector("label span")?.textContent === name)!;
+}
+
+/** Picks a runs-on value in a mod's row. */
+async function chooseRunsOn(name: string, value: "server" | "players") {
+    const select = row(name).querySelector("select")!;
+    await act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+
+/** Reads the "Mods players need" list as text lines. */
+function playersNeed() {
+    const heading = [...container.querySelectorAll("h3")].find(item => item.textContent === "Mods players need")!;
+    return [...heading.parentElement!.querySelectorAll("li")].map(item => item.textContent);
+}
+
+/** Finds the "Download mod list" button, if shown. */
+function downloadButton() {
+    return [...container.querySelectorAll("button")].find(button => button.textContent === "Download mod list");
+}
+
+/** Builds the full order with one mod's runs-on changed, as the panel would send it. */
+function orderWith(catalog: MockServerModCatalog, id: string, runsOn: "server" | "players") {
+    return catalog.state.mods.map(mod => mod.id === id ? { id: mod.id, enabled: mod.enabled, runsOn } : { id: mod.id, enabled: mod.enabled });
+}
+
+it("offers no runs-on choice when the control plane does not report it, and still lists the mods players need", async () => {
+    await render(createMockServerModCatalog(mods()));
+    expect(container.querySelector("ol select")).toBeNull();
+    expect(container.textContent).not.toContain("Runs on");
+    expect(playersNeed()).toEqual(["AlphaAlpha v1.0.0", "GammaGamma v1.0.0"]);
+    expect(container.textContent).toContain("players need exactly these mods at exactly these versions, and no other community mods besides Bannerlord Co-op.");
+    expect(container.textContent).toContain("Players must also disable any official DLC, such as War Sails.");
+});
+
+it("says players need no community mods when no owner mod is enabled", async () => {
+    await render(createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Off", { enabled: false })])));
+    expect(playersNeed()).toEqual([]);
+    expect(container.textContent).toContain("Players need no community mods besides Bannerlord Co-op to join.");
+    expect(container.textContent).toContain("Players must also disable any official DLC, such as War Sails.");
+});
+
+it("downloads the players' full load order as JSON, leaving out disabled and dedicated-server modules", async () => {
+    await render(createMockServerModCatalog(runsOnMods()));
+    let saved: NodeBlob | undefined;
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn((blob: NodeBlob) => { saved = blob; return "blob:mod-list"; }), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { expect(this.download).toBe("BannerlordCoop-mod-list.json"); });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }).setSystemTime(new Date("2026-10-24T12:00:00.000Z"));
+    await act(async () => downloadButton()!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mod-list");
+    vi.unstubAllGlobals();
+    expect(click).toHaveBeenCalledOnce();
+    expect(saved!.type).toBe("application/json");
+    const file = JSON.parse(await saved!.text());
+    expect(file).toMatchObject({ format: "bannerlord-coop-mod-list", formatVersion: 1, serverId: SERVER_ID, exportedAt: "2026-10-24T12:00:00.000Z" });
+    expect(file.mods).toEqual([
+        { order: 1, id: "Native", name: "Native", version: "", kind: "core", playersOnly: false },
+        { order: 2, id: "SandBoxCore", name: "SandBoxCore", version: "", kind: "core", playersOnly: false },
+        { order: 3, id: "SandBox", name: "SandBox", version: "", kind: "core", playersOnly: false },
+        { order: 4, id: "Coop", name: "Coop", version: "", kind: "coop", playersOnly: false },
+        { order: 5, id: "Bannerlord.Harmony", name: "Harmony", version: "v2.4.2.225", kind: "mod", playersOnly: true },
+        { order: 6, id: "ClientUi", name: "Client UI", version: "v1.0.3", kind: "mod", playersOnly: true },
+        { order: 7, id: "Gamma", name: "Gamma", version: "v3.1.0", kind: "mod", playersOnly: false },
+    ]);
+});
+
+it("offers no mod list download when players need no community mods", async () => {
+    await render(createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Off", { enabled: false })])));
+    expect(downloadButton()).toBeUndefined();
+});
+
+/** Downloads the mod list and returns the parsed JSON file. */
+async function downloadedModList() {
+    let saved: NodeBlob | undefined;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("Blob", NodeBlob);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn((blob: NodeBlob) => { saved = blob; return "blob:mod-list"; }), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { expect(this.download).toBe("BannerlordCoop-mod-list.json"); });
+    await act(async () => downloadButton()!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mod-list");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    return JSON.parse(await saved!.text()) as { mods: { order: number; id: string; name: string; version: string; kind: string; playersOnly: boolean }[] };
+}
+
+it("tells players of a War Sails campaign to enable War Sails and lists NavalDLC after Coop in the view and the download", async () => {
+    await render(createMockServerModCatalog(runsOnMods()), { warSails: true });
+    expect(container.textContent).toContain("Players must enable War Sails (NavalDLC) to join this War Sails campaign, and disable any other official DLC.");
+    expect(container.textContent).not.toContain("Players must also disable any official DLC");
+    expect(playersNeed()[0]).toBe("War SailsNavalDLC");
+    const file = await downloadedModList();
+    expect(file.mods.map(mod => mod.id)).toEqual(["Native", "SandBoxCore", "SandBox", "Coop", "NavalDLC", "Bannerlord.Harmony", "ClientUi", "Gamma"]);
+    expect(file.mods[4]).toEqual({ order: 5, id: "NavalDLC", name: "War Sails", version: "", kind: "core", playersOnly: false });
+});
+
+it("offers the War Sails list download even when players need no community mods", async () => {
+    await render(createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Off", { enabled: false })])), { warSails: true });
+    expect(container.textContent).toContain("Players need no community mods besides Bannerlord Co-op to join.");
+    expect(playersNeed()).toEqual(["War SailsNavalDLC"]);
+    expect((await downloadedModList()).mods.map(mod => [mod.id, mod.kind])).toEqual([["Native", "core"], ["SandBoxCore", "core"], ["SandBox", "core"], ["Coop", "coop"], ["NavalDLC", "core"]]);
+});
+
+it("waits for the page's campaign reads before showing what players need, and keeps today's copy for a Classic campaign", async () => {
+    let resolve!: (value: boolean) => void;
+    await render(createMockServerModCatalog(runsOnMods()), { warSails: new Promise<boolean>(done => { resolve = done; }) });
+    expect(container.textContent).not.toContain("Mods players need");
+    await act(async () => resolve(false));
+    expect(container.textContent).toContain("Players must also disable any official DLC, such as War Sails.");
+    expect(playersNeed()).not.toContain("War SailsNavalDLC");
+    expect((await downloadedModList()).mods.map(mod => mod.id)).not.toContain("NavalDLC");
+});
+
+it("shows where each owner mod runs, locks Harmony, and lists players-only mods as needed by players", async () => {
+    await render(createMockServerModCatalog(runsOnMods()));
+    expect(row("Harmony").querySelector("select")).toBeNull();
+    expect(row("Harmony").textContent).toContain("Runs only in players' games: the server provides Harmony.");
+    expect(row("Client UI").querySelector("select")!.value).toBe("players");
+    expect(row("Client UI").textContent).not.toContain("The server won't run this mod's code");
+    expect(row("Gamma").querySelector("select")!.value).toBe("server");
+    expect(row("Gamma").textContent).toContain("interface-only tags were removed");
+    expect(row("Delta").querySelector("select")!.value).toBe("server");
+    for (const name of ["Native", "Coop", "DedicatedServer.Linux"]) expect(row(name).textContent).not.toContain("Runs");
+    expect(playersNeed()).toEqual([
+        "HarmonyBannerlord.Harmony v2.4.2.225Players only: not run on the server",
+        "Client UIClientUi v1.0.3Players only: not run on the server",
+        "GammaGamma v3.1.0",
+    ]);
+});
+
+it("warns before making a mod whose default is the server players only, and sends runsOn only for that mod", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods());
+    const save = vi.spyOn(catalog, "saveServerModOrder");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await render(catalog);
+    await chooseRunsOn("Gamma", "players");
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Run Gamma in players' games only? The server won't run its code."));
+    expect(save).not.toHaveBeenCalled();
+    expect(row("Gamma").querySelector("select")!.value).toBe("server");
+
+    await chooseRunsOn("Gamma", "players");
+    expect(save).toHaveBeenCalledOnce();
+    const sent = save.mock.calls[0][2];
+    expect(sent.filter(entry => "runsOn" in entry)).toEqual([{ id: "Gamma", enabled: true, runsOn: "players" }]);
+    expect(sent).toHaveLength(9);
+    expect(catalog.state.mods.find(mod => mod.id === "Gamma")?.runsOn).toBe("players");
+    expect(row("Gamma").textContent).toContain("A gameplay mod set to players only can make players' games disagree with the server or stop them joining.");
+    expect(playersNeed()).toContain("GammaGamma v3.1.0Players only: not run on the server");
+    expect(checkbox("Gamma").checked).toBe(true);
+});
+
+it("takes the warning from the control plane's default, not from the mod's id", async () => {
+    // ItemQualityIndicator is on today's curated list; a control plane that defaults it to the server is still warned about.
+    const catalog = createMockServerModCatalog(runsOnMods({ Gamma: { id: "ItemQualityIndicator", name: "Item Quality Indicator" } }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render(catalog);
+    await chooseRunsOn("Item Quality Indicator", "players");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(row("Item Quality Indicator").textContent).toContain("The server won't run this mod's code");
+});
+
+it("changes a mod whose default is players without a warning, independently of its enabled switch", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods());
+    const confirm = vi.spyOn(window, "confirm");
+    const save = vi.spyOn(catalog, "saveServerModOrder");
+    await render(catalog);
+    await chooseRunsOn("Client UI", "server");
+    await chooseRunsOn("Client UI", "players");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(save.mock.calls.map(call => call[2].filter(entry => "runsOn" in entry))).toEqual([
+        [{ id: "ClientUi", enabled: true, runsOn: "server" }],
+        [{ id: "ClientUi", enabled: true, runsOn: "players" }],
+    ]);
+    await click(checkbox("Delta"));
+    expect(save.mock.calls.at(-1)![2].filter(entry => "runsOn" in entry)).toEqual([]);
+    expect(checkbox("Delta").checked).toBe(true);
+    expect(row("Delta").querySelector("select")!.value).toBe("server");
+});
+
+it.each([
+    ["submodule-class-missing:FamilyAppearanceEditor.SubModule", "names a SubModule class (FamilyAppearanceEditor.SubModule) that its DLL doesn't contain"],
+    ["submodule-dll-missing:Gamma.dll", "names a DLL (Gamma.dll) that isn't in the mod"],
+    ["submodule-dll-unreadable:Gamma.Native.dll", "DLL Gamma.Native.dll couldn't be read as a .NET assembly"],
+])("keeps a mod with %s players only, locked, and explains why", async (issue, text) => {
+    await render(createMockServerModCatalog(runsOnMods({ Gamma: { runsOn: "players", ...locked("submodule-invalid"), issues: [issue] } })));
+    expect(row("Gamma").querySelector("select")).toBeNull();
+    expect(row("Gamma").textContent).toContain("Runs only in players' games: its server code is missing or can't be read (see the note below).");
+    expect(row("Gamma").textContent).toContain(text);
+    expect(row("Gamma").textContent).not.toContain("None of this mod's code runs on the server");
+    expect(row("Gamma").textContent).not.toContain("The server won't run this mod's code");
+});
+
+it("shows each lock reason's copy, and generic copy for a reason it does not know", async () => {
+    await render(createMockServerModCatalog(runsOnMods({
+        // On a runner without players-only support Harmony runs on the server, so C3 reports it as runner-unsupported.
+        "Bannerlord.Harmony": { runsOn: "server", ...locked("runner-unsupported") },
+        ClientUi: locked("runner-unsupported"),
+        Gamma: locked("core-module"),
+        Delta: { runsOn: "players", ...locked("future-reason") },
+    })));
+    expect(container.querySelector("ol select")).toBeNull();
+    expect(row("Harmony").textContent).toContain("Runs on the server and in players' games. This server needs a runner update before this can be changed.");
+    expect(row("Client UI").textContent).toContain("Runs only in players' games. This server needs a runner update before this can be changed.");
+    expect(row("Gamma").textContent).toContain("Runs on: Server and players. This can't be changed right now.");
+    expect(row("Delta").textContent).toContain("Runs on: Players only. This can't be changed right now.");
+});
+
+it("explains a refused switch to the server by the control plane's issue and shows the saved list again", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods({ Delta: { runsOn: "players" } }));
+    vi.spyOn(catalog, "saveServerModOrder")
+        .mockRejectedValueOnce(new ServerModsError("mod_order_invalid", false, "Delta", "submodule-class-missing:Delta.SubModule"))
+        .mockRejectedValueOnce(new ServerModsError("mod_order_invalid", false, "Delta"));
+    await render(catalog);
+    await chooseRunsOn("Delta", "server");
+    expect(container.textContent).toContain("Delta can't run on the server. This mod names a SubModule class (Delta.SubModule) that its DLL doesn't contain");
+    expect(row("Delta").querySelector("select")!.value).toBe("players");
+    await chooseRunsOn("Delta", "server");
+    expect(container.textContent).toContain("This order breaks a load rule for Delta.");
+    expect(container.textContent).not.toContain("can't run on the server");
+});
+
+it("refuses runs-on changes in the test control plane by lock reason, as C3 section 2 does", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods({
+        ClientUi: locked("runner-unsupported"),
+        Delta: { runsOn: "players", ...locked("submodule-invalid"), issues: ["submodule-dll-unreadable:Delta.dll"] },
+    }));
+    const revision = catalog.state.revision;
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Delta", "server")))
+        .rejects.toMatchObject({ code: "mod_order_invalid", modId: "Delta", detail: "submodule-dll-unreadable:Delta.dll" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "ClientUi", "server"))).rejects.toMatchObject({ code: "runner_unsupported" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Bannerlord.Harmony", "server"))).rejects.toMatchObject({ code: "mod_order_invalid", modId: "Bannerlord.Harmony" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Coop", "players"))).rejects.toMatchObject({ code: "mod_order_invalid", modId: "Coop" });
+    expect(catalog.state.revision).toBe(revision);
+});
+
+it("says the runner needs an update when it refuses a runs-on change, and reloads the locked list", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods());
+    vi.spyOn(catalog, "saveServerModOrder").mockRejectedValueOnce(new ServerModsError("runner_unsupported"));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render(catalog);
+    // The runner was rolled back after the list loaded: the refusal reloads the list, which now reports every owner mod locked.
+    const stale = runsOnMods({ "Bannerlord.Harmony": { runsOn: "server", ...locked("runner-unsupported") }, ClientUi: locked("runner-unsupported"), Gamma: locked("runner-unsupported"), Delta: locked("runner-unsupported") });
+    const list = vi.spyOn(catalog, "listServerMods").mockResolvedValueOnce({ ...catalog.state, mods: stale });
+    await chooseRunsOn("Gamma", "players");
+    expect(list).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("This server's runner doesn't support players-only mods yet, so nothing was changed.");
+    expect(row("Gamma").querySelector("select")).toBeNull();
+    expect(row("Gamma").textContent).toContain("This server needs a runner update before this can be changed.");
+    expect(row("Harmony").textContent).toContain("Runs on the server and in players' games. This server needs a runner update before this can be changed.");
+});
+
+it("evaluates runs-on changes in the test control plane in C3's order: echo, then static validity, then the runner", async () => {
+    const all = locked("runner-unsupported");
+    const catalog = createMockServerModCatalog(runsOnMods({
+        "Bannerlord.Harmony": { runsOn: "server", ...all }, ClientUi: all, Gamma: all,
+        Delta: { runsOn: "players", ...all, issues: ["submodule-class-missing:Delta.SubModule"] },
+    }));
+    const revision = catalog.state.revision;
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Coop", "players"))).rejects.toMatchObject({ code: "mod_order_invalid", modId: "Coop" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Delta", "server")))
+        .rejects.toMatchObject({ code: "mod_order_invalid", modId: "Delta", detail: "submodule-class-missing:Delta.SubModule" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Bannerlord.Harmony", "players"))).rejects.toMatchObject({ code: "runner_unsupported" });
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Gamma", "players"))).rejects.toMatchObject({ code: "runner_unsupported" });
+    expect(catalog.state.revision).toBe(revision);
+    // Echoing every reported value, Harmony's "server" included, is accepted on this runner.
+    await expect(catalog.saveServerModOrder(SERVER_ID, revision, orderWith(catalog, "Bannerlord.Harmony", "server"))).resolves.toMatchObject({ mods: catalog.state.mods });
+});
+
+it("changes runs-on only where the owner may and names it in the order only where it changed", () => {
+    const base = runsOnMods({ Delta: { runsOn: "players", ...locked("submodule-invalid"), issues: ["submodule-dll-missing:Delta.dll"] } });
+    const runsOn = (list: ServerMod[], id: string) => list.find(mod => mod.id === id)?.runsOn;
+    expect(runsOn(setServerModRunsOn(base, "Bannerlord.Harmony", "server"), "Bannerlord.Harmony")).toBe("players");
+    expect(runsOn(setServerModRunsOn(base, "Coop", "players"), "Coop")).toBe("server");
+    expect(runsOn(setServerModRunsOn(base, "Delta", "server"), "Delta")).toBe("players");
+    const changed = setServerModRunsOn(base, "Gamma", "players");
+    expect(sameServerModOrder(changed, base)).toBe(false);
+    expect(changedServerModRunsOn(changed, base).map(mod => mod.id)).toEqual(["Gamma"]);
+    expect(serverModLoadOrder(changed, changedServerModRunsOn(changed, base)).filter(entry => "runsOn" in entry)).toEqual([{ id: "Gamma", enabled: true, runsOn: "players" }]);
+    expect(changedServerModRunsOn(base, base)).toEqual([]);
+    const legacy = mods();
+    expect(setServerModRunsOn(legacy, "Alpha", "players")).toEqual(legacy);
+    expect(changedServerModRunsOn(legacy, legacy)).toEqual([]);
+    expect(serverModLoadOrder(legacy, [])).toEqual(legacy.map(({ id, enabled }) => ({ id, enabled })));
+});
+
+it("installs uploads with the control plane's runs-on defaults", async () => {
+    const catalog = createMockServerModCatalog(runsOnMods());
+    await render(catalog);
+    await chooseFolder({ "Bannerlord.FamilyTree/SubModule.xml": submodule("Bannerlord.FamilyTree", "Family Tree", "v1.0.0") });
+    await chooseFolder({ "NewGameplay/SubModule.xml": submodule("NewGameplay", "New Gameplay", "v1.0.0") });
+    expect(row("Family Tree").querySelector("select")!.value).toBe("players");
+    expect(row("Family Tree").textContent).not.toContain("The server won't run this mod's code");
+    expect(row("New Gameplay").querySelector("select")!.value).toBe("server");
+    expect(catalog.state.mods.find(mod => mod.id === "Bannerlord.FamilyTree")).toMatchObject({ runsOnDefault: "players", runsOnLocked: false });
+    expect(catalog.state.mods.find(mod => mod.id === "NewGameplay")).toMatchObject({ runsOnDefault: "server", runsOnLocked: false });
 });

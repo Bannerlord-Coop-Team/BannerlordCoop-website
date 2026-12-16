@@ -5,6 +5,7 @@ import { parseOnboardingIntent, parseOnboardingResult, parseOnboardingSummary, n
 import { createRegionAlerts, type RegionFullEvent, type RegionRequestedEvent } from "../_shared/region-alerts.ts";
 import type { SmtpMessage } from "../_shared/smtp.ts";
 import { onboardingSummary, onboardingRegion, onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID, ONBOARDING_TEST_TIME } from "../../../tests/onboarding-fixtures.ts";
+import receiptFixture from "../../../tests/fixtures/region-request-receipt-v1.json";
 
 const token = "synthetic-jwt-for-contract-tests-only";
 function request(body?: unknown, id: string | null = ONBOARDING_TEST_ID, query = "") {
@@ -38,6 +39,18 @@ test("onboarding Edge forwards a well-formed key the website catalog does not kn
     const receipt = { action: "request-region", request: { ...onboardingRequested().request, region: "atlantis" } };
     assert.equal((await handler(receipt, calls)(request({ action: "request-region", region: "atlantis" }))).status, 200);
     assert.deepEqual(calls.map((call) => call.input), [{ region: "atlantis" }]);
+});
+test("forwards only ControlPlane's explicit stored-email proof without exposing an email address", async () => {
+    const calls: unknown[] = [];
+    const input = { action: "request-region", region: receiptFixture.request.input.region };
+    const response = await handler(receiptFixture.response.result, calls)(request(input, receiptFixture.request.requestId));
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [receiptFixture.request]);
+    assert.deepEqual(await response.json(), receiptFixture.response);
+    for (const field of [{ requesterEmailStored: false }, { requesterEmailStored: "true" }, { requesterEmail: "private@example.test" }]) {
+        const invalid = await handler({ ...receiptFixture.response.result, ...field })(request(input));
+        assert.equal(invalid.status, 502);
+    }
 });
 test("onboarding extension preserves existing backup request ID spelling", async () => {
     const calls: unknown[] = [];

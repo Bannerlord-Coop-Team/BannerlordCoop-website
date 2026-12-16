@@ -19,8 +19,6 @@ import {
     fleetCapacityErrorMessage,
     fleetCapacityHostGroups,
     FLEET_CAPACITY_LIMITS,
-    FLEET_CAPACITY_PROVIDERS,
-    fleetCapacityProviderLabel,
     fleetCapacityTypeLabel,
     formatCoresExact,
     formatGiB,
@@ -37,6 +35,7 @@ import {
     staticSlots,
     stealBand,
 } from "./fleet-capacity";
+import { VPS_PROVIDERS } from "./vps-providers";
 
 /** A copy of a record without one key. */
 function without<T extends object>(value: T, key: keyof T) {
@@ -326,7 +325,7 @@ it.each([
     ["CPU given as text", withDemand({ cpuCores: { ...demand.cpuCores, max: "1.95" } })],
     ["fractional memory bytes", withDemand({ memoryBytes: { ...demand.memoryBytes, p50: 1.5 } })],
     ["memory percentiles out of order", withDemand({ memoryBytes: { ...demand.memoryBytes, max: GIB } })],
-    ["memory with a p99", withDemand({ memoryBytes: { ...demand.memoryBytes, p99: 2 * GIB } })],
+    ["memory with an unknown percentile", withDemand({ memoryBytes: { ...demand.memoryBytes, p98: 2 * GIB } })],
     ["a throttled share above 1", withDemand({ throttledShare: 1.2 })],
     ["a negative pressure share", withDemand({ cpuPressureShare: -0.1 })],
     ["a provider with an extra key", { ...capacity, providers: [{ ...provider, region: "eu" }] }],
@@ -396,11 +395,6 @@ it("caps each list well above the control plane's own bounds", () => {
     expect(FLEET_CAPACITY_LIMITS).toEqual({ hosts: 256, occupantsPerHost: 64, instanceTypes: 256, regionsPerHost: 32 });
 });
 
-it("knows exactly the control plane's VPS providers, each with a readable name", () => {
-    expect(FLEET_CAPACITY_PROVIDERS).toEqual(["ovhcloud-vps", "contabo-vps", "hosthatch-vps"]);
-    expect(FLEET_CAPACITY_PROVIDERS.map(fleetCapacityProviderLabel)).toEqual(["OVHcloud", "Contabo", "HostHatch"]);
-});
-
 it("describes an instance type in words, never by its raw key", () => {
     // A real 12 GB VPS's MemTotal is not a whole GiB: the description shows it as the RAM cell does.
     const memoryBytes = Math.round(11.68 * GIB);
@@ -408,15 +402,16 @@ it("describes an instance type in words, never by its raw key", () => {
     expect(fleetCapacityTypeLabel({ ...instanceType, memoryBytes }).split(" · ")[2]).toBe(formatGiB(memoryBytes));
     expect(fleetCapacityTypeLabel(instanceType)).toBe("OVHcloud · 6 vCPU · 12.00 GiB · Intel Core Processor (Haswell, no TSX) · 2,400 MHz");
     expect(fleetCapacityTypeLabel({ ...instanceType, provider: "hosthatch-vps", memoryBytes: null, cpuModel: null, cpuMhz: 0 })).toBe("HostHatch · 6 vCPU · RAM unknown · CPU model unknown · MHz unknown");
+    expect(fleetCapacityTypeLabel({ ...instanceType, provider: "vpstc-vps", vCpu: 2 })).toBe("VPS.TC · 2 vCPU · 12.00 GiB · Intel Core Processor (Haswell, no TSX) · 2,400 MHz");
     expect(fleetCapacityTypeLabel({ ...instanceType, provider: "contabo-vps", cpuMhz: null })).toBe("Contabo · 6 vCPU · 12.00 GiB · Intel Core Processor (Haswell, no TSX) · MHz unknown");
 });
 
-it.each(FLEET_CAPACITY_PROVIDERS)("accepts %s as a provider, an instance type's and a VPS's", (id) => {
+it.each(VPS_PROVIDERS)("accepts %s as a provider, an instance type's and a VPS's", (id) => {
     expect(parseFleetCapacity({ ...capacity, providers: [{ ...provider, provider: id }] })).not.toBeNull();
     expect(parseFleetCapacity({ ...capacity, instanceTypes: [{ ...instanceType, provider: id }] })).not.toBeNull();
     expect(parseFleetCapacity(withHost({ provider: id }))).not.toBeNull();
-    // All three providers in one read.
-    expect(parseFleetCapacity({ ...capacity, providers: FLEET_CAPACITY_PROVIDERS.map((each) => ({ ...provider, provider: each })) })).not.toBeNull();
+    // Every provider in one read.
+    expect(parseFleetCapacity({ ...capacity, providers: VPS_PROVIDERS.map((each) => ({ ...provider, provider: each })) })).not.toBeNull();
 });
 
 it.each([
@@ -650,9 +645,9 @@ it.each([
     ["a model with an extra key", { ...typicalCapacity, model: { ...typicalModel, cpuFitPercentile: 95 } }],
     ["a verdict with an extra key", withTypicalHost({ verdict: { kind: "matches", servers: 0, label: "Matches" } })],
     // Planned figures are within the static rule's caps, and effective vCPU within the vCPUs.
-    ["a planned CPU above the cap", withTypicalHost({ typicalCpuCores: 2.15, peakCpuCores: 2.72, demandCpuCores: 2.15, burstCpuCores: 2 })],
-    ["a planned memory above the cap", withTypicalHost({ peakMemoryBytes: 3.25 * GIB, demandMemoryBytes: 3.25 * GIB })],
-    ["a burst CPU at a peak above the cap", withTypicalHost({ peakCpuCores: 2.72, burstCpuCores: 2.72 })],
+    ["a planned CPU above the cap", withTypicalHost({ typicalCpuCores: 2.15, peakCpuCores: 2.72, demandCpuCores: 65, burstCpuCores: 2 })],
+    ["a planned memory above the cap", withTypicalHost({ peakMemoryBytes: 3.25 * GIB, demandMemoryBytes: 65 * GIB })],
+    ["a burst CPU at a peak above the cap", withTypicalHost({ peakCpuCores: 2.72, burstCpuCores: 65 })],
     ["a steal p50 above its p95", withTypicalHost({ steal: { ...typicalSteal, p50: 1.5 } })],
     ["effective vCPU above the vCPU", withTypicalHost({ effectiveVcpu: 6.5 })],
     ["a negative typical CPU", withTypicalHost({ typicalCpuCores: -0.1 })],
@@ -814,4 +809,18 @@ it("reads model-v2 §4's example VPS and instance type, the full 3/3 6-vCPU host
     expect([fitLabel(1.418), fitLabel(1.8), fitLabel(2.15)]).toEqual(["1.6 vCPU target (p95 1.418)", "p95 1.800", "p95 2.150 capped at 2 vCPU"]);
     expect(staticRuleComparison(parsed)).toContain("CPU at the 1.6 vCPU target, or the p95 of its demand source where higher, at most 2 vCPU");
     expect(fleetCapacityHints(parsed.model).perServer).toContain("the 1.6 vCPU target, or the p95 CPU of the source shown where higher, at most 2 vCPU");
+});
+
+it("accepts uncapped demand and memory p99 while retaining today's response", () => {
+    expect(parseFleetCapacity(typicalCapacity)).toBe(typicalCapacity);
+    const value = structuredClone(withTypicalHost({ typicalCpuCores: 3.1, demandCpuCores: 3.1,
+        peakCpuCores: 4.2, burstCpuCores: 4.2, peakMemoryBytes: 5 * GIB, demandMemoryBytes: 4 * GIB }));
+    value.model.memoryPercentile = 99;
+    value.fleet.demand.memoryBytes = { ...value.fleet.demand.memoryBytes, p99: 2 * GIB } as typeof value.fleet.demand.memoryBytes;
+    expect(parseFleetCapacity(value)).toBe(value);
+    const parsed = parseFleetCapacity(value)!;
+    expect(fleetCapacityHints(parsed.model).perServer).toContain("individual CPU p95 and memory p99");
+    expect(fleetCapacityHints(parsed.model).demandSource).toContain("qualified servers");
+    expect(perServerSourceLabel(parsed.hosts[0]!, parsed.model)).toContain("measured CPU p95 / memory p99");
+    expect(occupantDemandLabel(parsed.fleet.demand, parsed.model)).toContain("at p99");
 });

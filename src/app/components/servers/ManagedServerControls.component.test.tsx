@@ -1,11 +1,12 @@
 import { createTranslator } from "@/app/lib/localization/translator";
-import { TestLocalization, serverTestMessages } from "@/app/components/servers/ManagedServerLocalization.test-utils";
+import { TestLocalization, refreshedMessages, serverTestMessages } from "@/app/components/servers/ManagedServerLocalization.test-utils";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as serverActions from "@/app/servers/managed-server-actions";
 import { ManagedServerControls, ManagedServerPassword } from "./ManagedServerControls";
 import { ManagedServerMoveProvider, ManagedServerMoveStatus } from "./ManagedServerMoveStatus";
+import { ManagedServerMaintenance, ManagedServerMaintenanceProvider } from "./ManagedServerMaintenance";
 import { MyServersApiError, readMyServersResponse } from "@/app/lib/hosting/my-servers";
 import { createMyServersHandler } from "../../../../supabase/functions/_shared/my-servers";
 import type { MyServerMove } from "@/app/lib/control-plane/types";
@@ -13,17 +14,23 @@ import type { OwnerRuntimeInsight } from "@/app/lib/hosting/owner-runtime-insigh
 import { readFileSync } from "node:fs";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import { locales, type Messages } from "@/app/lib/localization/types";
+import { finishedUpdateJob, updateJob, updateSteps } from "./ServerUpdateProgress.test-utils";
 
 const { revealAddress } = vi.hoisted(() => ({ revealAddress: vi.fn() }));
 const { backupStatus, deletionStatus } = vi.hoisted(() => ({ backupStatus: vi.fn(), deletionStatus: vi.fn() }));
+const { cancelStart } = vi.hoisted(() => ({ cancelStart: vi.fn() }));
 vi.mock("./ServerManagementWorkspace", async original => ({
     ...await original<typeof import("./ServerManagementWorkspace")>(), useRevealServerAddress: () => revealAddress,
 }));
 
-const { request, requestUpdate, requestPassword, beginPolling, startStatus, summary, router, statusSlot } = vi.hoisted(() => ({ request: vi.fn(), requestUpdate: vi.fn(), requestPassword: vi.fn(), beginPolling: vi.fn(), startStatus: vi.fn(), summary: vi.fn(), router: { refresh: vi.fn() }, statusSlot: { current: undefined as HTMLElement | null | undefined } }));
+const { request, requestUpdate, requestPassword, buildStatus, beginPolling, startStatus, summary, router, statusSlot } = vi.hoisted(() => ({ request: vi.fn(), requestUpdate: vi.fn(), requestPassword: vi.fn(), buildStatus: vi.fn(), beginPolling: vi.fn(), startStatus: vi.fn(), summary: vi.fn(), router: { refresh: vi.fn() }, statusSlot: { current: undefined as HTMLElement | null | undefined } }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getMyServerStartStatus: startStatus, getMyServerSummary: summary, getMyServerDeletionStatus: deletionStatus }));
+vi.mock("@/app/servers/server-build-actions", () => ({ readServerBuildStatus: buildStatus }));
 afterEach(() => vi.useRealTimers());
+beforeEach(() => {
+    buildStatus.mockReset().mockResolvedValue({ serverId: "22222222-2222-4222-8222-222222222222", job: null });
+});
 
 it.each(["refused", "unknown", "masked", "success"])("renders the supported owner envelope for %s with zero console errors", async outcome => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -72,6 +79,7 @@ vi.mock("@/app/lib/hosting/my-servers", async (original) => ({
     requestMyServerOperation: request,
     requestMyServerUpdate: requestUpdate,
     requestMyServerPassword: requestPassword,
+    cancelMyServerStart: cancelStart,
     getMyServerBackupStatus: backupStatus,
 }));
 vi.mock("@/app/servers/managed-server-move-actions", () => ({ readManagedServerMoveStatus: async () => ({ ok: false }) }));
@@ -83,6 +91,9 @@ vi.mock("./ManagedServerPollingProvider", () => ({
 }));
 
 it("refreshes the polling fingerprint when lifecycle hints unlock without another server revision", async () => {
+    summary.mockReset();
+    backupStatus.mockReset();
+    deletionStatus.mockReset();
     const serverId = "22222222-2222-4222-8222-222222222222";
     const status = { updatedAt: "2026-10-02T16:00:03.000Z", operationState: "stopped", observedGameState: "stopped", job: null };
     backupStatus.mockResolvedValue(status);
@@ -90,10 +101,16 @@ it("refreshes the polling fingerprint when lifecycle hints unlock without anothe
     summary.mockResolvedValue({ ...status, runtimeInsight: { desiredState: "stopped", allowedActions: [] } });
     const blocked = await serverActions.readManagedServerStatusFingerprint(serverId);
     expect(blocked.ok).toBe(true);
+    expect(summary).toHaveBeenNthCalledWith(1, "token", serverId, undefined, { includeRuntimeInsight: true });
+    summary.mockResolvedValue({ ...status, runtimeInsightWarning: { fieldPath: "runtimeInsight", reason: "not provided" } });
+    const degraded = await serverActions.readManagedServerStatusFingerprint(serverId);
+    expect(degraded.ok).toBe(true);
+    expect(degraded).not.toEqual(blocked);
     summary.mockResolvedValue({ ...status, runtimeInsight: { desiredState: "stopped", allowedActions: ["start"] } });
     const ready = await serverActions.readManagedServerStatusFingerprint(serverId);
     expect(ready.ok).toBe(true);
-    expect(ready).not.toEqual(blocked);
+    expect(summary).toHaveBeenNthCalledWith(3, "token", serverId, undefined, { includeRuntimeInsight: true });
+    expect(ready).not.toEqual(degraded);
 });
 
 it.each([
@@ -199,11 +216,19 @@ it("explains in plain language that Stop/Restart disconnect players and respects
     }
 });
 
-it("confirms and queues an immediate update with the displayed server revision", async () => {
+it("confirms and queues an immediate update with the displayed server revision and follows that job to its end", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.useFakeTimers();
+    router.refresh.mockClear();
     requestUpdate.mockReset().mockResolvedValue({
         outcome: "enqueued", jobId: "55555555-5555-4555-8555-555555555555", action: "update",
     });
+    const running = updateJob({ phase: "backup", steps: updateSteps(["done", "done", "active"]), completedSteps: 2, progress: "Creating a safe restore point" });
+    const succeeded = finishedUpdateJob({ progress: "Now running 0.1.11." });
+    buildStatus.mockReset()
+        .mockResolvedValueOnce({ serverId: "22222222-2222-4222-8222-222222222222", job: null })
+        .mockResolvedValueOnce({ serverId: "22222222-2222-4222-8222-222222222222", job: running })
+        .mockResolvedValue({ serverId: "22222222-2222-4222-8222-222222222222", job: succeeded });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -217,11 +242,94 @@ it("confirms and queues an immediate update with the displayed server revision",
             serverId: "22222222-2222-4222-8222-222222222222",
             expectedUpdatedAt: "2026-09-20T12:00:00.000Z",
         }, expect.any(String));
-        expect(container.textContent).toContain("Update queued");
+        expect(container.textContent).toContain("0.1.10");
+        expect(container.textContent).toContain("0.1.11");
+        expect(container.textContent).toContain("Creating a backup");
+        expect(container.textContent).not.toContain("55555555-5555-4555-8555-555555555555");
+        expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+        expect(router.refresh).not.toHaveBeenCalled();
+        // The next read shows the same job finished: the page follows it by id and refreshes exactly once.
+        await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+        expect(container.textContent).toContain("Now running 0.1.11.");
+        expect(router.refresh).toHaveBeenCalledOnce();
+        // The settled job stops the poll, so later time passing never refreshes the page again.
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+        expect(router.refresh).toHaveBeenCalledOnce();
     } finally {
         await act(async () => root.unmount());
         confirm.mockRestore();
     }
+});
+
+it("shows that progress is unavailable when the requested update never appears and the read fails", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    requestUpdate.mockReset().mockResolvedValue({
+        outcome: "enqueued", jobId: "55555555-5555-4555-8555-555555555555", action: "update",
+    });
+    buildStatus.mockReset()
+        .mockResolvedValueOnce({ serverId: "22222222-2222-4222-8222-222222222222", job: null })
+        .mockResolvedValue(null);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls observedGameState="stopped" serverId="22222222-2222-4222-8222-222222222222"
+            displayName="Campaign" accessRole="owner" operationState="running" expectedUpdatedAt="2026-09-20T12:00:00.000Z" /></TestLocalization>));
+        await act(async () => container.querySelectorAll("button")[3].click());
+        expect(requestUpdate).toHaveBeenCalledOnce();
+        expect(container.querySelector('[role="progressbar"]')).toBeNull();
+        expect(container.textContent).toContain("Progress is unavailable. The update may still be running.");
+    } finally {
+        await act(async () => root.unmount());
+        confirm.mockRestore();
+    }
+});
+
+it("reattaches to an update already running after reload and keeps owner copy free of raw ids", async () => {
+    const serverId = "22222222-2222-4222-8222-222222222222";
+    const durableJobId = "55555555-5555-4555-8555-555555555555";
+    buildStatus.mockReset().mockResolvedValue({ serverId, job: updateJob({ jobId: durableJobId, progress: "Installing the selected release" }) });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls serverId={serverId} displayName="Campaign"
+            accessRole="owner" operationState="updating" observedGameState="stopped" expectedUpdatedAt="2026-09-20T12:01:00.000Z" /></TestLocalization>));
+        expect(container.textContent).toContain("0.1.10");
+        expect(container.textContent).toContain("0.1.11");
+        expect(container.textContent).toContain("Installing 0.1.11");
+        expect(container.textContent).not.toContain(durableJobId);
+        expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+    } finally { await act(async () => root.unmount()); }
+});
+
+it("picks up an update started elsewhere when the page revision changes and refreshes once when it ends", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.useFakeTimers();
+    router.refresh.mockClear();
+    const serverId = "22222222-2222-4222-8222-222222222222";
+    const running = updateJob({ initiatedBy: "automatic" });
+    const succeeded = finishedUpdateJob({ initiatedBy: "automatic", progress: "Now running 0.1.11." });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    // Renders the controls at one server revision, as each page refresh does.
+    const render = (expectedUpdatedAt: string) => act(async () => root.render(<TestLocalization><ManagedServerControls serverId={serverId} displayName="Campaign"
+        accessRole="owner" operationState="running" observedGameState="running" expectedUpdatedAt={expectedUpdatedAt} /></TestLocalization>));
+    try {
+        await render("2026-09-20T12:00:00.000Z");
+        expect(container.textContent).not.toContain("Automatic update to 0.1.11");
+        buildStatus.mockResolvedValue({ serverId, job: running });
+        await render("2026-09-20T12:01:00.000Z");
+        expect(container.textContent).toContain("Automatic update to 0.1.11");
+        expect(router.refresh).not.toHaveBeenCalled();
+        buildStatus.mockResolvedValue({ serverId, job: succeeded });
+        await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+        expect(container.textContent).toContain("Now running 0.1.11.");
+        expect(router.refresh).toHaveBeenCalledOnce();
+        // The refreshed page re-reads the finished job without refreshing again.
+        await render("2026-09-20T12:05:00.000Z");
+        await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+        expect(router.refresh).toHaveBeenCalledOnce();
+    } finally { await act(async () => root.unmount()); }
 });
 
 it.each(["stable", "nightly"] as const)("refreshes the update revision only while the displayed channel is unchanged: %s", async channel => {
@@ -361,6 +469,25 @@ it.each(["failed", "retry-wait"] as const)("restores truthful %s progress after 
     } finally { await act(async () => root.unmount()); }
 });
 
+it.each([
+    ["war_sails_save_mismatch", "This campaign's War Sails mode doesn't match. Select or start a campaign in the right mode."],
+    ["war_sails_unsupported", "This campaign uses War Sails, which this server's build can't run. Update the server to a build that ships War Sails or pick a Classic campaign."],
+] as const)("explains a %s failure insight and a failed Start with localized copy", async (failureCode, message) => {
+    vi.useFakeTimers();
+    const container = document.createElement("div"); const root = createRoot(container);
+    const receipt = { action: "start" as const, jobId: progressJobId, state: "failed" as const, phase: "failed" as const, progress: "Control plane English copy.",
+        attemptCount: 1, maximumAttempts: 3, nextRetryAt: null, stoppedRetrying: true, failureCode, recommendedAction: null };
+    const insight: OwnerRuntimeInsight = { desiredState: "stopped", observedAt: null, allowedActions: ["start"], crashLoopDetected: false,
+        failureCode, recommendedAction: null, failureMessage: "Control plane English copy.", recommendation: null, start: receipt };
+    startStatus.mockReset().mockResolvedValue({ serverId: progressServerId, ...receipt });
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} observedGameState="stopped" runtimeInsight={insight} /></TestLocalization>));
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(container.textContent).toContain(message);
+        expect(container.textContent).not.toContain("Control plane English copy.");
+    } finally { await act(async () => root.unmount()); vi.useRealTimers(); }
+});
+
 it.each(["admin", "support"] as const)("keeps %s controls read-only while showing the safe failure insight", async accessRole => {
     const container = document.createElement("div"); const root = createRoot(container);
     const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: null, allowedActions: ["stop"],
@@ -371,6 +498,74 @@ it.each(["admin", "support"] as const)("keeps %s controls read-only while showin
         expect(container.textContent).toContain(insight.failureMessage);
         expect(container.textContent).toContain("Read-only access");
         expect([...container.querySelectorAll("button")].some(button => ["Start", "Stop", "Restart", "Update now"].includes(button.textContent ?? ""))).toBe(false);
+    } finally { await act(async () => root.unmount()); }
+});
+
+it.each(["cancelled", "claimed"] as const)("explains an unclaimed Start and handles cancellation when %s wins", async outcome => {
+    const receipt = { action: "start" as const, jobId: progressJobId, state: "queued" as const, phase: "queued" as const,
+        progress: "Waiting to begin. Attempt 0 of 5.", attemptCount: 0, maximumAttempts: 5, nextRetryAt: null,
+        stoppedRetrying: false, failureCode: null, recommendedAction: null };
+    const queue = { waitingReason: "server-recovery", canCancel: true, updatedAt: progressProps.expectedUpdatedAt };
+    const insight: OwnerRuntimeInsight = { desiredState: "stopped", observedAt: null, allowedActions: [], crashLoopDetected: false,
+        failureCode: null, recommendedAction: null, failureMessage: null, recommendation: null, start: receipt };
+    startStatus.mockReset().mockResolvedValue({ serverId: progressServerId, ...receipt, queue });
+    cancelStart.mockReset().mockImplementation(async () => {
+        if (outcome === "claimed") {
+            startStatus.mockResolvedValue({ serverId: progressServerId, ...receipt, state: "running", phase: "preparing",
+                attemptCount: 1, queue: { ...queue, waitingReason: null, canCancel: false } });
+            throw new MyServersApiError("conflict", "Already claimed");
+        }
+        return { serverId: progressServerId, jobId: progressJobId, state: "cancelled" };
+    });
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} operationState="stopped" observedGameState="stopped" runtimeInsight={insight} /></TestLocalization>));
+        expect(container.textContent).toContain("Your server is waiting for an earlier operation to be safely resolved.");
+        const buttons = () => [...container.querySelectorAll("button")];
+        expect(buttons().find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(true);
+        const cancel = buttons().find(button => button.textContent === "Cancel Start")!;
+        expect(cancel.disabled).toBe(false);
+        await act(async () => cancel.click());
+        expect(cancelStart).toHaveBeenCalledExactlyOnceWith("token", { serverId: progressServerId, jobId: progressJobId,
+            expectedUpdatedAt: queue.updatedAt }, expect.any(String));
+        if (outcome === "cancelled") {
+            expect(container.textContent).toContain("Start cancelled");
+            expect(buttons().find(button => button.textContent === "Start")?.disabled).toBe(false);
+            // A fresh summary can impose another operation's fence; cancellation must not bypass it.
+            await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} operationState="stopped" observedGameState="stopped"
+                runtimeInsight={{ ...insight, start: { ...receipt, state: "cancelled", phase: "cancelled", stoppedRetrying: true } }} /></TestLocalization>));
+            expect(buttons().find(button => button.textContent === "Start")?.disabled).toBe(true);
+        } else {
+            expect(container.textContent).not.toContain("Start cancelled");
+            expect(buttons().find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(true);
+        }
+        expect(buttons().some(button => button.textContent === "Cancel Start")).toBe(false);
+        expect(request).not.toHaveBeenCalled();
+    } finally { await act(async () => root.unmount()); }
+});
+
+it("ignores an older progress response after cancellation succeeds", async () => {
+    vi.useFakeTimers();
+    const receipt = { action: "start" as const, jobId: progressJobId, state: "queued" as const, phase: "queued" as const,
+        progress: "Waiting to begin. Attempt 0 of 5.", attemptCount: 0, maximumAttempts: 5, nextRetryAt: null,
+        stoppedRetrying: false, failureCode: null, recommendedAction: null };
+    const queue = { waitingReason: "worker", canCancel: true, updatedAt: progressProps.expectedUpdatedAt };
+    const insight: OwnerRuntimeInsight = { desiredState: "stopped", observedAt: null, allowedActions: [], crashLoopDetected: false,
+        failureCode: null, recommendedAction: null, failureMessage: null, recommendation: null, start: receipt };
+    let completeOldRead!: (value: unknown) => void;
+    startStatus.mockReset().mockResolvedValueOnce({ serverId: progressServerId, ...receipt, queue })
+        .mockImplementationOnce(() => new Promise(resolve => { completeOldRead = resolve; }));
+    cancelStart.mockReset().mockResolvedValue({ serverId: progressServerId, jobId: progressJobId, state: "cancelled" });
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} operationState="stopped" observedGameState="stopped" runtimeInsight={insight} /></TestLocalization>));
+        await act(async () => { vi.advanceTimersByTime(2_000); });
+        expect(startStatus).toHaveBeenCalledTimes(2);
+        await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "Cancel Start")!.click());
+        await act(async () => completeOldRead({ serverId: progressServerId, ...receipt, state: "running", phase: "starting",
+            attemptCount: 1, queue: { ...queue, waitingReason: null, canCancel: false } }));
+        expect(container.textContent).toContain("Start cancelled");
+        expect([...container.querySelectorAll("button")].find(button => button.textContent === "Start")?.disabled).toBe(false);
     } finally { await act(async () => root.unmount()); }
 });
 
@@ -524,6 +719,82 @@ it("follows the accepted Start through real phases and readiness without sending
     } finally { await act(async () => root.unmount()); }
 });
 
+it("refreshes a finished Start once and stays idle when a refresh re-delivers changed messages", async () => {
+    vi.useFakeTimers();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    request.mockReset().mockRejectedValue(new MyServersApiError("operation_timeout", "Timed out", false, progressJobId));
+    startStatus.mockReset().mockResolvedValue(progress("ready", "succeeded", "Server started and ready to join."));
+    router.refresh.mockClear();
+    const container = document.createElement("div"); const root = createRoot(container);
+    const controls = <ManagedServerControls observedGameState="stopped" {...progressProps} />;
+    try {
+        await act(async () => root.render(<TestLocalization>{controls}</TestLocalization>));
+        await act(async () => container.querySelector("button")!.click());
+        await act(async () => vi.advanceTimersByTimeAsync(10));
+        expect(container.textContent).toContain("Your server is ready to join");
+        expect(router.refresh).toHaveBeenCalledOnce();
+        const reads = { start: startStatus.mock.calls.length, build: buildStatus.mock.calls.length };
+        // Each router.refresh() delivers a new messages object; none of them may restart the polls.
+        for (let refresh = 0; refresh < 3; refresh++) {
+            await act(async () => root.render(<TestLocalization messages={refreshedMessages(refresh)}>{controls}</TestLocalization>));
+            await act(async () => vi.advanceTimersByTimeAsync(5_000));
+        }
+        expect(router.refresh).toHaveBeenCalledOnce();
+        expect(startStatus).toHaveBeenCalledTimes(reads.start);
+        expect(buildStatus).toHaveBeenCalledTimes(reads.build);
+        expect(container.textContent).toContain("Your server is ready to join");
+    } finally { await act(async () => root.unmount()); }
+});
+
+it("does not re-read or re-refresh a finished Start when operate access returns", async () => {
+    vi.useFakeTimers();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    request.mockReset().mockRejectedValue(new MyServersApiError("operation_timeout", "Timed out", false, progressJobId));
+    startStatus.mockReset().mockResolvedValue(progress("ready", "succeeded", "Server started and ready to join."));
+    router.refresh.mockClear();
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls observedGameState="stopped" {...progressProps} /></TestLocalization>));
+        await act(async () => container.querySelector("button")!.click());
+        await act(async () => vi.advanceTimersByTimeAsync(10));
+        expect(router.refresh).toHaveBeenCalledOnce();
+        const reads = startStatus.mock.calls.length;
+        // Losing and regaining operate access re-runs the Start poll for the same finished job; it must not read or refresh it again.
+        for (const accessRole of ["support", "owner"] as const) {
+            await act(async () => root.render(<TestLocalization><ManagedServerControls observedGameState="stopped" {...progressProps} accessRole={accessRole} /></TestLocalization>));
+            await act(async () => vi.advanceTimersByTimeAsync(5_000));
+        }
+        expect(router.refresh).toHaveBeenCalledOnce();
+        expect(startStatus).toHaveBeenCalledTimes(reads);
+    } finally { await act(async () => root.unmount()); }
+});
+
+it("follows and refreshes a later Start job after an earlier one already refreshed", async () => {
+    vi.useFakeTimers();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const laterJobId = "66666666-6666-4666-8666-666666666666";
+    request.mockReset().mockRejectedValueOnce(new MyServersApiError("operation_timeout", "Timed out", false, progressJobId))
+        .mockRejectedValueOnce(new MyServersApiError("operation_timeout", "Timed out", false, laterJobId));
+    startStatus.mockReset().mockImplementation(async (_token: string, _serverId: string, jobId: string) =>
+        ({ ...progress("ready", "succeeded", "Server started and ready to join."), jobId }));
+    router.refresh.mockClear();
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls observedGameState="stopped" {...progressProps} /></TestLocalization>));
+        await act(async () => container.querySelector("button")!.click());
+        await act(async () => vi.advanceTimersByTimeAsync(10));
+        expect(router.refresh).toHaveBeenCalledOnce();
+        // The refreshed page reports the server stopped again under a new revision, which offers Start once more.
+        await act(async () => root.render(<TestLocalization><ManagedServerControls observedGameState="stopped" {...progressProps} expectedUpdatedAt="2026-09-20T12:01:00.000Z" /></TestLocalization>));
+        expect(container.querySelector("button")!.disabled).toBe(false);
+        await act(async () => container.querySelector("button")!.click());
+        await act(async () => vi.advanceTimersByTimeAsync(10));
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(startStatus).toHaveBeenCalledWith("token", progressServerId, laterJobId);
+        expect(router.refresh).toHaveBeenCalledTimes(2);
+    } finally { await act(async () => root.unmount()); }
+});
+
 it.each(["failed", "cancelled"])("stops following a %s Start without claiming readiness", async (state) => {
     vi.useFakeTimers();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -592,11 +863,29 @@ it("shows a stopped server's retained mod diagnosis on reload without sending St
     const container = document.createElement("div"); const root = createRoot(container);
     try {
         await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} observedGameState="stopped" runtimeInsight={insight} /></TestLocalization>));
-        expect(container.textContent).toContain("Mod CoopSycn could not load the server-provided Harmony (0Harmony.dll). This is a hosting problem; re-uploading Bannerlord.Harmony will not fix it.");
+        expect(container.textContent).toContain("Mod CoopSycn could not load the server-provided Harmony (0Harmony.dll). This is a hosting problem. Re-uploading Bannerlord.Harmony will not fix it.");
         expect(request).not.toHaveBeenCalled();
         expect(startStatus).not.toHaveBeenCalled();
         await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} observedGameState="running" runtimeInsight={insight} /></TestLocalization>));
         expect(container.textContent).not.toContain("0Harmony.dll");
+    } finally { await act(async () => root.unmount()); }
+});
+
+it.each([false, true])("shows a failed mod diagnosis when actions are unavailable: %s", async runtimeInsightUnavailable => {
+    const insight: OwnerRuntimeInsight = {
+        desiredState: "running", observedAt: null, allowedActions: runtimeInsightUnavailable ? [] : ["start", "stop"],
+        crashLoopDetected: false, failureCode: "mod_load_failed", recommendedAction: "check-console",
+        failureMessage: null, recommendation: null, start: null, modLoadFailure: { modId: "WPS_BannerColors", reason: "load-error" },
+    };
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps}
+            operationState="failed" observedGameState="failed" runtimeInsight={insight}
+            runtimeInsightUnavailable={runtimeInsightUnavailable} /></TestLocalization>));
+        expect(container.textContent).toContain("Mod WPS_BannerColors could not load.");
+        const buttons = [...container.querySelectorAll("button")];
+        expect(buttons.find(button => button.textContent?.trim() === "Start")?.disabled).toBe(runtimeInsightUnavailable);
+        expect(buttons.find(button => button.textContent?.trim() === "Stop")?.disabled).toBe(runtimeInsightUnavailable);
     } finally { await act(async () => root.unmount()); }
 });
 
@@ -620,10 +909,14 @@ it.each([
     ["mod_load_failed", { modId: "Broken.Mod", reason: "missing-dll" }, "Mod Broken.Mod is missing a DLL listed in SubModule.xml. Upload the complete mod including its bin folder, or disable it in Mods. Then start again."],
     ["mod_load_failed", null, "A custom mod failed to load. Disable recently enabled mods and start again."],
     ["crash_loop_cooldown", null, "The server crashed repeatedly while starting, so Start is paused for about 25 minutes. Changing its enabled mods ends the pause now."],
+    ["war_sails_save_mismatch", null, "This campaign's War Sails mode doesn't match. Select or start a campaign in the right mode."],
+    ["war_sails_unsupported", null, "This campaign uses War Sails, which this server's build can't run. Update the server to a build that ships War Sails or pick a Classic campaign."],
 ])("shows a terminal %s Start refusal without following status", async (code, diagnosis, message) => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     beginPolling.mockClear();
-    const ownerCopy = code === "crash_loop_cooldown" ? message : "A custom mod failed to load. Disable recently enabled mods and start again.";
+    // War Sails refusals show the website's localized copy, never the control plane's English text.
+    const ownerCopy = code === "crash_loop_cooldown" ? message : code.startsWith("war_sails") ? "Control plane English copy."
+        : "A custom mod failed to load. Disable recently enabled mods and start again.";
     request.mockReset().mockRejectedValue(new MyServersApiError(code, ownerCopy, false, progressJobId));
     startStatus.mockReset().mockResolvedValue({ ...progress("starting", "failed", ownerCopy), ...(diagnosis ? { modLoadFailure: diagnosis } : {}) });
     const container = document.createElement("div"); const root = createRoot(container);
@@ -631,6 +924,7 @@ it.each([
         await act(async () => root.render(<TestLocalization>{<ManagedServerControls observedGameState="stopped" {...progressProps} />} </TestLocalization>));
         await act(async () => container.querySelector("button")!.click());
         expect(container.textContent).toContain(message);
+        expect(container.textContent).not.toContain("Control plane English copy.");
         expect(beginPolling).not.toHaveBeenCalled();
         expect(startStatus).toHaveBeenCalledTimes(code === "mod_load_failed" ? 1 : 0);
         expect(container.querySelector("button")!.disabled).toBe(false);
@@ -747,6 +1041,32 @@ it("refreshes status automatically when Update now finds a changed server, witho
     }
 });
 
+it("moves Update now and its feedback into the Maintenance card beside the log download", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    requestUpdate.mockReset().mockRejectedValue(new MyServersApiError("stale_interaction", "Stale"));
+    router.refresh.mockClear();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerMaintenanceProvider>
+            <div data-console><ManagedServerControls observedGameState="running" {...progressProps} operationState="running" /></div>
+            <ManagedServerMaintenance serverId={progressServerId} userId="owner" canUpdate releaseChannel="stable" />
+        </ManagedServerMaintenanceProvider></TestLocalization>));
+        const card = container.querySelector('section[aria-labelledby="server-maintenance-heading"]')!;
+        const consoleControls = container.querySelector("[data-console]")!;
+        const update = [...card.querySelectorAll("button")].find(button => button.textContent === "Update now")!;
+        expect(card.textContent).toContain("Installs the latest Stable release now.");
+        expect([...card.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Update now", "Download logs"]);
+        expect([...consoleControls.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Start", "Stop", "Restart"]);
+        await act(async () => update.click());
+        expect(card.textContent).toContain("Your server’s status changed, so we refreshed it. Press Update now again to continue.");
+        expect(consoleControls.textContent).not.toContain("Your server’s status changed");
+    } finally {
+        await act(async () => root.unmount());
+        confirm.mockRestore();
+    }
+});
+
 it("shows Restart progress immediately, then explains the wait when no live console can confirm it", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     let complete!: (value: { exitCode: number }) => void;
@@ -784,7 +1104,8 @@ it("renders lifecycle progress in the console toolbar's status row when one is p
     const container = document.createElement("div"); const root = createRoot(container);
     try {
         await act(async () => root.render(<TestLocalization>{<ManagedServerControls observedGameState="stopped" {...progressProps} />} </TestLocalization>));
-        expect(slot.childElementCount).toBe(0);
+        // The stopped-server guidance now shares the status row with progress, so assert on progress rather than emptiness.
+        expect(slot.querySelector("ol")).toBeNull();
         await act(async () => { container.querySelector("button")!.click(); });
         expect(slot.textContent).toContain("Starting your server");
         expect(slot.querySelector("ol")).not.toBeNull();
@@ -859,3 +1180,24 @@ vi.mock("@/app/lib/localization/server", () => ({
     getMessages: async () => serverTestMessages,
     getTranslations: async (namespace: keyof typeof serverTestMessages) => createTranslator("en", serverTestMessages[namespace]),
 }));
+
+it.each([
+    ["sleeper", "running", ["start", "stop"]],
+    ["sleeper without Stop admission", "running", ["start"]],
+    ["admin hold", "stopped", []],
+    ["subscription hold", "stopped", []],
+    ["held with running intent", "running", []],
+] as const)("keeps allowedActions authoritative for %s", async (name, desiredState, allowedActions) => {
+    const container = document.createElement("div"); const root = createRoot(container);
+    const insight: OwnerRuntimeInsight = { desiredState, allowedActions: [...allowedActions], observedAt: null,
+        crashLoopDetected: false, failureCode: null, recommendedAction: null, failureMessage: null, recommendation: null, start: null };
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} operationState="suspended"
+            observedGameState="stopped" runtimeInsight={insight} subscriptionHold={name === "subscription hold" ? { reason: "subscription-funding-lapsed" } : null} /></TestLocalization>));
+        for (const action of ["start", "stop"] as const) {
+            const button = [...container.querySelectorAll("button")].find(button => button.textContent?.trim() === (action === "start" ? "Start" : "Stop"))!;
+            expect(button).toBeDefined();
+            expect(button.disabled).toBe(!insight.allowedActions.includes(action));
+        }
+    } finally { await act(async () => root.unmount()); }
+});

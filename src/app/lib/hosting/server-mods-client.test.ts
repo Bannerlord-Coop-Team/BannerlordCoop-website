@@ -15,8 +15,8 @@ type SentChunk = { index: number; sha256: string; length: number; refreshSession
 type Reply = ServerModsCallResult<unknown>;
 
 /** A failure reply. */
-function refused(code: string, retryable = false, modId: string | null = null): Reply {
-    return { ok: false, error: { code, retryable, modId } };
+function refused(code: string, retryable = false, modId: string | null = null, issue?: string): Reply {
+    return { ok: false, error: issue === undefined ? { code, retryable, modId } : { code, retryable, modId, issue } };
 }
 
 /** A success reply. */
@@ -117,7 +117,11 @@ test("stops at a stale revision, a refusal, or the end of the retry window", asy
 
     const dependency = harness({ delete: [refused("mod_dependency_unsatisfied", false, "Dependent.Mod")] });
     await assert.rejects(dependency.catalog.deleteServerMod(SERVER_ID, REVISION, "SomeMod"),
-        (error: unknown) => error instanceof ServerModsError && error.code === "mod_dependency_unsatisfied" && error.modId === "Dependent.Mod");
+        (error: unknown) => error instanceof ServerModsError && error.code === "mod_dependency_unsatisfied" && error.modId === "Dependent.Mod" && error.detail === null);
+
+    const missing = harness({ "load-order": [refused("mod_order_invalid", false, "Fae", "submodule-class-missing:Fae.SubModule")] });
+    await assert.rejects(missing.catalog.saveServerModOrder(SERVER_ID, REVISION, []),
+        (error: unknown) => error instanceof ServerModsError && error.modId === "Fae" && error.detail === "submodule-class-missing:Fae.SubModule");
 
     const unavailable = harness({ "load-order": [refused("mods_unavailable", true)] });
     await rejectsWith(unavailable.catalog.saveServerModOrder(SERVER_ID, REVISION, []), "mods_unavailable");
@@ -149,14 +153,15 @@ test("uploads chunks in order with their digests, completes, polls gently and re
     const progress: ServerModUploadProgress[] = [];
     assert.deepEqual(await catalog.uploadServerMod(SERVER_ID, REVISION, upload, (event) => progress.push(event)), installed);
     assert.deepEqual(sent[0].body, { requestId: "00000000-0000-4000-8000-000000000001", serverId: SERVER_ID, expectedRevision: REVISION,
-        manifest: upload.manifest, totalBytes: MOD_UPLOAD_CHUNK_BYTES + 5, sha256 });
+        manifest: upload.manifest, totalBytes: MOD_UPLOAD_CHUNK_BYTES + 5, uncompressedBytes: upload.uncompressedBytes, sha256 });
     assert.deepEqual(sentChunks.map(({ index, length }) => [index, length]), [[0, MOD_UPLOAD_CHUNK_BYTES], [1, 5]]);
     assert.equal(sentChunks[1].sha256, await webSha256(upload.bytes.slice(MOD_UPLOAD_CHUNK_BYTES)));
     assert.deepEqual(sent[1].body, { requestId: "00000000-0000-4000-8000-000000000002", uploadId: UPLOAD_ID, expectedRevision: REVISION });
     assert.deepEqual(sent.slice(2).map(call => call.route), ["status", "status", "status"]);
     assert.ok(sleeps.every(delay => delay >= 2_000), "status is never polled faster than every two seconds");
-    assert.deepEqual(progress.map(event => event.phase), ["creating", "uploading", "uploading", "installing", "verifying"]);
-    assert.deepEqual(progress[1], { phase: "uploading", sentBytes: MOD_UPLOAD_CHUNK_BYTES, totalBytes: MOD_UPLOAD_CHUNK_BYTES + 5 });
+    assert.deepEqual(progress.map(event => event.phase), ["creating", "uploading", "uploading", "uploading", "installing", "verifying"]);
+    assert.deepEqual(progress[1], { phase: "uploading", sentBytes: 0, totalBytes: MOD_UPLOAD_CHUNK_BYTES + 5 });
+    assert.deepEqual(progress[2], { phase: "uploading", sentBytes: MOD_UPLOAD_CHUNK_BYTES, totalBytes: MOD_UPLOAD_CHUNK_BYTES + 5 });
 });
 
 test("resends the same chunk index and digest after a retryable failure", async () => {

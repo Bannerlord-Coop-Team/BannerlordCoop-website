@@ -1,5 +1,10 @@
 "use server";
 
+import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
+import { requestServerMods } from "@/app/lib/hosting/server-mods-api";
+import { parseModsState } from "../../../supabase/functions/_shared/server-mods-contract";
+import { maximumBattleSize } from "../../../supabase/functions/_shared/battle-size-policy";
+
 import { getTranslations } from "@/app/lib/localization/server";
 import { ownerRefusalMessage } from "@/app/lib/hosting/owner-refusal";
 
@@ -16,7 +21,7 @@ import {
 export type ManagedServerConfigResult =
     | { ok: true; file: RunnerConfigurationFile }
     | { ok: false; message: string; reload: boolean; notSubmitted: boolean };
-export type ManagedServerConfigFiles = { server: ManagedServerConfigResult; mod: ManagedServerConfigResult };
+export type ManagedServerConfigFiles = { maximumBattleSize?: 1000 | 12000; server: ManagedServerConfigResult; mod: ManagedServerConfigResult };
 
 // Binds the existing operation to the authenticated page account.
 async function currentToken(expectedUserId: string) {
@@ -36,6 +41,7 @@ async function failure(error: unknown, notSubmitted = false): Promise<ManagedSer
     const runnerUnavailable = t("action.config.runnerUnavailable");
     const runnerRejected = t("action.config.runnerRejected");
     const messages: Record<string, string> = {
+        server_updating: t("action.serverUpdating"),
         server_not_found: t("action.config.thisServerIsUnavailableOrYourAccessChanged"),
         identity_unavailable: t("action.config.linkYourDiscordAccountBeforeChangingConfiguration"),
         request_conflict: t("action.config.theConfigurationChangedOrAnotherServerOperationIsInProgress"),
@@ -59,15 +65,14 @@ async function failure(error: unknown, notSubmitted = false): Promise<ManagedSer
         control_plane_failure: t("action.config.controlPlaneFailure"),
         runtime_unavailable: t("action.config.runtimeUnavailable"),
         rate_limited: t("action.config.tooManyRequestsWereSentWaitAMomentAndTry"),
-        control_plane_unavailable: t("action.config.theHostingServiceCouldNotBeReachedTryAgain"),
         server_api_unavailable: t("action.config.theHostingServiceCouldNotBeReachedTryAgain"),
         invalid_request: t("action.config.theSettingsWereRejectedCheckTheValuesAndTryAgain"),
     };
     const refusal = !notSubmitted && !Object.hasOwn(messages, code) ? ownerRefusalMessage(error, t) : null;
     if (refusal !== null) return { ok: false, message: refusal, reload: false, notSubmitted: true };
     return { ok: false, notSubmitted, reload: !notSubmitted && RELOAD_CODES.has(code),
-        message: notSubmitted ? t("action.config.theSettingsWereNotSentCheckTheValuesAndTry")
-            : messages[code] ?? t("action.config.theChangeCouldNotBeConfirmedReloadTheSettingsTo") };
+        message: await ownerMaintenanceMessage(error) ?? (notSubmitted ? t("action.config.theSettingsWereNotSentCheckTheValuesAndTry")
+            : messages[code] ?? t("action.config.theChangeCouldNotBeConfirmedReloadTheSettingsTo")) };
 }
 
 // Authenticates a configuration read and presents existing failure outcomes.
@@ -91,7 +96,11 @@ export async function readManagedServerConfigFiles(serverId: string, expectedUse
     const [server, mod] = await Promise.all((["server", "mod"] as const).map(async (configPart): Promise<ManagedServerConfigResult> => {
         try { return { ok: true, file: await getMyServerConfiguration(token, serverId, configPart) }; } catch (error) { return await failure(error); }
     }));
-    return { server, mod };
+    // An unreadable gameplay file cannot be edited. Avoid a needless catalog RPC in that state.
+    // A readable 1,000 setting still needs the catalog so owners can silently enter a larger supported value.
+    const limit = mod.ok ? await requestServerMods(token, { route: "list", body: { serverId } })
+        .then(state => maximumBattleSize(parseModsState(state).mods)).catch(() => 1000 as const) : 1000;
+    return { server, mod, maximumBattleSize: limit };
 }
 
 // Authenticates and validates configuration writes without changing their inputs.

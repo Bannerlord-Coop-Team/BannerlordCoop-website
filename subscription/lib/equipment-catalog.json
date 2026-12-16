@@ -1,0 +1,2815 @@
+{
+  "items": {
+    "a_aserai_scale_b_shoulder_a": {
+      "name": "Scale Shoulder Guards"
+    },
+    "a_aserai_scale_b_shoulder_b": {
+      "name": "Scale Pauldrons"
+    },
+    "a_aserai_scale_b_shoulder_c": {
+      "name": "Bronze Scale Shoulder Guards"
+    },
+    "a_aserai_scale_b_shoulder_d": {
+      "name": "Bronze Scale Pauldrons"
+    },
+    "a_aserai_scale_b_shoulder_e": {
+      "name": "Reinforced Bronze Scale Shoulder Guards"
+    },
+    "a_battania_cloak_a": {
+      "name": "Simple Cape"
+    },
+    "a_brass_lamellar_shoulder_a": {
+      "name": "Bronze Lamellar Shoulder Guards"
+    },
+    "a_brass_lamellar_shoulder_b": {
+      "name": "Reinforced Bronze Lamellar Shoulder Guards"
+    },
+    "a_brass_lamellar_shoulder_white_a": {
+      "name": "Lamellar Shoulder Guards"
+    },
+    "a_brass_lamellar_shoulder_white_b": {
+      "name": "Reinforced Lamellar Shoulder Guards"
+    },
+    "a_empire_plated_shoulder_a": {
+      "name": "Legionary Studded Harness"
+    },
+    "a_empire_plated_shoulder_b": {
+      "name": "Lamellar Pauldrons"
+    },
+    "a_khuzait_leather_shoulder_b_a": {
+      "name": "Cured Studded Leather Shoulders"
+    },
+    "a_khuzait_leather_shoulder_b_b": {
+      "name": "Reinforced Studded Neckguard"
+    },
+    "a_leather_lamellar_armor_shoulder_a": {
+      "name": "Decorated Lamellar Leather Shoulder Guards"
+    },
+    "a_metal_lamellar_armor_shoulder_a": {
+      "name": "Decorated Steel Lamellar Shoulder Pieces"
+    },
+    "a_pauldron_cape_b": {
+      "name": "Bronze Pauldrons with Neck Guard"
+    },
+    "a_pauldron_cape_c": {
+      "name": "Bronze Pauldrons"
+    },
+    "aketon": {
+      "name": "Aketon"
+    },
+    "arming_cap": {
+      "name": "Padded Coif"
+    },
+    "arming_coif": {
+      "name": "Leather Coif"
+    },
+    "armored_baggy_trunks": {
+      "name": "Armored Baggy Trunks"
+    },
+    "armored_bearskin": {
+      "name": "Armored Bearskin"
+    },
+    "armwraps": {
+      "name": "Armwraps"
+    },
+    "aserai_archer_armor": {
+      "name": "Gambeson over Mail Armor"
+    },
+    "aserai_armor_02": {
+      "name": "Southern Chain Mail"
+    },
+    "aserai_armor_02_b": {
+      "name": "Southern Decorated Chain Mail"
+    },
+    "aserai_battle_crown": {
+      "name": "Ornate Desert Battle Crown"
+    },
+    "aserai_brass_plate_a": {
+      "name": "Southern Mail Shirt with Brass Plates"
+    },
+    "aserai_brass_plate_b": {
+      "name": "Southern Sleeveless Mail Shirt with Brass Plates"
+    },
+    "aserai_chain_plate_armor_a": {
+      "name": "Southern Reinforced Mail Armor"
+    },
+    "aserai_chain_plate_armor_b": {
+      "name": "Southern Reinforced Sleeveless Mail Armor"
+    },
+    "aserai_chain_plate_armor_c": {
+      "name": "Southern Reinforced Mail Vest"
+    },
+    "aserai_chain_plate_armor_d": {
+      "name": "Southern Reinforced Short Mail Armor"
+    },
+    "aserai_civil_a": {
+      "name": "Luxury Kaftan with Waistband"
+    },
+    "aserai_civil_b": {
+      "name": "Kaftan with Leather Belt"
+    },
+    "aserai_civil_c": {
+      "name": "Colored Kaftan"
+    },
+    "aserai_civil_c_head": {
+      "name": "Keffiyeh with Silken Band"
+    },
+    "aserai_civil_d": {
+      "name": "Colored Bisht"
+    },
+    "aserai_civil_d_hscarf": {
+      "name": "Colored Turban"
+    },
+    "aserai_civil_e": {
+      "name": "Thawb"
+    },
+    "aserai_civil_e_hscarf": {
+      "name": "Colored Keffiyeh"
+    },
+    "aserai_civil_f": {
+      "name": "Simple Peasant Robe"
+    },
+    "aserai_civil_f_cape": {
+      "name": "Bandit Leather Hood"
+    },
+    "aserai_civil_hscarf_a": {
+      "name": "Keffiyeh with Brown Band"
+    },
+    "aserai_civil_hscarf_b": {
+      "name": "Roughspun Keffiyeh"
+    },
+    "aserai_crown": {
+      "name": "Luxury Turban Over Helmet"
+    },
+    "aserai_female_civil_a": {
+      "name": "Feminine Kaftan"
+    },
+    "aserai_female_civil_b": {
+      "name": "Kaftan with Waistband"
+    },
+    "aserai_female_civil_hscarf": {
+      "name": "Desert Headscarf"
+    },
+    "aserai_female_civil_hscarf_b": {
+      "name": "Headscarf with Fez"
+    },
+    "aserai_full_scale_armor_on_chain": {
+      "name": "Mastercrafted Southern Scale over Chain Hauberk"
+    },
+    "aserai_horseman_armor": {
+      "name": "Ring Mail"
+    },
+    "aserai_horseman_shoulder": {
+      "name": "Ringmail Shoulder Guard"
+    },
+    "aserai_lord_helmet_a": {
+      "name": "Noble Crowned Lord Helmet"
+    },
+    "aserai_robe_c_chain": {
+      "name": "Robe over Mail Shirt"
+    },
+    "aserai_scale_armor_on_chain": {
+      "name": "Mastercrafted Southern Scale over Chain Mail"
+    },
+    "aserai_scale_armor_on_cloth": {
+      "name": "Mastercrafted Southern Scale Mail"
+    },
+    "aserai_scale_shoulder_a": {
+      "name": "Bronze Scale Shoulder Guards"
+    },
+    "aserai_scale_shoulder_b": {
+      "name": "Long Sleeved Bronze Scale Shoulder Guards"
+    },
+    "aserai_scale_shoulder_c": {
+      "name": "Bronze Scale Pauldrons"
+    },
+    "aserai_scale_shoulder_d": {
+      "name": "Decorated Bronze Scale Pauldrons"
+    },
+    "aserai_scale_shoulder_e": {
+      "name": "Decorated Long Sleeve Bronze Scale Pauldrons"
+    },
+    "aserai_tunic_waistcoat": {
+      "name": "Luxury Kaftan"
+    },
+    "aserai_villager_female_dress": {
+      "name": "Villager Short Dress"
+    },
+    "aserai_villager_female_headdress": {
+      "name": "Rural Headdress"
+    },
+    "assassin_armor": {
+      "name": "Blackened Armor"
+    },
+    "assassin_boot": {
+      "name": "Blackened Boots"
+    },
+    "assassin_hood": {
+      "name": "Blackened Hood"
+    },
+    "assassin_shoulder": {
+      "name": "Blackened Cape"
+    },
+    "baggy_trunks": {
+      "name": "Baggy Trunks"
+    },
+    "banded_leather_over_mail": {
+      "name": "Banded Leather over Mail"
+    },
+    "bandit_envelope_dress_v1": {
+      "name": "Commoner Tunic"
+    },
+    "bandit_envelope_dress_v2": {
+      "name": "Sleeveless Enveloped Padded Garments"
+    },
+    "bandit_fur_a": {
+      "name": "Old Fur Armor"
+    },
+    "bandit_fur_b": {
+      "name": "Old Fur Coat"
+    },
+    "bandit_gambeson": {
+      "name": "Rugged Gambeson"
+    },
+    "bandit_leather_water_flask": {
+      "name": "Commoner Shirt"
+    },
+    "basic_imperial_leather_armor": {
+      "name": "Leather Armor"
+    },
+    "battania_battle_crown": {
+      "name": "Two Pronged Bronze Crown"
+    },
+    "battania_brass_plate_armor": {
+      "name": "Bronze Breastplate"
+    },
+    "battania_civil_a": {
+      "name": "Tartan Tunic"
+    },
+    "battania_civil_b": {
+      "name": "Villager Leather Tunic"
+    },
+    "battania_civil_c": {
+      "name": "Townsman Luxury Coat"
+    },
+    "battania_civil_cape": {
+      "name": "Woodland Fur Cloak"
+    },
+    "battania_civil_cloak": {
+      "name": "Fringed Cape"
+    },
+    "battania_civil_hood": {
+      "name": "Cloth Hood"
+    },
+    "battania_cloak": {
+      "name": "Tartan Cloak"
+    },
+    "battania_cloak_b": {
+      "name": "Tartan Cape"
+    },
+    "battania_cloak_furr": {
+      "name": "Chained Fur Cloak"
+    },
+    "battania_crown": {
+      "name": "Highland Ceremonial Crown"
+    },
+    "battania_dress_a": {
+      "name": "Plaid Dress"
+    },
+    "battania_dress_b": {
+      "name": "Woodland Commoner Dress"
+    },
+    "battania_dress_c": {
+      "name": "Patched Long Dress"
+    },
+    "battania_earmuff_helmet_a": {
+      "name": "Fringed Steel Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_a_brnz": {
+      "name": "Fringed Bronze Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_b": {
+      "name": "Steel Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_b_brnz": {
+      "name": "Bronze Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_c": {
+      "name": "Fringed Decorated Steel Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_c_brnz": {
+      "name": "Fringed Decorated Bronze Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_c_cpr": {
+      "name": "Decorated Bronze Helmet with Cheek Guards"
+    },
+    "battania_earmuff_helmet_d": {
+      "name": "Ridged Decorated Steel Cap with Cheek Guards"
+    },
+    "battania_earmuff_helmet_d_brnz": {
+      "name": "Ridged Decorated Bronze Cap with Cheek Guards"
+    },
+    "battania_female_civil_a": {
+      "name": "Tartan Dress"
+    },
+    "battania_female_civil_b": {
+      "name": "Villager Thick Dress"
+    },
+    "battania_fur_boots": {
+      "name": "Fur Boots"
+    },
+    "battania_fur_helmet": {
+      "name": "Cap with Fur Coif"
+    },
+    "battania_leather_boots": {
+      "name": "Highborn Leather Boots"
+    },
+    "battania_light_armor_a": {
+      "name": "Highland Tartan with Chest Plate"
+    },
+    "battania_light_armor_b": {
+      "name": "Highland Tartan"
+    },
+    "battania_light_armor_c": {
+      "name": "Highland Long Tartan"
+    },
+    "battania_light_armor_d": {
+      "name": "Highland Kilt over Tartan Trousers"
+    },
+    "battania_light_armor_e": {
+      "name": "Tartan Toga"
+    },
+    "battania_mercenary_armor": {
+      "name": "Luxury Brigandine"
+    },
+    "battania_noble_armor": {
+      "name": "Highborn Mail Armor"
+    },
+    "battania_noble_bracers": {
+      "name": "Fian Bracers"
+    },
+    "battania_scarf_a": {
+      "name": "Heavy Tartan Scarf"
+    },
+    "battania_shoulder_furr": {
+      "name": "Reinforced Harness with Cape"
+    },
+    "battania_shoulder_strap": {
+      "name": "Shoulder Harness"
+    },
+    "battania_shoulder_strap_cloak": {
+      "name": "Tartan Shoulder Harness"
+    },
+    "battania_warlord_armor": {
+      "name": "Scale Warlord Armor"
+    },
+    "battania_warlord_boots": {
+      "name": "Scaled Boots"
+    },
+    "battania_warlord_bracers": {
+      "name": "Scale Warlord Bracers"
+    },
+    "battania_warlord_pauldrons": {
+      "name": "Heavy Warlord Pauldrons"
+    },
+    "battania_woodland_boots": {
+      "name": "Woodland Boots"
+    },
+    "battania_woodland_chainmail": {
+      "name": "Heavy Mail Shirt with Wide Belt"
+    },
+    "battania_woodland_cloak": {
+      "name": "Woodland Cape"
+    },
+    "battania_woodland_outfit": {
+      "name": "Woodland Garments"
+    },
+    "battanian_chainmail_armor_a": {
+      "name": "Heavy Mail Vest"
+    },
+    "battanian_chainmail_armor_b": {
+      "name": "Highland Mail Shirt"
+    },
+    "battanian_chainmail_armor_c": {
+      "name": "Highland Reinforced Mail over Tartan"
+    },
+    "battanian_chainmail_armor_d": {
+      "name": "Highland Reinforced Mail"
+    },
+    "battanian_chainmail_shoulder_a": {
+      "name": "Mail Shoulder Pieces"
+    },
+    "battanian_chainmail_shoulder_b": {
+      "name": "Mail Shoulder Reinforcements"
+    },
+    "battanian_crowned_helmet": {
+      "name": "Highland Crowned Helmet"
+    },
+    "battanian_leather_shoulder_a": {
+      "name": "Cured Leather Shoulder Pieces"
+    },
+    "battanian_noble_helmet_with_feather": {
+      "name": "Warlord Helmet"
+    },
+    "battanian_plated_noble_helmet": {
+      "name": "Warlord Helmet with Feathers"
+    },
+    "battanian_savage_armor": {
+      "name": "Wildling Armor"
+    },
+    "battanian_scale_armor_a": {
+      "name": "Highland Scale Armor over Mail Armor"
+    },
+    "battanian_scale_armor_b": {
+      "name": "Highland Scale Armor over Cloth"
+    },
+    "bearhead": {
+      "name": "Bear Head"
+    },
+    "bearskin": {
+      "name": "Bear Pelt"
+    },
+    "belted_leather_boots": {
+      "name": "Belted Leather Boots"
+    },
+    "belted_leather_cuirass": {
+      "name": "Belted Leather Cuirass"
+    },
+    "bolted_leather_strips": {
+      "name": "Bolted Leather Strips"
+    },
+    "brass_aserai_helmet_b_closed": {
+      "name": "Brass Southern Closed Helmet with Turban"
+    },
+    "brass_aserai_helmet_b_leather": {
+      "name": "Brass Turbaned Helmet with Leather Flaps"
+    },
+    "brass_aserai_helmet_b_open": {
+      "name": "Brass Southern Helmet with Turban"
+    },
+    "brass_aserai_helmet_closed": {
+      "name": "Brass Southern Closed Helmet"
+    },
+    "brass_aserai_helmet_leather": {
+      "name": "Brass Southern Helmet with Leather Flaps"
+    },
+    "brass_aserai_helmet_open": {
+      "name": "Brass Southern Helmet"
+    },
+    "brass_lamellar_over_mail": {
+      "name": "Bronze Lamellar over Mail"
+    },
+    "brass_lamellar_shoulder": {
+      "name": "Bronze Lamellar Shoulder Pieces"
+    },
+    "brass_lamellar_shoulder_white": {
+      "name": "Lamellar Pauldrons"
+    },
+    "brass_scale_shoulders": {
+      "name": "Decorated Scale Shoulder Guards"
+    },
+    "buckled_wildsman_armor": {
+      "name": "Buckled Mail Armor"
+    },
+    "burlap_sack_dress": {
+      "name": "Burlap Tunic"
+    },
+    "burlap_waistcoat": {
+      "name": "Burlap Waistcoat"
+    },
+    "buttoned_leather_bracers": {
+      "name": "Buttoned Leather Bracers"
+    },
+    "cervelliere_over_arming_coif": {
+      "name": "Cervelliere over Arming Coif"
+    },
+    "cervelliere_over_cloth_headwrap": {
+      "name": "Cervelliere over Cloth Headwrap"
+    },
+    "cervelliere_over_laced_coif": {
+      "name": "Cervelliere over Laced Coif"
+    },
+    "cervelliere_over_padded_cap": {
+      "name": "Cervelliere over Padded Cap"
+    },
+    "chainmail_shoulder_armor": {
+      "name": "Reinforced Mail Shoulders"
+    },
+    "closed_desert_helmet": {
+      "name": "Spiked Helmet with Closed Turban"
+    },
+    "closed_desert_helmet_with_mail": {
+      "name": "Closed Steel Cap"
+    },
+    "closed_goggled_helmet": {
+      "name": "Northern Closed Warlord Helmet"
+    },
+    "closed_head_scarf": {
+      "name": "Closed Head Scarf"
+    },
+    "cloth_apron": {
+      "name": "Cloth Apron"
+    },
+    "cloth_headwrap": {
+      "name": "Cloth Headwrap"
+    },
+    "cloth_tunic": {
+      "name": "Simple Cloth Tunic"
+    },
+    "coat_of_plates_over_mail": {
+      "name": "Brigandine over Mail"
+    },
+    "crude_leather_armor": {
+      "name": "Crude Hide Armor"
+    },
+    "cut_dress": {
+      "name": "Frilled Dress"
+    },
+    "cut_dress_with_pouch": {
+      "name": "Cut Dress with Pouch"
+    },
+    "decorated_goggled_helmet": {
+      "name": "Reinforced Closed Goggled Helmet"
+    },
+    "decorated_imperial_boots": {
+      "name": "Decorated Plate Boots"
+    },
+    "decorated_imperial_gauntlets": {
+      "name": "Decorated Imperial Gauntlets"
+    },
+    "decorated_nomad_cap": {
+      "name": "Decorated Nomad Cap"
+    },
+    "decorated_nordic_hauberk": {
+      "name": "Northern Ring Mail Shirt"
+    },
+    "decorated_short_tunic": {
+      "name": "Decorated Thick Tunic"
+    },
+    "desert_cap": {
+      "name": "Wrapped Cap"
+    },
+    "desert_fabric_shoulderpad": {
+      "name": "Woven Shoulder Pad"
+    },
+    "desert_headdress": {
+      "name": "Desert Headdress"
+    },
+    "desert_helmet": {
+      "name": "Steel Cap"
+    },
+    "desert_helmet_with_mail": {
+      "name": "Mamluke Helmet with Mail"
+    },
+    "desert_lamellar": {
+      "name": "Light Lamellar Armor"
+    },
+    "desert_leather_shoulderpad": {
+      "name": "Leather Shoulder Guard"
+    },
+    "desert_mail_coif": {
+      "name": "Wrapped Helmet with Mail Coif"
+    },
+    "desert_padded_cloth": {
+      "name": "Light Long Padded Armor"
+    },
+    "desert_robe": {
+      "name": "Simple Kaftan"
+    },
+    "desert_robe_over_mail": {
+      "name": "Robe over Mail Hauberk"
+    },
+    "desert_scale_armor": {
+      "name": "Luxury Scale Armor"
+    },
+    "desert_scale_shoulders": {
+      "name": "Reinforced Scale Pauldrons"
+    },
+    "dress_with_overall": {
+      "name": "Dress"
+    },
+    "dummy_armor_higher_average": {
+      "name": "Dummy Higher Average"
+    },
+    "dummy_armor_lower_average": {
+      "name": "Dummy Lower Average"
+    },
+    "dummy_armor_max": {
+      "name": "Dummy Max Armor"
+    },
+    "dummy_armor_min": {
+      "name": "Dummy Min Armor"
+    },
+    "eastern_cap": {
+      "name": "Cap with Neck Flap"
+    },
+    "eastern_lamellar_armor": {
+      "name": "Lancer Lamellar Armor"
+    },
+    "eastern_leather_boots": {
+      "name": "Leather Riding Boots"
+    },
+    "eastern_plated_leather": {
+      "name": "Mirrored Brigandine Armor"
+    },
+    "eastern_plated_leather_vambraces": {
+      "name": "Plated Leather Vambraces"
+    },
+    "eastern_plated_leather_vest": {
+      "name": "Brigandine Vest"
+    },
+    "eastern_silk_clothing": {
+      "name": "Silk Kaftan"
+    },
+    "eastern_stitched_leather_coat": {
+      "name": "Stitched Cured Leather Coat"
+    },
+    "eastern_studded_leather": {
+      "name": "Cured Studded Leather Armor"
+    },
+    "eastern_studded_shoulders": {
+      "name": "Reinforced Studded Shoulder Guards"
+    },
+    "eastern_vendel_helmet": {
+      "name": "Heavy Lancer Helmet"
+    },
+    "eastern_wrapped_armguards": {
+      "name": "Wrapped Armguards"
+    },
+    "emirs_helmet": {
+      "name": "Emir Helmet"
+    },
+    "empire_battle_crown_north": {
+      "name": "Jeweled Plumed Battle Crown"
+    },
+    "empire_battle_crown_west": {
+      "name": "Imperial Plumed Helmet"
+    },
+    "empire_cape_a": {
+      "name": "Heavy Cloak"
+    },
+    "empire_crown": {
+      "name": "Jeweled Crown"
+    },
+    "empire_crown_north": {
+      "name": "Golden Laurel Crown"
+    },
+    "empire_crown_v2": {
+      "name": "Imperial Jeweled Band"
+    },
+    "empire_crown_west": {
+      "name": "Imperial Jeweled Band"
+    },
+    "empire_dress": {
+      "name": "Ladies Dress"
+    },
+    "empire_dress_b": {
+      "name": "Red Dress"
+    },
+    "empire_guarded_lord_helmet": {
+      "name": "Royal Cataphract Helmet"
+    },
+    "empire_helmet_with_metal_strips": {
+      "name": "Lord Helmet with Metal Strips"
+    },
+    "empire_horseman_armor": {
+      "name": "Cavalryman Mail Shirt"
+    },
+    "empire_horseman_boots": {
+      "name": "Horseman Boots"
+    },
+    "empire_jewelled_helmet": {
+      "name": "Imperial Jeweled Helmet"
+    },
+    "empire_legion_a": {
+      "name": "Decorated Legionary Mail"
+    },
+    "empire_legion_b": {
+      "name": "Ornate Legionary Scale Mail"
+    },
+    "empire_lord_helmet": {
+      "name": "Palatine Guard Helmet"
+    },
+    "empire_plate_armor_shoulder_a": {
+      "name": "Bronze Plate Pauldrons"
+    },
+    "empire_plate_armor_shoulder_b": {
+      "name": "Iron Plate Pauldrons"
+    },
+    "empire_plate_vest_armor": {
+      "name": "Ornate Scale Armor"
+    },
+    "empire_short_dress": {
+      "name": "Short Tunic"
+    },
+    "empire_warrior_padded_armor_a": {
+      "name": "Infantryman Gambeson"
+    },
+    "empire_warrior_padded_armor_b": {
+      "name": "Infantryman Gambeson over Leather Jacket"
+    },
+    "empire_warrior_padded_armor_c": {
+      "name": "Infantryman Gambeson with Skirts"
+    },
+    "empire_warrior_padded_armor_d": {
+      "name": "Infantryman Gambeson with Straps"
+    },
+    "empire_warrior_padded_armor_e": {
+      "name": "Infantryman Long Gambeson"
+    },
+    "empire_warrior_padded_armor_f": {
+      "name": "Auxiliary Armor"
+    },
+    "empire_warrior_padded_armor_g": {
+      "name": "Auxiliary Armor with Straps"
+    },
+    "empire_warrior_padded_armor_shoulder": {
+      "name": "Legionary Padded Straps"
+    },
+    "feathered_spangenhelm_over_imperial_coif": {
+      "name": "Feathered Spangenhelm over Coif"
+    },
+    "female_head_wrap": {
+      "name": "Female Headwrap"
+    },
+    "female_hood": {
+      "name": "Cotton Hood"
+    },
+    "female_scarf": {
+      "name": "Thick Scarf"
+    },
+    "fine_southern_dress": {
+      "name": "Tailored Dress"
+    },
+    "fine_town_boots": {
+      "name": "Fine Town Boots"
+    },
+    "fine_town_tunic": {
+      "name": "Rich Tunic"
+    },
+    "folded_town_boots": {
+      "name": "Folded Town Boots"
+    },
+    "footmans_tunic": {
+      "name": "Military Tunic"
+    },
+    "full_helm_over_arming_coif": {
+      "name": "Full Helm over Arming Coif"
+    },
+    "full_helm_over_cloth_headwrap": {
+      "name": "Full Helm over Cloth Headwrap"
+    },
+    "full_helm_over_laced_coif": {
+      "name": "Full Helm over Laced Coif"
+    },
+    "full_helm_over_mail_coif": {
+      "name": "Full Helm over Mail Coif"
+    },
+    "full_helm_over_padded_cap": {
+      "name": "Full Helm over Padded Cap"
+    },
+    "full_helm_over_padded_cloth": {
+      "name": "Full Helm over Padded Cloth"
+    },
+    "fur_armor": {
+      "name": "Fur Armor"
+    },
+    "fur_armor_with_strap": {
+      "name": "Fur Armor with Strap"
+    },
+    "fur_cloak_a": {
+      "name": "Fur Cloak With Round Plate"
+    },
+    "fur_cloak_b": {
+      "name": "Fur Cloak"
+    },
+    "fur_cloak_c": {
+      "name": "Large Fur Cloak With Round Plate"
+    },
+    "fur_coat_over_tunic": {
+      "name": "Fur Coat over Tunic"
+    },
+    "fur_hat": {
+      "name": "Nomad Fur Cap"
+    },
+    "fur_hood": {
+      "name": "Thick Fur Hood"
+    },
+    "fur_skirt": {
+      "name": "Kaunakes"
+    },
+    "fur_skirt_with_tunic": {
+      "name": "Kaunakes with Tunic"
+    },
+    "fur_trimmed_short_tunic": {
+      "name": "Fur Trimmed Short Tunic"
+    },
+    "fur_trimmed_tunic": {
+      "name": "Fur Trimmed Tunic"
+    },
+    "fur_waistcoat_over_tunic": {
+      "name": "Fur Waistcoat over Tunic"
+    },
+    "gambeson_b": {
+      "name": "Heavy Aketon"
+    },
+    "goggled_helmet_over_full_mail": {
+      "name": "Closed Huscarl Helmet"
+    },
+    "goggled_helmet_over_leather": {
+      "name": "Goggled Helmet over Leather"
+    },
+    "goggled_helmet_over_mail": {
+      "name": "Goggled Helmet over Mail"
+    },
+    "green_hood": {
+      "name": "Green Hood"
+    },
+    "guarded_armwraps": {
+      "name": "Guarded Armwraps"
+    },
+    "guarded_padded_vambrace": {
+      "name": "Guarded Padded Vambraces"
+    },
+    "guards_kettle_over_laced_coif": {
+      "name": "Kettle over Laced Coif"
+    },
+    "guards_kettle_over_mail_coif": {
+      "name": "Kettle over Mail Coif"
+    },
+    "guards_kettle_over_padded_coif": {
+      "name": "Kettle over Padded Coif"
+    },
+    "half_apron": {
+      "name": "Half Apron"
+    },
+    "hauberk": {
+      "name": "Heavy Mail Shirt"
+    },
+    "head_piece": {
+      "name": "Female Rural Scarf"
+    },
+    "head_scarf": {
+      "name": "Colored Hijab"
+    },
+    "head_wrapped": {
+      "name": "Female Rural Headwrap"
+    },
+    "head_wrapping": {
+      "name": "Peasant Head Wrapping"
+    },
+    "headscarf": {
+      "name": "Loose Head Scarf"
+    },
+    "headscarf_c": {
+      "name": "Luxurious Head Scarf"
+    },
+    "headscarf_d": {
+      "name": "Hijab"
+    },
+    "heavy_nasalhelm_over_imperial_leather": {
+      "name": "Heavy Nasalhelm over Leather"
+    },
+    "heavy_nasalhelm_over_imperial_mail": {
+      "name": "Heavy Nasalhelm over Mail"
+    },
+    "heavy_nasalhelm_over_imperial_padding": {
+      "name": "Heavy Nasalhelm over Padding"
+    },
+    "heavy_nasalhelm_over_laced_cloth": {
+      "name": "Heavy Nasalhelm over Laced Cloth"
+    },
+    "heavy_nordic_coat": {
+      "name": "Sleeved Heavy Tunic"
+    },
+    "heavy_nordic_tunic": {
+      "name": "Heavy Tunic"
+    },
+    "helmet_with_faceguard": {
+      "name": "Helmet with Faceguard"
+    },
+    "hemp_tunic": {
+      "name": "Hemp Tunic"
+    },
+    "highland_boots": {
+      "name": "Forester Boots"
+    },
+    "highland_cloth": {
+      "name": "Woodland Cloth Armor"
+    },
+    "highland_gloves": {
+      "name": "Fur Rimmed Leather Gloves"
+    },
+    "highland_leg_wrappings": {
+      "name": "Woodland Leg Wrappings"
+    },
+    "hood": {
+      "name": "Hood"
+    },
+    "imperial_cloth_coif": {
+      "name": "Cloth Coif"
+    },
+    "imperial_goggled_helmet": {
+      "name": "Goggled Cataphract Helmet"
+    },
+    "imperial_lamellar": {
+      "name": "Cataphract Lamellar Armor"
+    },
+    "imperial_lamellar_over_leather": {
+      "name": "Luxury Lamellar Vest over Leather"
+    },
+    "imperial_lamellar_shoulders": {
+      "name": "Heavy Lamellar Pauldrons"
+    },
+    "imperial_leather_coif": {
+      "name": "Leather Coif"
+    },
+    "imperial_mail_coif": {
+      "name": "Mail Coif"
+    },
+    "imperial_mail_over_leather": {
+      "name": "Infantryman Mail over Leather"
+    },
+    "imperial_mail_over_stripped_leather": {
+      "name": "Infantryman Mail over Striped Leather"
+    },
+    "imperial_mail_vest": {
+      "name": "Infantryman Mail Vest"
+    },
+    "imperial_nasal_helm": {
+      "name": "Legionary Helm"
+    },
+    "imperial_open_mail_coif": {
+      "name": "Open Mail Coif"
+    },
+    "imperial_padded_cloth": {
+      "name": "Infantryman Rough Gambeson"
+    },
+    "imperial_padded_coif": {
+      "name": "Lightweight Padded Coif"
+    },
+    "imperial_robes": {
+      "name": "Toga"
+    },
+    "imperial_scale_armor": {
+      "name": "Heavy Scale Armor over Mail Hauberk"
+    },
+    "imperial_studded_strip_shoulders": {
+      "name": "Legionary Reinforced Studded Harness"
+    },
+    "ironlame_feathered_spangenhelm": {
+      "name": "Feathered Spangenhelm"
+    },
+    "ironlame_feathered_spangenhelm_over_leather": {
+      "name": "Feathered Spangenhelm over Leather"
+    },
+    "ironlame_feathered_spangenhelm_over_mail": {
+      "name": "Spangenhelm over Mail"
+    },
+    "ironlame_nasalhelm_over_imperial_cloth": {
+      "name": "Iron Legionary Helm over Cloth"
+    },
+    "ironlame_nasalhelm_over_imperial_coif": {
+      "name": "Iron Nasalhelm over Coif"
+    },
+    "ironlame_nasalhelm_over_imperial_mail": {
+      "name": "Iron Nasalhelm over Mail"
+    },
+    "ironlame_nasalhelm_over_imperial_padding": {
+      "name": "Iron Nasalhelm over Padding"
+    },
+    "ironlame_roundkettle_over_imperial_leather": {
+      "name": "Iron Roundkettle over Leather"
+    },
+    "ironlame_roundkettle_over_imperial_mail": {
+      "name": "Iron Roundkettle over Mail"
+    },
+    "ironlame_spiked_kettle_over_mail": {
+      "name": "Iron Spiked Kettle over Mail"
+    },
+    "kettle_hat_over_mail_coif": {
+      "name": "Kettle Hat over Mail Coif"
+    },
+    "kettle_hat_over_padded_cloth": {
+      "name": "Kettle Hat over Padded Cloth"
+    },
+    "kettle_hat_over_padded_coif": {
+      "name": "Kettle Hat over Padded Coif"
+    },
+    "kettle_helmet_over_arming_coif": {
+      "name": "Kettle Helmet over Arming Coif"
+    },
+    "kettle_helmet_over_laced_coif": {
+      "name": "Kettle Helmet over Laced Coif"
+    },
+    "kettle_helmet_over_mail": {
+      "name": "Kettle Helmet over Mail"
+    },
+    "kettle_helmet_over_padded_cap": {
+      "name": "Kettle Helmet over Padded Cap"
+    },
+    "kettle_helmet_over_padded_cloth": {
+      "name": "Kettle Helmet over Padded Cloth"
+    },
+    "kettle_helmet_over_padded_coif": {
+      "name": "Kettle Helmet over Padded Coif"
+    },
+    "kettle_helmet_with_leather": {
+      "name": "Kettle Helmet with Leather"
+    },
+    "kettle_helmet_with_mail": {
+      "name": "Kettle Helmet with Mail"
+    },
+    "khuzait_battle_crown": {
+      "name": "Khuzait Battle Crown"
+    },
+    "khuzait_belt_leather": {
+      "name": "Coat with Mirrored Belt"
+    },
+    "khuzait_civil_coat": {
+      "name": "Luxury Coat"
+    },
+    "khuzait_civil_coat_b": {
+      "name": "Luxury Thick Coat"
+    },
+    "khuzait_crown": {
+      "name": "Ornate Silk Cap"
+    },
+    "khuzait_curved_boots": {
+      "name": "Curved Boots"
+    },
+    "khuzait_dress": {
+      "name": "Aproned Feminine Coat"
+    },
+    "khuzait_dress_b": {
+      "name": "Dress with Fur"
+    },
+    "khuzait_fortified_armor": {
+      "name": "Reinforced Mirror Armor"
+    },
+    "khuzait_heavy_armor": {
+      "name": "Khan's Coat of Plates"
+    },
+    "khuzait_heavy_armor_bracer": {
+      "name": "Khan's Plated Bracers"
+    },
+    "khuzait_lamellar_strapped": {
+      "name": "Reinforced Leather Armor"
+    },
+    "khuzait_leather_pauldron": {
+      "name": "Reinforced Leather Pauldrons"
+    },
+    "khuzait_leather_stitched": {
+      "name": "Thick Brigandine Vest"
+    },
+    "khuzait_noble_helmet_with_feathers": {
+      "name": "Noble Lancer Helmet"
+    },
+    "khuzait_noble_helmet_with_fur": {
+      "name": "Furred Noble Lancer Helmet"
+    },
+    "khuzait_noble_helmet_with_neckguard": {
+      "name": "Plumed Noble Lancer Helmet with Neckguard"
+    },
+    "khuzait_sturdy_armor": {
+      "name": "Mirrored Leather Armor"
+    },
+    "kilt_over_plated_leather": {
+      "name": "Kilt over Plated Leather"
+    },
+    "laced_cloth_coif": {
+      "name": "Laced Cloth Coif"
+    },
+    "laced_coif": {
+      "name": "Laced Coif"
+    },
+    "laced_dress": {
+      "name": "Laced Dress"
+    },
+    "ladys_shoe": {
+      "name": "Ladies Shoes"
+    },
+    "lamellar_plate_boots": {
+      "name": "Lamellar Plate Boots"
+    },
+    "lamellar_plate_gauntlets": {
+      "name": "Lamellar Plate Gauntlets"
+    },
+    "lamellar_shoulders": {
+      "name": "Lamellar Shoulder Pieces"
+    },
+    "lamellar_with_scale_skirt": {
+      "name": "Lamellar with Scale Skirt"
+    },
+    "layered_leather_tunic": {
+      "name": "Layered Leather Tunic"
+    },
+    "layered_robe": {
+      "name": "Layered Robe"
+    },
+    "leather_and_iron_plate_armor": {
+      "name": "Leather Armor with Iron Plates"
+    },
+    "leather_apron": {
+      "name": "Leather Apron"
+    },
+    "leather_boots": {
+      "name": "Fur Rimmed Curved Boots"
+    },
+    "leather_cap": {
+      "name": "Leather Cap"
+    },
+    "leather_cavalier_boots": {
+      "name": "Leather Cavalier Boots"
+    },
+    "leather_coat": {
+      "name": "Leather Tunic"
+    },
+    "leather_coat_over_cloth": {
+      "name": "Leather Coat over Cloth"
+    },
+    "leather_gloves": {
+      "name": "Leather Gloves"
+    },
+    "leather_lamellar_armor": {
+      "name": "Cured Leather Lamellar Armor"
+    },
+    "leather_lamellar_shoulders": {
+      "name": "Leather Lamellar Shoulder Guards"
+    },
+    "leather_scale_armor": {
+      "name": "Leather Scale Armor"
+    },
+    "leather_shoes": {
+      "name": "Leather Shoes"
+    },
+    "leather_strips_over_padded_robe": {
+      "name": "Leather Strips over Padded Robe"
+    },
+    "leather_studdedhelm": {
+      "name": "Leather Studded Helm"
+    },
+    "leather_studdedhelm_over_headcloth": {
+      "name": "Leather Studded Helm over Headcloth"
+    },
+    "leather_studdedhelm_over_roughscale": {
+      "name": "Leather Studded Helm over Roughscale"
+    },
+    "leather_studdedhelm_over_thinhide": {
+      "name": "Leather Studded Helm over Thinhide"
+    },
+    "leather_tunic": {
+      "name": "Leather Tunic"
+    },
+    "leatherlame_feathered_spangenhelm_over_leather": {
+      "name": "Spangenhelm over Leather"
+    },
+    "leatherlame_feathered_spangenhelm_over_mail": {
+      "name": "Feathered Spangenhelm over Mail"
+    },
+    "leatherlame_nasalhelm_over_imperial_leather": {
+      "name": "Iron Nasalhelm over Leather"
+    },
+    "leatherlame_nasalhelm_over_imperial_mail": {
+      "name": "Bronze Nasalhelm over Mail"
+    },
+    "leatherlame_roundkettle": {
+      "name": "Roundkettle Helmet"
+    },
+    "leatherlame_roundkettle_over_imperial_leather": {
+      "name": "Roundkettle over Leather"
+    },
+    "leatherlame_roundkettle_over_imperial_mail": {
+      "name": "Roundkettle over Mail"
+    },
+    "legionary_mail": {
+      "name": "Legionary Mail"
+    },
+    "lendman_helmet_over_full_mail": {
+      "name": "Warlord Helmet over Full Mail"
+    },
+    "lendman_helmet_over_mail": {
+      "name": "Warlord Helmet over Mail"
+    },
+    "leopard_pelt": {
+      "name": "Leopard Pelt"
+    },
+    "light_tunic": {
+      "name": "Light Tunic"
+    },
+    "long_desert_robe": {
+      "name": "Long Simple Robe"
+    },
+    "long_fur_coat": {
+      "name": "Long Fur Coat"
+    },
+    "long_hemp_tunic": {
+      "name": "Long Hemp Tunic"
+    },
+    "long_padded_robe": {
+      "name": "Long Padded Robe"
+    },
+    "long_woolen_tunic": {
+      "name": "Long Woolen Tunic"
+    },
+    "loose_wrapped_desert_helmet": {
+      "name": "Helmet with Open Turban"
+    },
+    "lordly_mail_mitten": {
+      "name": "Heavy Mail Mittens"
+    },
+    "lordly_padded_mitten": {
+      "name": "Lordly Padded Mittens"
+    },
+    "mail_cavalier_boots": {
+      "name": "Mail Cavalier Boots"
+    },
+    "mail_chausses": {
+      "name": "Mail Chausses"
+    },
+    "mail_coif": {
+      "name": "Mail Coif with Helmet Padding"
+    },
+    "mail_mitten": {
+      "name": "Mail Mittens"
+    },
+    "mail_mitten_e": {
+      "name": "Wrapped Mail Mittens"
+    },
+    "mail_mitten_f": {
+      "name": "Mail Mittens with Bronze Plate"
+    },
+    "mail_mitten_h": {
+      "name": "Mail Mittens with Plate Guard"
+    },
+    "mail_shirt": {
+      "name": "Mail Shirt"
+    },
+    "mail_shoulders": {
+      "name": "Mail Shoulder Guards"
+    },
+    "merchants_fur_coat": {
+      "name": "Merchant Fur Coat"
+    },
+    "merchants_hat": {
+      "name": "Merchant Hat"
+    },
+    "monk_robe": {
+      "name": "Scholar Robe"
+    },
+    "nasal_cervelliere_over_laced_coif": {
+      "name": "Nasal Cervelliere over Laced Coif"
+    },
+    "nasal_cervelliere_over_mail_coif": {
+      "name": "Nasal Cervelliere over Mail Coif"
+    },
+    "nasal_cervelliere_over_padded_cap": {
+      "name": "Nasal Cervelliere over Padded Cap"
+    },
+    "nasal_cervelliere_over_padded_coif": {
+      "name": "Nasal Cervelliere over Padded Coif"
+    },
+    "nasal_helmet": {
+      "name": "Steel Cap with Nose Guard"
+    },
+    "nasal_helmet_over_cloth_headwrap": {
+      "name": "Nasal Helmet over Cloth Headwrap"
+    },
+    "nasal_helmet_over_laced_coif": {
+      "name": "Nasal Helmet over Laced Coif"
+    },
+    "nasal_helmet_over_mail": {
+      "name": "Nasal Helmet over Mail"
+    },
+    "nasal_helmet_over_mail_coif": {
+      "name": "Nasal Helmet over Mail Coif"
+    },
+    "nasal_helmet_over_padded_cloth": {
+      "name": "Nasal Helmet over Padded Cloth"
+    },
+    "nasal_helmet_over_padded_coif": {
+      "name": "Nasal Helmet over Padded Coif"
+    },
+    "nasal_helmet_with_leather": {
+      "name": "Nasal Helmet with Leather"
+    },
+    "nasal_helmet_with_mail": {
+      "name": "Nasal Helmet with Mail"
+    },
+    "nasalhelm_over_leather": {
+      "name": "Nasalhelm over Leather"
+    },
+    "nasalhelm_over_mail": {
+      "name": "Nasalhelm over Mail"
+    },
+    "noble_pauldron": {
+      "name": "Ornate Pauldrons"
+    },
+    "noble_pauldron_with_cape": {
+      "name": "Ornate Pauldrons with Cape"
+    },
+    "noble_pauldron_with_scarf": {
+      "name": "Reinforced Ornate Pauldrons"
+    },
+    "nomad_cap": {
+      "name": "Nomad Cap"
+    },
+    "nomad_helmet": {
+      "name": "Nomad Helmet"
+    },
+    "nomad_padded_hood": {
+      "name": "Nomad Padded Hood"
+    },
+    "nordic_fur_cap": {
+      "name": "Fur Rimmed Cap"
+    },
+    "nordic_hauberk": {
+      "name": "Reinforced Mail Shirt"
+    },
+    "nordic_helmet": {
+      "name": "Closed Mail Goggled Helmet"
+    },
+    "nordic_lamellar_armor": {
+      "name": "Bronze Scale Vest over Gambeson"
+    },
+    "nordic_lamellar_vest": {
+      "name": "Bronze Scale Vest"
+    },
+    "nordic_leather_cap": {
+      "name": "Fur Cap with Ear Flaps"
+    },
+    "nordic_padded_cloth": {
+      "name": "Reinforced Thick Tunic"
+    },
+    "nordic_sloven": {
+      "name": "Leather Armor over Heavy Cloth"
+    },
+    "nordic_sloven_leather": {
+      "name": "Sloven Leather"
+    },
+    "nordic_sloven_over_mail": {
+      "name": "Leather Tabard over Mail"
+    },
+    "nordic_tunic": {
+      "name": "Luxury Tunic"
+    },
+    "northern_brass_bracers": {
+      "name": "Bronze Bracers"
+    },
+    "northern_brass_lamellar_over_mail": {
+      "name": "Heavy Lamellar over Mail"
+    },
+    "northern_coat_of_plates": {
+      "name": "Coat Of Plates"
+    },
+    "northern_dress": {
+      "name": "Cold Weather Dress"
+    },
+    "northern_fur_cap": {
+      "name": "Fur Cap"
+    },
+    "northern_goggled_helmet": {
+      "name": "Sea Raider Goggled Helmet"
+    },
+    "northern_lamellar_armor": {
+      "name": "Cured Leather Lamellar Shirt"
+    },
+    "northern_leather_tabard": {
+      "name": "Leather Tabard"
+    },
+    "northern_leather_vest": {
+      "name": "Tunic with Leather Vest"
+    },
+    "northern_padded_cloth": {
+      "name": "Light Padded Armor"
+    },
+    "northern_padded_gambeson": {
+      "name": "Short Gambeson over Tunic"
+    },
+    "northern_plated_boots": {
+      "name": "Plate Reinforced Boots"
+    },
+    "northern_plated_gloves": {
+      "name": "Plate Reinforced Gloves"
+    },
+    "northern_tunic": {
+      "name": "Varyag Tunic"
+    },
+    "northern_warlord_helmet": {
+      "name": "Warlord Helmet with Cheek Guards"
+    },
+    "open_desert_helmet": {
+      "name": "Spiked Helmet with Open Turban"
+    },
+    "open_head_scarf": {
+      "name": "Open Head Scarf"
+    },
+    "open_mail_coif": {
+      "name": "Open Mail Coif with Band"
+    },
+    "open_padded_coif": {
+      "name": "Open Padded Coif"
+    },
+    "padded_cap": {
+      "name": "Padded Cap"
+    },
+    "padded_cloth_with_strips": {
+      "name": "Padded Cloth with Strips"
+    },
+    "padded_coat": {
+      "name": "Padded Footman Coat"
+    },
+    "padded_coif": {
+      "name": "Padded Half Coif"
+    },
+    "padded_leather_cape": {
+      "name": "Padded Leather Cap"
+    },
+    "padded_leather_overcoat": {
+      "name": "Padded Leather Overcoat"
+    },
+    "padded_leather_shirt": {
+      "name": "Padded Leather Shirt"
+    },
+    "padded_leather_shoulders": {
+      "name": "Padded Leather Shoulders"
+    },
+    "padded_mitten": {
+      "name": "Padded Mittens"
+    },
+    "padded_short_coat": {
+      "name": "Padded Short Coat"
+    },
+    "padded_vambrace": {
+      "name": "Padded Vambraces"
+    },
+    "patched_gambeson": {
+      "name": "Patched Gambeson"
+    },
+    "pauldron_cape_a": {
+      "name": "Legionary Cape"
+    },
+    "pauldron_over_scale_armor": {
+      "name": "Reinforced Ornate Pauldrons over Scale"
+    },
+    "pauldron_with_cape": {
+      "name": "Pauldrons with Cape"
+    },
+    "peaked_fur_hood": {
+      "name": "Peaked Fur Hood"
+    },
+    "peaked_helmet_over_laced_coif": {
+      "name": "Peaked Helmet over Laced Coif"
+    },
+    "peaked_helmet_over_mail": {
+      "name": "Peaked Helmet over Mail"
+    },
+    "peaked_helmet_over_mail_coif": {
+      "name": "Peaked Helmet over Mail Coif"
+    },
+    "peaked_helmet_over_padded_cloth": {
+      "name": "Peaked Helmet over Padded Cloth"
+    },
+    "peasant_costume": {
+      "name": "Commoner Clothes"
+    },
+    "pilgrim_hood": {
+      "name": "Pilgrim Hood"
+    },
+    "plain_dress": {
+      "name": "Plain Dress"
+    },
+    "plated_leather_coat": {
+      "name": "Rough Brigandine"
+    },
+    "plated_strip_boots": {
+      "name": "Splint Boots"
+    },
+    "plated_strip_gauntlets": {
+      "name": "Plated Striped Vambraces"
+    },
+    "plumed_fur_lined_helmet": {
+      "name": "Plumed Fur Lined Helmet"
+    },
+    "plumed_helmet": {
+      "name": "Plumed Helmet"
+    },
+    "plumed_lamellar_helmet": {
+      "name": "Plumed Lamellar Helmet"
+    },
+    "plumed_nomad_helmet": {
+      "name": "Plumed Nomad Helmet"
+    },
+    "pointed_skullcap_over_cloth_headwrap": {
+      "name": "Pointed Skullcap over Cloth Headwrap"
+    },
+    "pointed_skullcap_over_laced_coif": {
+      "name": "Pointed Skullcap over Laced Coif"
+    },
+    "pointed_skullcap_over_mail": {
+      "name": "Pointed Skullcap over Gambeson"
+    },
+    "pointed_skullcap_over_mail_coif": {
+      "name": "Pointed Skullcap over Mail Coif"
+    },
+    "pointed_skullcap_with_mail": {
+      "name": "Pointed Skullcap with Mail"
+    },
+    "ragged_armwraps": {
+      "name": "Ragged Armwraps"
+    },
+    "ragged_boots": {
+      "name": "Ragged Boots"
+    },
+    "ragged_robes": {
+      "name": "Ragged Robes"
+    },
+    "ranger_mail": {
+      "name": "Ranger Mail"
+    },
+    "red_coat_over_mail": {
+      "name": "Red Tabard over Mail Hauberk"
+    },
+    "reinforced_leather_vambraces": {
+      "name": "Splint Vambraces"
+    },
+    "reinforced_mail_mitten": {
+      "name": "Reinforced Mail Mittens"
+    },
+    "reinforced_padded_mitten": {
+      "name": "Reinforced Padded Mittens"
+    },
+    "reinforced_suede_armor": {
+      "name": "Reinforced Suede Armor"
+    },
+    "reinforced_suede_boots": {
+      "name": "Reinforced Suede Boots"
+    },
+    "reinforced_suede_shoulders": {
+      "name": "Reinforced Suede Shoulder Guards"
+    },
+    "ridged_northernhelm": {
+      "name": "Ridged Helm"
+    },
+    "ringed_desert_armor": {
+      "name": "Heavy Ring Mail"
+    },
+    "rough_bearskin": {
+      "name": "Rough Bearskin"
+    },
+    "rough_fur_armor": {
+      "name": "Rough Fur Armor"
+    },
+    "rough_fur_over_chain": {
+      "name": "Rough Fur over Mail"
+    },
+    "rough_tied_boots": {
+      "name": "Rough Tied Boots"
+    },
+    "rough_tied_bracers": {
+      "name": "Rough Tied Bracers"
+    },
+    "roughcloth_shortcoat": {
+      "name": "Roughcloth Shortcoat"
+    },
+    "roughhide_cap": {
+      "name": "Roughhide Cap"
+    },
+    "roughscale_helmet": {
+      "name": "Roughscale Helmet"
+    },
+    "roughtied_leather_bracers": {
+      "name": "Roughtied Leather Bracers"
+    },
+    "roundkettle_over_imperial_cloth": {
+      "name": "Roundkettle over Cloth"
+    },
+    "roundkettle_over_imperial_leather": {
+      "name": "Light Roundkettle over Leather"
+    },
+    "roundkettle_over_imperial_mail": {
+      "name": "Roundkettle over Mail"
+    },
+    "roundkettle_over_imperial_padding": {
+      "name": "Roundkettle over Padding"
+    },
+    "roundkettle_over_laced_cloth": {
+      "name": "Roundkettle over Laced Cloth"
+    },
+    "sackcloth_tunic": {
+      "name": "Sackcloth Tunic"
+    },
+    "scale_armor": {
+      "name": "Rugged Scale Armor"
+    },
+    "scale_shoulder_armor": {
+      "name": "Scale Shoulderguards"
+    },
+    "scarf": {
+      "name": "Scarf"
+    },
+    "segmented_cervelliere_over_laced_coif": {
+      "name": "Segmented Cervelliere over Laced Coif"
+    },
+    "segmented_cervelliere_over_mail": {
+      "name": "Segmented Cervelliere over Mail"
+    },
+    "segmented_cervelliere_over_mail_coif": {
+      "name": "Segmented Cervelliere over Mail Coif"
+    },
+    "segmented_cervelliere_over_padded_cloth": {
+      "name": "Segmented Cervelliere over Padded Cloth"
+    },
+    "segmented_skullcap_over_laced_coif": {
+      "name": "Segmented Skullcap over Laced Coif"
+    },
+    "segmented_skullcap_over_mail_coif": {
+      "name": "Segmented Skullcap over Mail Coif"
+    },
+    "segmented_skullcap_over_padded_cloth": {
+      "name": "Segmented Skullcap over Padded Cloth"
+    },
+    "segmented_skullcap_over_padded_coif": {
+      "name": "Segmented Skullcap over Padded Coif"
+    },
+    "short_padded_robe": {
+      "name": "Short Padded Robe"
+    },
+    "sleeveless_fur_coat": {
+      "name": "Sleeveless Fur Coat"
+    },
+    "sleeveless_padded_coat": {
+      "name": "Sleeveless Padded Coat"
+    },
+    "sleeveless_padded_short_coat": {
+      "name": "Sleeveless Padded Short Coat"
+    },
+    "sleeveless_studded_fur_armor": {
+      "name": "Sleeveless Studded Fur Armor"
+    },
+    "southern_lamellar_armor": {
+      "name": "Bronze Lamellar Vest over Gambeson"
+    },
+    "southern_lord_helmet": {
+      "name": "Emir's Casque"
+    },
+    "southern_moccasins": {
+      "name": "Moccasins"
+    },
+    "southern_noble_helmet": {
+      "name": "Noble Steel Cap"
+    },
+    "southern_shawl": {
+      "name": "Short Cloak"
+    },
+    "spangenhelm_with_leather": {
+      "name": "Spangenhelm with Leather"
+    },
+    "spangenhelm_with_padded_cloth": {
+      "name": "Spangenhelm with Padded Cloth"
+    },
+    "spiked_helmet": {
+      "name": "Spiked Helmet"
+    },
+    "spiked_helmet_with_facemask": {
+      "name": "Spiked Helmet with Facemask"
+    },
+    "spiked_kettle_over_imperial_mail": {
+      "name": "Spiked Kettle over Mail"
+    },
+    "spiked_kettle_over_imperial_padding": {
+      "name": "Spiked Kettle over Padding"
+    },
+    "steppe_armor": {
+      "name": "Striped Coat"
+    },
+    "steppe_dress": {
+      "name": "Envelope Dress"
+    },
+    "steppe_helmet": {
+      "name": "Infantry Steel Helmet"
+    },
+    "steppe_leather_boots": {
+      "name": "Sturdy Leather Boots"
+    },
+    "steppe_leather_shoulders": {
+      "name": "Cured Leather Pauldrons"
+    },
+    "steppe_leather_vambraces": {
+      "name": "Leather Vambraces"
+    },
+    "steppe_robe": {
+      "name": "Steppe Robe"
+    },
+    "stitched_leather_over_mail": {
+      "name": "Stitched Leather over Mail"
+    },
+    "stitched_leather_shoulders": {
+      "name": "Stitched Leather Shoulders"
+    },
+    "stitched_leather_vest": {
+      "name": "Stitched Leather Vest"
+    },
+    "strapped_leather_boots": {
+      "name": "Strapped Leather Boots"
+    },
+    "strapped_leather_bracers": {
+      "name": "Strapped Leather Bracers"
+    },
+    "strapped_mail_chausses": {
+      "name": "Strapped Mail Chausses"
+    },
+    "strapped_shoes": {
+      "name": "Strapped Shoes"
+    },
+    "studded_fur_armor": {
+      "name": "Studded Fur Armor"
+    },
+    "studded_imperial_neckguard": {
+      "name": "Neckguard with Bronze Plate Pauldrons"
+    },
+    "studded_leather_coat": {
+      "name": "Studded Leather Coat"
+    },
+    "studded_leather_over_aketon": {
+      "name": "Brigandine over Aketon"
+    },
+    "studded_leather_vambraces": {
+      "name": "Studded Leather Vambraces"
+    },
+    "studded_leather_waistcoat": {
+      "name": "Studded Leather Waistcoat"
+    },
+    "studded_steppe_leather": {
+      "name": "Studded Leather Armor"
+    },
+    "studded_vambraces": {
+      "name": "Studded Vambraces"
+    },
+    "sturgia_boots_a": {
+      "name": "Simple Leather Boots"
+    },
+    "sturgia_boots_b": {
+      "name": "Tied Leather Boots"
+    },
+    "sturgia_boots_c": {
+      "name": "Tied Boots"
+    },
+    "sturgia_boots_d": {
+      "name": "Wrapped Boots"
+    },
+    "sturgia_cavalry_armor": {
+      "name": "Cavalry Lamellar Armor"
+    },
+    "sturgia_heavy_cavalary_helmet": {
+      "name": "Heavy Cavalry Helmet"
+    },
+    "sturgia_light_tunic": {
+      "name": "Long Tunic"
+    },
+    "sturgian_battle_crown": {
+      "name": "Battle Crown"
+    },
+    "sturgian_chainmale_longsleeve": {
+      "name": "Decorated Hauberk"
+    },
+    "sturgian_chainmale_shortsleeve": {
+      "name": "Decorated Mail Shirt"
+    },
+    "sturgian_crown": {
+      "name": "Jeweled Fur Rimmed Helmet"
+    },
+    "sturgian_fortified_armor": {
+      "name": "Brigandine over Hauberk"
+    },
+    "sturgian_helmet_b_close": {
+      "name": "Closed Decorated Goggled Helmet"
+    },
+    "sturgian_helmet_b_open": {
+      "name": "Plumed Decorated Mailed Nasal Helmet"
+    },
+    "sturgian_helmet_base": {
+      "name": "Steel Nasal Cap"
+    },
+    "sturgian_helmet_closed": {
+      "name": "Closed Warlord Helmet"
+    },
+    "sturgian_helmet_open": {
+      "name": "Mailed Nasal Helmet"
+    },
+    "sturgian_lamellar_base": {
+      "name": "Heavy Lamellar over Mail Armor"
+    },
+    "sturgian_lamellar_fortified": {
+      "name": "Heavy Lamellar over Hauberk"
+    },
+    "sturgian_lamellar_gambeson": {
+      "name": "Heavy Long Lamellar Vest"
+    },
+    "sturgian_lamellar_gambeson_heavy": {
+      "name": "Heavy Lamellar Vest"
+    },
+    "sturgian_lord_helmet_a": {
+      "name": "Ridged Warlord Helmet"
+    },
+    "sturgian_lord_helmet_b": {
+      "name": "Warlord Helmet with Nose Guard"
+    },
+    "sturgian_lord_helmet_c": {
+      "name": "Plated Warlord Helmet"
+    },
+    "tall_helmet": {
+      "name": "Tall Helmet"
+    },
+    "tassled_southern_robes": {
+      "name": "Tassled Robes"
+    },
+    "tattered_rags": {
+      "name": "Tattered Rags"
+    },
+    "thick_sleeved_robe": {
+      "name": "Thick Sleeved Robe"
+    },
+    "thinhide_coif": {
+      "name": "Thinhide Coif"
+    },
+    "tied_cloth_tunic": {
+      "name": "Tied Cloth Tunic"
+    },
+    "tied_head_wrapping": {
+      "name": "Tied Head Wrapping"
+    },
+    "tight_head_scarf": {
+      "name": "Tight Head Scarf"
+    },
+    "torn_bandit_clothes": {
+      "name": "Torn Padded Garments"
+    },
+    "trailed_desert_helmet": {
+      "name": "Helmet with Turban and Coif"
+    },
+    "tuareg": {
+      "name": "Tribal Turban"
+    },
+    "tundra_tunic": {
+      "name": "Belted Tunic"
+    },
+    "tunic_with_rolled_cloth": {
+      "name": "Tunic with Rolled Cloth"
+    },
+    "tunic_with_shoulder_pads": {
+      "name": "Tunic with Shoulder Pads"
+    },
+    "turban": {
+      "name": "Turban"
+    },
+    "turndown_leather_boots": {
+      "name": "Folded Leather Boots"
+    },
+    "upturned_fur_cap": {
+      "name": "Upturned Fur Cap"
+    },
+    "varangian_bra_basic": {
+      "name": "Decorated Leather Harness"
+    },
+    "varangian_bra_mail": {
+      "name": "Decorated Leather Harness over Mail"
+    },
+    "varangian_bra_padded": {
+      "name": "Decorated Leather Harness with Padding"
+    },
+    "varangian_bra_royal": {
+      "name": "Caped Leather Harness"
+    },
+    "varangian_bra_scale": {
+      "name": "Decorated Leather Harness over Scale"
+    },
+    "veteran_mercenary_armor": {
+      "name": "Fortified Mercenary Armor"
+    },
+    "visored_helmet_over_laced_coif": {
+      "name": "Visored Helmet over Laced Coif"
+    },
+    "visored_helmet_over_mail_coif": {
+      "name": "Visored Helmet over Mail Coif"
+    },
+    "visored_helmet_over_padded_cloth": {
+      "name": "Visored Helmet over Padded Cloth"
+    },
+    "visored_helmet_over_padded_coif": {
+      "name": "Visored Helmet over Padded Coif"
+    },
+    "vlandia_bandit_a": {
+      "name": "Cheap Paddings"
+    },
+    "vlandia_bandit_b": {
+      "name": "Cheap Colored Clothes"
+    },
+    "vlandia_bandit_c": {
+      "name": "Torn Robe"
+    },
+    "vlandia_bandit_cape_a": {
+      "name": "Rough Padded Cap"
+    },
+    "vlandia_bandit_cape_b": {
+      "name": "Hide Cap"
+    },
+    "vlandia_chainmail": {
+      "name": "Heavy Mail Hauberk"
+    },
+    "vlandia_crown": {
+      "name": "Austere Crown"
+    },
+    "vlandia_lord_helmet_b2": {
+      "name": "Plated Helmet"
+    },
+    "vlandian_corset_dress": {
+      "name": "Corseted Dress"
+    },
+    "vlandian_dress": {
+      "name": "Rich Dress"
+    },
+    "vlandian_faceguard_helmet_a": {
+      "name": "Closed Knight Helmet"
+    },
+    "vlandian_faceguard_helmet_b": {
+      "name": "Knight Helmet with Bronze Faceguard"
+    },
+    "vlandian_noble_woman_dress": {
+      "name": "Silken Noble Dress"
+    },
+    "vlandian_woman_dress": {
+      "name": "Aproned Dress"
+    },
+    "western_crowned_helmet": {
+      "name": "Crowned Helmet"
+    },
+    "western_crowned_plated_helmet": {
+      "name": "Crowned Plate Helmet"
+    },
+    "western_plated_helmet": {
+      "name": "Plated Helmet with Sideguards"
+    },
+    "western_scale_mail": {
+      "name": "Rough Scale Mail"
+    },
+    "white_coat_over_mail": {
+      "name": "Tabard over Mail Hauberk"
+    },
+    "wolf_shoulder": {
+      "name": "Wolf Pelt Cape"
+    },
+    "wolfhead": {
+      "name": "Wolf Head"
+    },
+    "womens_headwrap_b": {
+      "name": "Head Scarf"
+    },
+    "womens_headwrap_c": {
+      "name": "Rural Head Wrap"
+    },
+    "woven_leather_boots": {
+      "name": "Woven Leather Boots"
+    },
+    "woven_leather_bracers": {
+      "name": "Woven Leather Bracers"
+    },
+    "woven_leather_coat": {
+      "name": "Boarskin Leather Coat"
+    },
+    "woven_leather_shoulders": {
+      "name": "Woven Leather Shoulders"
+    },
+    "woven_leather_vest": {
+      "name": "Woven Leather Vest"
+    },
+    "woven_turban": {
+      "name": "Woven Turban"
+    },
+    "wrapped_desert_cap": {
+      "name": "Wrapped Leather Cap"
+    },
+    "wrapped_headcloth": {
+      "name": "Wrapped Headcloth"
+    },
+    "wrapped_leather_boots": {
+      "name": "Wrapped Leather Boots"
+    },
+    "wrapped_scarf": {
+      "name": "Shawl"
+    },
+    "wrapped_shoes": {
+      "name": "Wrapped Shoes"
+    }
+  },
+  "lordOutfits": {
+    "spc_skolderbrotva_leader_0": {
+      "battle": {
+        "head": "sturgian_lord_helmet_a",
+        "body": "decorated_nordic_hauberk",
+        "leg": "highland_leg_wrappings",
+        "gloves": "reinforced_leather_vambraces",
+        "cape": "battania_civil_cape"
+      },
+      "civilian": {
+        "head": "upturned_fur_cap",
+        "body": "nordic_tunic",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_skolderbrotva_leader_1": {
+      "battle": {
+        "head": "sturgian_lord_helmet_b",
+        "body": "decorated_nordic_hauberk",
+        "leg": "highland_leg_wrappings",
+        "gloves": "reinforced_leather_vambraces",
+        "cape": "scarf"
+      },
+      "civilian": {
+        "body": "tundra_tunic",
+        "leg": "sturgia_boots_d",
+        "gloves": "buttoned_leather_bracers"
+      }
+    },
+    "spc_skolderbrotva_leader_2": {
+      "battle": {
+        "head": "sturgian_lord_helmet_b",
+        "body": "decorated_nordic_hauberk",
+        "leg": "highland_leg_wrappings",
+        "gloves": "reinforced_leather_vambraces"
+      },
+      "civilian": {
+        "head": "nordic_fur_cap",
+        "body": "fur_trimmed_tunic",
+        "leg": "rough_tied_boots"
+      }
+    },
+    "spc_skolderbrotva_leader_3": {
+      "battle": {
+        "head": "sturgian_lord_helmet_b",
+        "body": "decorated_nordic_hauberk",
+        "leg": "highland_leg_wrappings",
+        "gloves": "reinforced_leather_vambraces",
+        "cape": "scarf"
+      },
+      "civilian": {
+        "body": "northern_tunic",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_ghilman_leader_0": {
+      "battle": {
+        "head": "southern_noble_helmet",
+        "body": "desert_scale_armor",
+        "leg": "lamellar_plate_boots",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "imperial_lamellar_shoulders"
+      },
+      "civilian": {
+        "body": "eastern_silk_clothing",
+        "leg": "khuzait_curved_boots",
+        "gloves": "buttoned_leather_bracers"
+      }
+    },
+    "spc_ghilman_leader_1": {
+      "battle": {
+        "head": "southern_lord_helmet",
+        "body": "desert_scale_armor",
+        "leg": "lamellar_plate_boots",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "imperial_lamellar_shoulders"
+      },
+      "civilian": {
+        "head": "aserai_civil_d_hscarf",
+        "body": "aserai_civil_a",
+        "leg": "wrapped_shoes",
+        "gloves": "buttoned_leather_bracers",
+        "cape": "desert_fabric_shoulderpad"
+      }
+    },
+    "spc_ghilman_leader_2": {
+      "battle": {
+        "head": "southern_lord_helmet",
+        "body": "desert_scale_armor",
+        "leg": "lamellar_plate_boots",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "imperial_lamellar_shoulders"
+      },
+      "civilian": {
+        "body": "short_padded_robe",
+        "leg": "steppe_leather_boots",
+        "gloves": "guarded_padded_vambrace",
+        "cape": "scarf"
+      }
+    },
+    "spc_ghilman_leader_3": {
+      "battle": {
+        "head": "southern_lord_helmet",
+        "body": "desert_scale_armor",
+        "leg": "lamellar_plate_boots",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "imperial_lamellar_shoulders"
+      },
+      "civilian": {
+        "head": "aserai_civil_hscarf_a",
+        "body": "aserai_civil_b",
+        "leg": "strapped_leather_boots"
+      }
+    },
+    "spc_legion_of_the_betrayed_leader_0": {
+      "battle": {
+        "body": "imperial_lamellar_over_leather",
+        "leg": "lamellar_plate_boots",
+        "head": "plumed_helmet",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "pauldron_cape_a"
+      },
+      "civilian": {
+        "body": "imperial_padded_cloth",
+        "leg": "folded_town_boots",
+        "gloves": "padded_mitten"
+      }
+    },
+    "spc_legion_of_the_betrayed_leader_1": {
+      "battle": {
+        "body": "imperial_lamellar_over_leather",
+        "leg": "lamellar_plate_boots",
+        "head": "tall_helmet",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "pauldron_cape_a"
+      },
+      "civilian": {
+        "body": "tunic_with_rolled_cloth",
+        "leg": "empire_horseman_boots",
+        "head": "leather_cap",
+        "gloves": "lamellar_plate_gauntlets"
+      }
+    },
+    "spc_legion_of_the_betrayed_leader_2": {
+      "battle": {
+        "body": "imperial_lamellar_over_leather",
+        "leg": "lamellar_plate_boots",
+        "head": "tall_helmet",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "pauldron_cape_a"
+      },
+      "civilian": {
+        "body": "khuzait_leather_stitched",
+        "leg": "leather_cavalier_boots"
+      }
+    },
+    "spc_legion_of_the_betrayed_leader_3": {
+      "battle": {
+        "body": "imperial_lamellar_over_leather",
+        "leg": "lamellar_plate_boots",
+        "head": "tall_helmet",
+        "gloves": "lamellar_plate_gauntlets",
+        "cape": "pauldron_cape_a"
+      },
+      "civilian": {
+        "body": "fine_town_tunic",
+        "leg": "fine_town_boots",
+        "cape": "wrapped_scarf"
+      }
+    },
+    "spc_company_of_the_boar_leader_0": {
+      "battle": {
+        "head": "segmented_cervelliere_over_mail_coif",
+        "body": "sleeveless_padded_coat",
+        "leg": "leather_cavalier_boots",
+        "gloves": "mail_mitten",
+        "cape": "battania_woodland_cloak"
+      },
+      "civilian": {
+        "body": "cloth_tunic",
+        "leg": "leather_cavalier_boots",
+        "cape": "hood"
+      }
+    },
+    "spc_company_of_the_boar_leader_1": {
+      "battle": {
+        "head": "segmented_cervelliere_over_mail_coif",
+        "body": "sleeveless_padded_coat",
+        "leg": "leather_cavalier_boots",
+        "gloves": "mail_mitten",
+        "cape": "battania_woodland_cloak"
+      },
+      "civilian": {
+        "head": "arming_coif",
+        "body": "leather_coat_over_cloth",
+        "leg": "leather_cavalier_boots"
+      }
+    },
+    "spc_company_of_the_boar_leader_2": {
+      "battle": {
+        "head": "segmented_cervelliere_over_mail_coif",
+        "body": "sleeveless_padded_coat",
+        "leg": "leather_cavalier_boots",
+        "gloves": "mail_mitten",
+        "cape": "battania_woodland_cloak"
+      },
+      "civilian": {
+        "head": "open_padded_coif",
+        "body": "padded_leather_shirt",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_company_of_the_boar_leader_3": {
+      "battle": {
+        "head": "segmented_cervelliere_over_mail_coif",
+        "body": "sleeveless_padded_coat",
+        "leg": "leather_cavalier_boots",
+        "gloves": "mail_mitten",
+        "cape": "battania_woodland_cloak"
+      },
+      "civilian": {
+        "body": "gambeson_b",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_wolfskins_leader_0": {
+      "battle": {
+        "head": "wolfhead",
+        "body": "bandit_fur_b",
+        "leg": "highland_boots",
+        "gloves": "highland_gloves",
+        "cape": "battania_civil_cloak"
+      },
+      "civilian": {
+        "body": "highland_cloth",
+        "leg": "battania_leather_boots",
+        "gloves": "guarded_armwraps"
+      }
+    },
+    "spc_wolfskins_leader_1": {
+      "battle": {
+        "head": "wolfhead",
+        "body": "bandit_fur_b",
+        "leg": "highland_boots",
+        "gloves": "highland_gloves",
+        "cape": "rough_bearskin"
+      },
+      "civilian": {
+        "body": "battanian_savage_armor",
+        "leg": "wrapped_leather_boots",
+        "gloves": "armwraps"
+      }
+    },
+    "spc_wolfskins_leader_2": {
+      "battle": {
+        "head": "wolfhead",
+        "body": "bandit_fur_b",
+        "leg": "highland_boots",
+        "gloves": "highland_gloves"
+      },
+      "civilian": {
+        "body": "sleeveless_studded_fur_armor",
+        "leg": "highland_boots",
+        "gloves": "ragged_armwraps"
+      }
+    },
+    "spc_wolfskins_leader_3": {
+      "battle": {
+        "head": "wolfhead",
+        "body": "bandit_fur_b",
+        "leg": "highland_boots",
+        "gloves": "highland_gloves",
+        "cape": "armored_bearskin"
+      },
+      "civilian": {
+        "body": "fur_armor_with_strap",
+        "leg": "rough_tied_boots",
+        "gloves": "rough_tied_bracers"
+      }
+    },
+    "spc_beni_zilal_leader_0": {
+      "battle": {
+        "body": "stitched_leather_over_mail",
+        "leg": "strapped_mail_chausses",
+        "gloves": "mail_mitten",
+        "cape": "stitched_leather_shoulders"
+      },
+      "civilian": {
+        "head": "tuareg",
+        "body": "aserai_civil_d",
+        "leg": "khuzait_curved_boots"
+      }
+    },
+    "spc_beni_zilal_leader_1": {
+      "battle": {
+        "body": "stitched_leather_over_mail",
+        "leg": "strapped_mail_chausses",
+        "gloves": "mail_mitten",
+        "cape": "stitched_leather_shoulders"
+      },
+      "civilian": {
+        "head": "aserai_civil_e_hscarf",
+        "body": "layered_robe",
+        "leg": "steppe_leather_boots",
+        "gloves": "ragged_armwraps"
+      }
+    },
+    "spc_beni_zilal_leader_2": {
+      "battle": {
+        "body": "stitched_leather_over_mail",
+        "leg": "strapped_mail_chausses",
+        "gloves": "mail_mitten",
+        "cape": "stitched_leather_shoulders"
+      },
+      "civilian": {
+        "head": "aserai_civil_hscarf_b",
+        "body": "aserai_civil_a",
+        "leg": "khuzait_curved_boots",
+        "gloves": "buttoned_leather_bracers"
+      }
+    },
+    "spc_beni_zilal_leader_3": {
+      "battle": {
+        "body": "aserai_archer_armor",
+        "leg": "strapped_mail_chausses",
+        "gloves": "mail_mitten",
+        "cape": "stitched_leather_shoulders"
+      },
+      "civilian": {
+        "body": "short_padded_robe",
+        "leg": "wrapped_shoes",
+        "cape": "desert_fabric_shoulderpad"
+      }
+    },
+    "spc_brotherhood_of_woods_leader_0": {
+      "battle": {
+        "body": "leather_and_iron_plate_armor",
+        "leg": "leather_cavalier_boots",
+        "gloves": "leather_gloves",
+        "cape": "green_hood",
+        "head": "cervelliere_over_cloth_headwrap"
+      },
+      "civilian": {
+        "body": "long_woolen_tunic",
+        "leg": "leather_cavalier_boots",
+        "cape": "green_hood"
+      }
+    },
+    "spc_brotherhood_of_woods_leader_1": {
+      "battle": {
+        "body": "leather_and_iron_plate_armor",
+        "leg": "leather_cavalier_boots",
+        "gloves": "leather_gloves",
+        "cape": "green_hood",
+        "head": "cervelliere_over_cloth_headwrap"
+      },
+      "civilian": {
+        "body": "long_hemp_tunic",
+        "leg": "wrapped_shoes",
+        "head": "open_padded_coif"
+      }
+    },
+    "spc_brotherhood_of_woods_leader_2": {
+      "battle": {
+        "body": "leather_and_iron_plate_armor",
+        "leg": "leather_cavalier_boots",
+        "gloves": "leather_gloves",
+        "cape": "green_hood",
+        "head": "cervelliere_over_cloth_headwrap"
+      },
+      "civilian": {
+        "body": "sackcloth_tunic",
+        "leg": "sturgia_boots_a",
+        "gloves": "buttoned_leather_bracers",
+        "cape": "green_hood"
+      }
+    },
+    "spc_brotherhood_of_woods_leader_3": {
+      "battle": {
+        "body": "leather_and_iron_plate_armor",
+        "leg": "leather_cavalier_boots",
+        "gloves": "leather_gloves",
+        "cape": "green_hood",
+        "head": "cervelliere_over_cloth_headwrap"
+      },
+      "civilian": {
+        "body": "sackcloth_tunic",
+        "leg": "sturgia_boots_a",
+        "gloves": "buttoned_leather_bracers",
+        "cape": "green_hood"
+      }
+    },
+    "spc_chosen_of_the_sky_leader_0": {
+      "battle": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "leather_boots"
+      },
+      "civilian": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "wrapped_shoes"
+      }
+    },
+    "spc_chosen_of_the_sky_leader_1": {
+      "battle": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "leather_boots"
+      },
+      "civilian": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "wrapped_shoes"
+      }
+    },
+    "spc_chosen_of_the_sky_leader_2": {
+      "battle": {
+        "body": "hemp_tunic",
+        "leg": "leather_boots"
+      },
+      "civilian": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "wrapped_shoes"
+      }
+    },
+    "spc_chosen_of_the_sky_leader_3": {
+      "battle": {
+        "head": "nomad_padded_hood",
+        "body": "hemp_tunic",
+        "leg": "leather_boots"
+      },
+      "civilian": {
+        "body": "hemp_tunic",
+        "leg": "wrapped_shoes"
+      }
+    },
+    "spc_lakepike_leader_0": {
+      "battle": {
+        "body": "nordic_sloven_over_mail",
+        "leg": "strapped_mail_chausses",
+        "head": "nordic_helmet",
+        "cape": "scarf",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "head": "roughhide_cap",
+        "body": "layered_leather_tunic",
+        "leg": "wrapped_shoes"
+      }
+    },
+    "spc_lakepike_leader_1": {
+      "battle": {
+        "body": "nordic_sloven_over_mail",
+        "leg": "strapped_mail_chausses",
+        "head": "nordic_helmet",
+        "cape": "scarf",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "head": "northern_fur_cap",
+        "body": "light_tunic",
+        "leg": "sturgia_boots_c"
+      }
+    },
+    "spc_lakepike_leader_2": {
+      "battle": {
+        "body": "nordic_sloven_over_mail",
+        "leg": "strapped_mail_chausses",
+        "head": "nordic_helmet",
+        "cape": "scarf",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "body": "roughcloth_shortcoat",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_lakepike_leader_3": {
+      "battle": {
+        "body": "nordic_sloven_over_mail",
+        "leg": "strapped_mail_chausses",
+        "head": "nordic_helmet",
+        "cape": "scarf",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "body": "nordic_sloven",
+        "leg": "sturgia_boots_a"
+      }
+    },
+    "spc_hidden_hand_leader_0": {
+      "battle": {
+        "head": "ironlame_nasalhelm_over_imperial_coif",
+        "body": "imperial_mail_vest",
+        "leg": "plated_strip_boots",
+        "gloves": "reinforced_padded_mitten"
+      },
+      "civilian": {
+        "head": "leather_cap",
+        "body": "empire_warrior_padded_armor_c",
+        "leg": "fine_town_boots"
+      }
+    },
+    "spc_hidden_hand_leader_1": {
+      "battle": {
+        "head": "ironlame_nasalhelm_over_imperial_coif",
+        "body": "imperial_mail_vest",
+        "leg": "plated_strip_boots",
+        "gloves": "reinforced_padded_mitten"
+      },
+      "civilian": {
+        "head": "pilgrim_hood",
+        "body": "leather_coat",
+        "leg": "plated_strip_boots",
+        "gloves": "buttoned_leather_bracers"
+      }
+    },
+    "spc_hidden_hand_leader_2": {
+      "battle": {
+        "head": "ironlame_nasalhelm_over_imperial_coif",
+        "body": "imperial_mail_vest",
+        "leg": "plated_strip_boots",
+        "gloves": "reinforced_padded_mitten"
+      },
+      "civilian": {
+        "body": "footmans_tunic",
+        "leg": "empire_horseman_boots",
+        "gloves": "leather_gloves",
+        "cape": "scarf"
+      }
+    },
+    "spc_hidden_hand_leader_3": {
+      "battle": {
+        "head": "ironlame_nasalhelm_over_imperial_coif",
+        "body": "imperial_mail_over_leather",
+        "leg": "plated_strip_boots",
+        "gloves": "reinforced_padded_mitten"
+      },
+      "civilian": {
+        "body": "tunic_with_rolled_cloth",
+        "leg": "leather_shoes",
+        "gloves": "buttoned_leather_bracers"
+      }
+    },
+    "spc_embers_of_flame_leader_0": {
+      "battle": {
+        "cape": "pauldron_cape_a",
+        "body": "monk_robe",
+        "leg": "leather_shoes"
+      },
+      "civilian": {
+        "body": "monk_robe",
+        "leg": "leather_shoes"
+      }
+    },
+    "spc_embers_of_flame_leader_1": {
+      "battle": {
+        "cape": "studded_imperial_neckguard",
+        "body": "monk_robe",
+        "leg": "mail_cavalier_boots",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "body": "monk_robe",
+        "leg": "leather_shoes",
+        "gloves": "leather_gloves"
+      }
+    },
+    "spc_embers_of_flame_leader_2": {
+      "battle": {
+        "body": "monk_robe",
+        "leg": "leather_shoes",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "body": "monk_robe",
+        "leg": "leather_shoes",
+        "gloves": "leather_gloves"
+      }
+    },
+    "spc_embers_of_flame_leader_3": {
+      "battle": {
+        "cape": "studded_imperial_neckguard",
+        "body": "monk_robe",
+        "leg": "mail_cavalier_boots",
+        "head": "nasal_helmet_with_mail",
+        "gloves": "mail_mitten"
+      },
+      "civilian": {
+        "body": "monk_robe",
+        "leg": "leather_shoes",
+        "gloves": "leather_gloves"
+      }
+    },
+    "spc_jawwal_leader_0": {
+      "battle": {
+        "body": "aserai_archer_armor",
+        "leg": "eastern_leather_boots",
+        "cape": "leopard_pelt"
+      },
+      "civilian": {
+        "body": "tassled_southern_robes",
+        "cape": "leopard_pelt",
+        "leg": "eastern_leather_boots"
+      }
+    },
+    "spc_jawwal_leader_1": {
+      "battle": {
+        "body": "layered_robe",
+        "leg": "eastern_leather_boots",
+        "cape": "scarf"
+      },
+      "civilian": {
+        "body": "tassled_southern_robes",
+        "cape": "leopard_pelt",
+        "leg": "eastern_leather_boots"
+      }
+    },
+    "spc_jawwal_leader_2": {
+      "battle": {
+        "body": "layered_robe",
+        "leg": "eastern_leather_boots"
+      },
+      "civilian": {
+        "body": "tassled_southern_robes",
+        "leg": "eastern_leather_boots"
+      }
+    },
+    "spc_jawwal_leader_3": {
+      "battle": {
+        "body": "layered_robe",
+        "leg": "eastern_leather_boots",
+        "cape": "leopard_pelt"
+      },
+      "civilian": {
+        "body": "tassled_southern_robes",
+        "cape": "leopard_pelt",
+        "leg": "eastern_leather_boots"
+      }
+    },
+    "spc_karakhuzaits_leader_0": {
+      "battle": {
+        "head": "plumed_nomad_helmet",
+        "body": "stitched_leather_over_mail",
+        "leg": "khuzait_curved_boots",
+        "cape": "eastern_studded_shoulders",
+        "gloves": "studded_vambraces"
+      },
+      "civilian": {
+        "head": "fur_hat",
+        "body": "khuzait_civil_coat",
+        "leg": "fine_town_boots"
+      }
+    },
+    "spc_karakhuzaits_leader_1": {
+      "battle": {
+        "head": "steppe_helmet",
+        "body": "eastern_stitched_leather_coat",
+        "leg": "khuzait_curved_boots",
+        "cape": "eastern_studded_shoulders",
+        "gloves": "studded_vambraces"
+      },
+      "civilian": {
+        "head": "fur_hat",
+        "body": "khuzait_civil_coat",
+        "leg": "fine_town_boots"
+      }
+    },
+    "spc_karakhuzaits_leader_2": {
+      "battle": {
+        "head": "nomad_helmet",
+        "body": "eastern_stitched_leather_coat",
+        "leg": "khuzait_curved_boots",
+        "cape": "eastern_studded_shoulders",
+        "gloves": "studded_vambraces"
+      },
+      "civilian": {
+        "head": "upturned_fur_cap",
+        "body": "khuzait_fortified_armor",
+        "leg": "khuzait_curved_boots"
+      }
+    },
+    "spc_karakhuzaits_leader_3": {
+      "battle": {
+        "head": "nomad_helmet",
+        "body": "stitched_leather_over_mail",
+        "leg": "khuzait_curved_boots",
+        "gloves": "studded_vambraces",
+        "cape": "eastern_studded_shoulders"
+      },
+      "civilian": {
+        "head": "nomad_padded_hood",
+        "body": "khuzait_civil_coat_b",
+        "leg": "khuzait_curved_boots",
+        "cape": "scarf"
+      }
+    },
+    "spc_forest_people_leader_0": {
+      "battle": {
+        "head": "bearhead",
+        "body": "leather_scale_armor",
+        "leg": "strapped_leather_boots",
+        "gloves": "guarded_armwraps",
+        "cape": "battania_civil_cloak"
+      },
+      "civilian": {
+        "head": "roughhide_cap",
+        "body": "sleeveless_studded_fur_armor",
+        "leg": "battania_fur_boots",
+        "gloves": "highland_gloves"
+      }
+    },
+    "spc_forest_people_leader_1": {
+      "battle": {
+        "body": "khuzait_leather_stitched",
+        "leg": "strapped_leather_boots",
+        "gloves": "guarded_armwraps",
+        "cape": "battania_civil_cloak"
+      },
+      "civilian": {
+        "head": "roughhide_cap",
+        "body": "sleeveless_studded_fur_armor",
+        "leg": "battania_fur_boots",
+        "gloves": "highland_gloves"
+      }
+    },
+    "spc_forest_people_leader_2": {
+      "battle": {
+        "head": "wolfhead",
+        "body": "leather_scale_armor",
+        "leg": "strapped_leather_boots",
+        "gloves": "guarded_armwraps",
+        "cape": "battania_civil_cloak"
+      },
+      "civilian": {
+        "body": "ragged_robes",
+        "leg": "battania_fur_boots"
+      }
+    },
+    "spc_forest_people_leader_3": {
+      "battle": {
+        "cape": "battania_civil_cloak",
+        "body": "leather_scale_armor",
+        "leg": "strapped_leather_boots",
+        "gloves": "guarded_armwraps"
+      },
+      "civilian": {
+        "body": "battania_civil_a",
+        "leg": "battania_fur_boots"
+      }
+    },
+    "spc_eleftheroi_leader_0": {
+      "battle": {
+        "head": "fur_hat",
+        "body": "northern_padded_gambeson",
+        "cape": "battania_civil_cape",
+        "leg": "leather_boots",
+        "gloves": "studded_leather_vambraces"
+      },
+      "civilian": {
+        "body": "tunic_with_rolled_cloth",
+        "leg": "strapped_leather_boots"
+      }
+    },
+    "spc_eleftheroi_leader_1": {
+      "battle": {
+        "head": "fur_hat",
+        "body": "northern_padded_gambeson",
+        "cape": "battania_civil_cape",
+        "leg": "leather_boots",
+        "gloves": "studded_leather_vambraces"
+      },
+      "civilian": {
+        "head": "leather_cap",
+        "body": "tied_cloth_tunic",
+        "leg": "folded_town_boots"
+      }
+    },
+    "spc_eleftheroi_leader_2": {
+      "battle": {
+        "head": "fur_hat",
+        "body": "northern_padded_gambeson",
+        "cape": "battania_civil_cape",
+        "leg": "leather_boots",
+        "gloves": "studded_leather_vambraces"
+      },
+      "civilian": {
+        "head": "fur_hat",
+        "body": "tied_cloth_tunic",
+        "cape": "scarf",
+        "leg": "woven_leather_boots"
+      }
+    },
+    "spc_eleftheroi_leader_3": {
+      "battle": {
+        "head": "fur_hat",
+        "body": "northern_padded_gambeson",
+        "cape": "battania_civil_cape",
+        "leg": "leather_boots",
+        "gloves": "studded_leather_vambraces"
+      },
+      "civilian": {
+        "body": "imperial_padded_cloth",
+        "leg": "fine_town_boots",
+        "gloves": "ragged_armwraps"
+      }
+    }
+  }
+}

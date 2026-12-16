@@ -16,11 +16,15 @@ vi.mock("@/app/lib/hosting/my-servers-server", () => ({ listAllMyServers: mocks.
 vi.mock("@/app/components/layout/Navbar", () => ({ Navbar: (props: unknown) => { mocks.navbar(props); return <nav>Navigation</nav>; } }));
 vi.mock("@/app/components/servers/ServerOnboarding", () => ({ ServerOnboarding: ({ userId, summary }: { userId: string; summary: unknown }) => <div data-user={userId}>{summary ? "Trusted onboarding snapshot" : "Unavailable snapshot"}</div>, GamePasswordNotice: () => <p>Discord password controls</p> }));
 vi.mock("@/app/components/servers/AllServersDirectory", () => ({ AllServersDirectory: (props: unknown) => { mocks.directory(props); return <div>Public directory</div>; } }));
+vi.mock("@/app/components/servers/PublicDirectoryRefresh", () => ({ PublicDirectoryRefresh: () => null }));
 import ServersPage, { generateMetadata } from "./page";
 import ServersLoading from "./loading";
 import { localeDefinitions } from "@/app/lib/localization/registry";
 import servers from "@/app/lib/localization/dictionaries/en/servers.json";
 import type { Dictionary } from "@/app/lib/localization/types";
+
+const pageToken = "test-page-owner-access-token";
+
 /** Collects the completed streamed page for existing content regressions. */
 async function renderPage() {
     const stream = await renderToReadableStream(await ServersPage());
@@ -31,12 +35,45 @@ beforeEach(() => {
     vi.resetAllMocks();
     mocks.account.mockResolvedValue(null);
     mocks.prepareAccount.mockImplementation(async (token: string) => (viewer: { id: string }) => mocks.account(viewer.id, token));
-    mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "44444444-4444-4444-8444-444444444444", identities: [{ provider: "discord", identity_data: { sub: "123456789012345678" } }] } } }), getSession: async () => ({ data: { session: { access_token: "test-page-jwt", user: { id: "44444444-4444-4444-8444-444444444444" } } } }) } });
+    mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "44444444-4444-4444-8444-444444444444", identities: [{ provider: "discord", identity_data: { sub: "123456789012345678" } }] } } }), getSession: async () => ({ data: { session: { access_token: pageToken, user: { id: "44444444-4444-4444-8444-444444444444" } } } }) } });
     mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "stopped", observedGameState: "stopped", accessRole: "owner" }]);
     mocks.onboarding.mockResolvedValue(onboardingSummary());
     mocks.publicList.mockResolvedValue([]);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+});
+
+it.each([
+    ["control_plane_unavailable", "Temporarily down for maintenance. Please check back in a few minutes.", "Managed servers could not be loaded right now."],
+    ["control_plane_failure", "Managed servers could not be loaded right now.", "Temporarily down for maintenance. Please check back in a few minutes."],
+])("renders the signed-in directory copy for %s from the owner adapter", async (code, expected, other) => {
+    vi.stubEnv("CONTROL_PLANE_ORIGIN", "https://control-plane.example.test");
+    const { listAllMyServers } = await vi.importActual<typeof import("@/app/lib/hosting/my-servers-server")>("@/app/lib/hosting/my-servers-server");
+    mocks.list.mockImplementationOnce(listAllMyServers);
+    const fetchOwner = vi.fn<typeof fetch>(async (url, init) => {
+        expect(url).toBe("https://control-plane.example.test/v1/user/control-plane");
+        const { requestId } = JSON.parse(String(init?.body));
+        expect(init).toMatchObject({
+            method: "POST", credentials: "omit", cache: "no-store", redirect: "manual",
+            headers: { authorization: `Bearer ${pageToken}`, "content-type": "application/json",
+                accept: "application/json", "x-request-id": requestId },
+        });
+        expect(JSON.parse(String(init?.body))).toEqual({ version: 1, requestId, operation: "my-servers", input: { cursor: null, limit: 100 } });
+        return Response.json({ version: 1, requestId, ok: false, error: { code, message: "Internal adapter message", retryable: false } }, { status: 409 });
+    });
+    vi.stubGlobal("fetch", fetchOwner);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+        const html = await renderPage();
+        expect(fetchOwner).toHaveBeenCalledOnce();
+        expect(html).toContain(expected);
+        expect(html).not.toContain(other);
+        expect(html).not.toContain("Internal adapter message");
+        expect(html).not.toContain(code);
+    } finally { log.mockRestore(); }
+});
 
 // Removed catalog settings must not resurrect an external server alongside authenticated inventory.
 it("real servers page uses only managed inventory and ignores retired external configuration", async () => {
@@ -48,13 +85,13 @@ it("real servers page uses only managed inventory and ignores retired external c
     expect(html).toContain("Trusted onboarding snapshot"); expect(html).toContain('data-user="44444444-4444-4444-8444-444444444444"');
     expect(html).toContain("Assigned campaign"); expect(html).toContain("Public directory");
     expect(html).toContain(`/servers/${ONBOARDING_TEST_ID}`); expect(html).toContain("Offline");
-    expect(mocks.onboarding).toHaveBeenCalledWith("test-page-jwt"); expect(mocks.list).toHaveBeenCalledWith("test-page-jwt", expect.any(AbortSignal));
+    expect(mocks.onboarding).toHaveBeenCalledWith(pageToken); expect(mocks.list).toHaveBeenCalledWith(pageToken, expect.any(AbortSignal));
 });
 it("shares the verified viewer and client within one render, then reads the next session afresh", async () => {
     await renderPage();
     const first = await mocks.navbar.mock.calls[0][0].viewer;
     expect(mocks.auth).toHaveBeenCalledTimes(1);
-    expect(mocks.account).toHaveBeenCalledWith(first.user.id, "test-page-jwt");
+    expect(mocks.account).toHaveBeenCalledWith(first.user.id, pageToken);
     expect(Object.keys(first)).toEqual(["user"]);
 
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: null } }), getSession: async () => ({ data: { session: null } }) } });
@@ -75,13 +112,39 @@ it("public directory failure does not hide private inventory or fall back to pla
     expect(html).toContain("Assigned campaign");
     expect(html).toContain("Trusted onboarding snapshot");
 });
-it("public directory and its totals omit offline servers", async () => {
+it("takes the directory render clock after public inventory finishes loading", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const inventory = Promise.withResolvers<unknown[]>();
+    mocks.publicList.mockReturnValue(inventory.promise);
+    try {
+        const page = await ServersPage();
+        expect(mocks.publicList).toHaveBeenCalledOnce();
+        clock.mockReturnValue(2_000);
+        inventory.resolve([]);
+        const stream = await renderToReadableStream(page);
+        await new Response(stream).text();
+        expect(mocks.directory).toHaveBeenCalledWith(expect.objectContaining({ renderedAt: 2_000 }));
+    } finally {
+        inventory.resolve([]);
+        clock.mockRestore();
+    }
+});
+it("public directory maps runtime metadata and its totals omit offline servers", async () => {
     const publicServer = (serverId: string, observedGameState: string | null) => ({ serverId, displayName: `Campaign ${serverId}`, friendlyRegion: "Europe", observedGameState, connectionIp: "203.0.113.4", gamePorts: [4200] });
-    mocks.publicList.mockResolvedValue([publicServer("running", "running"), publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null)]);
+    mocks.publicList.mockResolvedValue([
+        { ...publicServer("running", "running"), playerCount: 0, releaseChannel: "stable", passwordProtected: false },
+        { ...publicServer("active", "running"), playerCount: 7, releaseChannel: "nightly", passwordProtected: true },
+        { ...publicServer("stale", "running"), playerCount: null, releaseChannel: "nightly", passwordProtected: true },
+        publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null),
+    ]);
     const html = await renderPage();
-    const listed = mocks.directory.mock.calls[0][0].servers as { id: string; status: string }[];
-    expect(listed.map(server => [server.id, server.status])).toEqual([["running", "Online"], ["unknown", "Unknown"]]);
-    expect(html).toContain("2 servers in the directory");
+    expect(mocks.directory.mock.calls[0][0].servers).toMatchObject([
+        { id: "running", status: "Online", players: 0, releaseChannel: "stable", passwordProtected: false },
+        { id: "active", status: "Online", players: 7, releaseChannel: "nightly", passwordProtected: true },
+        { id: "stale", status: "Online", players: null, releaseChannel: "nightly", passwordProtected: true },
+        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: null },
+    ]);
+    expect(html).toContain("4 servers in the directory");
 });
 it("summary failure remains unavailable rather than false eligibility or false full regions", async () => {
     mocks.onboarding.mockRejectedValue(new Error("edge not deployed"));
@@ -98,7 +161,7 @@ it("signed-out page never requests private onboarding or inventory", async () =>
 });
 
 it("website-only accounts fetch allocations and keep existing inventory accessible", async () => {
-    mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "44444444-4444-4444-8444-444444444444", identities: [] } } }), getSession: async () => ({ data: { session: { access_token: "test-page-jwt", user: { id: "44444444-4444-4444-8444-444444444444" } } } }) } });
+    mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "44444444-4444-4444-8444-444444444444", identities: [] } } }), getSession: async () => ({ data: { session: { access_token: pageToken, user: { id: "44444444-4444-4444-8444-444444444444" } } } }) } });
     const html = await renderPage();
     expect(mocks.onboarding).toHaveBeenCalled(); expect(mocks.list).toHaveBeenCalled(); expect(html).toContain("Assigned campaign");
     expect(html).toContain("Owned servers"); expect(html).toContain("Associated servers");
@@ -172,7 +235,7 @@ it.each(["auth", "account", "onboarding"] as const)("streams the public director
             expect(mocks.account).not.toHaveBeenCalled();
             expect(mocks.onboarding).not.toHaveBeenCalled();
         } else {
-            await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledExactlyOnceWith("test-page-jwt", expect.any(AbortSignal)));
+            await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledExactlyOnceWith(pageToken, expect.any(AbortSignal)));
             await readUntil("Assigned campaign");
             expect(html).not.toContain("Trusted onboarding snapshot");
             if (dependency === "account") expect(mocks.onboarding).not.toHaveBeenCalled();
@@ -217,8 +280,8 @@ it("starts owner inventory during viewer verification but streams it only after 
             html += decoder.decode(chunk.value, { stream: true });
         }
         expect(html).toContain("Public directory</div>");
-        expect(mocks.list).toHaveBeenCalledExactlyOnceWith("test-page-jwt", expect.any(AbortSignal));
-        expect(mocks.prepareAccount).toHaveBeenCalledExactlyOnceWith("test-page-jwt");
+        expect(mocks.list).toHaveBeenCalledExactlyOnceWith(pageToken, expect.any(AbortSignal));
+        expect(mocks.prepareAccount).toHaveBeenCalledExactlyOnceWith(pageToken);
         expect(html).not.toContain("Assigned campaign");
         expect(mocks.account).not.toHaveBeenCalled();
         expect(mocks.onboarding).not.toHaveBeenCalled();
@@ -263,7 +326,7 @@ it("delivers only directory and shared server namespaces and resolves metadata/l
         const page = await ServersPage();
         expect(Object.keys(page.props.messages)).toEqual(["servers", "server-common"]);
         expect(page.props.locale).toBe("en");
-        expect(await generateMetadata()).toEqual({ title: "Directory metadata", description: "Directory description" });
+        expect(await generateMetadata()).toEqual({ title: "Directory metadata", description: "Directory description", alternates: { canonical: "/servers" } });
         const stream = await renderToReadableStream(page);
         await stream.allReady;
         expect(await new Response(stream).text()).toContain("Localized directory");
@@ -293,6 +356,42 @@ it("localizes whole inventory totals and isolated errors without translating ser
         expect(html).toContain("Localized public failure");
         expect(html).toContain("Assigned campaign");
         expect(html).toContain("Second campaign");
-        expect(mocks.list).toHaveBeenCalledWith("test-page-jwt", expect.any(AbortSignal));
+        expect(mocks.list).toHaveBeenCalledWith(pageToken, expect.any(AbortSignal));
     } finally { localeDefinitions.en.dictionaries.servers = original; }
+});
+
+it("signed-out directory retains sleepers and running rows but hides stopped and failed rows", async () => {
+    mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: null } }), getSession: async () => ({ data: { session: null } }) } });
+    mocks.publicList.mockResolvedValue(["asleep", "starting", "running", "stopped", "failed"].map(observedGameState => ({
+        serverId: observedGameState, displayName: observedGameState, observedGameState, connectionIp: "203.0.113.4", gamePorts: [4200],
+    })));
+    await renderPage();
+    expect(mocks.directory.mock.calls.at(-1)?.[0].servers.map((server: { status: string }) => server.status)).toEqual(["Asleep", "Starting", "Online"]);
+    expect(mocks.list).not.toHaveBeenCalled();
+});
+
+it.each([
+    { desiredState: "running", subscriptionHold: null, label: "Asleep" },
+    { desiredState: "stopped", subscriptionHold: null, label: "Offline" },
+    { desiredState: "running", subscriptionHold: { state: "held" }, label: "Offline" },
+    { desiredState: undefined, subscriptionHold: null, label: "Offline" },
+])("My Servers distinguishes sleep from holds: $label $desiredState", async ({ desiredState, subscriptionHold, label }) => {
+    mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
+        observedGameState: "stopped", accessRole: "owner", runtimeInsight: { desiredState, failureCode: null, observedAt: new Date().toISOString() }, subscriptionHold }]);
+    const html = await renderPage();
+    expect(html).toContain(label);
+    expect(html.includes("Your first join wakes it")).toBe(label === "Asleep");
+});
+
+it.each([
+    { state: "starting", failureCode: null, age: 0, label: "Starting / waking" },
+    { state: "stopped", failureCode: "operation_failed", age: 0, label: "Offline" },
+    { state: "stopped", failureCode: null, age: 600_001, label: "Offline" },
+])("My Servers shows $label during wake or unavailable sleep", async ({ state, failureCode, age, label }) => {
+    mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
+        observedGameState: state, accessRole: "owner", runtimeInsight: { desiredState: "running", failureCode,
+            observedAt: new Date(Date.now() - age).toISOString(), allowedActions: state === "starting" ? ["stop"] : [] }, subscriptionHold: null }]);
+    const html = await renderPage();
+    expect(html).toContain(label);
+    expect(html).not.toContain("Your first join wakes it");
 });

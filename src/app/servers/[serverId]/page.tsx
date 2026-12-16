@@ -1,9 +1,14 @@
+import { discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
+import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
+import { isColdSleeping } from "@/app/lib/hosting/cold-sleep";
 import type { Translator } from "@/app/lib/localization/types";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import { localizedRegionLabel } from "@/app/lib/hosting/region-labels";
 import { getLocale, getMessages, getTranslations } from "@/app/lib/localization/server";
+import { getMemberRole, hasHostedServerAccess } from "@/app/lib/auth/access";
+import { hasServerFleetAccess } from "@/app/lib/auth/roles";
 import { ManagedServerCommands } from "@/app/components/servers/ManagedServerCommands";
-import { releaseChannelLabel } from "@/app/lib/control-plane/presentation";
+import { publicVersionLabel, releaseChannelLabel } from "@/app/lib/control-plane/presentation";
 import { ServerSettingsPanel } from "@/app/components/servers/ServerSettingsPanel";
 import { ServerSaveConfigPanels } from "@/app/components/servers/ServerSaveConfigPanels";
 import { ServerManagementWorkspace, ServerWorkspacePanel, ServerConsoleWorkspace, UnavailableServerConsole, UnavailableServerPanel } from "@/app/components/servers/ServerManagementWorkspace";
@@ -15,12 +20,13 @@ import { getMyServerFiles } from "@/app/lib/hosting/server-files";
 import { getMyServerSaveGenerations, listAllMyServerSaves } from "@/app/lib/hosting/my-servers";
 import { ManagedServerControls, ManagedServerPassword } from "@/app/components/servers/ManagedServerControls";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
+import { ManagedServerMaintenance, ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
 import { ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
 import { ManagedServerMods } from "@/app/components/servers/ServerModsPanel";
 import { readManagedServerStatusFingerprint } from "@/app/servers/managed-server-actions";
-import { getMemberRole, hasHostedServerAccess } from "@/app/lib/auth/access";
-import { hasServerFleetAccess } from "@/app/lib/auth/roles";
-import type { MyServerMove, MyServerNotice, MyServerSummary } from "@/app/lib/control-plane/types";
+import type { MyServerMove, MyServerNotice, MyServerSavePage, MyServerSummary } from "@/app/lib/control-plane/types";
+import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
+import { campaignUsesWarSails } from "@/app/lib/hosting/war-sails";
 import {
     getMyServerBackupStatus,
     MyServersApiError,
@@ -28,14 +34,16 @@ import {
     type MyServerDeletionStatus,
 } from "@/app/lib/hosting/my-servers";
 import { getMyServerDeletionStatus, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
-import { listServerManagers } from "@/app/lib/hosting/server-managers";
+import { listServerManagers, type ServerManager } from "@/app/lib/hosting/server-managers";
 import { isMoveInProgress } from "@/app/lib/hosting/server-move";
 import { SubscriptionHoldNotice } from "@/app/components/servers/SubscriptionHoldNotice";
 import { ManagedServerNoticeBanner } from "@/app/components/servers/ManagedServerNoticeBanner";
+import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServerUnavailable";
+import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
 import { ManagedServerMoveProvider, ManagedServerMoveStatus } from "@/app/components/servers/ManagedServerMoveStatus";
 import { getServerForRole } from "@/app/lib/hosting/servers";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
-import { Container, HardDrive, MemoryStick, Server } from "lucide-react";
+import { HardDrive, MemoryStick, Server } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cache, Suspense } from "react";
@@ -81,13 +89,47 @@ async function AuthorizedServerPage({ params, searchParams }: ServerPageProps) {
 
     let managedServer: MyServerSummary | null = null;
     try {
-        managedServer = await getMyServerSummary(accessToken, serverId);
+        managedServer = await getMyServerSummary(accessToken, serverId, undefined, { includeRuntimeInsight: true });
     } catch (error) {
-        const unknownServer = error instanceof MyServersApiError && ["invalid_request", "server_not_found", "forbidden"].includes(error.code);
-        if (!unknownServer) {
+        const accessRemoved = error instanceof MyServersApiError && ["invalid_request", "server_not_found", "forbidden"].includes(error.code);
+        if (!accessRemoved) {
             console.error("Managed server detail failed to load", error);
+            if (error instanceof MyServersApiError && error.code === "invalid_response") {
+                return <ServerManagementWorkspace
+                    name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{t("page.serverCouldNotLoadRetry")}</h1>}
+                    summary={t("page.serverCouldNotLoadRetry")}
+                    banner={<ManagedServerLoadError />}
+                    initialSection={rememberedSection}
+                >
+                    <ServerWorkspacePanel section="Console"><ServerConsoleWorkspace><UnavailableServerConsole /></ServerConsoleWorkspace></ServerWorkspacePanel>
+                    <UnavailableFileWorkspaces />
+                </ServerManagementWorkspace>;
+            }
+            const retryable = error instanceof MyServersApiError
+                && (error.retryable || ["server_api_unavailable", "control_plane_unavailable"].includes(error.code));
+            if (retryable) {
+                const maintenance = await ownerMaintenanceMessage(error);
+                return <ServerManagementWorkspace
+                    name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{t("page.serverTemporarilyUnavailableRetry")}</h1>}
+                    summary={maintenance ?? t("action.config.theHostingServiceCouldNotBeReachedTryAgain")}
+                    banner={<ManagedServerUnavailable message={maintenance} />}
+                    initialSection={rememberedSection}
+                >
+                    <ServerWorkspacePanel section="Console"><ServerConsoleWorkspace><UnavailableServerConsole /></ServerConsoleWorkspace></ServerWorkspacePanel>
+                    <UnavailableFileWorkspaces />
+                </ServerManagementWorkspace>;
+            }
             throw error;
         }
+        return <ServerManagementWorkspace
+            name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{t("action.console.thisServerIsUnavailableOrYourAccessChanged")}</h1>}
+            summary={t("action.console.thisServerIsUnavailableOrYourAccessChanged")}
+            banner={<p role="status" className="rounded-lg border border-white/10 bg-surface p-4 text-sm leading-6 text-foreground-muted">{t("action.console.thisServerIsUnavailableOrYourAccessChanged")}</p>}
+            initialSection={rememberedSection}
+        >
+            <ServerWorkspacePanel section="Console"><ServerConsoleWorkspace><UnavailableServerConsole /></ServerConsoleWorkspace></ServerWorkspacePanel>
+            <UnavailableFileWorkspaces />
+        </ServerManagementWorkspace>;
     }
 
     if (managedServer !== null) {
@@ -95,11 +137,9 @@ async function AuthorizedServerPage({ params, searchParams }: ServerPageProps) {
     }
 
     if (!hasHostedServerAccess(user)) redirect("/servers");
-
     const role = getMemberRole(user);
     const server = getServerForRole(serverId, role);
     if (!server) redirect("/servers");
-
     return <ServerManagementWorkspace
         name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{server.name}</h1>}
         summary={t("page.previewSummary", { plan: server.plan, location: server.location })}
@@ -141,7 +181,7 @@ async function UnavailableFileWorkspaces() {
 async function ManagedServerManagementPage({ userId, accessToken, server, initialSection }: {
     userId: string; accessToken: string; server: MyServerSummary; initialSection?: ServerWorkspaceSection;
 }) {
-    const { t } = await getTranslations("managed-server");
+    const { rich, t } = await getTranslations("managed-server");
     // Region names live with onboarding in the servers namespace, so both pages share one translation.
     const { t: tServers } = await getTranslations("servers");
     const [deletionStatus, notices, move, managers] = await Promise.all([
@@ -153,6 +193,7 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         server.accessRole === "owner" ? readServerManagers(accessToken, server.serverId) : null,
     ]);
     const initializing = INITIALIZING_SERVER_STATES.has(server.operationState);
+    const campaignReads = readCampaignState(accessToken, server);
     const managedAccessLabels: Record<MyServerSummary["accessRole"], string> = {
         admin: t("page.readOnlyAdministrator"),
         manager: t("page.manager"),
@@ -169,17 +210,15 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         interactionLocked={initializing}
         address={address}
         visibility={<ServerVisibilitySetting serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing} />}
+        notice={server.runtimeInsightWarning ? rich("page.liveStatusDetailsUnavailable", discordSupportSlots(t)) : undefined}
         summary={t("page.managedSummary", { region: localizedRegionLabel(tServers, server.friendlyRegion), access: managedAccessLabels[server.accessRole] })}
         status={<Suspense fallback={<ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={false} />}>
             <ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={server.accessRole === "owner" || server.accessRole === "manager"} />
         </Suspense>}
     >
-        <ManagedServerSections userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} />
+        <ManagedServerSections userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} managers={managers} campaignReads={campaignReads} />
         <ServerWorkspacePanel section="Mods">
-            <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"} />
-        </ServerWorkspacePanel>
-        <ServerWorkspacePanel section="Settings">
-            <ServerSettingsPanel settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
+            <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
         </ServerWorkspacePanel>
     </ServerManagementWorkspace></ManagedServerMoveProvider>;
 }
@@ -190,26 +229,34 @@ function ManagedServerSections({
     accessToken,
     server,
     deletionStatus,
+    managers,
+    campaignReads,
 }: {
     userId: string;
     accessToken: string;
     server: MyServerSummary;
     deletionStatus?: MyServerDeletionStatus | null;
+    managers: readonly ServerManager[] | null;
+    campaignReads: CampaignReads | null;
 }) {
     return (
         <ManagedServerPollingProvider readStatus={readManagedServerStatusFingerprint} initialServer={{ serverId: server.serverId, updatedAt: server.updatedAt, operationState: server.operationState }}>
-            <ServerWorkspacePanel section="Console">
-                {server.accessRole === "owner" || server.accessRole === "manager"
-                    ? <ManagedServerCommands key={`${userId}:${server.serverId}`} server={server} userId={userId} controls={<ManagedServerLifecycleSection server={server} />} />
-                    : <ServerConsoleWorkspace><UnavailableServerConsole controls={<ManagedServerLifecycleSection server={server} />} logDownload={{ serverId: server.serverId, userId }} /></ServerConsoleWorkspace>}
-            </ServerWorkspacePanel>
-            <ServerWorkspacePanel section="Settings">
-                <ManagedServerPassword serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
-                <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />
-            </ServerWorkspacePanel>
-            <Suspense fallback={<><ServerWorkspacePanel section="Backups"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel><ServerWorkspacePanel section="Save & config"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel></>}>
-                <ManagedServerBackupsSection userId={userId} accessToken={accessToken} server={server} />
-            </Suspense>
+            <ManagedServerMaintenanceProvider>
+                <ServerWorkspacePanel section="Console">
+                    {server.accessRole === "owner" || server.accessRole === "manager"
+                        ? <ManagedServerCommands key={`${userId}:${server.serverId}`} server={server} userId={userId} controls={<ManagedServerLifecycleSection server={server} />} />
+                        : <ServerConsoleWorkspace><UnavailableServerConsole controls={<ManagedServerLifecycleSection server={server} />} /></ServerConsoleWorkspace>}
+                </ServerWorkspacePanel>
+                <ServerWorkspacePanel section="Settings">
+                    <ManagedServerMaintenance serverId={server.serverId} userId={userId} canUpdate={server.accessRole === "owner" || server.accessRole === "manager"} releaseChannel={server.releaseChannel} />
+                    <ServerSettingsPanel settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
+                    <ManagedServerPassword serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
+                    <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />
+                </ServerWorkspacePanel>
+                <Suspense fallback={<><ServerWorkspacePanel section="Backups"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel><ServerWorkspacePanel section="Save & config"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel></>}>
+                    <ManagedServerBackupsSection userId={userId} accessToken={accessToken} server={server} campaignReads={campaignReads} />
+                </Suspense>
+            </ManagedServerMaintenanceProvider>
         </ManagedServerPollingProvider>
     );
 }
@@ -228,6 +275,8 @@ async function ManagedServerLifecycleSection({ server }: { server: MyServerSumma
                     observedGameState={server.observedGameState}
                     expectedUpdatedAt={server.updatedAt}
                     runtimeInsight={server.runtimeInsight}
+                    runtimeInsightUnavailable={server.runtimeInsightWarning !== undefined}
+                    subscriptionHold={server.subscriptionHold}
                     releaseChannel={server.releaseChannel}
                 />
         </section>
@@ -239,17 +288,19 @@ async function ManagedServerBackupsSection({
     userId,
     accessToken,
     server,
+    campaignReads,
 }: {
     userId: string;
     accessToken: string;
     server: MyServerSummary;
+    campaignReads: CampaignReads | null;
 }) {
     const { t } = await getTranslations("managed-server");
-    if (server.accessRole === "support" || server.accessRole === "admin") {
+    if (campaignReads === null || server.accessRole === "support" || server.accessRole === "admin") {
         return <ManagedServerFiles userId={userId} server={server} files={null} saves={null} backups={[]} status={null} />;
     }
 
-    const savesRequest = listAllMyServerSaves(accessToken, server.serverId);
+    const savesRequest = campaignReads.saves;
     // Earlier autosaves belong to the active campaign, so they are read once the save list names it.
     const autosavesRequest = savesRequest.then(async (saves) => {
         if (saves.activeSaveId === null) return null;
@@ -263,7 +314,7 @@ async function ManagedServerBackupsSection({
     const [initialBackups, statusResult, filesResult, savesResult, autosavesResult] = await Promise.allSettled([
         listAllMyServerBackups(accessToken, server.serverId),
         readBackupStatus(accessToken, server.serverId),
-        getMyServerFiles(accessToken, server.serverId),
+        campaignReads.files,
         savesRequest,
         autosavesRequest,
     ]);
@@ -276,7 +327,9 @@ async function ManagedServerBackupsSection({
     const backups = backupsResult.status === "fulfilled" ? backupsResult.value : [];
     const status = statusResult.status === "fulfilled" ? statusResult.value : null;
     const loadError = backupsResult.status === "rejected" || statusResult.status === "rejected"
-        ? t("page.backupHistoryCouldnTBeLoadedJustNowBackupActionsArePaused")
+        ? await ownerMaintenanceMessage(backupsResult.status === "rejected" ? backupsResult.reason : undefined)
+            ?? await ownerMaintenanceMessage(statusResult.status === "rejected" ? statusResult.reason : undefined)
+            ?? t("page.backupHistoryCouldnTBeLoadedJustNowBackupActionsArePaused")
         : undefined;
     if (backupsResult.status === "rejected") {
         console.error("Managed server backups failed to load");
@@ -294,7 +347,8 @@ async function ManagedServerBackupsSection({
         saves={savesResult.status === "fulfilled" ? savesResult.value : null}
         backups={backups} status={status} loadError={loadError}
         autosaves={autosavesResult.status === "fulfilled" ? autosavesResult.value : null}
-        autosaveLoadError={autosavesResult.status === "rejected" ? t("page.recentAutosavesCouldNotBeLoaded") : undefined} />;
+        autosaveLoadError={autosavesResult.status === "rejected"
+            ? await ownerMaintenanceMessage(autosavesResult.reason) ?? t("page.recentAutosavesCouldNotBeLoaded") : undefined} />;
 }
 
 // Renders the accessible loading state for streamed backup and file data.
@@ -307,6 +361,21 @@ async function ManagedServerBackupsSkeleton() {
             <div className="mt-5 h-20 animate-pulse border border-white/10 bg-white/[0.02]" />
         </section>
     );
+}
+
+/** The file status and campaign list one render reads once and shares between Save & config and the Mods tab. */
+type CampaignReads = { files: Promise<OwnerFileStatus>; saves: Promise<MyServerSavePage> };
+
+// Starts the private file and campaign reads for owners and managers only; other roles never load them.
+function readCampaignState(accessToken: string, server: MyServerSummary): CampaignReads | null {
+    if (server.accessRole !== "owner" && server.accessRole !== "manager") return null;
+    return { files: getMyServerFiles(accessToken, server.serverId), saves: listAllMyServerSaves(accessToken, server.serverId) };
+}
+
+// Resolves whether the active campaign uses War Sails for the Mods tab; failed reads keep the Classic copy.
+function readCampaignWarSails(reads: CampaignReads): Promise<boolean> {
+    return Promise.allSettled([reads.files, reads.saves]).then(([files, saves]) => campaignUsesWarSails(
+        files.status === "fulfilled" ? files.value : null, saves.status === "fulfilled" ? saves.value : null));
 }
 
 // Reads can fail briefly while the server restarts, so backup reads retry once before reporting anything.
@@ -367,8 +436,9 @@ async function ManagedServerStatus({ accessToken, server, move, checkBackup }: {
     const entries = [
         [t("page.gameState"), backup === "paused" ? t("page.pausedForBackup") : formatManagedValue(server.observedGameState, t)],
         [t("page.lifecycle"), isMoveInProgress(move) ? t(move.state === "returning" ? "move.lifecycleReturning" : "move.lifecycleMoving")
-            : backup !== null ? t("page.backingUp") : formatManagedValue(server.operationState, t)],
+            : backup !== null ? t("page.backingUp") : (isColdSleeping(server.operationState, server.runtimeInsight?.desiredState) && !server.subscriptionHold ? t("state.sleeping") : formatManagedValue(server.operationState, t))],
         [t("page.releaseChannel"), releaseChannelLabel(server.releaseChannel, { stable: t("page.releaseStable"), nightly: t("page.releaseNightly") })],
+        ...(server.installedVersion ? [[t("page.installedVersion"), publicVersionLabel(server.installedVersion)]] : []),
     ];
     const initializing = INITIALIZING_SERVER_STATES.has(server.operationState);
     return <div className="space-y-3">

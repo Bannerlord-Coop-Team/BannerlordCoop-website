@@ -10,9 +10,10 @@ import { useEffect, useRef, useState } from "react";
 const navigation = [
     { label: "nav.home", href: "/" },
     { label: "nav.servers", href: "/servers" },
+    { label: "nav.hosting", href: "/hosting" },
     { label: "nav.cheats", href: "/cheats" },
     { label: "nav.changelog", href: "/changelog" },
-    { label: "nav.support", href: "/support" },
+    { label: "nav.donate", href: "/support" },
 ] as const;
 
 /** Renders localized mobile navigation without changing authentication or link targets. */

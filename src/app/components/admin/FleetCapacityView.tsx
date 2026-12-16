@@ -5,8 +5,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { Empty, SectionHeading } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { MetricHint } from "@/app/components/admin/MetricHint";
+import { SlotGrowthFailureBanner } from "@/app/components/admin/SlotGrowthFailureBanner";
 import { SlotSizingView } from "@/app/components/admin/SlotSizingView";
 import { requestControlPlaneAdmin } from "@/app/lib/control-plane/client";
+import { requestRegisteredVpsInventory } from "@/app/lib/control-plane/registered-vps-inventory";
 import {
     atOnceLabel,
     burstHeadroomLabel,
@@ -26,7 +28,6 @@ import {
     fleetCapacityHints,
     fleetCapacityHostGroups,
     fleetCapacityHostNote,
-    fleetCapacityProviderLabel,
     fleetCapacityTypeLabel,
     fleetCapacityTypical,
     formatCores,
@@ -51,15 +52,17 @@ import {
     stealStripSummary,
     type FleetCapacityHints,
 } from "@/app/lib/control-plane/fleet-capacity";
+import { vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
 import { overlapDayAxisLabel, overlapDays } from "@/app/lib/control-plane/placement-measured-overlap";
 import { shortServiceName } from "@/app/lib/control-plane/placement-live-moves";
 import type {
     HostingAdminFleetCapacity,
+    HostingAdminVpsHost,
     HostingFleetCapacityHost,
     HostingFleetCapacityInstanceType,
     HostingFleetCapacityStat,
 } from "@/app/lib/control-plane/types";
-import { getSupabaseBrowserClient } from "@/app/lib/supabase/client";
+import { readSupabaseAccessToken } from "@/app/lib/supabase/access-token";
 import { HEATMAP_CLASSES, HEATMAP_NO_DATA } from "./placement-heatmap-classes";
 
 const buttonClass = "inline-flex min-h-9 items-center gap-1.5 border border-white/15 px-3 font-label text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-foreground-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40";
@@ -74,11 +77,9 @@ const VERDICT_CLASSES = {
 const VERDICT_ROW_CLASSES = { risk: "border-l-crimson", headroom: "border-l-emerald-500/60", match: "border-l-transparent", unknown: "border-l-transparent" } as const;
 type Days = ReturnType<typeof overlapDays>;
 
-async function readCapacity(signal: AbortSignal): Promise<HostingAdminFleetCapacity> {
-    const { data: { session } } = await getSupabaseBrowserClient().auth.getSession();
-    if (!session?.access_token) throw new Error("Authentication is required.");
+async function readCapacity(accessToken: string, signal: AbortSignal): Promise<HostingAdminFleetCapacity> {
     const result = await requestControlPlaneAdmin<unknown>({
-        accessToken: session.access_token,
+        accessToken,
         requestId: crypto.randomUUID(),
         operation: "fleet-capacity",
         input: {},
@@ -101,23 +102,33 @@ type CapacityState =
  */
 export function FleetCapacityView() {
     const [state, setState] = useState<CapacityState>({ kind: "loading", previous: null });
-    const controller = useRef<AbortController | null>(null);
+    const [hosts, setHosts] = useState<HostingAdminVpsHost[] | null>([]);
+    const active = useRef<{ controller: AbortController; pending: boolean } | null>(null);
 
     const load = useCallback(async () => {
-        // One read at a time: a Refresh while one is under way does nothing.
-        if (controller.current !== null) return;
-        const request = new AbortController();
-        controller.current = request;
+        // A refresh can supersede a slow inventory read, but never stack rate-limited capacity reads.
+        if (active.current?.pending) return;
+        active.current?.controller.abort();
+        const request = { controller: new AbortController(), pending: true };
+        active.current = request;
+        const { signal } = request.controller;
         setState((current) => ({ kind: "loading", previous: current.kind === "ready" ? current.capacity : current.previous }));
         try {
-            const capacity = await readCapacity(request.signal);
-            if (!request.signal.aborted) setState({ kind: "ready", capacity });
+            const token = await readSupabaseAccessToken();
+            if (signal.aborted) return;
+            if (!token) throw new Error("Authentication is required.");
+            void requestRegisteredVpsInventory(token, false, signal).then(
+                inventory => { if (!signal.aborted) setHosts(inventory.hosts); },
+                () => { if (!signal.aborted) setHosts(null); },
+            );
+            const capacity = await readCapacity(token, signal);
+            if (!signal.aborted) setState({ kind: "ready", capacity });
         } catch (cause) {
-            if (!request.signal.aborted) {
+            if (!signal.aborted) {
                 setState((current) => ({ kind: "error", message: fleetCapacityErrorMessage(cause), previous: current.kind === "loading" ? current.previous : null }));
             }
         } finally {
-            if (controller.current === request) controller.current = null;
+            request.pending = false;
         }
     }, []);
 
@@ -126,8 +137,8 @@ export function FleetCapacityView() {
         const timer = window.setTimeout(() => void load(), 0);
         return () => {
             window.clearTimeout(timer);
-            controller.current?.abort();
-            controller.current = null;
+            active.current?.controller.abort();
+            active.current = null;
         };
     }, [load]);
 
@@ -163,6 +174,9 @@ export function FleetCapacityView() {
                     </p>
                 )}
             </section>
+            {hosts === null
+                ? <p role="status" className="text-xs text-foreground-muted">Slot growth status unavailable. Refresh to try again.</p>
+                : <SlotGrowthFailureBanner hosts={hosts} />}
             {capacity !== null && hints !== null && <>
                 <ServerNeeds capacity={capacity} hints={hints} />
                 <ProvidersPane capacity={capacity} hints={hints} />
@@ -203,7 +217,7 @@ function ServerNeeds({ capacity, hints }: { capacity: HostingAdminFleetCapacity;
         { label: "CPU max", hint: `${hints.cpu} ${hints.cpuMax}`, value: figure(cpu?.max, formatCores) },
         { label: "Running server-hours", hint: hints.runningHours, value: formatServerHours(demand.runningServerHours) },
         { label: "Memory p50", hint: `${hints.memory} ${hints.p50}`, value: figure(memory?.p50, formatGiB) },
-        { label: "Memory p95", hint: `${hints.memory} ${hints.p95}`, value: figure(memory?.p95, formatGiB) },
+        { label: capacity.model.memoryPercentile === 99 ? "Memory p99" : "Memory p95", hint: `${hints.memory} ${hints.p95}`, value: figure(capacity.model.memoryPercentile === 99 ? memory?.p99 : memory?.p95, formatGiB) },
         { label: "Memory max", hint: `${hints.memory} ${hints.max}`, value: figure(memory?.max, formatGiB) },
         { label: "Throttled", hint: hints.throttled, value: figure(demand.throttledShare, formatShare) },
     ];
@@ -249,19 +263,19 @@ function ProvidersPane({ capacity, hints }: { capacity: HostingAdminFleetCapacit
                                 <th className="p-3 text-right"><MetricHint label="Steal max" hint={hints.stealMax} /></th>
                                 <th className="p-3 text-right"><MetricHint label="CPU p50" hint={`${hints.cpu} ${hints.cpuP50}`} /></th>
                                 <th className="p-3 text-right"><MetricHint label="CPU p95" hint={`${hints.cpu} ${hints.cpuP95}`} /></th>
-                                <th className="p-3 text-right"><MetricHint label="Memory p95" hint={`${hints.memory} ${hints.p95}`} /></th>
+                                <th className="p-3 text-right"><MetricHint label={capacity.model.memoryPercentile === 99 ? "Memory p99" : "Memory p95"} hint={`${hints.memory} ${hints.p95}`} /></th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-white/10 text-foreground">
                             {capacity.providers.map((entry) => (
                                 <tr key={entry.provider}>
-                                    <th scope="row" className="p-3 font-medium">{fleetCapacityProviderLabel(entry.provider)}</th>
+                                    <th scope="row" className="p-3 font-medium">{vpsProviderLabel(entry.provider)}</th>
                                     <td className="p-3 text-right font-mono">{entry.hosts}</td>
                                     <td className="p-3 text-right font-mono">{entry.servers}</td>
                                     <StealCells steal={entry.steal} typical={typical} />
                                     <td className="p-3 text-right font-mono">{figure(entry.demand.cpuCores?.p50, formatCores)}</td>
                                     <td className="p-3 text-right font-mono">{figure(entry.demand.cpuCores?.p95, formatCores)}</td>
-                                    <td className="p-3 text-right font-mono">{figure(entry.demand.memoryBytes?.p95, formatGiB)}</td>
+                                    <td className="p-3 text-right font-mono">{figure(capacity.model.memoryPercentile === 99 ? entry.demand.memoryBytes?.p99 : entry.demand.memoryBytes?.p95, formatGiB)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -330,7 +344,7 @@ function InstanceTypesPane({ capacity, hints }: { capacity: HostingAdminFleetCap
                                 <th className="p-3 text-right">Servers</th>
                                 <th className="p-3 text-right"><MetricHint label="CPU p50" hint={`${hints.cpu} ${hints.cpuP50}`} /></th>
                                 <th className="p-3 text-right"><MetricHint label="CPU p95" hint={`${hints.cpu} ${hints.cpuP95}`} /></th>
-                                <th className="p-3 text-right"><MetricHint label="Memory p95" hint={`${hints.memory} ${hints.p95}`} /></th>
+                                <th className="p-3 text-right"><MetricHint label={capacity.model.memoryPercentile === 99 ? "Memory p99" : "Memory p95"} hint={`${hints.memory} ${hints.p95}`} /></th>
                                 <th className="p-3 text-right">{typical ? <MetricHint label="Steal p50 · p95" hint={`${hints.stealP50} ${hints.stealP95}`} /> : <MetricHint label="Steal p95" hint={hints.stealP95} />}</th>
                                 <th className="p-3 text-right"><MetricHint label="Servers at once (modelled)" hint={typical ? `${hints.modelled} ${hints.slots} ${hints.burst}` : `${hints.modelled} ${hints.slots}`} /></th>
                                 <th className="p-3"><MetricHint label="Demand source" hint={hints.typeDemandSource} /></th>
@@ -340,7 +354,7 @@ function InstanceTypesPane({ capacity, hints }: { capacity: HostingAdminFleetCap
                             {capacity.instanceTypes.map((entry) => (
                                 <tr key={entry.key}>
                                     {/* The type in words, never its raw key with the provider id. */}
-                                    <th scope="row" title={fleetCapacityTypeLabel(entry)} className="p-3 align-top font-medium">{fleetCapacityProviderLabel(entry.provider)}</th>
+                                    <th scope="row" title={fleetCapacityTypeLabel(entry)} className="p-3 align-top font-medium">{vpsProviderLabel(entry.provider)}</th>
                                     <td className="p-3 text-right align-top font-mono">{entry.vCpu}<TypeEffectiveVcpu entry={entry} /></td>
                                     <td className="p-3 text-right align-top font-mono">{figure(entry.memoryBytes, formatGiB)}</td>
                                     <td className="max-w-56 p-3 align-top break-words">{entry.cpuModel ?? <NoData />}</td>
@@ -349,7 +363,7 @@ function InstanceTypesPane({ capacity, hints }: { capacity: HostingAdminFleetCap
                                     <td className="p-3 text-right align-top font-mono">{entry.servers}</td>
                                     <td className="p-3 text-right align-top font-mono">{figure(entry.demand.cpuCores?.p50, formatCores)}</td>
                                     <td className="p-3 text-right align-top font-mono">{figure(entry.demand.cpuCores?.p95, formatCores)}</td>
-                                    <td className="p-3 text-right align-top font-mono">{figure(entry.demand.memoryBytes?.p95, formatGiB)}</td>
+                                    <td className="p-3 text-right align-top font-mono">{figure(capacity.model.memoryPercentile === 99 ? entry.demand.memoryBytes?.p99 : entry.demand.memoryBytes?.p95, formatGiB)}</td>
                                     <td className="p-3 text-right align-top font-mono">{typical && entry.steal !== null && entry.steal.p50 !== undefined
                                         ? `${formatPercent(entry.steal.p50)} · ${formatPercent(entry.steal.p95)}` : figure(entry.steal?.p95, formatPercent)}</td>
                                     <td className="p-3 align-top"><ModelledCue entry={entry} slots={staticSlots(entry.vCpu, capacity.model)} /></td>

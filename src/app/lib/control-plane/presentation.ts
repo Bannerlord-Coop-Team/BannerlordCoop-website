@@ -1,6 +1,7 @@
 import type { HostingAdminRegionEntry, HostingAdminVpsHost, ReleaseBuild } from "@/app/lib/control-plane/types";
 import { HOSTING_MAINTENANCE_SLOTS, HOSTING_TIME_ZONE } from "../../../../supabase/functions/_shared/server-settings-contract";
 import { hostingRegionLabel, type HostingRegionPayload, type HostingRegionPlacementPayload } from "../../../../supabase/functions/_shared/hosting-regions";
+import { VPS_PROVIDERS, vpsProviderLabel } from "./vps-providers";
 
 export const MAINTENANCE_TIME_ZONE = HOSTING_TIME_ZONE;
 
@@ -22,9 +23,19 @@ export function installableBuilds(builds: readonly ReleaseBuild[]) {
 /** Displays nightly client versions while preserving registry and historical fallbacks. */
 export function releaseVersion(build: ReleaseBuild) {
     if (build.channel === "nightly" && build.requiredClientModVersion) {
-        return `v${build.requiredClientModVersion.replace(/^v/, "")}`;
+        return clientVersionLabel(build.requiredClientModVersion);
     }
     return build.registryMetadata?.versionTag ?? build.version;
+}
+
+/** Displays a client mod version with exactly one leading "v", whether or not the source included one. */
+export function clientVersionLabel(version: string) {
+    return `v${version.replace(/^v/i, "")}`;
+}
+
+/** Displays a public version as customers know it, "0.1.6", whether or not the source carried the registry's "v". */
+export function publicVersionLabel(version: string) {
+    return version.replace(/^v/i, "");
 }
 
 /** Displays channel names without changing their transport values. */
@@ -57,6 +68,12 @@ export function createServerRegionOptions(regions: readonly Pick<HostingAdminReg
     return regions.filter((entry) => entry.available).map(({ region }) => ({ value: region, label: hostingRegionLabel(region) }));
 }
 
+/** Providers holding at least one registered VPS, in catalog order: the only ones a Create server pin can use. */
+export function createServerProviderOptions(hosts: readonly { readonly provider: string }[] | undefined) {
+    const registered = new Set((Array.isArray(hosts) ? hosts : []).map((host) => host.provider));
+    return VPS_PROVIDERS.filter((provider) => registered.has(provider)).map((provider) => ({ value: provider, label: vpsProviderLabel(provider) }));
+}
+
 export function maintenanceSlotOptions() {
     return HOSTING_MAINTENANCE_SLOTS.map((value) => ({
         value,
@@ -64,7 +81,8 @@ export function maintenanceSlotOptions() {
     }));
 }
 
-/** Fills Create's default release channel, which the administrator card never asks for. */
+/** Fills values the administrator card never asks for: Create's channel, and Update's follow-channel buildId
+ *  (null, not omitted, so an older control plane also clears a legacy pin). */
 export function applyControlPlaneOperationDefaults(
     operation: string,
     input: Record<string, unknown>,
@@ -72,6 +90,7 @@ export function applyControlPlaneOperationDefaults(
     if (operation === "create-server" && input.releaseChannel === undefined) {
         input.releaseChannel = "stable";
     }
+    if (operation === "update-server") input.buildId = null;
 }
 
 type HostPlacement = Pick<HostingAdminVpsHost, "countryCode" | "locationId" | "region">;
@@ -211,15 +230,12 @@ export function overviewStatRowClass(count: number) {
     throw new Error("Overview statistic rows must contain one through four cards.");
 }
 
+/** Groups operation cards into balanced rows: prioritized and input-heavy cards first, compact cards after. */
 export function operationCardRows<T extends {
     fields: readonly unknown[];
     layoutPriority?: number;
-}>(cards: readonly T[], pinnedLeadCount = 0): T[][] {
-    if (!Number.isSafeInteger(pinnedLeadCount) || pinnedLeadCount < 0 || pinnedLeadCount > cards.length) {
-        throw new Error("Pinned operation-card count is invalid.");
-    }
-    const pinned = cards.slice(0, pinnedLeadCount);
-    const ranked = cards.slice(pinnedLeadCount)
+}>(cards: readonly T[]): T[][] {
+    const ranked = cards
         .map((card, index) => ({ card, index }))
         .sort((left, right) => (
             (right.card.layoutPriority ?? 0) - (left.card.layoutPriority ?? 0)
@@ -231,7 +247,6 @@ export function operationCardRows<T extends {
     const compactCards = ranked.filter((card) => card.fields.length < 2);
 
     return [
-        ...(pinned.length === 0 ? [] : [pinned]),
         ...balancedRows(inputCards, 3),
         ...balancedRows(compactCards, 3),
     ];

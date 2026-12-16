@@ -1,10 +1,16 @@
+import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
+import { isColdSleeping } from "@/app/lib/hosting/cold-sleep";
 import { LocalizationProvider } from "@/app/lib/localization/client";
+import type { Translator } from "@/app/lib/localization/types";
 import { getLocale, getMessages, getTranslations } from "@/app/lib/localization/server";
 import { Suspense } from "react";
 import { MembershipNextStep } from "@/app/components/servers/MembershipNextStep";
 import { composeOnboarding, identityStep, type AccountStatus } from "@/app/lib/hosting/membership-onboarding";
 import { Navbar } from "@/app/components/layout/Navbar";
+import { NavbarFallback } from "@/app/components/layout/NavbarFallback";
 import { AllServersDirectory } from "@/app/components/servers/AllServersDirectory";
+import { PublicDirectoryRefresh } from "@/app/components/servers/PublicDirectoryRefresh";
+import { parsePublicDirectoryQuery } from "@/app/components/servers/public-directory-query";
 import {
     ServerDirectoryTable,
     type ManagedServerDirectoryEntry,
@@ -31,22 +37,25 @@ export const dynamic = "force-dynamic";
 /** Resolves directory metadata from the same explicit locale as its content. */
 export async function generateMetadata(): Promise<Metadata> {
     const { t } = await getTranslations("servers");
-    return { title: t("metadata.title"), description: t("metadata.description") };
+    return { title: t("metadata.title"), description: t("metadata.description"), alternates: { canonical: "/servers" } };
 }
 
 /** Starts independent requests without holding the directory shell behind account status. */
-export default async function ServersPage() {
+export default async function ServersPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
     const publicInventory = loadPublicInventory();
     const viewer = loadViewer();
-    const managedInventory = viewer.then(({ user, accessToken, inventory }) => loadManagedInventory(user, accessToken, inventory));
     const hostingStatus = viewer.then(({ user, accessToken, accountRead }) => loadHostingStatus(user, accessToken, accountRead));
 
     const locale = await getLocale();
-    const [{ t, number }, messages] = await Promise.all([getTranslations("servers", locale), getMessages(["servers", "server-common"], locale)]);
+    const [{ t, number }, messages] = await Promise.all([
+        getTranslations("servers", locale), getMessages(["servers", "server-common"], locale),
+    ]);
 
+    const managedInventory = viewer.then(({ user, accessToken, inventory }) => loadManagedInventory(user, accessToken, inventory, t));
+    const publicDirectoryQuery = parsePublicDirectoryQuery(await searchParams ?? {});
     return (
         <LocalizationProvider locale={locale} messages={messages}>
-            <Suspense fallback={<div role="status" aria-label={t("page.navigation")} className="h-16 border-b border-white/10 bg-background" />}>
+            <Suspense fallback={<NavbarFallback />}>
                 <Navbar viewer={viewer.then(({ user }) => ({ user }))} />
             </Suspense>
             <main className="min-h-svh bg-background">
@@ -96,7 +105,7 @@ export default async function ServersPage() {
                                     <p className="mb-4 text-sm text-foreground-muted">{t("page.associatedCount", { count: managedServers.length, countLabel: number(managedServers.length) })}</p>
                                     {managedServersError && (
                                         <p role="alert" className="mb-4 border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">
-                                            {t(managedServersError)}
+                                            {managedServersError}
                                         </p>
                                     )}
                                     <h3 className="mb-3 font-semibold">{t("page.ownedHeading")}</h3>
@@ -127,6 +136,7 @@ export default async function ServersPage() {
                 </section>
 
                 <section className="mt-14" aria-labelledby="all-servers-heading">
+                    <PublicDirectoryRefresh />
                     <div className="mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                         <div>
                             <p className="font-label text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-gold">
@@ -138,13 +148,13 @@ export default async function ServersPage() {
                         </div>
                     </div>
                     <Suspense fallback={<DirectoryLoading label={t("page.public")} />}>
-                        {publicInventory.then(({ allServers, publicServersError }) => <>
+                        {readPublicDirectorySnapshot(publicInventory).then(({ allServers, publicServersError, renderedAt }) => <>
                             <p className="mb-4 text-sm text-foreground-muted">
                                 {publicServersError ? t("page.unavailable") : t("page.publicCount", { count: allServers.length, countLabel: number(allServers.length) })}
                             </p>
                         {publicServersError ? (
                             <p role="alert" className="border-l-2 border-crimson bg-crimson/10 px-4 py-3 text-sm text-red-200">{t(publicServersError)}</p>
-                        ) : <AllServersDirectory servers={allServers} />}
+                        ) : <AllServersDirectory servers={allServers} renderedAt={renderedAt} initialQuery={publicDirectoryQuery} />}
                         </>)}
                     </Suspense>
                 </section>
@@ -152,6 +162,11 @@ export default async function ServersPage() {
             </main>
         </LocalizationProvider>
     );
+}
+
+/** Timestamps the directory snapshot once all upstream pages are available for rendering. */
+async function readPublicDirectorySnapshot(inventory: ReturnType<typeof loadPublicInventory>) {
+    return { ...await inventory, renderedAt: Date.now() };
 }
 
 /** Private requests share one verified user/session pair for this render. */
@@ -208,12 +223,12 @@ async function loadHostingStatus(user: User | null, accessToken: string | null,
 
 /** Loads authenticated managed inventory once for all private directory sections. */
 async function loadManagedInventory(user: User | null, accessToken: string | null,
-    inventory: Promise<PromiseSettledResult<MyServerSummary[]>> | undefined) {
+    inventory: Promise<PromiseSettledResult<MyServerSummary[]>> | undefined, t: Translator["t"]) {
     let listed: MyServerSummary[] = [];
     let managedServersError = "";
     if (user) {
         if (!accessToken) {
-            managedServersError = "page.error.sessionUnavailable";
+            managedServersError = t("page.error.sessionUnavailable");
         } else {
             try {
                 if (!inventory) throw new Error("Authenticated inventory read was not started.");
@@ -222,7 +237,7 @@ async function loadManagedInventory(user: User | null, accessToken: string | nul
                 listed = result.value;
             } catch (error) {
                 console.error("Managed server inventory failed to load", error);
-                managedServersError = "page.error.managedUnavailable";
+                managedServersError = await ownerMaintenanceMessage(error) ?? t("page.error.managedUnavailable");
             }
         }
     }
@@ -247,11 +262,15 @@ async function loadPublicInventory() {
         allServers = listedServers.map(server => ({
             id: server.serverId,
             name: server.displayName,
-            status: server.observedGameState === "running" ? "Online" : "Unknown",
+            status: server.observedGameState === "running" ? "Online" : server.observedGameState === "asleep" ? "Asleep"
+                : server.observedGameState === "starting" ? "Starting" : "Unknown",
             connectionType: "Direct",
             joinUrl: "",
             connectionAddress: connectionAddress(server.connectionIp, server.gamePorts),
-            players: null,
+            players: server.playerCount ?? null,
+            playerCountExpiresAt: server.playerCountExpiresAt,
+            releaseChannel: server.releaseChannel,
+            passwordProtected: server.passwordProtected ?? null,
         }));
     } catch {
         publicServersError = "page.error.publicUnavailable";
@@ -270,12 +289,17 @@ function DirectoryLoading({ label }: { label: string }) {
 /** Maps an authenticated server record into its directory presentation. */
 function toDirectoryServer(server: MyServerSummary): ManagedServerDirectoryEntry {
     const isRunning = server.observedGameState === "running";
+    const isAsleep = isColdSleeping(server.operationState, server.runtimeInsight?.desiredState)
+        && server.observedGameState === "stopped" && !server.subscriptionHold
+        && server.runtimeInsight?.failureCode === null && server.runtimeInsight.observedAt !== null
+        && Date.parse(server.runtimeInsight.observedAt) > Date.now() - 10 * 60_000;
     const isStopped = server.observedGameState === "stopped"
         || ["stopped", "suspended"].includes(server.operationState);
     return {
         id: server.serverId,
         name: server.displayName,
-        status: isRunning ? "Online" : isStopped ? "Offline" : "Unknown",
+        status: isRunning ? "Online" : isAsleep ? "Asleep"
+            : server.observedGameState === "starting" && !server.subscriptionHold ? "Starting" : isStopped ? "Offline" : "Unknown",
         connectionType: "Direct",
         joinUrl: `bannerlordcoop://join/${encodeURIComponent(server.serverId)}`,
         connectionAddress: connectionAddress(server.connectionIp ?? null, server.gamePorts ?? []),

@@ -1,10 +1,30 @@
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), tables: vi.fn(), observations: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), ownerLabels: vi.fn(), picker: vi.fn(), tables: vi.fn(), vps: vi.fn(), observations: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: mocks.session, getSupabaseServerViewer: mocks.auth }));
-vi.mock("@/app/lib/supabase/users", () => ({ listWebsiteAccounts: mocks.accounts, getWebsiteAccount: mocks.account }));
+vi.mock("@/app/lib/supabase/users", async importOriginal => ({
+    ...await importOriginal<typeof import("@/app/lib/supabase/users")>(),
+    listWebsiteAccounts: mocks.accounts, getWebsiteAccount: mocks.account,
+}));
+vi.mock("@/app/lib/supabase/admin", () => ({
+    getSupabaseAdminClient: () => ({ rpc: mocks.ownerLabels }),
+}));
 vi.mock("@/app/lib/control-plane/server-read", () => ({ readControlPlaneAdmin: mocks.request }));
 vi.mock("@/app/lib/control-plane/release-observations", () => ({ recordReleaseFirstObservations: mocks.observations }));
+vi.mock("@/app/components/admin/VpsView", async importOriginal => {
+    const { VpsView } = await importOriginal<typeof import("@/app/components/admin/VpsView")>();
+    return { VpsView: (props: Parameters<typeof VpsView>[0]) => {
+        mocks.vps(props);
+        return <VpsView {...props} />;
+    } };
+});
+vi.mock("@/app/components/admin/SearchableCombobox", async importOriginal => {
+    const { SearchableCombobox } = await importOriginal<typeof import("@/app/components/admin/SearchableCombobox")>();
+    return { SearchableCombobox: (props: Parameters<typeof SearchableCombobox>[0]) => {
+        mocks.picker(props);
+        return <SearchableCombobox {...props} />;
+    } };
+});
 vi.mock("@/app/components/admin/RefreshReleaseCatalog", () => ({ RefreshReleaseCatalog: () => null }));
 vi.mock("next/navigation", async importOriginal => ({
     ...await importOriginal<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }),
@@ -23,7 +43,10 @@ vi.mock("@/app/components/admin/ControlPlaneReadTables", async importOriginal =>
     };
 });
 import ControlPlaneAdminPage from "./page";
+import fleetStatusCapture from "../../../../tests/fixtures/hosting-admin-fleet-status-v1.json";
+import { readWebsiteOwnerLabels } from "@/app/lib/supabase/users";
 import { ControlPlaneAdminError } from "@/app/lib/control-plane/client";
+import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
 import { hostingRegionCatalogPayload } from "../../../../supabase/functions/_shared/hosting-regions";
 
 beforeEach(() => {
@@ -93,6 +116,8 @@ it.each([true, false])("server detail resolves only its displayed account, with 
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain(available ? "owner@example.test" : ownerAccountId);
+    // Server detail has no tab of its own, so the Servers tab stays current.
+    expect([...html.matchAll(/<a [^>]*aria-current="page"[^>]*href="\/admin\/control-plane\?view=([a-z]+)"/gu)].map(([, view]) => view)).toEqual(["servers"]);
     expect(mocks.account).toHaveBeenCalledExactlyOnceWith(ownerAccountId);
     expect(mocks.accounts).not.toHaveBeenCalled();
     expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -124,14 +149,33 @@ it("renders both complete release groups from one catalog request without accoun
     expect(mocks.accounts).not.toHaveBeenCalled();
 });
 
-it("renders Operations with fresh VPS choices and capacity without requesting unused billing", async () => {
+it("follows both release channel cursors", async () => {
+    const build = { buildId: "stable-v0.1.10", channel: "stable", version: "v0.1.10", sourceRevision: "registry-observed",
+        supportedGameVersion: "v1.4.8", validationState: "validated", publishedAt: "2026-09-30T00:00:00.000Z", updatedAt: "2026-09-30T00:00:00.000Z",
+        registryMetadata: { versionTag: "v0.1.10", clientRevision: "a".repeat(40), serverRevision: "b".repeat(40) } };
+    mocks.request.mockImplementation(async request => request.input.stableCursor === null
+        ? { stable: { items: Array(100).fill(build), nextCursor: "stable-2" }, nightly: { items: Array(100).fill({ ...build, channel: "nightly" }), nextCursor: "nightly-2" } }
+        : { stable: { items: [build], nextCursor: null }, nightly: { items: [], nextCursor: null } });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "releases" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.request.mock.calls.map(([request]) => request.input)).toEqual([
+        { stableCursor: null, nightlyCursor: null, limit: 100 },
+        { stableCursor: "stable-2", nightlyCursor: "nightly-2", limit: 100 },
+    ]);
+    expect(html).not.toContain("reached the five-page read budget");
+});
+
+it("renders Operations with create-server capacity choices and no provider-account read", async () => {
     mocks.accounts.mockResolvedValue({ users: [], truncated: false });
     mocks.request.mockImplementation(async request => {
         if (request.operation === "overview") return { controls: {}, servers: { items: [] }, jobs: { items: [] } };
-        if (request.operation === "release-catalog") return { stable: { items: [] }, nightly: { items: [] } };
+        if (request.operation === "servers" || request.operation === "jobs") return { items: [], nextCursor: null };
         if (request.operation === "vps-hosts") return {
-            availableHosts: [{ provider: "ovhcloud-vps", serviceName: "vps-available.vps.ovh.us", label: "OVHcloud VPS · vps-available.vps.ovh.us" }],
-            hosts: [{ locationId: "os-us-east-va-2", countryCode: "US", region: null, availableServers: 1, totalSlots: 2 }] };
+            availableHosts: [],
+            hosts: [{ provider: "vpstc-vps", locationId: "nyc", countryCode: "US", region: null, availableServers: 1, totalSlots: 1 },
+                { provider: "ovhcloud-vps", locationId: "os-us-east-va-2", countryCode: "US", region: null, availableServers: 1, totalSlots: 2 }] };
         // Only US-East has a free slot in the stored catalog, so it is the only Create region offered.
         if (request.operation === "hosting-regions") return { revision: 4, updatedAt: "2026-10-09T12:00:00.000Z", updatedBy: "supabase:admin",
             regions: hostingRegionCatalogPayload()
@@ -144,31 +188,27 @@ it("renders Operations with fresh VPS choices and capacity without requesting un
     const html = await new Response(stream).text();
     expect(html).not.toContain("Hosting regions");
     expect(html).not.toContain("Publish website regions");
-    expect(html).toContain("Onboard provider-account VPS");
-    expect(html).toContain("OVHcloud VPS · vps-available.vps.ovh.us");
-    // The option value carries the listed provider so onboarding never guesses it.
-    expect(html).toContain("{&quot;provider&quot;:&quot;ovhcloud-vps&quot;,&quot;serviceName&quot;:&quot;vps-available.vps.ovh.us&quot;}");
     const createCard = cardHtml(html, "create-server");
-    expect(createCard.match(/<option value="us-east">US-East<\/option>/gu) ?? []).toHaveLength(1);
-    expect(createCard).not.toContain('value="us-west"');
-    // This older inventory has no manualEntryProviders, so the manual card explains why it is unavailable.
-    const manualCard = cardHtml(html, "onboard-manual-vps-host");
-    expect(manualCard).toContain("Add manual VPS");
-    expect(manualCard).toContain("No provider currently accepts manual entry.");
+    expect(mocks.picker.mock.calls.filter(([picker]) => picker.name === "friendlyRegion").map(([picker]) => picker.options))
+        .toEqual([[{ value: "us-east", label: "US-East" }]]);
+    // Only providers holding a registered VPS can be pinned, named, in catalog order, after the empty "any" choice.
+    expect(createCard).toContain('<option value="" selected="">Any provider</option><option value="ovhcloud-vps">OVHcloud</option><option value="vpstc-vps">VPS.TC</option></select>');
     expect(html).not.toContain("The control plane view could not be loaded");
+    // Create server needs only registered hosts, so Operations no longer reads provider account inventory.
     expect(mocks.request.mock.calls.filter(([request]) => request.operation === "vps-hosts")).toEqual([[{
         accessToken: "test-admin-token", operation: "vps-hosts", signal: expect.any(AbortSignal), expectedUserId: "admin", requireOrdinarySession: true, onAuthenticated: expect.any(Function),
-        input: { includeLiveData: false, includeProviderInventory: "service-names" },
+        input: { includeLiveData: false },
     }]]);
     expect(mocks.request.mock.calls.filter(([request]) => request.operation === "hosting-regions")).toEqual([[expect.objectContaining({ operation: "hosting-regions", input: {} })]]);
-    expect(mocks.request).toHaveBeenCalledTimes(4);
+    // Update server always follows the channel, so Operations reads no release catalog.
+    expect(mocks.request.mock.calls.map(([request]) => request.operation).sort()).toEqual(["hosting-regions", "jobs", "overview", "servers", "vps-hosts"]);
 });
 
 it("keeps Operations usable when the stored hosting-region catalog cannot be read", async () => {
     mocks.accounts.mockResolvedValue({ users: [], truncated: false });
     mocks.request.mockImplementation(async request => {
         if (request.operation === "overview") return { controls: {}, servers: { items: [] }, jobs: { items: [] } };
-        if (request.operation === "release-catalog") return { stable: { items: [] }, nightly: { items: [] } };
+        if (request.operation === "servers" || request.operation === "jobs") return { items: [], nextCursor: null };
         if (request.operation === "vps-hosts") return { availableHosts: [], hosts: [] };
         throw new ControlPlaneAdminError("unsupported_operation", "The operation is not supported.");
     });
@@ -177,34 +217,21 @@ it("keeps Operations usable when the stored hosting-region catalog cannot be rea
     const html = await new Response(stream).text();
     expect(html).toContain("The operation is not supported.");
     expect(html).not.toContain("Publish website regions");
-    expect(html).toContain("Onboard provider-account VPS");
-    expect(html).toContain("Regions are unavailable: The operation is not supported.");
+    expect(cardHtml(html, "create-server")).toContain("Regions are unavailable: The operation is not supported.");
 });
 
-
-it("offers every stored region and the listed manual-entry providers on Add manual VPS", async () => {
+it("reads only the base inventory and region catalog for the VPS view", async () => {
     mocks.accounts.mockResolvedValue({ users: [], truncated: false });
     mocks.request.mockImplementation(async request => {
-        if (request.operation === "overview") return { controls: {}, servers: { items: [] }, jobs: { items: [] } };
-        if (request.operation === "release-catalog") return { stable: { items: [] }, nightly: { items: [] } };
-        if (request.operation === "vps-hosts") return { availableHosts: [], hosts: [],
-            manualEntryProviders: [{ provider: "hosthatch-vps", displayName: "HostHatch VPS" }] };
-        if (request.operation === "hosting-regions") return { regions: hostingRegionCatalogPayload()
-            .filter((entry) => entry.region === "us-west" || entry.region === "us-east")
-            .map((entry) => ({ ...entry, available: false })) };
+        if (request.operation === "vps-hosts") return { liveDataIncluded: false, controlPlaneHost: null, hosts: [], availableHosts: [], nextCursor: null };
+        if (request.operation === "hosting-regions") return { regions: hostingRegionCatalogPayload().map((entry) => ({ ...entry, available: false })) };
         throw new Error("Unexpected read");
     });
-    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "operations" }) }));
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "vps" }) }));
     await stream.allReady;
-    const manualCard = cardHtml(await new Response(stream).text(), "onboard-manual-vps-host");
-    expect(manualCard).toContain('<option value="hosthatch-vps" selected="">HostHatch VPS</option>');
-    // Onboarding adds capacity, so regions without a free slot are offered too.
-    expect(manualCard).toContain('value="us-east"');
-    expect(manualCard).toContain('value="us-west"');
-    expect(manualCard).not.toContain("No provider currently accepts manual entry.");
-    expect(manualCard).toContain('name="sshLogin"');
-    // The control plane scans and pins the host key on first contact, so the form never asks for one.
-    expect(manualCard).not.toContain("hostPublicKey");
+    expect(mocks.request.mock.calls.map(([request]) => [request.operation, request.input])).toEqual([
+        ["vps-hosts", { includeLiveData: false, includeProviderInventory: false, storedAfter: null }], ["hosting-regions", {}],
+    ]);
 });
 
 /** The server-rendered markup of one operation card, located by its anchor id. */
@@ -214,7 +241,12 @@ function cardHtml(html: string, operation: string) {
     return html.slice(start, html.indexOf("</article>", start));
 }
 
-it("registers Capacity after Placement and leaves the rate-limited capacity read to the browser", async () => {
+it("opens Capacity without querying region availability and leaves the fleet capacity read to the browser", async () => {
+    mocks.request.mockImplementation(async request => {
+        if (request.operation !== "overview") throw new Error("Unexpected Capacity page read");
+        request.onAuthenticated();
+        return {};
+    });
     const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "capacity" }) }));
     await stream.allReady;
     const html = await new Response(stream).text();
@@ -225,8 +257,9 @@ it("registers Capacity after Placement and leaves the rate-limited capacity read
     expect(html).toContain("Fleet capacity");
     expect(html).toContain("Loading fleet capacity…");
     expect(html).not.toContain("The control plane view could not be loaded");
-    // The control plane authorizes the page through a small read, as for every other view.
-    expect(mocks.request.mock.calls.map(([request]) => [request.operation, request.input])).toEqual([["hosting-regions", {}]]);
+    expect(mocks.request.mock.calls).toEqual([[expect.objectContaining({
+        operation: "overview", input: { compact: true }, requireOrdinarySession: true,
+    })]]);
     expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.accounts).not.toHaveBeenCalled();
 });
@@ -262,6 +295,92 @@ it.each(["revoked", "member", "mismatched"])("aborts and does not render early d
     expect(mocks.accounts).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("labels only owners in the paged VPS inventory: occupied=%s", async occupied => {
+    const ownerAccountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const linkedAccountId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const otherAccountId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const ownerDiscordId = "111111111111111111";
+    const linkedDiscordId = "222222222222222222";
+    const legacyDiscordId = "333333333333333333";
+    const email = "slot-owner@example.test";
+    const otherEmail = "unrelated@example.test";
+    const slot = (name: string, ownerDiscordUserId: string, ownerAccountId: string | null, slotIndex: number) => ({
+        slotIndex, gamePort: 7210 + slotIndex, serverId: `server-${name}`, displayName: name,
+        ownerDiscordUserId, ownerAccountId, operationState: "running",
+    });
+    const options = { operation: "vps-hosts", accessToken: "test-admin-token", signal: expect.any(AbortSignal),
+        expectedUserId: "admin", requireOrdinarySession: true, onAuthenticated: expect.any(Function) };
+    const host = (name: string): HostingAdminVpsHost => ({
+        name, provider: "ovhcloud-vps", locationId: "us-east-va", countryCode: "US", region: null,
+        occupiedSlots: [], totalSlots: 1, availableServers: 1, runningServers: 0,
+        resources: null, cost: null, expirationDate: null, autoRenew: null, providerCheckedAt: null,
+        runnerOnboarding: null, runnerUpdate: null,
+    });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        if (request.operation === "hosting-regions") return { revision: 1, regions: hostingRegionCatalogPayload() };
+        const cursor = request.input.storedAfter;
+        if (cursor !== null && cursor !== "stored-continuation") throw new Error("Unexpected VPS cursor");
+        const firstPage = cursor === null;
+        const entry = host(firstPage ? "first-vps" : "last-vps");
+        if (occupied) entry.occupiedSlots = firstPage
+            ? [slot("Campaign", ownerDiscordId, ownerAccountId, 0)]
+            : [slot("Another campaign", ownerDiscordId, ownerAccountId, 0),
+                slot("Linked campaign", linkedAccountId, linkedAccountId, 1),
+                slot("Legacy campaign", legacyDiscordId, null, 2)];
+        return { liveDataIncluded: false, availableHosts: [], controlPlaneHost: null,
+            hosts: [entry], nextCursor: firstPage ? "stored-continuation" : null };
+    });
+    mocks.accounts.mockResolvedValue({ users: [{
+        accountId: otherAccountId, email: otherEmail, label: otherEmail, discordUserId: null,
+    }], truncated: false });
+    mocks.ownerLabels.mockResolvedValue({ error: null, data: [
+        { account_id: ownerAccountId, label: email },
+        { account_id: linkedAccountId, label: linkedDiscordId },
+    ] });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "vps" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html).toContain("first-vps");
+    expect(html).toContain("last-vps");
+    expect(mocks.vps).toHaveBeenCalledTimes(1);
+    const [clientProps] = mocks.vps.mock.calls[0];
+    expect(clientProps).not.toHaveProperty("accounts");
+    expect(JSON.stringify(clientProps)).not.toContain(otherEmail);
+    expect(html).not.toContain(otherEmail);
+    expect(mocks.accounts).not.toHaveBeenCalled();
+    expect(mocks.account).not.toHaveBeenCalled();
+    expect(mocks.ownerLabels.mock.calls).toEqual(occupied
+        ? [["admin_vps_owner_labels", { p_account_ids: [ownerAccountId, linkedAccountId] }]]
+        : []);
+    if (occupied) {
+        expect(clientProps.ownerLabels).toEqual({ [ownerAccountId]: email, [linkedAccountId]: linkedDiscordId });
+        expect(html).toContain(`${email} (Campaign)`);
+        expect(html).toContain(`${email} (Another campaign)`);
+        expect(html).toContain(`${linkedDiscordId} (Linked campaign)`);
+        expect(html).toContain(`${legacyDiscordId} (Legacy campaign)`);
+    } else {
+        expect(clientProps.ownerLabels).toEqual({});
+        expect(html).not.toContain(email);
+    }
+    expect(mocks.request.mock.calls.filter(([request]) => request.operation === "vps-hosts")).toEqual(
+        [null, "stored-continuation"].map(storedAfter => [{ ...options,
+            input: { includeLiveData: false, includeProviderInventory: false, storedAfter },
+        }]));
+});
+
+it("looks up all occupied account IDs in bounded batches", async () => {
+    const ids = Array.from({ length: 1001 }, (_, index) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`);
+    mocks.ownerLabels
+        .mockResolvedValueOnce({ error: null, data: [{ account_id: ids[0], label: null }] })
+        .mockResolvedValueOnce({ error: null, data: [{ account_id: ids[1000], label: "111111111111111111" }] });
+    await expect(readWebsiteOwnerLabels(ids)).resolves.toEqual({ [ids[1000]]: "111111111111111111" });
+    expect(mocks.ownerLabels.mock.calls).toEqual([
+        ["admin_vps_owner_labels", { p_account_ids: ids.slice(0, 1000) }],
+        ["admin_vps_owner_labels", { p_account_ids: ids.slice(1000) }],
+    ]);
+});
+
 it("never renders the VPS view, where the slot decommission controls live, for a member", async () => {
     mocks.request.mockRejectedValue(new Error("Oracle did not confirm authority"));
     mocks.auth.mockResolvedValue({ user: { id: "admin", app_metadata: { role: "Member" } }, accessToken: "test-admin-token" });
@@ -269,6 +388,9 @@ it("never renders the VPS view, where the slot decommission controls live, for a
     // Only the view's reads start, and each is cancelled; no slot decommission request is ever sent.
     expect(mocks.request.mock.calls.map(([request]) => request.operation).sort()).toEqual(["hosting-regions", "vps-hosts"]);
     for (const [request] of mocks.request.mock.calls) expect(request.signal.aborted).toBe(true);
+    expect(mocks.account).not.toHaveBeenCalled();
+    expect(mocks.accounts).not.toHaveBeenCalled();
+    expect(mocks.ownerLabels).not.toHaveBeenCalled();
 });
 
 it("consumes early read failures and preserves the ordinary error UI after authentication", async () => {
@@ -314,7 +436,10 @@ it("projects only displayed job fields and preserves the fresh failed-attempt co
         failureAcknowledgedAt: null, failureAcknowledgedBy: "undisplayed-actor", authority: "undisplayed-authority",
         createdAt: "undisplayed-created", runAt: "undisplayed-run", unknownFutureField: "never-cross-the-boundary" };
     for (const acknowledged of [false, true]) {
-        mocks.request.mockResolvedValue({ items: [{ ...job, failureAcknowledgedAt: acknowledged ? updatedAt : null }], nextCursor: "next-page" });
+        mocks.request.mockImplementation(async request => ({
+            items: request.input?.cursor ? [] : [{ ...job, failureAcknowledgedAt: acknowledged ? updatedAt : null }],
+            nextCursor: `next-${request.input?.cursor ?? "first"}`,
+        }));
         const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "jobs", state: "failed" }) }));
         await stream.allReady;
         const html = await new Response(stream).text();
@@ -328,7 +453,7 @@ it("projects only displayed job fields and preserves the fresh failed-attempt co
         expect(JSON.stringify(props)).not.toContain("undisplayed");
         expect(JSON.stringify(props)).not.toContain("never-cross-the-boundary");
     }
-    expect(mocks.request).toHaveBeenCalledTimes(2); expect(mocks.accounts).not.toHaveBeenCalled();
+    expect(mocks.request).toHaveBeenCalledTimes(10); expect(mocks.accounts).not.toHaveBeenCalled();
 });
 
 it("projects only displayed audit fields while retaining reasons and shortened identifiers", async () => {
@@ -378,4 +503,83 @@ it("requests the ordinary-session guard unless impersonation was fully validated
     await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "overview" }) });
     expect(mocks.request.mock.calls.at(-1)?.[0].requireOrdinarySession).toBe(false);
     expect(mocks.auth).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("separates sleeping counts only after CP supports them: %s", async supported => {
+    const base = await mocks.request.getMockImplementation()!({ onAuthenticated: () => undefined });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        const { sleeping, ...fleet } = fleetStatusCapture.overview.response.fleet;
+        return { ...base, fleet: { ...base.fleet, ...fleet, ...(supported ? { sleeping } : {}) } };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "overview" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html.includes("Sleeping servers wake")).toBe(supported);
+    expect(html.includes("Suspended (sleeping or hold)")).toBe(!supported);
+    expect(html.includes("On hold")).toBe(supported);
+    if (supported) {
+        expect(html).toContain('aria-label="Sleeping: 5.');
+        expect(html).toContain('aria-label="On hold: 5.');
+    }
+});
+
+
+it("renders the fleet classification from the Servers response", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return { ...captured.response, items: captured.response.items.map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    const renderedRows = html.split("</tr>");
+    const rowWith = (name: string) => renderedRows.find(row => row.includes(`>${name}</p>`));
+    for (const name of ["Cold sleeper", "Native sleeper"]) {
+        expect(rowWith(name)).toContain(">Sleeping — wakes when a player connects</span>");
+    }
+    for (const name of ["Native hold", "Admin hold", "Unconfirmed sleep", "Restored checkpoint", "Active payment grace"]) {
+        expect(rowWith(name)).toContain(">On hold</span>");
+    }
+    expect(rowWith("Running")).toContain(">running</span>");
+    expect(rowWith("Stopped")).toContain(">stopped</span>");
+});
+
+it("shows cold and native wakes as Waking on the Servers tab", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        return { ...captured.response, items: captured.response.items.filter(row => row.fleetStatus === "waking").map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const rows = (await new Response(stream).text()).split("</tr>");
+    for (const name of ["Cold wake", "Native restoring", "Native unresolved"]) {
+        expect(rows.find(row => row.includes(`>${name}</p>`))).toContain(">Waking</span>");
+    }
+});
+
+it("renders an empty result for a Servers search without matches", async () => {
+    const captured = fleetStatusCapture.emptyServers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return captured.response;
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({
+        searchParams: Promise.resolve({ view: "servers", q: captured.request.input.filter.query }),
+    }));
+    await stream.allReady;
+    expect(await new Response(stream).text()).toContain("No managed servers match this filter.");
 });

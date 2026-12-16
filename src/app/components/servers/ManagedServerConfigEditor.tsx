@@ -9,13 +9,16 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 import { readManagedServerConfigFiles, saveManagedServerConfig } from "@/app/servers/managed-server-config-actions";
 import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
+import { segmentedButtonClass, segmentedGroupClass } from "./segmented-controls";
+import { workspaceNoticeClass } from "./server-workspace-ui";
+import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
     parseManagedServerConfiguration, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
-export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean };
+export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean; installedVersion?: string | null };
 type Settings = { serverConfig: ManagedServerConfiguration["serverConfig"]; modConfig: ManagedServerConfiguration["modConfig"] };
 type Live = { server: RunnerConfigurationFile | null; mod: RunnerConfigurationFile | null };
 type Group = "serverConfig" | "difficulty" | "modOptions";
@@ -26,6 +29,14 @@ type Field = { key: string; label: string; help?: string } & (
     | { kind: "choice"; options: readonly string[] });
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
+
+// ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
+function supportsOfflineWarProtection(installedVersion?: string | null) {
+    const version = /(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:$|[^0-9])/u.exec(installedVersion ?? "");
+    if (!version) return true;
+    const [, major, minor, patch] = version.map(Number);
+    return major > 0 || minor > 1 || (minor === 1 && patch >= 6);
+}
 
 // Resolves the label for an unchanged configuration choice value.
 function configurationChoiceLabel(value: string, t: Translator["t"]) {
@@ -51,21 +62,34 @@ function numberProblem(field: Field, value: unknown, t: Translator["t"], number:
 // Serializes editable configuration without translating its payload.
 function pretty(settings: Settings) { return JSON.stringify({ serverConfig: settings.serverConfig, modConfig: settings.modConfig }, null, 2); }
 // Validates configuration shape and injects detailed parser diagnostics.
-function parseSettings(value: unknown, t: Translator["t"]): Settings {
+function parseSettings(value: unknown, t: Translator["t"], maximumBattleSize: number): Settings {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(t("configEditor.expectedAnObjectWithServerconfigAndModconfig"));
     const keys = Object.keys(value);
     if (keys.length !== 2 || !("serverConfig" in value) || !("modConfig" in value)) throw new Error(t("configEditor.expectedExactlyServerconfigAndModconfig"));
     const parsed = parseManagedServerConfiguration({ schemaVersion: 1, ...(value as object) }, configurationMessages(t));
+    if (parsed.modConfig.modOptions.battleSize > maximumBattleSize) throw new Error(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe"));
     return { serverConfig: parsed.serverConfig, modConfig: parsed.modConfig };
 }
 // Compares serialized settings to detect unsaved changes.
 function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+// Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
+function withReadWarSails(settings: Settings, read: Settings | null): Settings {
+    if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
+    return withValue(settings, "modOptions", "warSails", read.modConfig.modOptions.warSails);
+}
+// Returns the War Sails value JSON text asks for when it differs from the one the active campaign set, otherwise null.
+function requestedWarSailsChange(text: string, read: Settings | null): boolean | null {
+    if (!read) return null;
+    let requested: unknown;
+    try { requested = JSON.parse(text)?.modConfig?.modOptions?.warSails; } catch { return null; }
+    if (typeof requested !== "boolean" || requested === read.modConfig.modOptions.warSails) return null;
+    return requested;
+}
 // Keeps the editor's layout visible while live values are being fetched.
 function ConfigLoadingSkeleton({ groups, label }: { groups: readonly { title: string; fields: readonly Field[] }[]; label: string }) {
     return <div role="status" aria-label={label} className="space-y-6" data-config-loading-skeleton>
         {groups.map(({ title, fields }) => <section key={title} aria-hidden="true" className="space-y-3">
             <div className="h-4 w-36 animate-pulse rounded bg-white/10" />
-            <div className="h-3 w-72 max-w-full animate-pulse rounded bg-white/[0.06]" />
             <div className="grid gap-4 sm:grid-cols-2">
                 {fields.map((field) => <div key={field.key} className="space-y-2">
                     <div className="h-3 w-32 animate-pulse rounded bg-white/10" />
@@ -105,6 +129,10 @@ export function ManagedServerConfigEditor({ configuration, access, notice }: { c
 // Presents live configuration editing and localized validation feedback.
 function ConfigSession({ configuration, access, notice }: { configuration?: ManagedServerConfiguration; access?: ConfigAccess; notice?: ReactNode }) {
     const { t, number, locale } = useTranslations("managed-server");
+    const [battleSizeLimit, setBattleSizeLimit] = useState<1000 | 12000>(1000);
+    const shown = useServerWorkspaceSectionShown("Save & config");
+    const previouslyShown = useRef(shown);
+    const battleSizeRead = useRef(0);
     const SERVER_FIELDS: Field[] = [
         { key: "autosaveMinutes", label: t("configuration.field.autosaveMinutes"), kind: "integer", min: 0, max: 1440, help: t("configEditor.0TurnsAutosaveOff") },
         { key: "logFile", label: t("configuration.field.logFile"), kind: "boolean" },
@@ -127,13 +155,17 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "autoAllocateClanMemberPerks", label: t("configuration.field.autoAllocateClanMemberPerks"), kind: "boolean" },
     ];
     const MOD_OPTION_FIELDS: Field[] = [
-        { key: "battleSize", label: t("configuration.field.battleSize"), kind: "integer", min: 200, max: 1000, help: t("configEditor.battleSizeHelp", { min: number(200), max: number(1000) }) },
+        { key: "battleSize", label: t("configuration.field.battleSize"), kind: "integer", min: 200, max: battleSizeLimit, help: t("configEditor.battleSizeHelp") },
         { key: "fastForwardEnabled", label: t("configuration.field.fastForwardEnabled"), kind: "boolean" },
         { key: "autoPauseEnabled", label: t("configuration.field.autoPauseEnabled"), kind: "boolean" },
+        { key: "mapClickChangesTime", label: t("configuration.field.mapClickChangesTime"), kind: "boolean", help: t("configEditor.mapClickChangesTimeHelp") },
         { key: "clientsCanUseCheats", label: t("configuration.field.clientsCanUseCheats"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInSettlements", label: t("configuration.field.goldFoodInfluenceChangeInSettlements"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInBattles", label: t("configuration.field.goldFoodInfluenceChangeInBattles"), kind: "choice", options: MANAGED_GOLD_FOOD_CHANGE_MODES },
         { key: "goldFoodInfluenceChangeForDisconnectedPlayers", label: t("configuration.field.goldFoodInfluenceChangeForDisconnectedPlayers"), kind: "boolean" },
+        ...(supportsOfflineWarProtection(access?.installedVersion) ? [
+            { key: "blockAiWarDeclarationsOnOfflinePlayers", label: t("configuration.field.blockAiWarDeclarationsOnOfflinePlayers"), kind: "boolean" as const },
+        ] : []),
         { key: "playerBattleAiJoinWindowHours", label: t("configuration.field.playerBattleAiJoinWindowHours"), kind: "integer", min: 0, max: 8760 },
         { key: "speedLimitWhilePlayersInBattle", label: t("configuration.field.speedLimitWhilePlayersInBattle"), kind: "boolean" },
         { key: "wandererLimit", label: t("configuration.field.wandererLimit"), kind: "integer", min: 0, max: 1000 },
@@ -147,10 +179,10 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "enableHeroExecutions", label: t("configuration.field.enableHeroExecutions"), kind: "boolean" },
         { key: "enablePlayerClanMemberExecutions", label: t("configuration.field.enablePlayerClanMemberExecutions"), kind: "boolean" },
     ];
-    const GROUPS: { group: Group; title: string; description: string; fields: Field[] }[] = [
-        { group: "serverConfig", title: t("configEditor.serverSettings"), description: t("configEditor.savedToServerConfigJsonPasswordsPortsAndCampaignSelection"), fields: SERVER_FIELDS },
-        { group: "difficulty", title: t("configEditor.difficulty"), description: t("configEditor.savedToModConfigJson"), fields: DIFFICULTY_FIELDS },
-        { group: "modOptions", title: t("configEditor.gameplayOptions"), description: t("configEditor.savedToModConfigJson"), fields: MOD_OPTION_FIELDS },
+    const GROUPS: { group: Group; title: string; fields: Field[] }[] = [
+        { group: "serverConfig", title: t("configEditor.serverSettings"), fields: SERVER_FIELDS },
+        { group: "difficulty", title: t("configEditor.difficulty"), fields: DIFFICULTY_FIELDS },
+        { group: "modOptions", title: t("configEditor.gameplayOptions"), fields: MOD_OPTION_FIELDS },
     ];
     const stored: Settings | null = configuration ? { serverConfig: configuration.serverConfig, modConfig: configuration.modConfig } : null;
     const [mode, setMode] = useState<"form" | "json">("form");
@@ -171,9 +203,11 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     useEffect(() => {
         if (!serverId || !userId) return;
         let cancelled = false;
+        const limitRead = ++battleSizeRead.current;
         void (async () => {
             const files = await readManagedServerConfigFiles(serverId, userId).catch(() => null);
             if (cancelled) return;
+            if (limitRead === battleSizeRead.current) setBattleSizeLimit(files?.maximumBattleSize === 12000 ? 12000 : 1000);
             const server = files?.server ?? null;
             const mod = files?.mod ?? null;
             if (server?.ok && mod?.ok && server.file.configPart === "server" && mod.file.configPart === "mod") {
@@ -189,6 +223,19 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         return () => { cancelled = true; };
     }, [serverId, userId, loadVersion]);
 
+    // Mods can change while this panel stays mounted on another tab. Refresh its limit without discarding edits.
+    useEffect(() => {
+        const reopened = shown && !previouslyShown.current;
+        previouslyShown.current = shown;
+        if (!reopened || !serverId || !userId) return;
+        let cancelled = false;
+        const limitRead = ++battleSizeRead.current;
+        void readManagedServerConfigFiles(serverId, userId).catch(() => null).then(files => {
+            if (!cancelled && limitRead === battleSizeRead.current) setBattleSizeLimit(files?.maximumBattleSize === 12000 ? 12000 : 1000);
+        });
+        return () => { cancelled = true; };
+    }, [shown, serverId, userId]);
+
     const baseline: Settings | null = loadState === "ready" && live.server && live.mod
         ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
@@ -198,6 +245,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     ]) : [];
     // JSON that does not parse yet is still an edit the user may want to discard.
     const dirty = dirtyParts.length > 0 || jsonError !== "";
+    const warSailsRequest = mode === "json" ? requestedWarSailsChange(jsonText, baseline) : null;
     const problems = draft ? GROUPS.flatMap(({ group, fields }) => fields.filter((field) => numberProblem(field, groupValues(draft, group)[field.key], t, number) !== null)) : [];
 
     // Reloads current configuration, confirming first when that would discard unsaved edits.
@@ -220,7 +268,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     // Parses a JSON draft and reports validation without changing saved settings.
     function editJson(text: string) {
         setJsonText(text); setMessage("");
-        try { setDraft(parseSettings(JSON.parse(text), t)); setJsonError(""); }
+        try { setDraft(withReadWarSails(parseSettings(JSON.parse(text), t, battleSizeLimit), baseline)); setJsonError(""); }
         catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); }
     }
     // Restores the draft from the last confirmed configuration.
@@ -232,7 +280,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     function save() {
         if (!access || !editable || !draft || !dirty || jsonError) return;
         let parsed: Settings;
-        try { parsed = parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t); }
+        try { parsed = withReadWarSails(parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t, battleSizeLimit), baseline); }
         catch { setMessage(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe")); return; }
         setMessage("");
         startTransition(async () => {
@@ -270,58 +318,61 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     const status = !access ? (stored ? t("configEditor.onlyTheServerOwnerCanEditConfigurationThisIsThe") : t("configEditor.configurationIsUnavailableForThisServer"))
         : loadState === "loading" ? t("configEditor.loadingTheServerSCurrentConfiguration")
         : loadState === "failed" ? loadMessage
-        : access.canEdit ? t("configEditor.editingTheFilesOnTheServerSRunner") : t("configEditor.onlyTheServerOwnerCanEditConfiguration");
+        : access.canEdit ? null : t("configEditor.onlyTheServerOwnerCanEditConfiguration");
+
+    // Renders one configuration field as a checkbox, choice or number input bound to the draft.
+    function renderField(group: Group, field: Field) {
+        if (!draft) return null;
+        const id = `config-${group}-${field.key}`;
+        const value = groupValues(draft, group)[field.key];
+        const update = (next: unknown) => { setDraft(withValue(draft, group, field.key, next)); setMessage(""); };
+        if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
+            <input id={id} type="checkbox" className="mt-1 accent-gold" checked={value === true} onChange={(event) => update(event.target.checked)} />
+            <span>{field.label}{field.help && <span className="mt-1 block text-xs text-foreground-muted">{field.help}</span>}</span>
+        </label>;
+        if (field.kind === "choice") return <div key={field.key}>
+            <label htmlFor={id} className="text-sm">{field.label}</label>
+            <select id={id} className={inputClass} value={typeof value === "string" ? value : ""} onChange={(event) => update(event.target.value)}>
+                {field.options.map((option) => <option key={option} value={option}>{configurationChoiceLabel(option, t)}</option>)}
+            </select>
+        </div>;
+        const problem = numberProblem(field, value, t, number);
+        return <div key={field.key}>
+            <label htmlFor={id} className="text-sm">{field.label}</label>
+            <input id={id} type="number" inputMode={field.kind === "integer" ? "numeric" : "decimal"} min={field.min} max={field.max} step={field.kind === "integer" ? 1 : field.step}
+                className={inputClass} value={typeof value === "number" && !Number.isNaN(value) ? value : ""} aria-invalid={problem ? true : undefined} aria-describedby={problem || field.help ? `${id}-help` : undefined}
+                onChange={(event) => update(event.target.value === "" ? Number.NaN : Number(event.target.value))} />
+            {(problem || field.help) && <p id={`${id}-help`} className={`mt-1 text-xs ${problem ? "text-red-200" : "text-foreground-muted"}`}>{problem ?? field.help}</p>}
+        </div>;
+    }
 
     return <div className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex gap-2" role="group" aria-label={t("configEditor.configEditorMode")}>
-                <button type="button" disabled={!draft} aria-pressed={mode === "form"} className={mode === "form" ? filePrimaryButtonClass : fileButtonClass} onClick={() => switchMode("form")}>{t("configEditor.form")}</button>
-                <button type="button" disabled={!draft} aria-pressed={mode === "json"} className={mode === "json" ? filePrimaryButtonClass : fileButtonClass} onClick={() => switchMode("json")}>{t("configEditor.json")}</button>
+            <div className={segmentedGroupClass} role="group" aria-label={t("configEditor.configEditorMode")}>
+                <button type="button" disabled={!draft} aria-pressed={mode === "form"} className={segmentedButtonClass} onClick={() => switchMode("form")}>{t("configEditor.form")}</button>
+                <button type="button" disabled={!draft} aria-pressed={mode === "json"} className={segmentedButtonClass} onClick={() => switchMode("json")}>{t("configEditor.json")}</button>
             </div>
             {access && <button type="button" className={fileButtonClass} disabled={loadState === "loading" || pending} onClick={reload}><RefreshCw aria-hidden className="size-4" />{t("configEditor.reloadSettings")}</button>}
         </div>
-        <p id="config-help" role={loadState === "failed" ? "alert" : undefined} className="mb-4 flex items-start gap-2 text-xs leading-5 text-foreground-muted">
+        <p id="config-help" role={loadState === "failed" ? "alert" : undefined} className="mb-4 flex items-start gap-2 text-xs leading-5 text-foreground-muted empty:hidden">
             {loadState === "loading" && <LoaderCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 animate-spin" />}{status}
         </p>
         {loadState === "loading" ? <ConfigLoadingSkeleton groups={GROUPS} label={t("configEditor.loadingSkeleton")} /> : draft && mode === "json" && <>
             <label htmlFor="config-json" className="mb-2 block text-xs text-foreground-muted">{t("configEditor.managedConfigurationJson")}</label>
             <textarea id="config-json" spellCheck={false} disabled={!editable} value={jsonText} onChange={(event) => editJson(event.target.value)} aria-invalid={jsonError ? true : undefined} aria-describedby={jsonError ? "config-json-error config-help" : "config-help"} className="min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400" />
             {jsonError && <p id="config-json-error" role="alert" className="mt-2 text-sm text-red-200">{jsonError}</p>}
+            {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
-            {GROUPS.map(({ group, title, description, fields }) => <fieldset key={group} disabled={!editable} className="min-w-0">
+            {GROUPS.map(({ group, title, fields }) => <fieldset key={group} disabled={!editable} className="min-w-0">
                 <legend className="text-sm font-semibold">{title}</legend>
-                <p className="mt-1 text-xs leading-5 text-foreground-muted">{description}</p>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                    {fields.map((field) => {
-                        const id = `config-${group}-${field.key}`;
-                        const value = groupValues(draft, group)[field.key];
-                        const update = (next: unknown) => { setDraft(withValue(draft, group, field.key, next)); setMessage(""); };
-                        if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
-                            <input id={id} type="checkbox" className="mt-1 accent-gold" checked={value === true} onChange={(event) => update(event.target.checked)} />
-                            <span>{field.label}{field.help && <span className="mt-1 block text-xs text-foreground-muted">{field.help}</span>}</span>
-                        </label>;
-                        if (field.kind === "choice") return <div key={field.key}>
-                            <label htmlFor={id} className="text-sm">{field.label}</label>
-                            <select id={id} className={inputClass} value={typeof value === "string" ? value : ""} onChange={(event) => update(event.target.value)}>
-                                {field.options.map((option) => <option key={option} value={option}>{configurationChoiceLabel(option, t)}</option>)}
-                            </select>
-                        </div>;
-                        const problem = numberProblem(field, value, t, number);
-                        return <div key={field.key}>
-                            <label htmlFor={id} className="text-sm">{field.label}</label>
-                            <input id={id} type="number" inputMode={field.kind === "integer" ? "numeric" : "decimal"} min={field.min} max={field.max} step={field.kind === "integer" ? 1 : field.step}
-                                className={inputClass} value={typeof value === "number" && !Number.isNaN(value) ? value : ""} aria-invalid={problem ? true : undefined} aria-describedby={problem || field.help ? `${id}-help` : undefined}
-                                onChange={(event) => update(event.target.value === "" ? Number.NaN : Number(event.target.value))} />
-                            {(problem || field.help) && <p id={`${id}-help`} className={`mt-1 text-xs ${problem ? "text-red-200" : "text-foreground-muted"}`}>{problem ?? field.help}</p>}
-                        </div>;
-                    })}
-                </div>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
+                {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}
             </fieldset>)}
         </div>}
         {notice}
-        {message && <p role="status" className="mt-4 border-l-2 border-gold bg-gold/[0.07] px-4 py-3 text-sm text-foreground-muted">{pending && <LoaderCircle aria-hidden className="mr-2 inline size-4 animate-spin" />}{message}{stale && <> <button type="button" className="underline" onClick={reload}>{t("configEditor.reloadSettings")}</button></>}</p>}
-        {/* Root overflow clipping defeats position: sticky, so unsaved changes pin the bar to the viewport instead. */}
+        {message && <p role="status" className={`mt-4 ${workspaceNoticeClass}`}>{pending && <LoaderCircle aria-hidden className="mr-2 inline size-4 animate-spin" />}{message}{stale && <> <button type="button" className="underline" onClick={reload}>{t("configEditor.reloadSettings")}</button></>}</p>}
+        {/* Unsaved changes pin the bar to the bottom of the viewport so it stays visible while the form scrolls. */}
         {dirty && <div aria-hidden="true" className="h-20" />}
         <div data-unsaved-bar={dirty ? "pinned" : undefined} className={dirty ? "fixed inset-x-0 bottom-0 z-30 border-t border-gold/60 bg-surface shadow-[0_-12px_32px_rgba(0,0,0,0.45)]" : "-mx-5 -mb-5 mt-5 rounded-b-lg border-t border-white/10 bg-surface"}>
             <div className={dirty ? "bg-linear-to-r from-gold/15 to-gold/5" : ""}>

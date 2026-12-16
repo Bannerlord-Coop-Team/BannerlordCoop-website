@@ -5,6 +5,9 @@ import type { ReleaseBuild } from "./types";
 import {
     adminActionOptionValue,
     applyControlPlaneOperationDefaults,
+    clientVersionLabel,
+    publicVersionLabel,
+    createServerProviderOptions,
     createServerRegionOptions,
     fieldRequirementLabel,
     formatAccountOwner,
@@ -38,13 +41,23 @@ test("create-server regions are the stored-catalog entries reported available, i
     assert.deepEqual(createServerRegionOptions([]), []);
 });
 
-test("administrator create sends only the region key; other operations get no defaults", () => {
+test("operation defaults: create gets the stable channel, Update an explicit null buildId, and others nothing", () => {
     const input: Record<string, unknown> = { friendlyRegion: "us-east" };
     applyControlPlaneOperationDefaults("create-server", input);
     assert.deepEqual(input, { friendlyRegion: "us-east", releaseChannel: "stable" });
+    const update: Record<string, unknown> = { serverId: "22222222-2222-4222-8222-222222222222", reason: "Roll forward" };
+    applyControlPlaneOperationDefaults("update-server", update);
+    assert.deepEqual(update, { serverId: "22222222-2222-4222-8222-222222222222", reason: "Roll forward", buildId: null });
     const maintenance: Record<string, unknown> = { reason: "Roll the fleet" };
     applyControlPlaneOperationDefaults("batch-maintenance", maintenance);
     assert.deepEqual(maintenance, { reason: "Roll the fleet" });
+});
+
+test("Create server offers to pin only providers holding a registered VPS, named and in catalog order", () => {
+    const hosts = [{ provider: "vpstc-vps" }, { provider: "ovhcloud-vps" }, { provider: "vpstc-vps" }, { provider: "retired-vps" }];
+    assert.deepEqual(createServerProviderOptions(hosts), [{ value: "ovhcloud-vps", label: "OVHcloud" }, { value: "vpstc-vps", label: "VPS.TC" }]);
+    assert.deepEqual(createServerProviderOptions([]), []);
+    assert.deepEqual(createServerProviderOptions(undefined), []);
 });
 
 test("hosts are labelled with every stored region they serve, else their legacy region or none", () => {
@@ -138,13 +151,12 @@ test("the VPS view presents slot occupants and resources with their owning host"
         "utf8",
     );
 
-    assert.match(pageSource, /needsAccounts = view === "vps"/u);
+    assert.doesNotMatch(pageSource, /<VpsView[^>]*\baccounts=/u);
     const vpsSource = await readFile(new URL("../../components/admin/VpsView.tsx", import.meta.url), "utf8");
     const browserSource = await readFile(new URL("../../components/admin/VpsInventoryBrowser.tsx", import.meta.url), "utf8");
     assert.match(vpsSource, /<HostResourcesCard name="Oracle control plane" resources=\{controlPlaneHost\}/u);
     assert.match(vpsSource, /<VpsInventoryBrowser/u);
     assert.match(browserSource, /<VpsHostInventory/u);
-    assert.match(inventorySource, /formatAccountOwner\(slot, ownerLabels\)/u);
 
     assert.match(inventorySource, /view=server&serverId=\$\{encodeURIComponent\(slot\.serverId\)\}/u);
     assert.match(inventorySource, /usedPercent >= 90 \? "critical" : usedPercent >= 80 \? "warning"/u);
@@ -164,10 +176,10 @@ test("administrator reason fields are optional and explain the audit fallback", 
 });
 
 test("operation deep links match their rendered card after hydration", () => {
-    assert.equal(operationTargetMatchesHash("#onboard-vps-host", "onboard-vps-host"), true);
-    assert.equal(operationTargetMatchesHash("#onboard%2Dvps%2Dhost", "onboard-vps-host"), true);
-    assert.equal(operationTargetMatchesHash("#create-server", "onboard-vps-host"), false);
-    assert.equal(operationTargetMatchesHash("#%E0%A4%A", "onboard-vps-host"), false);
+    assert.equal(operationTargetMatchesHash("#server-operation", "server-operation"), true);
+    assert.equal(operationTargetMatchesHash("#server%2Doperation", "server-operation"), true);
+    assert.equal(operationTargetMatchesHash("#create-server", "server-operation"), false);
+    assert.equal(operationTargetMatchesHash("#%E0%A4%A", "server-operation"), false);
 });
 
 test("server rows deep-link to a highlighted lifecycle operation", () => {
@@ -285,6 +297,12 @@ test("nightly names use the client version label with one v prefix", () => {
     assert.equal(releaseVersion(build("historical-nightly", "validated", "a".repeat(40))), "historical-nightly");
 });
 
+test("client versions display with exactly one leading v", () => {
+    assert.equal(clientVersionLabel("0.1.6"), "v0.1.6");
+    assert.equal(clientVersionLabel("v0.1.6"), "v0.1.6");
+    assert.equal(clientVersionLabel("V0.1.6"), "v0.1.6");
+});
+
 test("overview statistic cards fill the final row evenly", () => {
     assert.equal(overviewStatRowClass(1), "grid-cols-1");
     assert.match(overviewStatRowClass(2), /sm:grid-cols-2/u);
@@ -337,27 +355,12 @@ test("a prioritized lifecycle card remains first without occupying its own row",
     );
 });
 
-test("fleet onboarding and server creation remain paired after onboarding becomes one-click", () => {
-    const cards = [
-        { operation: "onboard", fields: [true] },
-        { operation: "create", fields: Array.from({ length: 5 }) },
-        { operation: "controls", fields: Array.from({ length: 6 }) },
-        { operation: "force", fields: [] },
-    ];
-
-    assert.deepEqual(
-        operationCardRows(cards, 2).map((row) => row.map((card) => card.operation)),
-        [["onboard", "create"], ["controls"], ["force"]],
-    );
-});
-
 test("failed and legacy runner rows expose the typed service-only onboarding action", async () => {
     const source = await readFile(
         new URL("../../components/admin/RunnerOnboardingStatus.tsx", import.meta.url),
         "utf8",
     );
 
-    assert.match(source, /operation: "onboard-vps-host"/u);
     assert.match(source, /input: \{ provider, serviceName, mode: onboarding === null \? "enroll" : "retry" \}/u);
     assert.match(source, /operation: "update-vps-runner",\s+input: \{\s+provider,\s+serviceName,/u);
     assert.match(source, /Retry onboarding/u);
@@ -387,15 +390,11 @@ test("Builds refreshes GHCR discovery and displays exact release labels", async 
     assert.ok(details.includes('build.sourceRevision === "registry-observed"'));
     assert.match(source, /build.currentChannel/u);
     assert.ok(source.includes('build.registryMetadata ? "First observed" : "Published"'));
-    assert.match(source, /Follow channel \(remove version pin\)/u);
     assert.match(server, /RecordedRelease build=\{result.dashboard.installedBuild\}/u);
 });
 
-// Operations must offer the full discovery bound, not the overview's truncated 20-version lists.
-test("release selectors load the same full catalog as the Releases view", async () => {
-    const source = await readFile(new URL("../../admin/control-plane/page.tsx", import.meta.url), "utf8");
-    const operations = source.slice(source.indexOf('case "operations":'), source.indexOf('case "vps":'));
-    assert.match(operations, /operation: "overview", input: \{ operations: true \}/u);
-    assert.match(operations, /loadReleaseCatalog\(token, signal, identity\)/u);
-    assert.match(operations, /stableBuilds: releases.stable, nightlyBuilds: releases.nightly/u);
+test("shows a public version without the registry's leading v", () => {
+    assert.equal(publicVersionLabel("v0.1.6"), "0.1.6");
+    assert.equal(publicVersionLabel("V0.1.6"), "0.1.6");
+    assert.equal(publicVersionLabel("0.1.6"), "0.1.6");
 });

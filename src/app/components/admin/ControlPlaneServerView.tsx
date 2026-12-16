@@ -7,6 +7,7 @@ import { formatAccountOwner, releaseChannelLabel } from "@/app/lib/control-plane
 import type { ServerDashboardResult, ServerProgress } from "@/app/lib/control-plane/types";
 import { serverProgressView, type ServerProgressView } from "@/app/lib/control-plane/server-progress";
 import type { WebsiteAccountSummary } from "@/app/lib/supabase/users";
+import { vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
 import { ControlPlaneProgress, isActiveJob, useControlPlaneProgress } from "./ControlPlaneProgress";
 import { Panel, Definition, State, RecordedRelease, SectionHeading, BackupsTable, AuditTable } from "./ControlPlanePresentation";
 
@@ -18,7 +19,7 @@ async function readServer(current: ServerProgressView, accessToken: string, sign
         return serverProgressView(await requestControlPlaneAdmin<ServerDashboardResult>({ accessToken, signal, operation: "server-dashboard", input }));
     }
     return { ...current, dashboard: { ...current.dashboard,
-        server: { ...current.dashboard.server, ...progress.server,
+        server: { ...current.dashboard.server, ...progress.server, fleetStatus: progress.server.fleetStatus,
             operationState: progress.server.softDeletedAt === null ? progress.server.operationState : "deleted" }, activeJob: progress.activeJob } };
 }
 function active(value: ServerProgressView) {
@@ -26,7 +27,7 @@ function active(value: ServerProgressView) {
 }
 function fingerprint(value: ServerProgressView) {
     const { server, activeJob: job } = value.dashboard;
-    return JSON.stringify([server.operationState, server.desiredState, server.observedVmState, server.observedGameState,
+    return JSON.stringify([server.fleetStatus, server.operationState, server.desiredState, server.observedVmState, server.observedGameState,
         job?.jobId, job?.state, job?.progressStage, job?.attemptCount, job?.errorCode]);
 }
 
@@ -36,8 +37,6 @@ export function ControlPlaneServerView({ initial, accounts }: { initial: ServerP
     const result = progress.value;
     if (result.dashboard.server.operationState === "deleted") return <p className="mt-8" role="status">This server has been deleted.</p>;
     const { server } = result.dashboard;
-    const pinnedBuild = [result.dashboard.installedBuild, result.dashboard.desiredBuild]
-        .find(build => build?.buildId === server.pinnedBuildId) ?? null;
     const activeJob = result.dashboard.activeJob;
     const ownerLabels = Object.fromEntries(accounts.map(account => [account.accountId, account.label]));
     return (
@@ -45,7 +44,7 @@ export function ControlPlaneServerView({ initial, accounts }: { initial: ServerP
             <ControlPlaneProgress active={progress.active} error={progress.error} />
             <section className="flex flex-col justify-between gap-5 border border-white/10 bg-surface p-5 lg:flex-row lg:items-start">
                 <div><p className="font-label text-[0.65rem] uppercase tracking-[0.14em] text-gold">Managed server</p><h2 className="mt-2 font-display text-3xl font-semibold text-foreground">{server.displayName}</h2><p className="mt-2 font-mono text-xs text-foreground-dim">{server.serverId}</p></div>
-                <State value={server.operationState} />
+                <State value={server.operationState} desiredState={server.desiredState} fleetStatus={server.fleetStatus} />
             </section>
             {activeJob && (
                 <section className="border border-gold/25 bg-gold/8 p-5" aria-live="polite">
@@ -60,9 +59,9 @@ export function ControlPlaneServerView({ initial, accounts }: { initial: ServerP
                 </section>
             )}
             <section className="grid gap-6 lg:grid-cols-3">
-                <Panel title="Ownership"><Definition label="Owner account" value={formatAccountOwner(server, ownerLabels)} /><Definition label="Region" value={hostingRegionLabel(server.friendlyRegion)} /><Definition label="Provider" value={server.provider} /><Definition label="Resource" value={server.providerResourceId ?? "Unassigned"} /></Panel>
+                <Panel title="Ownership"><Definition label="Owner account" value={formatAccountOwner(server, ownerLabels)} /><Definition label="Region" value={hostingRegionLabel(server.friendlyRegion)} /><Definition label="Provider" value={vpsProviderLabel(server.provider)} /><Definition label="Resource" value={server.providerResourceId ?? "Unassigned"} /></Panel>
                 <Panel title="Desired / observed"><Definition label="Desired" value={server.desiredState} /><Definition label="VM" value={server.observedVmState} /><Definition label="Game" value={server.observedGameState} /><Definition label="Agent" value={result.dashboard.runtime?.agentHealthy ? "Healthy" : "Unavailable"} tone={result.dashboard.runtime?.agentHealthy ? "ok" : "warning"} /></Panel>
-                <Panel title="Composition"><Definition label="Channel" value={releaseChannelLabel(server.releaseChannel)} /><Definition label="Installed version" value={<RecordedRelease build={result.dashboard.installedBuild} buildId={server.installedBuildId} />} /><Definition label="Desired version" value={<RecordedRelease build={result.dashboard.desiredBuild} buildId={server.desiredBuildId} />} /><Definition label="Update policy" value={server.pinnedBuildId ? "Pinned version" : `Follow ${releaseChannelLabel(server.releaseChannel)} channel`} />{server.pinnedBuildId && <Definition label="Pinned version" value={<RecordedRelease build={pinnedBuild} buildId={server.pinnedBuildId} />} />}<Definition label="Save" value={result.dashboard.activeSave?.displayName ?? "Default bootstrap pending"} /></Panel>
+                <Panel title="Composition"><Definition label="Channel" value={releaseChannelLabel(server.releaseChannel)} /><Definition label="Installed version" value={<RecordedRelease build={result.dashboard.installedBuild} buildId={server.installedBuildId} />} /><Definition label="Desired version" value={<RecordedRelease build={result.dashboard.desiredBuild} buildId={server.desiredBuildId} />} /><Definition label="Update policy" value={`Follow ${releaseChannelLabel(server.releaseChannel)} channel`} /><Definition label="Save" value={result.dashboard.activeSave?.displayName ?? "Default bootstrap pending"} /></Panel>
             </section>
             <section><SectionHeading eyebrow="Recovery" title="Backups" count={result.backups.items.length} /><BackupsTable backups={result.backups.items} /></section>
             <section><SectionHeading eyebrow="Trace" title="Server audit" count={result.audit.items.length} /><AuditTable events={result.audit.items} /></section>

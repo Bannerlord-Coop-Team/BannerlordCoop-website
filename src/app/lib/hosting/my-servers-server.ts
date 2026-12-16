@@ -1,5 +1,6 @@
 import "server-only";
-import { isOwnerRuntimeInsight, isOwnerStartInsight, START_INSIGHT_KEYS, type OwnerStartInsight } from "./owner-runtime-insight";
+import { isStartQueueDetails, type StartQueueDetails } from "../../../../supabase/functions/_shared/server-start-queue-contract";
+import { isOwnerRuntimeInsight, isOwnerStartInsight, ownerRuntimeInsightValidationIssue, START_INSIGHT_KEYS, truncateOwnerRuntimeCopy, type OwnerStartInsight } from "./owner-runtime-insight";
 import { isIP } from "node:net";
 import type { MyServerMove, MyServerNotice, MyServerSummary } from "@/app/lib/control-plane/types";
 import { hasExactKeys, isRecord } from "../../../../supabase/functions/_shared/dto-validation";
@@ -22,21 +23,27 @@ export async function listAllMyServers(accessToken: string, callerSignal?: Abort
 }
 
 /** Reads one freshly authorized summary without collecting inventory or hydrating a dashboard. */
-export async function getMyServerSummary(accessToken: string, serverId: string, callerSignal?: AbortSignal): Promise<MyServerSummary> {
+export async function getMyServerSummary(accessToken: string, serverId: string, callerSignal?: AbortSignal, options: { includeRuntimeInsight?: boolean } = { includeRuntimeInsight: true }): Promise<MyServerSummary> {
     if (!REQUEST_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid managed server ID.");
     const signal = ownerReadSignal(accessToken, callerSignal);
+    let insightRequested = options.includeRuntimeInsight === true;
     let value: unknown;
-    try { value = await readOwner(accessToken, { operation: "server-summary", input: { serverId, includeRuntimeInsight: true } }, signal); }
+    try { value = await readOwner(accessToken, { operation: "server-summary", input: { serverId, ...(insightRequested ? { includeRuntimeInsight: true } : {}) } }, signal); }
     catch (error) {
-        if (!(error instanceof MyServersApiError) || error.code !== "invalid_request") throw error;
+        if (!insightRequested || !(error instanceof MyServersApiError) || error.code !== "invalid_request") throw error;
+        insightRequested = false;
         value = await readOwner(accessToken, { operation: "server-summary", input: { serverId } }, signal);
     }
+    const hasRuntimeInsight = isRecord(value) && Object.hasOwn(value, "runtimeInsight");
     if (!isRecord(value) || !hasExactKeys(value, ["serverId", "displayName", "accessRole", "friendlyRegion", "operationState",
         "observedGameState", "releaseChannel", "maintenanceSlot", "timezone", "visibility", "connectionIp", "gamePorts", "updatedAt",
         ...(Object.hasOwn(value, "subscriptionHold") ? ["subscriptionHold"] : []),
-        ...(Object.hasOwn(value, "runtimeInsight") ? ["runtimeInsight"] : [])])
+        ...(Object.hasOwn(value, "installedVersion") ? ["installedVersion"] : []),
+        ...(hasRuntimeInsight ? ["runtimeInsight"] : []),
+        ...(Object.hasOwn(value, "warSailsCapable") ? ["warSailsCapable"] : [])])
+        || (Object.hasOwn(value, "warSailsCapable") && typeof value.warSailsCapable !== "boolean")
+        || (Object.hasOwn(value, "installedVersion") && !isInstalledVersion(value.installedVersion))
         || (Object.hasOwn(value, "subscriptionHold") && !isSubscriptionHold(value.subscriptionHold))
-        || (Object.hasOwn(value, "runtimeInsight") && !isOwnerRuntimeInsight(value.runtimeInsight))
         || value.serverId !== serverId || !timestamp(value.updatedAt)
         || typeof value.displayName !== "string" || value.displayName.length < 1 || value.displayName.length > 48 || /[\p{Cc}]/u.test(value.displayName)
         || !["owner", "manager", "support", "admin"].includes(value.accessRole as string)
@@ -52,7 +59,35 @@ export async function getMyServerSummary(accessToken: string, serverId: string, 
         || value.gamePorts.some(port => !Number.isInteger(port) || port < 1 || port > 65535)) {
         throw new MyServersApiError("invalid_response", "The managed-server API returned an invalid summary.", true);
     }
+    const runtimeContext = { operationState: value.operationState, observedGameState: value.observedGameState, subscriptionHold: value.subscriptionHold };
+    if (hasRuntimeInsight) {
+        const { runtimeInsight: rawInsight, ...core } = value;
+        const runtimeInsight = truncateOwnerRuntimeCopy(rawInsight);
+        if (isOwnerRuntimeInsight(runtimeInsight, runtimeContext)) return { ...(core as MyServerSummary), runtimeInsight };
+        // Validate the same diagnosis with actions disabled before deciding whether to omit it.
+        if (isRecord(runtimeInsight) && Object.hasOwn(runtimeInsight, "allowedActions")) {
+            const withoutActions = { ...runtimeInsight, allowedActions: [] };
+            if (isOwnerRuntimeInsight(withoutActions, runtimeContext)) {
+                const issue = { fieldPath: "runtimeInsight.allowedActions", reason: "unsupported action posture" };
+                console.warn("Managed server runtime actions rejected", issue);
+                return { ...(core as MyServerSummary), runtimeInsight: withoutActions, runtimeInsightWarning: issue };
+            }
+        }
+        const issue = ownerRuntimeInsightValidationIssue(runtimeInsight, runtimeContext);
+        console.warn("Managed server runtime insight rejected", issue);
+        return { ...core, runtimeInsightWarning: issue } as MyServerSummary;
+    }
+    if (!hasRuntimeInsight && insightRequested) {
+        const issue = { fieldPath: "runtimeInsight", reason: "not provided" };
+        console.warn("Managed server runtime insight unavailable", issue);
+        return { ...value, runtimeInsightWarning: issue } as MyServerSummary;
+    }
     return value as MyServerSummary;
+}
+
+/** Accepts a missing install as null and otherwise the control plane's printable 1-64 character version. */
+function isInstalledVersion(value: unknown) {
+    return value === null || (typeof value === "string" && value.length >= 1 && value.length <= 64 && !/[\p{Cc}\p{Cf}]/u.test(value));
 }
 
 /** Accepts old responses without the field; present hold data must match the closed contract. */
@@ -105,6 +140,7 @@ export type ManagedStartStatus = Partial<Omit<OwnerStartInsight, "jobId" | "stat
     state: "queued" | "running" | "retry-wait" | "succeeded" | "failed" | "cancelled";
     phase: OwnerStartInsight["phase"];
     progress: string;
+    queue?: StartQueueDetails;
     /** Only on a failed Start whose enabled mod did not load; `progress` then holds the control plane's English copy. */
     modLoadFailure?: ModLoadFailure;
 };
@@ -117,17 +153,26 @@ export async function getMyServerStartStatus(accessToken: string, serverId: stri
     if (!uuid.test(serverId) || !uuid.test(jobId)) throw new MyServersApiError("invalid_request", "Invalid Start reference.");
     const signal = ownerReadSignal(accessToken, AbortSignal.timeout(10_000));
     let result: unknown;
-    try { result = await readOwner(accessToken, { operation: "server-start-status", input: { serverId, jobId, includeRuntimeInsight: true } }, signal); }
+    try { result = await readOwner(accessToken, { operation: "server-start-status", input: { serverId, jobId, includeRuntimeInsight: true, includeQueueDetails: true } }, signal); }
     catch (error) {
         if (!(error instanceof MyServersApiError) || error.code !== "invalid_request") throw error;
-        result = await readOwner(accessToken, { operation: "server-start-status", input: { serverId, jobId } }, signal);
+        try { result = await readOwner(accessToken, { operation: "server-start-status", input: { serverId, jobId, includeRuntimeInsight: true } }, signal); }
+        catch (legacyError) {
+            if (!(legacyError instanceof MyServersApiError) || legacyError.code !== "invalid_request") throw legacyError;
+            result = await readOwner(accessToken, { operation: "server-start-status", input: { serverId, jobId } }, signal);
+        }
     }
     if (!result || typeof result !== "object" || Array.isArray(result)) throw new MyServersApiError("invalid_response", "Invalid Start status.");
     const value = result as Record<string, unknown>;
     const diagnosed = Object.hasOwn(value, "modLoadFailure");
     const insight = Object.hasOwn(value, "attemptCount");
-    const keys = insight ? ["serverId", ...START_INSIGHT_KEYS] : START_STATUS_KEYS;
+    const queue = Object.hasOwn(value, "queue");
+    const keys = [...(insight ? ["serverId", ...START_INSIGHT_KEYS] : START_STATUS_KEYS), ...(queue ? ["queue"] : [])];
     if (!hasExactKeys(value, diagnosed ? [...keys, "modLoadFailure"] : keys)
+        || (queue && (!isStartQueueDetails(value.queue)
+            || (value.queue.canCancel && (!insight || value.state !== "queued" || value.attemptCount !== 0
+                || !["start", "provision"].includes(value.action as string)))
+            || (value.queue.waitingReason !== null && (value.state !== "queued" || value.attemptCount !== 0))))
         || (insight && !isOwnerStartInsight(Object.fromEntries(START_INSIGHT_KEYS.map(key => [key, value[key]]))))
         || (diagnosed && (value.state !== "failed" || !isModLoadFailure(value.modLoadFailure)))
         || value.serverId !== serverId || value.jobId !== jobId
@@ -292,7 +337,7 @@ async function readOwner(accessToken: string, request:
     | { operation: "server-summary"; input: { serverId: string; includeRuntimeInsight?: boolean } }
     | OnboardingSummaryRequest
     | { operation: "server-deletion-status"; input: { serverId: string } }
-    | { operation: "server-start-status"; input: { serverId: string; jobId: string; includeRuntimeInsight?: boolean } }
+    | { operation: "server-start-status"; input: { serverId: string; jobId: string; includeRuntimeInsight?: boolean; includeQueueDetails?: boolean } }
     | { operation: "server-resources"; input: { serverId: string } }
     | { operation: "server-notices"; input: { serverId: string } }
     | { operation: "server-move-status"; input: { serverId: string } }

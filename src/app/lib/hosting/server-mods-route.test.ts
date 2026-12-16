@@ -140,7 +140,7 @@ test("relays a chunk end to end with its exact bytes, digest and query", async (
     assert.deepEqual(upstream, [{ url: `https://control-plane.example.test/api/v1/mods/uploads/chunk?uploadId=${UPLOAD_ID}&index=0`, digest: "e".repeat(64), bytes: [7, 8, 9] }]);
 });
 
-test("refuses cross-site, unknown-route and malformed requests before authenticating", async () => {
+test("refuses cross-site, unknown-route and malformed requests without forwarding", async () => {
     const { api, calls } = recordingApi();
     const { json, chunk } = handlers(api);
     const list = { serverId: SERVER_ID };
@@ -153,7 +153,7 @@ test("refuses cross-site, unknown-route and malformed requests before authentica
         [json(...jsonRequest("list", { serverId: "44444444-4444-4444-8444-444444444444" })), 400],
         [json(...jsonRequest("list", { ...list, actor: "admin" })), 400],
         [json(...jsonRequest("list", list, { "content-type": "text/plain" })), 415],
-        [chunk(...chunkRequest(new Uint8Array([1]), `uploadId=${UPLOAD_ID}&index=13`)), 400],
+        [chunk(...chunkRequest(new Uint8Array([1]), `uploadId=${UPLOAD_ID}&index=358`)), 400],
         [chunk(...chunkRequest(new Uint8Array([1]), `uploadId=${UPLOAD_ID}&index=0&extra=1`)), 400],
         [chunk(...chunkRequest(new Uint8Array([1]), undefined, { "x-chunk-sha256": "short" })), 400],
         [chunk(...chunkRequest(new Uint8Array([1]), undefined, { "content-type": "application/json" })), 415],
@@ -162,6 +162,24 @@ test("refuses cross-site, unknown-route and malformed requests before authentica
     ];
     for (const [response, status] of cases) assert.equal((await response).status, status);
     assert.equal(calls.length, 0);
+});
+
+test("rejects signed-out and mismatched sessions before reading JSON or chunk bytes", async () => {
+    for (const user of [null, "someone-else"]) {
+        const { api, calls } = recordingApi();
+        const { json, chunk } = handlers(api, authClient({ user }));
+        const requests = [
+            [json, jsonRequest("uploads", {})],
+            [chunk, chunkRequest(new Uint8Array([1]))],
+        ] as const;
+        for (const [handler, [request, context]] of requests) {
+            assert.equal(request.bodyUsed, false);
+            const response = await handler(request, context);
+            assert.equal(response.status, 401);
+            assert.equal(request.bodyUsed, false);
+        }
+        assert.equal(calls.length, 0);
+    }
 });
 
 test("refreshes a session near expiry or on the forced retry, and fails closed when the forced refresh fails", async () => {
@@ -195,6 +213,8 @@ test("maps Edge failures to closed codes, keeps retryability and names the refus
     const cases: [Error, number, unknown][] = [
         [new MyServersApiError("rate_limited", "Too many.", true), 429, { code: "rate_limited", retryable: true, modId: null }],
         [new MyServersApiError("mod_order_invalid", "The requested module order is invalid. Module: Bannerlord.Harmony.", false), 400, { code: "mod_order_invalid", retryable: false, modId: "Bannerlord.Harmony" }],
+        [new MyServersApiError("mod_order_invalid", "The requested module order is invalid. Module: Fae. Issue: submodule-class-missing:Fae.SubModule.", false), 400,
+            { code: "mod_order_invalid", retryable: false, modId: "Fae", issue: "submodule-class-missing:Fae.SubModule" }],
         [new MyServersApiError("revision_conflict", "Changed.", false), 409, { code: "revision_conflict", retryable: false, modId: null }],
         [new MyServersApiError("invalid_response", "Bad.", true), 502, { code: "invalid_response", retryable: true, modId: null }],
         [new Error("Result belongs to another upload"), 502, { code: "invalid_response", retryable: true, modId: null }],

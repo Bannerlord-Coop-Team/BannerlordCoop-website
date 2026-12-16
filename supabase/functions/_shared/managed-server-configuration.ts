@@ -42,9 +42,11 @@ export interface ManagedVoiceConfiguration {
   sceneMaximumDistance: number;
 }
 
-export interface ManagedModOptionsConfiguration {
+export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
+  /** Parsing always fills it; absent only in the wire form at its default. */
+  mapClickChangesTime?: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -67,6 +69,8 @@ export interface ManagedModOptionsConfiguration {
   enableHeroExecutions: boolean;
   enablePlayerClanMemberExecutions: boolean;
   enablePlayerExecutions: boolean;
+  /** Coop's War Sails (NavalDLC) mode; the dedicated server reads it from mod-config.json. */
+  warSails: boolean;
 }
 
 export interface ManagedServerConfiguration {
@@ -115,6 +119,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         battleSize: 1000,
         fastForwardEnabled: true,
         autoPauseEnabled: true,
+        mapClickChangesTime: true,
         clientsCanUseCheats: false,
         goldFoodInfluenceChangeInSettlements: true,
         goldFoodInfluenceChangeInBattles: 'OneDayMax',
@@ -135,6 +140,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         enableHeroExecutions: true,
         enablePlayerClanMemberExecutions: false,
         enablePlayerExecutions: false,
+        warSails: false,
       },
     },
   });
@@ -158,6 +164,53 @@ const defaultConfigurationMessages: ManagedConfigurationMessages = {
   number: 'Managed server configuration number is invalid',
   choice: 'Managed server configuration choice is invalid',
 };
+
+// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts
+// at df0ebe4f3. The catalog adds optional keys to schema-v1 responses.
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+const SINGLE_MAX = 3.4028234663852886e38;
+const catalogModOptions = {
+  allowClientTimeControls: [true, requireBoolean],
+  postBattleAiAmnestySeconds: [0, requireInt32],
+  spawnRateWanderers: [1, requireInt32],
+  playerWoundedBattleEntry: [true, requireBoolean],
+  showPlayerNameplates: [true, requireBoolean],
+  kingdomDecisionVoteTimeoutSeconds: [60, requireInt32],
+  clansAfterKingdomDestruction: ['Vanilla', (value, messages) => requireEnum(value, ['Vanilla', 'KeepClans'], messages)],
+  preferredBattleHosts: [[], requirePreferredBattleHosts],
+  pvpBlockLeave: [false, requireBoolean],
+  pvpResponseTimerSeconds: [0, (value, messages) => requireInteger(value, 0, INT32_MAX, messages)],
+  maxClansPerKingdom: [0, requireInt32],
+  maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
+} satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
+type CatalogModOptions = { [Key in keyof typeof catalogModOptions]?: ReturnType<(typeof catalogModOptions)[Key][1]> };
+
+export const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
+  Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
+));
+const catalogModOptionKeys = Object.keys(catalogModOptions);
+
+function parseCatalogModOptions(value: Record<string, unknown>, messages: ManagedConfigurationMessages): CatalogModOptions {
+  return Object.fromEntries(Object.entries(catalogModOptions)
+    .filter(([key]) => Object.hasOwn(value, key))
+    .map(([key, [, parse]]) => [key, parse(value[key], messages)]));
+}
+
+function requireInt32(value: unknown, messages: ManagedConfigurationMessages): number {
+  return requireInteger(value, INT32_MIN, INT32_MAX, messages);
+}
+
+function requireSingle(value: unknown, messages: ManagedConfigurationMessages): number {
+  return requireNumber(value, -SINGLE_MAX, SINGLE_MAX, messages);
+}
+
+function requirePreferredBattleHosts(value: unknown, messages: ManagedConfigurationMessages): string[] {
+  if (!Array.isArray(value) || value.length > 32 || value.some((entry) => typeof entry !== 'string' || !/^[0-9]{17}$/u.test(entry))) {
+    throw new Error(messages.choice);
+  }
+  return [...value];
+}
 
 // Validates and freezes configuration using caller-provided diagnostics without request dependencies.
 export function parseManagedServerConfiguration(
@@ -218,7 +271,9 @@ export function parseManagedServerConfiguration(
     coopClansEnabled: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.coopClansEnabled,
     enablePlayerExecutions: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.enablePlayerExecutions,
     battleSize: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.battleSize,
-  }, messages);
+    warSails: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.warSails,
+    mapClickChangesTime: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.mapClickChangesTime,
+  }, messages, catalogModOptionKeys);
   return deepFreeze({
     schemaVersion: 1,
     serverConfig: {
@@ -252,9 +307,10 @@ export function parseManagedServerConfiguration(
       modOptions: {
         voiceEnabled: requireBoolean(modOptions.voiceEnabled, messages),
         // The game clamps battle size to this range.
-        battleSize: requireInteger(modOptions.battleSize, 200, 1_000, messages),
+        battleSize: requireInteger(modOptions.battleSize, 200, 12_000, messages),
         fastForwardEnabled: requireBoolean(modOptions.fastForwardEnabled, messages),
         autoPauseEnabled: requireBoolean(modOptions.autoPauseEnabled, messages),
+        mapClickChangesTime: requireBoolean(modOptions.mapClickChangesTime, messages),
         clientsCanUseCheats: requireBoolean(modOptions.clientsCanUseCheats, messages),
         goldFoodInfluenceChangeInSettlements: requireBoolean(
           modOptions.goldFoodInfluenceChangeInSettlements, messages,
@@ -269,31 +325,19 @@ export function parseManagedServerConfiguration(
         blockAiWarDeclarationsOnOfflinePlayers: requireBoolean(
           modOptions.blockAiWarDeclarationsOnOfflinePlayers, messages,
         ),
-        playerBattleAiJoinWindowHours: requireInteger(
-          modOptions.playerBattleAiJoinWindowHours,
-          0,
-          8_760, messages,
-        ),
+        playerBattleAiJoinWindowHours: requireInt32(modOptions.playerBattleAiJoinWindowHours, messages),
         speedLimitWhilePlayersInBattle: requireBoolean(modOptions.speedLimitWhilePlayersInBattle, messages),
         ensureUnaffiliatedWanderers: requireBoolean(modOptions.ensureUnaffiliatedWanderers, messages),
-        wandererLimit: requireInteger(modOptions.wandererLimit, 0, 1_000, messages),
+        wandererLimit: requireInt32(modOptions.wandererLimit, messages),
         wandererLimitScalesWithPlayers: requireBoolean(modOptions.wandererLimitScalesWithPlayers, messages),
-        playerKingdomClanTierRequired: requireInteger(
-          modOptions.playerKingdomClanTierRequired,
-          0,
-          6, messages,
-        ),
+        playerKingdomClanTierRequired: requireInt32(modOptions.playerKingdomClanTierRequired, messages),
         coopClansEnabled: requireBoolean(modOptions.coopClansEnabled, messages),
         smithingStaminaRecoveryOutsideSettlements: requireBoolean(
           modOptions.smithingStaminaRecoveryOutsideSettlements, messages,
         ),
-        smithingStaminaRecoveryMultiplier: requireNumber(
-          modOptions.smithingStaminaRecoveryMultiplier,
-          0,
-          100, messages,
-        ),
-        maximumLootersMultiplier: requireNumber(modOptions.maximumLootersMultiplier, 0, 100, messages),
-        looterPartySizeMultiplier: requireNumber(modOptions.looterPartySizeMultiplier, 0, 100, messages),
+        smithingStaminaRecoveryMultiplier: requireSingle(modOptions.smithingStaminaRecoveryMultiplier, messages),
+        maximumLootersMultiplier: requireSingle(modOptions.maximumLootersMultiplier, messages),
+        looterPartySizeMultiplier: requireSingle(modOptions.looterPartySizeMultiplier, messages),
         lordDefectionRetries: requireEnum(
           modOptions.lordDefectionRetries,
           MANAGED_LORD_DEFECTION_RETRY_MODES, messages,
@@ -303,9 +347,22 @@ export function parseManagedServerConfiguration(
           modOptions.enablePlayerClanMemberExecutions, messages,
         ),
         enablePlayerExecutions: requireBoolean(modOptions.enablePlayerExecutions, messages),
+        warSails: requireBoolean(modOptions.warSails, messages),
+        ...parseCatalogModOptions(modOptions, messages),
       },
     },
   });
+}
+
+// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
+// peers that predate the setting still accept them.
+export function wireModConfiguration(
+  modConfig: ManagedServerConfiguration['modConfig'],
+): ManagedServerConfiguration['modConfig'] {
+  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
+  const modOptions = { ...modConfig.modOptions };
+  delete modOptions.mapClickChangesTime;
+  return { ...modConfig, modOptions };
 }
 
 export function cloneManagedServerConfiguration(
@@ -328,14 +385,16 @@ function requireExactRecord(
   return value;
 }
 
+// Requires the listed keys and fills the defaults of keys added after schema version 1.
 function requireCompatibleRecord(
   value: unknown,
   requiredKeys: readonly string[],
   optionalDefaults: Readonly<Record<string, unknown>>,
   messages: ManagedConfigurationMessages,
+  optionalKeys: readonly string[] = [],
 ): Record<string, unknown> {
   if (!isPlainRecord(value)) throw new Error(messages.shape);
-  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults)]);
+  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults), ...optionalKeys]);
   const actual = Object.keys(value);
   if (actual.some((key) => !allowed.has(key)) || requiredKeys.some((key) => !Object.hasOwn(value, key))) {
     throw new Error(messages.shape);
