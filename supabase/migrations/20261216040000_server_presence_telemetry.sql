@@ -56,51 +56,6 @@ alter table public.server_presence enable row level security;
 revoke all on table public.server_telemetry_sessions from public, anon, authenticated;
 revoke all on table public.server_presence from public, anon, authenticated;
 
--- Preserve the current public count during the handoff. Only rows inside the existing
--- two-minute freshness window are copied, and the statements are restart-safe.
-insert into public.server_telemetry_sessions (
-    session_id,
-    server_id,
-    mod_version,
-    commit_hash,
-    started_at,
-    created_at
-)
-select
-    stats.session_id,
-    'legacy:' || stats.session_id,
-    stats.mod_version,
-    stats.commit_hash,
-    stats.started_at,
-    stats.created_at
-from public.server_statistics as stats
-where stats.updated_at >= now() - interval '2 minutes'
-on conflict (session_id) do nothing;
-
-insert into public.server_presence (
-    server_id,
-    session_id,
-    session_started_at,
-    player_count,
-    last_seen_at
-)
-select
-    'legacy:' || stats.session_id,
-    stats.session_id,
-    stats.started_at,
-    stats.player_count,
-    stats.updated_at
-from public.server_statistics as stats
-where stats.updated_at >= now() - interval '2 minutes'
-on conflict (server_id) do update set
-    session_id = excluded.session_id,
-    session_started_at = excluded.session_started_at,
-    player_count = excluded.player_count,
-    last_seen_at = excluded.last_seen_at
--- A replay must not restore frozen legacy counts over a live session.
-where excluded.last_seen_at > public.server_presence.last_seen_at
-  and excluded.session_started_at > public.server_presence.session_started_at;
-
 -- Existing clients keep calling this RPC. They now write exactly one narrow
 -- compatibility presence row per session, so the wide server_statistics row stops
 -- receiving minute-by-minute updates immediately after this migration.
@@ -137,6 +92,7 @@ as $function$
             player_count = excluded.player_count,
             last_seen_at = excluded.last_seen_at
         where excluded.session_started_at >= public.server_presence.session_started_at
+          and excluded.last_seen_at >= public.server_presence.last_seen_at
     )
     select p_session_id;
 $function$;
@@ -282,6 +238,74 @@ $block$;
 
 revoke all on function public.report_server_presence(text, text, text, text, timestamptz, integer) from public;
 grant execute on function public.report_server_presence(text, text, text, text, timestamptz, integer) to anon, service_role;
+
+-- An RPC that already resolved the old body can wait on the cutover lock and
+-- finish after commit. Forward that write too. Current heartbeats bypass this table.
+create or replace function public.forward_legacy_server_heartbeat()
+returns trigger
+language plpgsql
+set search_path to ''
+as $function$
+begin
+    perform public.report_server_statistics(
+        new.session_id, new.mod_version, new.commit_hash, new.started_at, new.player_count
+    );
+    return null;
+end;
+$function$;
+revoke all on function public.forward_legacy_server_heartbeat() from public, anon, authenticated;
+
+-- CREATE TRIGGER takes SHARE ROW EXCLUSIVE until commit. Earlier writers finish
+-- before the final snapshot, and any blocked legacy writers see the trigger.
+create or replace trigger forward_legacy_server_heartbeat
+after insert or update of updated_at on public.server_statistics
+for each row when (new.updated_at >= now() - interval '2 minutes')
+execute function public.forward_legacy_server_heartbeat();
+
+-- Preserve the current public count during the handoff. Only rows inside the existing
+-- two-minute freshness window are copied, and the statements are restart-safe.
+insert into public.server_telemetry_sessions (
+    session_id,
+    server_id,
+    mod_version,
+    commit_hash,
+    started_at,
+    created_at
+)
+select
+    stats.session_id,
+    'legacy:' || stats.session_id,
+    stats.mod_version,
+    stats.commit_hash,
+    stats.started_at,
+    stats.created_at
+from public.server_statistics as stats
+where stats.updated_at >= now() - interval '2 minutes'
+on conflict (session_id) do nothing;
+
+insert into public.server_presence (
+    server_id,
+    session_id,
+    session_started_at,
+    player_count,
+    last_seen_at
+)
+select
+    'legacy:' || stats.session_id,
+    stats.session_id,
+    stats.started_at,
+    stats.player_count,
+    stats.updated_at
+from public.server_statistics as stats
+where stats.updated_at >= now() - interval '2 minutes'
+on conflict (server_id) do update set
+    session_id = excluded.session_id,
+    session_started_at = excluded.session_started_at,
+    player_count = excluded.player_count,
+    last_seen_at = excluded.last_seen_at
+-- A replay must not restore frozen legacy counts over a live session.
+where excluded.last_seen_at > public.server_presence.last_seen_at
+  and excluded.session_started_at > public.server_presence.session_started_at;
 
 -- Keep the BRIN or legacy btree only through the short rollback window before this
 -- protected presence cutover. Once this migration commits, neither index is read or written.

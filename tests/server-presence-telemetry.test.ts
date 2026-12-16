@@ -24,8 +24,6 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
                 session_id, mod_version, commit_hash, started_at, player_count,
                 last_seen_at, updated_at
             ) values
-                ('active-session', '1.0.0', 'abc', now() - interval '1 minute', 3,
-                 now() - interval '1 minute', now() - interval '1 minute'),
                 ('old-session', '1.0.0', 'abc', now() - interval '1 day', 50,
                  now() - interval '1 day', now() - interval '1 day');
             create index server_statistics_updated_at_idx on public.server_statistics(updated_at);
@@ -43,8 +41,14 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
             "supabase/migrations/20261216040000_server_presence_telemetry.sql",
             "utf8",
         );
-        await db.exec(migration);
-        await db.exec(migration);
+        // Simulate a last legacy heartbeat arriving immediately before the RPC is replaced.
+        const switchRpc = "create or replace function public.report_server_statistics(";
+        await db.exec(migration.replace(switchRpc, `
+            insert into public.server_statistics (
+                session_id, mod_version, commit_hash, started_at, player_count, last_seen_at, updated_at
+            ) values ('active-session', '1.0.0', 'abc', now() - interval '1 minute', 3,
+                      now() - interval '1 minute', now() - interval '1 minute');
+            ${switchRpc}`));
 
         assert.deepEqual(
             (await db.query("select * from public.get_network_stats()")).rows,
@@ -61,6 +65,16 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
         assert.deepEqual(
             (await db.query("select count(*)::integer as total from public.server_telemetry_sessions where created_at is not null")).rows,
             [{ total: 1 }],
+        );
+
+        // A writer already inside the old RPC may have waited for the cutover lock.
+        await db.exec(`
+            update public.server_statistics set player_count = 6, updated_at = now()
+            where session_id = 'active-session';
+        `);
+        assert.deepEqual(
+            (await db.query("select * from public.get_network_stats()")).rows,
+            [{ server_count: 1, player_count: 6 }],
         );
 
         // The old table freezes at cutover. Replaying the backfill must preserve the live heartbeat.
