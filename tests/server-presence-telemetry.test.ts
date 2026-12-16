@@ -1,46 +1,50 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import pg from "pg";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
+
+const migrationSql = () => readFile("supabase/migrations/20261216040000_server_presence_telemetry.sql", "utf8");
+const legacySchema = `
+    create role anon;
+    create role authenticated;
+    create role service_role;
+    create table public.server_statistics (
+        session_id text primary key,
+        mod_version text not null,
+        commit_hash text not null,
+        started_at timestamptz not null,
+        player_count integer not null,
+        last_seen_at timestamptz not null,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+    );
+    insert into public.server_statistics (
+        session_id, mod_version, commit_hash, started_at, player_count,
+        last_seen_at, updated_at
+    ) values
+        ('old-session', '1.0.0', 'abc', now() - interval '1 day', 50,
+         now() - interval '1 day', now() - interval '1 day');
+    create index server_statistics_updated_at_idx on public.server_statistics(updated_at);
+    create index server_statistics_updated_at_brin_idx on public.server_statistics(updated_at);
+    create index server_statistics_updated_at_brin8_idx on public.server_statistics using brin(updated_at);
+    create or replace function public.report_server_statistics(
+        text, text, text, timestamptz, integer
+    ) returns text language sql as $$ select $1 $$;
+    create or replace function public.get_network_stats()
+    returns table(server_count bigint, player_count bigint)
+    language sql as $$ select 0::bigint, 0::bigint $$;
+`;
 
 test("presence migration keeps fresh counts and removes heartbeat writes from the wide table", async () => {
     const db = new PGlite();
     try {
-        await db.exec(`
-            create role anon;
-            create role authenticated;
-            create role service_role;
-            create table public.server_statistics (
-                session_id text primary key,
-                mod_version text not null,
-                commit_hash text not null,
-                started_at timestamptz not null,
-                player_count integer not null,
-                last_seen_at timestamptz not null,
-                created_at timestamptz not null default now(),
-                updated_at timestamptz not null default now()
-            );
-            insert into public.server_statistics (
-                session_id, mod_version, commit_hash, started_at, player_count,
-                last_seen_at, updated_at
-            ) values
-                ('old-session', '1.0.0', 'abc', now() - interval '1 day', 50,
-                 now() - interval '1 day', now() - interval '1 day');
-            create index server_statistics_updated_at_idx on public.server_statistics(updated_at);
-            create index server_statistics_updated_at_brin_idx on public.server_statistics(updated_at);
-            create index server_statistics_updated_at_brin8_idx on public.server_statistics using brin(updated_at);
-            create or replace function public.report_server_statistics(
-                text, text, text, timestamptz, integer
-            ) returns text language sql as $$ select $1 $$;
-            create or replace function public.get_network_stats()
-            returns table(server_count bigint, player_count bigint)
-            language sql as $$ select 0::bigint, 0::bigint $$;
-        `);
-
-        const migration = await readFile(
-            "supabase/migrations/20261216040000_server_presence_telemetry.sql",
-            "utf8",
-        );
+        await db.exec(legacySchema);
+        const migration = await migrationSql();
         // Simulate a last legacy heartbeat arriving immediately before the RPC is replaced.
         const switchRpc = "create or replace function public.report_server_statistics(";
         await db.exec(migration.replace(switchRpc, `
@@ -167,5 +171,48 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
         );
     } finally {
         await db.close();
+    }
+});
+
+// PGlite cannot model two concurrent transactions. Use a private socket-only cluster on Linux.
+test("presence replay lets a concurrent legacy heartbeat commit", async (t) => {
+    const bin = process.env.PG_BINDIR ?? spawnSync("pg_config", ["--bindir"], { encoding: "utf8" }).stdout?.trim();
+    if (process.platform !== "linux" || process.getuid?.() === 0 || !bin || !existsSync(join(bin, "initdb"))) {
+        return t.skip("Requires a non-root Linux user and PostgreSQL server tools");
+    }
+    const dir = await mkdtemp("/tmp/presence-replay-");
+    const data = join(dir, "data");
+    const control = (...args: string[]) => execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", ...args]);
+    const connect = () => new pg.Client({ host: dir, port: 5432, user: "postgres", database: "postgres", ssl: false });
+    const writer = connect(), replay = connect();
+    let started = false;
+    try {
+        execFileSync(join(bin, "initdb"), ["-D", data, "-U", "postgres", "-A", "trust", "--no-sync", "--no-locale"]);
+        control("-l", join(dir, "log"), "-o", `-k ${dir} -c listen_addresses='' -c deadlock_timeout=100ms`, "start");
+        started = true;
+        await writer.connect();
+        await replay.connect();
+        const migration = await migrationSql();
+        await writer.query(legacySchema);
+        await writer.query(migration);
+        const { rows: [session] } = await replay.query("select pg_backend_pid() as pid");
+        await writer.query("begin; lock table public.server_statistics in row exclusive mode");
+        const applying = replay.query(migration).then(() => null, (error: Error) => error);
+        // Wait for the replay to queue behind this writer before its trigger touches presence.
+        const deadline = Date.now() + 4_000;
+        while (!(await writer.query("select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked", [session.pid])).rows[0].blocked) {
+            assert.ok(Date.now() < deadline, "replay never requested the legacy table lock");
+            await delay(5);
+        }
+        await writer.query(`
+            update public.server_statistics set updated_at = now(), player_count = 7 where session_id = 'old-session';
+            commit;
+        `);
+        assert.equal(await applying, null);
+        assert.deepEqual((await writer.query("select player_count from public.server_presence")).rows, [{ player_count: 7 }]);
+    } finally {
+        await Promise.all([writer.end(), replay.end()]);
+        if (started) control("-m", "immediate", "stop");
+        await rm(dir, { recursive: true, force: true });
     }
 });

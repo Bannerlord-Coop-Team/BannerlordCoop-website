@@ -6,6 +6,10 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- Legacy writers lock statistics before their forwarding trigger writes presence.
+-- Take the trigger's lock up front, before any presence DDL on replay.
+lock table public.server_statistics in share row exclusive mode;
+
 create table if not exists public.server_telemetry_sessions (
     session_id text primary key,
     server_id text not null,
@@ -255,8 +259,7 @@ end;
 $function$;
 revoke all on function public.forward_legacy_server_heartbeat() from public, anon, authenticated;
 
--- CREATE TRIGGER takes SHARE ROW EXCLUSIVE until commit. Earlier writers finish
--- before the final snapshot, and any blocked legacy writers see the trigger.
+-- Writers blocked at cutover see the trigger once the final snapshot commits.
 create or replace trigger forward_legacy_server_heartbeat
 after insert or update of updated_at on public.server_statistics
 for each row when (new.updated_at >= now() - interval '2 minutes')
