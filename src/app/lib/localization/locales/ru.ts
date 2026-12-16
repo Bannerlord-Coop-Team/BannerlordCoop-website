@@ -21,6 +21,7 @@ const definition: LocaleDefinition = {
         "support": () => import("../dictionaries/ru/support.json"),
         "hosting": () => import("../dictionaries/ru/hosting.json"),
         "not-found": () => import("../dictionaries/ru/not-found.json"),
+        "guides": () => import("../dictionaries/ru/guides.json"),
     },
 };
 

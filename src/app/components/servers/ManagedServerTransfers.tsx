@@ -16,7 +16,7 @@ import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useRouter } from "next/navigation";
 import { checkManagedServerFile, downloadManagedServerSave, exportManagedServerConfig, readManagedServerFileStatus, submitManagedServerFile } from "@/app/servers/managed-server-file-actions";
 import { readConfigurationFile, applyConfigurationImport, type ConfigurationPart } from "../../../../supabase/functions/_shared/configuration-file-import";
-import { MAXIMUM_WEB_SAVE_BYTES, MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
+import { MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, saveImportSizeIssue, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
 
 type Intent = {
     requestId: string; serverId: string; expectedUpdatedAt: string;
@@ -71,7 +71,7 @@ function saveDownload(bytes: BlobPart, fileName: string) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-type TransferProps = { userId: string; serverId: string; serverName?: string; status: OwnerFileStatus | null; canImportConfig: boolean; canEditConfig?: boolean; canExportSave: boolean; subscriptionRescue?: boolean; campaigns?: ReactNode };
+type TransferProps = { userId: string; serverId: string; serverName?: string; installedVersion?: string | null; status: OwnerFileStatus | null; canImportConfig: boolean; canEditConfig?: boolean; canExportSave: boolean; subscriptionRescue?: boolean; campaigns?: ReactNode };
 
 // Keys transfer state to the current account and server.
 export function ManagedServerTransfers(props: TransferProps) {
@@ -79,7 +79,7 @@ export function ManagedServerTransfers(props: TransferProps) {
 }
 
 // Presents file imports and durable transfer progress with localized diagnostics.
-function TransferSession({ userId, serverId, serverName, status, canImportConfig, canEditConfig = false, canExportSave, subscriptionRescue = false, campaigns }: TransferProps) {
+function TransferSession({ userId, serverId, serverName, installedVersion, status, canImportConfig, canEditConfig = false, canExportSave, subscriptionRescue = false, campaigns }: TransferProps) {
     const { t, rich, number, locale } = useTranslations("managed-server");
     const router = useRouter();
     const storageKey = `managed-file-transfer:v1:${userId}:${serverId}`;
@@ -233,14 +233,20 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
             compare(status?.managedConfig, imported, "");
             return changes.length ? changes : [t("transfers.thisFileMatchesYourCurrentSettings")];
         }
-        if (![1, 2].includes(files.length) || files.some((file) => file.size === 0)
-            || files.reduce((total, file) => total + file.size, 0) > MAXIMUM_WEB_SAVE_BYTES) throw new Error(t("transfers.chooseABlcexportOrAMatchingSavAndJsonPair"));
+        const sizeMessage = saveSizeMessage(files);
+        if (sizeMessage) throw new Error(sizeMessage);
+        if (![1, 2].includes(files.length) || files.some((file) => file.size === 0)) throw new Error(t("transfers.chooseABlcexportOrAMatchingSavAndJsonPair"));
         if (files.some((file) => !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,118}\.(?:sav|json|blcexport)$/u.test(file.name) || file.name.includes(".."))) throw new Error(t("transfers.useFilenamesContainingLettersNumbersSpacesUnderscoresHyphensAndA"));
         const save = files.find((file) => file.name.endsWith(".sav"));
         if (!(files.length === 1 && files[0].name.endsWith(".blcexport")) && (!save || !files.some((file) => file.name === save.name.slice(0, -4) + ".json"))) throw new Error(t("transfers.theSavAndJsonFilenamesMustMatch"));
         if (displayName.trim().length < 3 || displayName.trim().length > 48) throw new Error(t("transfers.enterACampaignNameBetween3And48Characters"));
         if (/[\p{Cc}\p{Cf}]/u.test(displayName.trim())) throw new Error(t("transfers.theCampaignNameContainsInvisibleCharactersDeleteTheNameAnd"));
         return [t("transfers.thisAddsASeparateCampaignAfterServerValidation"), t("transfers.yourCurrentCampaignAndExistingSavesWillNotBeReplaced")];
+    }
+
+    function saveSizeMessage(selection: File[]) {
+        const issue = saveImportSizeIssue(selection);
+        return issue ? t(issue === "companion" ? "transfers.saveImportCompanionTooLarge" : "transfers.saveImportCombinedTooLarge") : "";
     }
 
     // Hashes original file bytes to preserve transfer retry identity.
@@ -313,6 +319,14 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                     setDeadline(null);
                     if (dialogKind) setDialogError(response.message);
                     else say(response.message, scope);
+                    return;
+                }
+                if (!response.ok && "sizeRejected" in response && response.sizeRejected && (!previous || response.rejected)) {
+                    remember(null);
+                    setDeadline(null);
+                    setFiles([]);
+                    setReview(null);
+                    setDialogError(response.message);
                     return;
                 }
                 setDialogKind(null);
@@ -420,7 +434,7 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
             saveName={status ? status.activeSave?.displayName ?? t("transfers.noActiveCampaignSave") : undefined}
             campaigns={campaigns}
             configuration={status?.managedConfig}
-            configAccess={canEditConfig ? { serverId, userId, canEdit: true } : undefined}
+            configAccess={canEditConfig ? { serverId, userId, canEdit: true, installedVersion } : undefined}
             saveActions={<>
                 <DisabledControlHint disabled={importSaveDisabled} message={importSaveHint}>
                     <button className={buttonClass} disabled={importSaveDisabled} onClick={() => openImport("import-save")}><Upload aria-hidden className="size-4" />{t("transfers.importSave")}</button>
@@ -462,7 +476,11 @@ function TransferSession({ userId, serverId, serverName, status, canImportConfig
                     </div>
                 </>}
                 {dialogKind === "import-save" && <label className="block text-sm">{t("transfers.campaignName")}<input className={inputClass} maxLength={48} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>}
-                <label className="block text-sm">{dialogKind === "import-save" ? t("transfers.saveAndCompanionFiles") : t("transfers.3ChooseYourFile")}<input className={`${inputClass} file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} key={dialogKind === "import-config" ? configPart : "save"} type="file" accept={dialogKind === "import-save" ? ".sav,.json,.blcexport" : ".json"} multiple={dialogKind === "import-save"} onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label>
+                <label className="block text-sm">{dialogKind === "import-save" ? t("transfers.saveAndCompanionFiles") : t("transfers.3ChooseYourFile")}<input className={`${inputClass} file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} key={dialogKind === "import-config" ? configPart : "save"} type="file" accept={dialogKind === "import-save" ? ".sav,.json,.blcexport" : ".json"} multiple={dialogKind === "import-save"} onChange={(event) => {
+                    const selection = Array.from(event.target.files ?? []);
+                    setFiles(selection);
+                    if (dialogKind === "import-save") setDialogError(saveSizeMessage(selection));
+                }} /></label>
             </div> : <div className="mt-5">
                 {dialogKind === "import-config" && <p className="mb-3 text-sm font-semibold">{configPart === "server" ? t("transfers.importingServerSettingsOnly") : configPart === "mod" ? t("transfers.importingGameplaySettingsOnly") : t("transfers.importingBothSetsOfSettings")}</p>}
                 <p className="break-words text-sm text-foreground-muted">{files.map((file) => file.name).join(" + ")}</p>

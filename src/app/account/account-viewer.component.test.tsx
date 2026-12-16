@@ -15,7 +15,7 @@ vi.mock("@/app/components/layout/ProfileDropdown", () => ({ ProfileDropdown: ({ 
 vi.mock("@/app/components/layout/MobileNavigation", () => ({ MobileNavigation: () => null }));
 vi.mock("@/app/components/layout/CommunityDropdown", () => ({ CommunityDropdown: () => null }));
 vi.mock("@/app/components/home/modulesection/DownloadModal.tsx", () => ({ DownloadModal: () => null }));
-vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
+vi.mock("@/app/account/actions", () => ({ linkDiscordAccount: vi.fn(), linkPatreonAccount: vi.fn(), linkAfdianAccount: vi.fn(), disconnectPatreonAccount: vi.fn(), disconnectDiscordAccount: vi.fn() }));
 import AccountPage from "./page";
 
 const user: User = { id: "aaaaaaaa-1111-4111-8111-111111111111", aud: "authenticated", created_at: "2026-09-30T00:00:00Z", app_metadata: { role: "Admin" }, user_metadata: { name: "First viewer" } };

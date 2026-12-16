@@ -64,6 +64,58 @@ it.each([
     });
 });
 
+function savePairForm(saveBytes: number, companionBytes: number) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ action: "import-save", requestId: id, serverId: id, expectedUpdatedAt: updatedAt, displayName: "Campaign" })) form.set(key, value);
+    for (const [name, size] of [["Campaign.sav", saveBytes], ["Campaign.json", companionBytes]] as const) {
+        const file = new File(["x"], name);
+        Object.defineProperties(file, {
+            size: { value: size },
+            arrayBuffer: { value: async () => new ArrayBuffer(size) },
+        });
+        form.append("files", file);
+    }
+    return form;
+}
+
+it("submits a full 30 MiB pair with original file sizes", async () => {
+    const result = { kind: "job", action: "import-save", outcome: "enqueued", state: "queued", jobId: id };
+    mocks.submit.mockResolvedValue(result);
+    expect(await submitManagedServerFile(savePairForm(25 * 1_048_576, 5 * 1_048_576), "owner")).toEqual({ ok: true, result });
+    const files = mocks.submit.mock.calls[0][2].files as { basename: string; base64: string }[];
+    expect(files.map(({ basename, base64 }) => [basename, Buffer.byteLength(base64, "base64")]))
+        .toEqual([["Campaign.sav", 25 * 1_048_576], ["Campaign.json", 5 * 1_048_576]]);
+});
+
+it.each([
+    [1, 5 * 1_048_576 + 1, "The companion .json file must be 5 MiB or less."],
+    [25 * 1_048_576 + 1, 5 * 1_048_576, "The save and companion together must be 30 MiB or less."],
+])("rejects excess before submission for files sized %s and %s", async (saveBytes, companionBytes, message) => {
+    expect(await submitManagedServerFile(savePairForm(saveBytes, companionBytes), "owner"))
+        .toMatchObject({ ok: false, sizeRejected: true, notSubmitted: true, message });
+    expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+it("returns a definitive size refusal from a correlated HTTP 413", async () => {
+    const message = "The companion .json file must be 5 MiB or less.";
+    mocks.submit.mockImplementationOnce(() => readMyServersResponse(Response.json({
+        version: 1, requestId: id, ok: false, error: { code: "payload_too_large", message, retryable: false },
+    }, { status: 413 }), id));
+    expect(await submitManagedServerFile(savePairForm(1, 1), "owner")).toEqual({
+        ok: false, sizeRejected: true, rejected: true, notSubmitted: false, stale: false, message,
+    });
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+});
+
+it("shows a busy message when save-import retries are exhausted", async () => {
+    mocks.submit.mockImplementationOnce(() => readMyServersResponse(Response.json({
+        version: 1, requestId: id, ok: false, error: { code: "busy", message: "Upstream text", retryable: true },
+    }, { status: 503, headers: { "Retry-After": "2" } }), id));
+    expect(await submitManagedServerFile(savePairForm(1, 1), "owner")).toMatchObject({
+        ok: false, busy: true, message: "File transfers are busy. Try again in a few seconds.",
+    });
+});
+
 it("keeps the import request recoverable when the runner is updating", async () => {
     const form = new FormData();
     for (const [key, value] of Object.entries({ action: "import-config", requestId: id, serverId: id, expectedUpdatedAt: updatedAt })) form.set(key, value);

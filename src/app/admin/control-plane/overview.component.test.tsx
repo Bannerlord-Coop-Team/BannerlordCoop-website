@@ -1,6 +1,6 @@
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), ownerLabels: vi.fn(), tables: vi.fn(), vps: vi.fn(), observations: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), auth: vi.fn(), request: vi.fn(), accounts: vi.fn(), account: vi.fn(), ownerLabels: vi.fn(), picker: vi.fn(), tables: vi.fn(), vps: vi.fn(), observations: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: mocks.session, getSupabaseServerViewer: mocks.auth }));
 vi.mock("@/app/lib/supabase/users", async importOriginal => ({
     ...await importOriginal<typeof import("@/app/lib/supabase/users")>(),
@@ -16,6 +16,13 @@ vi.mock("@/app/components/admin/VpsView", async importOriginal => {
     return { VpsView: (props: Parameters<typeof VpsView>[0]) => {
         mocks.vps(props);
         return <VpsView {...props} />;
+    } };
+});
+vi.mock("@/app/components/admin/SearchableCombobox", async importOriginal => {
+    const { SearchableCombobox } = await importOriginal<typeof import("@/app/components/admin/SearchableCombobox")>();
+    return { SearchableCombobox: (props: Parameters<typeof SearchableCombobox>[0]) => {
+        mocks.picker(props);
+        return <SearchableCombobox {...props} />;
     } };
 });
 vi.mock("@/app/components/admin/RefreshReleaseCatalog", () => ({ RefreshReleaseCatalog: () => null }));
@@ -36,6 +43,7 @@ vi.mock("@/app/components/admin/ControlPlaneReadTables", async importOriginal =>
     };
 });
 import ControlPlaneAdminPage from "./page";
+import fleetStatusCapture from "../../../../tests/fixtures/hosting-admin-fleet-status-v1.json";
 import { readWebsiteOwnerLabels } from "@/app/lib/supabase/users";
 import { ControlPlaneAdminError } from "@/app/lib/control-plane/client";
 import type { HostingAdminVpsHost } from "@/app/lib/control-plane/types";
@@ -108,6 +116,8 @@ it.each([true, false])("server detail resolves only its displayed account, with 
     await stream.allReady;
     const html = await new Response(stream).text();
     expect(html).toContain(available ? "owner@example.test" : ownerAccountId);
+    // Server detail has no tab of its own, so the Servers tab stays current.
+    expect([...html.matchAll(/<a [^>]*aria-current="page"[^>]*href="\/admin\/control-plane\?view=([a-z]+)"/gu)].map(([, view]) => view)).toEqual(["servers"]);
     expect(mocks.account).toHaveBeenCalledExactlyOnceWith(ownerAccountId);
     expect(mocks.accounts).not.toHaveBeenCalled();
     expect(mocks.request).toHaveBeenCalledTimes(1);
@@ -179,8 +189,8 @@ it("renders Operations with create-server capacity choices and no provider-accou
     expect(html).not.toContain("Hosting regions");
     expect(html).not.toContain("Publish website regions");
     const createCard = cardHtml(html, "create-server");
-    expect(createCard.match(/<option value="us-east">US-East<\/option>/gu) ?? []).toHaveLength(1);
-    expect(createCard).not.toContain('value="us-west"');
+    expect(mocks.picker.mock.calls.filter(([picker]) => picker.name === "friendlyRegion").map(([picker]) => picker.options))
+        .toEqual([[{ value: "us-east", label: "US-East" }]]);
     // Only providers holding a registered VPS can be pinned, named, in catalog order, after the empty "any" choice.
     expect(createCard).toContain('<option value="" selected="">Any provider</option><option value="ovhcloud-vps">OVHcloud</option><option value="vpstc-vps">VPS.TC</option></select>');
     expect(html).not.toContain("The control plane view could not be loaded");
@@ -499,7 +509,8 @@ it.each([true, false])("separates sleeping counts only after CP supports them: %
     const base = await mocks.request.getMockImplementation()!({ onAuthenticated: () => undefined });
     mocks.request.mockImplementation(async request => {
         request.onAuthenticated();
-        return { ...base, fleet: { ...base.fleet, suspended: 3, ...(supported ? { sleeping: 2 } : {}) } };
+        const { sleeping, ...fleet } = fleetStatusCapture.overview.response.fleet;
+        return { ...base, fleet: { ...base.fleet, ...fleet, ...(supported ? { sleeping } : {}) } };
     });
     const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "overview" }) }));
     await stream.allReady;
@@ -507,4 +518,68 @@ it.each([true, false])("separates sleeping counts only after CP supports them: %
     expect(html.includes("Sleeping servers wake")).toBe(supported);
     expect(html.includes("Suspended (sleeping or hold)")).toBe(!supported);
     expect(html.includes("On hold")).toBe(supported);
+    if (supported) {
+        expect(html).toContain('aria-label="Sleeping: 5.');
+        expect(html).toContain('aria-label="On hold: 5.');
+    }
+});
+
+
+it("renders the fleet classification from the Servers response", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return { ...captured.response, items: captured.response.items.map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    const renderedRows = html.split("</tr>");
+    const rowWith = (name: string) => renderedRows.find(row => row.includes(`>${name}</p>`));
+    for (const name of ["Cold sleeper", "Native sleeper"]) {
+        expect(rowWith(name)).toContain(">Sleeping — wakes when a player connects</span>");
+    }
+    for (const name of ["Native hold", "Admin hold", "Unconfirmed sleep", "Restored checkpoint", "Active payment grace"]) {
+        expect(rowWith(name)).toContain(">On hold</span>");
+    }
+    expect(rowWith("Running")).toContain(">running</span>");
+    expect(rowWith("Stopped")).toContain(">stopped</span>");
+});
+
+it("shows cold and native wakes as Waking on the Servers tab", async () => {
+    const captured = fleetStatusCapture.servers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        return { ...captured.response, items: captured.response.items.filter(row => row.fleetStatus === "waking").map((row, index) => ({
+            ...row, serverId: String(index), ownerDiscordUserId: "123456789012345678",
+            releaseChannel: "stable", provider: "ovhcloud-vps", updatedAt: "2026-12-10T07:31:00.000Z",
+        })) };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "servers" }) }));
+    await stream.allReady;
+    const rows = (await new Response(stream).text()).split("</tr>");
+    for (const name of ["Cold wake", "Native restoring", "Native unresolved"]) {
+        expect(rows.find(row => row.includes(`>${name}</p>`))).toContain(">Waking</span>");
+    }
+});
+
+it("renders an empty result for a Servers search without matches", async () => {
+    const captured = fleetStatusCapture.emptyServers;
+    mocks.accounts.mockResolvedValue({ users: [], truncated: false });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        expect(request).toMatchObject(captured.request);
+        return captured.response;
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({
+        searchParams: Promise.resolve({ view: "servers", q: captured.request.input.filter.query }),
+    }));
+    await stream.allReady;
+    expect(await new Response(stream).text()).toContain("No managed servers match this filter.");
 });

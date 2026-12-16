@@ -1,5 +1,7 @@
 import "server-only";
 
+import { hasAdminAccess } from "@/app/lib/auth/access";
+import { accountDisplayName } from "@/app/lib/auth/account-display";
 import { getSupabaseAdminClient } from "@/app/lib/supabase/admin";
 import { discordUserSummary, uniqueDiscordUsers } from "@/app/lib/supabase/discord-users";
 import type { User } from "@supabase/supabase-js";
@@ -27,6 +29,21 @@ export async function listSupabaseUsers() {
     }
 
     return { users, truncated };
+}
+
+/** An administrator's Supabase user id and the name the website shows for them. */
+export type AdminName = { id: string; name: string };
+
+/** Names every administrator, for example for the VPS audit log (UI7); call only after admin authorization. */
+export async function listAdminNames(): Promise<AdminName[]> {
+    const { users, truncated } = await listSupabaseUsers();
+    return adminNames(users, truncated);
+}
+
+/** Names the administrators in a user list; throws when the list is truncated, since a missing administrator would otherwise show silently as an id. */
+export function adminNames(users: readonly User[], truncated: boolean): AdminName[] {
+    if (truncated) throw new Error("The Supabase user list is truncated; administrator names are incomplete.");
+    return users.filter(hasAdminAccess).map((user) => ({ id: user.id, name: accountDisplayName(user, user.email ?? user.id) }));
 }
 
 export async function listDiscordUsers() {

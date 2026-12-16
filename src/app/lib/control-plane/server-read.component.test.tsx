@@ -5,7 +5,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readControlPlaneAdmin } from "./server-read";
-import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "./client";
+import { CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES } from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
 
 const REQUEST_ID = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "access-token-with-enough-characters";

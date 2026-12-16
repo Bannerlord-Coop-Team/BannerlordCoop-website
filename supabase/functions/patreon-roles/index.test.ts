@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test from "node:test";
 import { createCreatorTokenProvider, PATREON_TOKEN_URL, staticCreatorToken } from "../_shared/patreon-creator-token.ts";
+import { DatabaseContention } from "../_shared/database-contention.ts";
 import { createPatreonRoleHandler, createPatreonRoleRpc, parsePatreonMembership } from "../_shared/patreon-roles.ts";
 
 const campaignId = "12345";
@@ -197,6 +198,72 @@ test("404, throttling, token expiry, oversized and malformed responses never bec
         assert.deepEqual(calls.map((call) => call.operation), ["acquire", "failed", "release"]);
     }
 });
+
+const memberResponseFailures = [
+    ["missing member", () => new Response(null, { status: 404 })],
+    ["invalid JSON", () => new Response("{")],
+    ["oversized body", () => new Response("x".repeat(1024 * 1024 + 1))],
+    ["invalid member evidence", () => Response.json({})],
+] as const;
+for (const [description, memberResponse] of memberResponseFailures) {
+    test(description + " leaves the next member eligible for reconciliation", async () => {
+        const malformedMember = "33333333-3333-4333-8333-333333333333";
+        const { options, calls } = setup(async input => {
+            const url = new URL(String(input));
+            assert.equal(url.origin, "https://www.patreon.com");
+            if (url.pathname === `/api/oauth2/v2/members/${malformedMember}`) return memberResponse();
+            assert.equal(url.pathname, `/api/oauth2/v2/members/${memberId}`);
+            return Response.json(membership());
+        });
+        const rpc = options.rpc;
+        options.rpc = async (operation, input) => {
+            const result = await rpc(operation, input);
+            return operation === "acquire"
+                ? { ...(result as object), jobs: [{ memberId: malformedMember, generation: 2 }, { memberId, generation: 1 }] }
+                : result;
+        };
+        assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
+        assert.deepEqual(calls.slice(1), [
+            { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
+            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable" } },
+            { operation: "release", input: { token } },
+        ]);
+    });
+}
+
+for (const [description, rejection, expectedStatus] of [
+    ["a member-specific completion rejection", new Error("patreon_identity_changed"), 503],
+    ["a deferred member completion", new DatabaseContention(), 202],
+] as const) {
+    test(description + " does not discard later valid reads", async () => {
+        const rejectedMember = "33333333-3333-4333-8333-333333333333";
+        const { options, calls } = setup(async input => {
+            const url = new URL(String(input));
+            const result = membership();
+            if (url.pathname === `/api/oauth2/v2/members/${rejectedMember}`) result.data.id = rejectedMember;
+            assert.equal(url.origin + url.pathname, `https://www.patreon.com/api/oauth2/v2/members/${result.data.id}`);
+            return Response.json(result);
+        });
+        const rpc = options.rpc;
+        options.rpc = async (operation, input) => {
+            const result = await rpc(operation, input);
+            if (operation === "acquire") {
+                return { ...(result as object), jobs: [{ memberId: rejectedMember, generation: 2 }, { memberId, generation: 1 }] };
+            }
+            if (operation === "complete" && input.memberId === rejectedMember) throw rejection;
+            return result;
+        };
+        assert.equal((await createPatreonRoleHandler(options)(sync())).status, expectedStatus);
+        assert.deepEqual(calls.slice(1), [
+            { operation: "complete", input: { token, generation: 2, memberId: rejectedMember, userId: "123", eligible: true } },
+            { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
+            ...(expectedStatus === 503
+                ? [{ operation: "failed", input: { token, memberId: rejectedMember, generation: 2, reason: "reconciliation_failed" } }]
+                : []),
+            { operation: "release", input: { token } },
+        ]);
+    });
+}
 
 test("unlinked upstream failures are durably deferred without reporting an operational error", async () => {
     const { options, calls } = setup(async () => new Response(null, { status: 404 }));

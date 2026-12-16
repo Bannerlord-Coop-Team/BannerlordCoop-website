@@ -25,7 +25,7 @@ const updateStates: Record<UpdateState, StateDetails> = {
 };
 
 export type RunnerUpdateStatus = {
-    label: UpdateState | "settled" | "unknown";
+    label: UpdateState | "settled" | "staged" | "unknown";
     explanation: string;
     pending: boolean;
     progressStage: string | null;
@@ -37,6 +37,12 @@ export function classifyRunnerUpdate(update: HostingAdminVpsHost["runnerUpdate"]
     if (!Object.hasOwn(updateStates, update.state)) {
         return {
             label: "unknown", explanation: "The control plane returned an unrecognized runner update state.",
+            pending: false, progressStage: null, highlightError: false,
+        };
+    }
+    if (update.state === "succeeded" && update.progressStage === "isolated-revision-materialized") {
+        return {
+            label: "staged", explanation: "The target runner revision was staged. The installed runner remains active.",
             pending: false, progressStage: null, highlightError: false,
         };
     }

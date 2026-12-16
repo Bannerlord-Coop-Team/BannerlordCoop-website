@@ -3,7 +3,7 @@ import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "
 import { parseBuildStatus } from "./server-build-contract.ts";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "./server-settings-contract.ts";
 import { serverLogDownloadHeaders } from "./server-log-contract.ts";
-import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, type OwnerFileMutation } from "./server-file-contract.ts";
+import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, SaveImportSizeError, type OwnerFileMutation } from "./server-file-contract.ts";
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
 import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, wireRunnerConfigurationFile, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
@@ -187,7 +187,13 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             if (error instanceof MethodNotAllowedError) {
                 return errorResponse(405, requestId, "method_not_allowed", "Only GET and POST are allowed.", false, cors);
             }
+            if (error instanceof SaveImportSizeError) {
+                return errorResponse(413, requestId, "payload_too_large", error.message, false, cors);
+            }
             if (error instanceof RequestTooLargeError) {
+                if (new URL(request.url).searchParams.get("resource") === "file-transfer") {
+                    return errorResponse(413, requestId, "payload_too_large", "The JSON request body must be 42 MiB or less.", false, cors);
+                }
                 return errorResponse(413, requestId, "request_too_large", "The request body is too large.", false, cors);
             }
             if (error instanceof ContentTypeError) {

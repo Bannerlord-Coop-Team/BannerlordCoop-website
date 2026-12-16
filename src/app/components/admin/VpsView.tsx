@@ -8,6 +8,7 @@ import { useLiveInventoryReading, useSupplementaryReading } from "./use-vps-read
 import { BILLING_READING, ORACLE_READING, RESOURCES_READING } from "./vps-reading-specs";
 import { LocalDateTime } from "./LocalDateTime";
 import { OutOfAdmissionBanner } from "./OutOfAdmissionBanner";
+import { SlotGrowthFailureBanner } from "./SlotGrowthFailureBanner";
 import { VpsInventoryBrowser } from "./VpsInventoryBrowser";
 import { VpsSlotSummary } from "./VpsSlotSummary";
 import { requestControlPlaneAdmin } from "@/app/lib/control-plane/client";
@@ -48,6 +49,7 @@ export function VpsView({ inventory: initialInventory, hostingRegions, ownerLabe
             {readings.error && <p role="alert" className="mt-3 text-xs text-red-200">{readings.error} {readings.result ? "Showing the last resource readings; retrying automatically." : "Registered inventory remains visible; retrying automatically."} <button type="button" className="underline" onClick={readings.refreshReadings}>Retry live readings</button></p>}
             <BillingBanner state={billingState} onRetry={billing.refreshReadings} />
             <OutOfAdmissionBanner hosts={hosts} />
+            <SlotGrowthFailureBanner hosts={hosts} />
             <VpsSlotSummary hosts={hosts} regionCatalog={hostingRegions.regions} />
             <AddCapacityPanel
                 provider={<ProviderVpsOnboardingCard state={billingState} onRetry={billing.refreshReadings} />}
@@ -179,7 +181,7 @@ function RegionRequestsPane() {
                                 <tr key={request.requestId}>
                                     <td className="p-4 font-semibold text-foreground">{hostingRegionLabel(request.region)}<span className="mt-1 block font-mono text-[0.62rem] font-normal text-foreground-dim">{request.requestId}</span></td>
                                     <td className="p-4 text-xs text-foreground-muted">
-                                        {request.requesterLabel ?? request.discordUserId}
+                                        <RegionRequester request={request} />
                                         {!request.canNotify && <span className="mt-1 block text-foreground-dim">No confirmed email</span>}
                                         {request.notifiedAt !== null && <span className="mt-1 block w-fit border border-gold/40 bg-gold/10 px-2 py-0.5 font-label text-[0.58rem] font-semibold uppercase tracking-[0.1em] text-gold">Notified <LocalDateTime value={request.notifiedAt} /></span>}
                                         {request.deliveryUnknownId && <span className="mt-1 block text-amber-200">Delivery unknown</span>}
@@ -199,6 +201,17 @@ function RegionRequestsPane() {
             )}
         </section>
     );
+}
+
+function RegionRequester({ request }: { request: HostingAdminRegionRequest }) {
+    const discord = request.requesterDiscord;
+    if (!discord?.username) return request.requesterWebsiteEmail ?? discord?.id ?? request.discordUserId;
+    return <>
+        <span className="font-semibold text-foreground">@{discord.username}</span>
+        {discord.displayName && discord.displayName !== discord.username && <span className="ml-2">{discord.displayName}</span>}
+        <span className="mt-1 block font-mono text-[0.62rem] text-foreground-dim">{discord.id}</span>
+        {request.requesterWebsiteEmail && <span className="mt-1 block wrap-anywhere">{request.requesterWebsiteEmail}</span>}
+    </>;
 }
 
 function formatAllocatedRegions(regions: readonly string[]) {

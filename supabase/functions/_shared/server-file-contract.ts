@@ -1,11 +1,33 @@
 import { parseConfigurationImport, wireConfigurationImport, type ConfigurationImport } from "./configuration-file-import.ts";
 import { parseManagedServerConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
 
-export const MAXIMUM_WEB_SAVE_BYTES = 20 * 1_048_576;
+export const MAXIMUM_WEB_SAVE_BYTES = 30 * 1_048_576;
+export const MAXIMUM_WEB_COMPANION_JSON_BYTES = 5 * 1_048_576;
 export const MAXIMUM_WEB_CONFIG_BYTES = 64 * 1_024;
-export const MAXIMUM_WEB_FILE_REQUEST_BYTES = 28 * 1_048_576;
+export const MAXIMUM_WEB_FILE_REQUEST_BYTES = 42 * 1_048_576;
 export const MAXIMUM_WEB_FILE_RESPONSE_BYTES = 36 * 1_048_576;
 export const WEB_FILE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+export const SAVE_IMPORT_SIZE_MESSAGES = {
+  companion: 'The companion .json file must be 5 MiB or less.',
+  combined: 'The save and companion together must be 30 MiB or less.',
+} as const;
+
+export type SaveImportSizeIssue = keyof typeof SAVE_IMPORT_SIZE_MESSAGES;
+
+export class SaveImportSizeError extends Error {
+  readonly issue: SaveImportSizeIssue;
+
+  constructor(issue: SaveImportSizeIssue) {
+    super(SAVE_IMPORT_SIZE_MESSAGES[issue]);
+    this.issue = issue;
+  }
+}
+
+export function saveImportSizeIssue(files: readonly { name: string; size: number }[]): SaveImportSizeIssue | undefined {
+  if (files.some(({ name, size }) => name.endsWith('.json') && size > MAXIMUM_WEB_COMPANION_JSON_BYTES)) return 'companion';
+  if (files.reduce((total, file) => total + file.size, 0) > MAXIMUM_WEB_SAVE_BYTES) return 'combined';
+}
 
 export type OwnerFileMutation = {
   serverId: string;
@@ -65,21 +87,22 @@ export function parseOwnerFileMutation(value: unknown): OwnerFileMutation {
     throw new Error('Use a campaign name between 3 and 48 characters');
   }
   if (!Array.isArray(value.files) || ![1, 2].includes(value.files.length)) throw new Error('Select a .blcexport or one .sav and its matching .json companion');
-  let total = 0;
+  const sizes: { name: string; size: number }[] = [];
   for (const file of value.files) {
     if (!record(file)) throw new Error('Invalid save file');
     exact(file, ['basename', 'base64']);
     if (typeof file.basename !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,118}\.(?:sav|json|blcexport)$/u.test(file.basename)
       || file.basename.includes('..')) throw new Error('Invalid save filename');
-    if (typeof file.base64 !== 'string' || file.base64.length === 0
-      || file.base64.length > Math.ceil(MAXIMUM_WEB_SAVE_BYTES / 3) * 4
-      || file.base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(file.base64)) {
+    if (typeof file.base64 !== 'string' || file.base64.length === 0 || file.base64.length % 4 !== 0) {
       throw new Error('Invalid save contents');
     }
-    total += file.base64.length / 4 * 3 - (file.base64.endsWith('==') ? 2 : file.base64.endsWith('=') ? 1 : 0);
+    sizes.push({ name: file.basename, size: file.base64.length / 4 * 3
+      - (file.base64.endsWith('==') ? 2 : file.base64.endsWith('=') ? 1 : 0) });
   }
-  if (total > MAXIMUM_WEB_SAVE_BYTES) throw new Error('Save and companion must total 20 MiB or less');
+  const sizeIssue = saveImportSizeIssue(sizes);
+  if (sizeIssue) throw new SaveImportSizeError(sizeIssue);
   const files = value.files as { basename: string; base64: string }[];
+  if (files.some(({ base64 }) => !/^[A-Za-z0-9+/]*={0,2}$/u.test(base64))) throw new Error('Invalid save contents');
   if (files.length === 1 && files[0]?.basename.endsWith('.blcexport')) return value as OwnerFileMutation;
   const save = files.find((file) => file.basename.endsWith('.sav'));
   if (save === undefined || !files.some((file) => file.basename === save.basename.slice(0, -4) + '.json')) {

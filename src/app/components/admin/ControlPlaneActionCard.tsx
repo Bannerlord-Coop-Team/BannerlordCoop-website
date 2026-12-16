@@ -14,9 +14,10 @@ import {
 } from "@/app/lib/control-plane/presentation";
 import { parseVpsHostSelection, PROVIDER_VPS_OPERATION } from "@/app/lib/control-plane/vps-providers";
 import { ControlPlaneBackupPicker } from "./ControlPlaneBackupPicker";
+import { SearchableCombobox } from "./SearchableCombobox";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export type AdminActionOption = {
     label: string;
@@ -27,7 +28,7 @@ export type AdminActionOption = {
 export type AdminActionField = {
     name: string;
     label: string;
-    kind?: "text" | "textarea" | "number" | "checkbox" | "select" | "server" | "job" | "password" | "account" | "backup";
+    kind?: "text" | "textarea" | "number" | "checkbox" | "select" | "searchable" | "server" | "job" | "password" | "account" | "backup";
     placeholder?: string;
     required?: boolean;
     minimum?: number;
@@ -36,7 +37,7 @@ export type AdminActionField = {
     options?: AdminActionOption[];
     valueType?: "string" | "number" | "boolean" | "csv" | "nullable";
     help?: string;
-    /** An optional select's empty choice, which sends nothing; "None" when absent. */
+    /** Label for an optional picker's empty choice. Defaults to "None". */
     emptyLabel?: string;
 };
 
@@ -74,14 +75,16 @@ export function ControlPlaneActionCard({
         links: ControlPlaneOperationResultLink[];
     } | null>(null);
     const serverField = fields.find((field) => field.kind === "server");
-    const [serverValue, setServerValue] = useState(String(serverField?.defaultValue ?? ""));
-    const [backupReady, setBackupReady] = useState(false);
+    const defaultServerId = serverField ? defaultValueKey(serverField) : "";
+    const [serverChoice, setServerChoice] = useState<{ defaultId: string; id: string }>();
+    const serverId = serverChoice?.defaultId === defaultServerId ? serverChoice.id : defaultServerId;
+    const [readyBackupServer, setReadyBackupServer] = useState<string | null>(null);
     const [formRevision, setFormRevision] = useState(0);
-    const selectedServer = serverField?.options?.find((option) => option.value === selectedTargetId(serverValue));
-    const needsBackup = fields.some((field) => field.kind === "backup");
+    const selectedServer = serverField?.options?.find((option) => option.value === serverId);
+    const missingBackup = fields.some((field) => field.kind === "backup") && (!selectedServer || readyBackupServer !== serverId);
     const unavailableField = fields.find((field) => (
         field.required === true
-        && ["select", "server", "job"].includes(field.kind ?? "")
+        && ["select", "searchable", "server", "job"].includes(field.kind ?? "")
         && (field.options?.length ?? 0) === 0
     ));
     const blockedReason = unavailableReason
@@ -164,26 +167,25 @@ export function ControlPlaneActionCard({
                 event.preventDefault();
                 if (!pending) void submit(new FormData(event.currentTarget));
             }} onReset={() => {
-                setServerValue(String(serverField?.defaultValue ?? ""));
-                setBackupReady(false);
+                setServerChoice(undefined);
+                setReadyBackupServer(null);
                 setFormRevision((value) => value + 1);
-            }} onChange={(event) => {
-                const target = event.target;
-                if (target instanceof HTMLSelectElement && target.name === serverField?.name) {
-                    setServerValue(target.value);
-                    setBackupReady(false);
-                }
             }} className="mt-4 flex flex-1 flex-col">
                 <div className="grid gap-3">
                     {fields.map((field) => field.kind === "backup"
-                        ? <ControlPlaneBackupPicker key={`${serverValue}:${formRevision}`} serverId={selectedServer?.value ?? null} onReady={setBackupReady} />
-                        : <ActionField key={`${field.name}:${formRevision}:${defaultValueKey(field)}`} field={field} />)}
+                        ? <ControlPlaneBackupPicker key={`${serverId}:${formRevision}`} serverId={selectedServer?.value ?? null}
+                            onReady={(ready) => setReadyBackupServer(ready ? serverId : null)} />
+                        : <ActionField key={`${field.name}:${formRevision}:${defaultValueKey(field)}`} field={field}
+                            selection={field === serverField ? { id: serverId, change: (id) => {
+                                setServerChoice({ defaultId: defaultServerId, id });
+                                setReadyBackupServer(null);
+                            } } : undefined} />)}
                 </div>
                 {blockedReason !== null && <p className="mt-3 text-xs leading-5 text-amber-300">{blockedReason}</p>}
                 <div className="mt-auto pt-4">
                     <button
                         type="submit"
-                        disabled={pending || blockedReason !== null || (needsBackup && !backupReady)}
+                        disabled={pending || blockedReason !== null || missingBackup}
                         className="inline-flex min-h-10 w-full items-center justify-center gap-2 border border-crimson bg-crimson px-4 font-label text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-crimson-hover disabled:cursor-wait disabled:opacity-60"
                     >
                         {pending ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <Play aria-hidden="true" className="size-3.5" />}
@@ -259,8 +261,13 @@ function useOperationTarget(operation: string) {
 }
 
 /** Renders one administrator-editable form control for a field definition. */
-function ActionField({ field }: { field: AdminActionField }) {
-    const [targetValue, setTargetValue] = useState(String(field.defaultValue ?? ""));
+function ActionField({ field, selection }: {
+    field: AdminActionField;
+    selection?: { id: string; change: (id: string) => void };
+}) {
+    const id = useId();
+    const [localChoice, setLocalChoice] = useState(() => defaultValueKey(field));
+    const choice = selection?.id ?? localChoice;
     if (field.kind === "checkbox") {
         return (
             <label className="flex items-center gap-3 text-xs text-foreground-muted">
@@ -276,47 +283,44 @@ function ActionField({ field }: { field: AdminActionField }) {
         );
     }
     const label = <span className="inline-flex items-center gap-1.5 font-label text-[0.6rem] font-semibold uppercase tracking-[0.13em] text-foreground-muted">{field.label}<FieldRequirement required={field.required === true} />{field.help && <HelpIcon label={`${field.label}: ${field.help}`} help={field.help} />}</span>;
-    const className = "mt-1.5 min-h-10 w-full border border-white/15 bg-background px-3 text-xs text-foreground outline-none placeholder:text-foreground-dim focus:border-gold";
+    const inputClass = "mt-1.5 min-h-10 w-full border border-white/15 bg-background px-3 text-foreground outline-none placeholder:text-foreground-dim focus:border-gold";
+    const className = `${inputClass} text-xs`;
     if (field.kind === "textarea") {
         return <label>{label}<textarea name={field.name} required={field.required} placeholder={field.placeholder} defaultValue={String(field.defaultValue ?? "")} rows={3} className={`${className} py-2`} /></label>;
     }
-    if (["select", "server", "job"].includes(field.kind ?? "")) {
+    if (field.kind === "select") {
         return (
             <label>
                 {label}
-                <select name={field.name} required={field.required} {...(field.kind === "server" || field.kind === "job"
-                    ? { value: currentTargetValue(field, targetValue), onChange: (event: React.ChangeEvent<HTMLSelectElement>) => setTargetValue(event.target.value) }
-                    : { defaultValue: String(field.defaultValue ?? "") })} className={className}>
+                <select name={field.name} required={field.required} defaultValue={String(field.defaultValue ?? "")} className={className}>
                     {field.required ? <option value="" disabled>{field.options?.length ? "Select…" : "No options available"}</option> : <option value="">{field.emptyLabel ?? "None"}</option>}
-                    {field.options?.map((option) => (
-                        <option
-                            key={`${option.value}:${option.updatedAt ?? ""}`}
-                            value={adminActionOptionValue(field.kind, option)}
-                        >
-                            {option.label}
-                        </option>
-                    ))}
+                    {field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
             </label>
         );
     }
-    if (field.kind === "account") {
-        const listId = `website-accounts-${field.name.replaceAll(".", "-")}`;
+    const generationGuarded = field.kind === "server" || field.kind === "job";
+    const allowCustomValue = field.kind === "account";
+    if (generationGuarded || allowCustomValue || field.kind === "searchable") {
+        const selected = field.options?.find((option) => option.value === choice);
         return (
-            <label>
-                {label}
-                <input
+            <div className="min-w-0">
+                <label htmlFor={id} id={`${id}-label`}>{label}</label>
+                <SearchableCombobox
+                    id={id}
                     name={field.name}
-                    list={listId}
+                    options={field.options ?? []}
+                    value={allowCustomValue ? choice : selected?.value ?? ""}
+                    formValue={generationGuarded && selected ? adminActionOptionValue(field.kind, selected) : undefined}
+                    onChange={selection?.change ?? setLocalChoice}
                     required={field.required}
-                    placeholder={field.placeholder ?? "Website account ID"}
-                    className={className}
-                    autoComplete="off"
+                    allowCustomValue={allowCustomValue}
+                    placeholder={allowCustomValue ? field.placeholder ?? "Search by email or enter an account ID" : field.options?.length ? "Search…" : "No options available"}
+                    emptyLabel={field.required ? undefined : field.emptyLabel ?? "None"}
+                    noMatches="No matching options."
+                    className={`${inputClass} text-base sm:text-xs`}
                 />
-                <datalist id={listId}>
-                    {field.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </datalist>
-            </label>
+            </div>
         );
     }
     return (
@@ -347,11 +351,6 @@ function defaultValueKey(field: AdminActionField): string {
 function selectedTargetId(value: string): string | null {
     if (!value) return null;
     return (JSON.parse(value) as { id: string }).id;
-}
-
-function currentTargetValue(field: AdminActionField, value: string) {
-    const option = field.options?.find((option) => option.value === selectedTargetId(value));
-    return option ? adminActionOptionValue(field.kind, option) : "";
 }
 
 /** Marks a form label as required or optional. */

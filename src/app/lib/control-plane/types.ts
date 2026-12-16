@@ -7,6 +7,9 @@ export type ManagedServer = {
     ownerDiscordUserId: string;
     /** Administrator display identity; omitted by older control-plane releases. */
     ownerAccountId?: string | null;
+    /** Shared with the overview counters on updated control planes. */
+    fleetStatus?: "running" | "stopped" | "sleeping" | "waking" | "suspended" | "provisioning"
+        | "failed-or-degraded" | "pending-deletion" | "other";
     displayName: string;
     provider: string;
     providerResourceId: string | null;
@@ -166,7 +169,7 @@ export type HostingJobProgress = Pick<HostingJob, "jobId" | "serverId" | "action
     | "progressStage" | "errorCode" | "attemptCount" | "maximumAttempts" | "updatedAt">;
 export type ServerProgress = {
     server: Pick<ManagedServer, "serverId" | "updatedAt" | "operationState" | "desiredState"
-        | "observedVmState" | "observedGameState"> & { softDeletedAt: string | null };
+        | "observedVmState" | "observedGameState" | "fleetStatus"> & { softDeletedAt: string | null };
     activeJob: HostingJobProgress | null;
 };
 
@@ -239,6 +242,8 @@ export type HostingServerResources = {
     memoryLimitBytes: number;
 };
 
+export type VpsCapacityCaps = { ram: number; pressure: number; cpuSteal: number; disk: number; target: number };
+
 export type HostingAdminVpsHost = {
     /** Absent from older control planes and from complete live reads. */
     liveData?: { status: "unavailable"; reason: "timeout" | "unavailable" };
@@ -250,7 +255,10 @@ export type HostingAdminVpsHost = {
     countryCode: string;
     // Legacy region a retained host was registered with; null for hosts registered from provider facts.
     region: string | null;
+    /** Prepared slots, used by physical slot controls. */
     totalSlots: number;
+    /** Present when current sizing excludes vacancies from effective capacity. */
+    slotSizing?: { effectiveSlots: number; capped: VpsCapacityCaps };
     runningServers: number;
     availableServers: number;
     provenServers?: number;
@@ -270,6 +278,7 @@ export type HostingAdminVpsHost = {
         ownerDiscordUserId: string;
         ownerAccountId?: string | null;
         operationState: string;
+        fleetStatus?: ManagedServer["fleetStatus"];
         resources?: HostingServerResources | null;
         /** Effective runner quota; absent on older control planes. */
         storage?: { usedBytes: number; quotaBytes: number | null } | null;
@@ -291,6 +300,7 @@ export type HostingAdminVpsHost = {
         sourceCommit: string | null;
         updatedAt: string;
         /** Present once the control plane reports them; absent from older control planes. */
+        failure?: { kind: "growth" | "onboarding"; progressStage: string | null };
         attemptCount?: number;
         maximumAttempts?: number;
         timeoutAt?: string;
@@ -382,7 +392,8 @@ export type HostingAdminVpsAvailableHost = {
 
 /** Browser projection of an outstanding region request. */
 export type HostingAdminRegionRequest = {
-    requesterLabel?: string | null;
+    requesterDiscord?: { id: string; username: string | null; displayName: string | null } | null;
+    requesterWebsiteEmail?: string | null;
     requestId: string;
     discordUserId: string;
     region: string;
@@ -488,6 +499,7 @@ export type HostingPlacementHost = {
     regionKeys: string[];
     vCpu: number;
     slots: number;
+    effectiveSlots?: number;
     freeSlots: number;
     acceptsRelocations: boolean;
     current: HostingPlacementHostSide;

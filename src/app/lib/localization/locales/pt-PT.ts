@@ -33,6 +33,8 @@ const definition: LocaleDefinition = {
         "hosting": () => import("../dictionaries/pt-PT/hosting.json"),
         // Loads the not-found namespace only when requested.
         "not-found": () => import("../dictionaries/pt-PT/not-found.json"),
+        // Loads the dedicated server guides only when requested.
+        "guides": () => import("../dictionaries/pt-PT/guides.json"),
     },
 };
 

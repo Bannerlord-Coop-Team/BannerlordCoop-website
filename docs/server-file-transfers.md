@@ -120,8 +120,9 @@ foreign file parts and unsupported fields are rejected as invalid responses.
   until then the owner card shows the load failure and the stored preview.
 
 - Import a downloaded `.blcexport` or a `.sav` and its matching `.json` companion,
-  up to 20 MiB total (including archive metadata/encoding). Both
-  filenames must be simple basenames. Backend/runner limits may be stricter.
+  up to 30 MiB combined, including up to 5 MiB for the companion `.json`.
+  Both filenames must be simple basenames. The control plane also checks the
+  size of the save and companion inside an archive.
   The stopped-server workflow validates the import and adds a separate campaign
   under a unique stable basename. It does not replace existing saves or select
   the imported campaign; selection remains a separate operation.
@@ -164,10 +165,13 @@ Campaign names reject invisible control/format characters before review.
 Storage failures pause transfers.
 The existing backend validates archive shape, companion JSON and all config keys.
 
-The dedicated Edge POST resource `file-transfer` accepts at most 28 MiB of JSON;
-other request limits are unchanged. The Next server-action body allowance is
-22 MiB to carry the bounded 20 MiB multipart pair. Each action still applies its
-own format, count and size limits before encoding. Save downloads allow 36 MiB
+The dedicated Edge POST resource `file-transfer` accepts at most 42 MiB of JSON.
+The Next server-action body allowance is 32 MiB to carry the 30 MiB multipart
+pair. Each action applies its own format, count and size limits before encoding.
+A correlated, nonretryable `413 payload_too_large` releases the submission so
+the owner can select corrected files. A retryable `503 busy` triggers up to three
+save-import retries using the original request ID and body and the server's
+`Retry-After` delay. Save downloads allow 36 MiB
 of JSON for at most 25 MiB of inline attachment data. Larger exports use the
 existing expiring private download service. Responses are private/no-store and
 read with streaming byte limits. Actual worker memory/timeout limits can reduce

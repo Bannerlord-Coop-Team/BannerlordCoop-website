@@ -1,10 +1,8 @@
 import "server-only";
 import {
-    CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS,
-    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES,
-    ControlPlaneAdminError,
-    decodeControlPlaneAdminResponse,
-} from "./client";
+    CONTROL_PLANE_ADMIN_MAXIMUM_RESPONSE_BYTES, ControlPlaneAdminError, decodeControlPlaneAdminResponse,
+} from "../../../../supabase/functions/_shared/control-plane-admin-protocol";
+import { CONTROL_PLANE_ADMIN_BROWSER_TIMEOUT_MILLISECONDS } from "./client";
 import { controlPlaneEndpoint } from "./origin";
 
 const READ_OPERATIONS = ["overview", "vps-hosts", "servers", "server-dashboard", "jobs", "audit", "release-catalog", "hosting-regions"] as const;

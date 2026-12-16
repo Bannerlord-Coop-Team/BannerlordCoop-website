@@ -1,4 +1,5 @@
 import { COLD_SLEEP_LABEL, isColdSleeping } from "../hosting/cold-sleep";
+import type { ManagedServer } from "./types";
 
 const STATE_EXPLANATIONS: Record<string, string> = {
     "awaiting-save": "The slot is prepared and stopped while the default campaign save is being established.",
@@ -154,6 +155,18 @@ const AUDIT_ACTION_EXPLANATIONS: Record<string, string> = {
 export function stateExplanation(value: string, desiredState?: string) {
     if (isColdSleeping(value, desiredState)) return COLD_SLEEP_LABEL;
     return STATE_EXPLANATIONS[value] ?? "This is the control plane's current durable state for the item.";
+}
+
+/** Labels the shared fleet status and supports earlier responses that carry only the lifecycle state. */
+export function serverStatePresentation(value: string, desiredState?: string, fleetStatus?: ManagedServer["fleetStatus"]) {
+    if (fleetStatus === "waking") return {
+        state: "waking", label: "Waking", explanation: "Wake is in progress or awaiting confirmation. Retry joining in about 2 minutes.",
+    };
+    if (fleetStatus === "sleeping" || (fleetStatus === undefined && isColdSleeping(value, desiredState))) {
+        return { state: "sleeping", label: COLD_SLEEP_LABEL, explanation: COLD_SLEEP_LABEL };
+    }
+    if (fleetStatus === "suspended") return { state: "suspended", label: "On hold", explanation: stateExplanation("suspended") };
+    return { state: value, label: value, explanation: stateExplanation(value) };
 }
 
 export function jobActionExplanation(action: string) {

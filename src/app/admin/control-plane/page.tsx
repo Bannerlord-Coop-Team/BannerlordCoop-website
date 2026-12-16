@@ -1,4 +1,5 @@
 import { RefreshReleaseCatalog } from "@/app/components/admin/RefreshReleaseCatalog";
+import { AdminViewTabs, type AdminViewTab } from "@/app/components/admin/AdminViewTabs";
 import {
     ControlPlaneActionCard,
     type AdminActionField,
@@ -21,7 +22,7 @@ import { getLoginRedirect } from "@/app/lib/auth/redirect";
 import { ControlPlaneAdminError } from "@/app/lib/control-plane/client";
 import { serverProgressView } from "@/app/lib/control-plane/server-progress";
 import { readControlPlaneAdmin } from "@/app/lib/control-plane/server-read";
-import { readRegisteredVpsInventory } from "@/app/lib/control-plane/registered-vps-inventory";
+import { readRegisteredVpsInventory } from "../../../../supabase/functions/_shared/registered-vps-inventory";
 import { readHostingRegionCatalog } from "@/app/lib/control-plane/hosting-region-catalog";
 import { recordReleaseFirstObservations } from "@/app/lib/control-plane/release-observations";
 import { ADMIN_READ_PAGE_LIMIT, readBoundedHostingPage, type BoundedHostingPage } from "@/app/lib/control-plane/pagination";
@@ -30,6 +31,7 @@ import {
     destructiveExplanation,
     operationExplanation,
     stateExplanation,
+    serverStatePresentation,
 } from "@/app/lib/control-plane/explanations";
 import {
     adminActionOptionValue,
@@ -172,7 +174,7 @@ export default async function ControlPlaneAdminPage({ searchParams }: PageProps)
                     </p>
                 </div>
 
-                <ViewTabs active={view} />
+                <AdminViewTabs baseHref="/admin/control-plane" label="Control plane" tabs={VIEW_TABS} active={view} isActive={(tab) => tab === view || (view === "server" && tab === "servers")} />
                 <Suspense
                     key={`${view}:${query}:${serverId}:${jobState ?? "all"}:${jobAction ?? "all"}:${unacknowledgedOnly ? "unacknowledged" : "any"}:${jobCursor ?? "newest"}`}
                     fallback={<ControlPlaneViewSkeleton view={view} />}
@@ -430,35 +432,20 @@ async function loadReleaseCatalog(token: string, signal: AbortSignal, identity: 
     } satisfies { stable: BoundedHostingPage<ReleaseBuild>; nightly: BoundedHostingPage<ReleaseBuild> };
 }
 
-function ViewTabs({ active }: { active: View }) {
-    const tabs: Array<{ view: View; label: string; icon: typeof Activity }> = [
-        { view: "overview", label: "Overview", icon: Activity },
-        { view: "vps", label: "VPS", icon: Cloud },
-        { view: "servers", label: "Servers", icon: ServerCog },
-        { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
-        { view: "releases", label: "Releases", icon: PackageCheck },
-        { view: "audit", label: "Audit", icon: History },
-        { view: "operations", label: "Operations", icon: ListChecks },
-        { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
-        { view: "placement", label: "Placement", icon: ChartNetwork },
-        { view: "capacity", label: "Capacity", icon: Gauge },
-        { view: "notices", label: "Notices", icon: Megaphone },
-    ];
-    return (
-        <nav aria-label="Control plane" className="mt-9 flex gap-2 overflow-x-auto border-b border-white/10 pb-3">
-            {tabs.map(({ view, label, icon: Icon }) => (
-                <Link
-                    key={view}
-                    href={`/admin/control-plane?view=${view}`}
-                    aria-current={active === view || (active === "server" && view === "servers") ? "page" : undefined}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 border px-4 font-label text-[0.68rem] font-semibold uppercase tracking-[0.12em] ${active === view || (active === "server" && view === "servers") ? "border-gold/40 bg-gold/10 text-gold" : "border-white/10 text-foreground-muted hover:border-white/25 hover:text-foreground"}`}
-                >
-                    <Icon aria-hidden="true" className="size-3.5" /> {label}
-                </Link>
-            ))}
-        </nav>
-    );
-}
+// The control plane's view tabs, in display order; the server detail view has no tab of its own.
+const VIEW_TABS: readonly AdminViewTab<View>[] = [
+    { view: "overview", label: "Overview", icon: Activity },
+    { view: "vps", label: "VPS", icon: Cloud },
+    { view: "servers", label: "Servers", icon: ServerCog },
+    { view: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+    { view: "releases", label: "Releases", icon: PackageCheck },
+    { view: "audit", label: "Audit", icon: History },
+    { view: "operations", label: "Operations", icon: ListChecks },
+    { view: "relocate", label: "Relocate", icon: ArrowLeftRight },
+    { view: "placement", label: "Placement", icon: ChartNetwork },
+    { view: "capacity", label: "Capacity", icon: Gauge },
+    { view: "notices", label: "Notices", icon: Megaphone },
+];
 
 
 function OverviewView({ overview }: { overview: OverviewSummary }) {
@@ -466,7 +453,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
     const baseStats = [
         { label: "Running", value: fleet.running, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("running") },
         { label: "Stopped", value: fleet.stopped, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("stopped") },
-        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects; retry joining in about 2 minutes." }]),
+        ...(fleet.sleeping === undefined ? [] : [{ label: "Sleeping", value: fleet.sleeping, href: "/admin/control-plane?view=servers", destination: "servers", help: "Sleeping servers wake when a player connects. This count includes servers already waking. Retry joining in about 2 minutes." }]),
         { label: fleet.sleeping === undefined ? "Suspended (sleeping or hold)" : "On hold", value: fleet.suspended, href: "/admin/control-plane?view=servers", destination: "servers", help: fleet.sleeping === undefined ? "This control plane combines sleeping servers and holds." : stateExplanation("suspended") },
         { label: "Provisioning", value: fleet.provisioning, href: "/admin/control-plane?view=servers", destination: "servers", help: stateExplanation("provisioning") },
         { label: "Failed / degraded", value: fleet.failedOrDegraded, href: "/admin/control-plane?view=servers", destination: "servers", help: `${stateExplanation("failed")} ${stateExplanation("degraded")}` },
@@ -496,7 +483,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
                 <Panel title="Fleet capacity and reconciliation" help="Physical VPS capacity, assigned game-server slots, and the latest comparison between desired state and provider/runner evidence.">
                     <Definition label="Managed VPS" value={String(fleet.managedVpsCount)} help="Runner-onboarded VPS hosts plus legacy registered hosts that still own a managed slot." />
                     <Definition label="Managed Bannerlord server instances" value={String(fleet.usedQuota)} help="Slots currently assigned to website accounts as managed Bannerlord servers." />
-                    <Definition label="Total slots" value={String(fleet.totalSlots)} help="Declared game-server capacity across managed VPS inventory. Capacity is one slot per two vCPUs." />
+                    <Definition label="Total slots" value={String(fleet.totalSlots)} help="Effective game-server capacity under current sizing limits, including every assigned slot." />
                     <Definition label="Available slots" value={String(fleet.availableSlots)} help="Prepared, healthy runner slots that are ready to be assigned to a managed server." />
                     <Definition label="Last reconciled" value={<LocalDateTime value={fleet.lastReconciledAt} />} help="When the latest complete desired-versus-observed fleet comparison finished." />
                 </Panel>
@@ -534,7 +521,7 @@ function ServersView({ page, query, accounts }: { page: HostingPage<ManagedServe
                         >
                             <td className="p-4"><p className="font-semibold text-gold group-hover:underline">{server.displayName}</p><p className="mt-1 font-mono text-[0.65rem] text-foreground-dim">{server.serverId}</p></td>
                             <td className="p-4 text-xs text-foreground-muted"><p className="font-semibold text-foreground">{formatAccountOwner(server, ownerLabels)}</p><p className="mt-1 font-mono text-[0.65rem] text-foreground-dim">{server.ownerAccountId ?? server.ownerDiscordUserId}</p></td>
-                            <td className="p-4"><State value={server.operationState} desiredState={server.desiredState} /></td>
+                            <td className="p-4"><State value={server.operationState} desiredState={server.desiredState} fleetStatus={server.fleetStatus} /></td>
                             <td className="p-4"><RuntimeObservation server={server} /></td>
                             <td className="p-4 text-xs text-foreground-muted">{releaseChannelLabel(server.releaseChannel)}<br />{shortId(server.installedBuildId)}</td>
                             <td className="p-4 text-xs text-foreground-muted">{vpsProviderLabel(server.provider)}<br />{shortId(server.providerResourceId)}</td>
@@ -651,8 +638,7 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
         && !overview.servers.items.some((server) => server.serverId === selectedServer.serverId)
         ? [selectedServer, ...overview.servers.items]
         : overview.servers.items;
-    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${server.operationState}`, value: server.serverId, updatedAt: server.updatedAt }));
-    const serverPlainOptions = serverOptions.map(({ label, value }) => ({ label, value }));
+    const serverOptions: AdminActionOption[] = listedServers.map((server) => ({ label: `${server.displayName} · ${serverStatePresentation(server.operationState, server.desiredState, server.fleetStatus).label}`, value: server.serverId, updatedAt: server.updatedAt }));
     const selectedServerOption = selectedServer === null
         ? undefined
         : serverOptions.find((option) => option.value === selectedServer.serverId);
@@ -666,15 +652,15 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
     const accountField = (name: string, label: string): AdminActionField => ({ name, label, kind: "account", required: true, options: accountOptions, help: "Choose a website account by its email or account ID." });
     const reasonField: AdminActionField = { name: "reason", label: "Reason", kind: "textarea", placeholder: "Optional context for this action", help: "Optional context stored in the immutable administrative audit event. When blank, the control plane records a fixed portal-action reason." };
     const serverField: AdminActionField = { name: "serverId", label: "Server", kind: "server", required: true, options: serverOptions, defaultValue: selectedServerOption === undefined ? "" : adminActionOptionValue("server", selectedServerOption), help: "The selected row carries its current update generation so a stale action fails safely." };
-    const plainServerField: AdminActionField = { name: "serverId", label: "Server", kind: "select", required: true, options: serverPlainOptions, defaultValue: selectedServerOption?.value ?? "" };
+    const plainServerField: AdminActionField = { name: "serverId", label: "Server", kind: "searchable", required: true, options: serverOptions, defaultValue: selectedServerOption?.value ?? "" };
     const cards: Array<{ group: string; operation: string; title: string; description: string; fields: AdminActionField[]; destructive?: boolean; layoutPriority?: number; unavailableReason?: string }> = [
         { group: "Fleet", operation: "create-server", title: "Create server", description: "Assign one prepared slot from existing registered VPS capacity in stopped state. New servers use Public by default; choose Nightly later with Change release settings if needed. Copy the generated password, then use Lifecycle operation → Start; that durable job reports live progress. The owner's current entitlement comes from an explicit administrator grant. This never orders or bills a new VPS; unavailable regional capacity makes the request fail without creating anything.",
             ...createUnavailable,
             fields: [
             accountField("ownerDiscordUserId", "Owner account"),
-            { name: "displayName", label: "Display name", required: true }, { name: "friendlyRegion", label: "Region", kind: "select", required: true, options: createRegionOptions, help: "Only stored-catalog regions the control plane reports as having a free admissible slot are shown. Only the region key is sent: the control plane revalidates capacity when you submit; no VPS is purchased automatically." },
+            { name: "displayName", label: "Display name", required: true }, { name: "friendlyRegion", label: "Region", kind: "searchable", required: true, options: createRegionOptions, help: "Only stored-catalog regions the control plane reports as having a free admissible slot are shown. Only the region key is sent: the control plane revalidates capacity when you submit; no VPS is purchased automatically." },
             { name: "provider", label: "Provider", kind: "select", required: false, emptyLabel: "Any provider", options: createProviderOptions, help: "Optional. Pins the server to one provider's VPSs, for example to verify a newly onboarded provider end to end; the region must have a free slot on that provider. Any provider tries the enabled providers in their configured order." },
-            { name: "maintenanceSlot", label: "Maintenance slot", kind: "select", required: true, options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` },
+            { name: "maintenanceSlot", label: "Maintenance slot", kind: "searchable", required: true, options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` },
         ] },
         { group: "Fleet", operation: "set-global-controls", title: "Global controls", description: `Replace all four live pause switches as one audited update.${overview.controls.reason ? ` Last recorded reason: ${overview.controls.reason}` : " No override reason is recorded."}`, fields: [
             { name: "provisioningPaused", label: "Pause provisioning", kind: "checkbox", defaultValue: overview.controls.provisioningPaused, help: "Checked means new server provisioning is currently paused." },
@@ -686,7 +672,7 @@ function OperationsView({ data, accounts }: { data: OperationsData; accounts: We
         { group: "Server lifecycle", operation: "rollback-server", title: "Reinstall previous build", description: "Temporarily reinstall the previous release in this channel, keeping the current campaign. Takes a safety backup first. To recover an older campaign instead, use Restore backup.", destructive: true, fields: [serverField, reasonField] },
         { group: "Server lifecycle", operation: "restore-backup", title: "Restore backup", description: "Choose a server to browse its retained backups. Restoring replaces the current campaign and takes a safety backup first.", destructive: true, fields: [serverField, { name: "backupId", label: "Backup", kind: "backup", required: true }, reasonField] },
         { group: "Server lifecycle", operation: "collect-diagnostics", title: "Collect diagnostics", description: "Queue bounded, sanitized diagnostics. Raw secrets and arbitrary files remain inaccessible.", fields: [serverField, { name: "lookbackSeconds", label: "Lookback seconds", kind: "number", required: true, minimum: 60, maximum: 86400, defaultValue: 3600 }, reasonField] },
-        { group: "Server lifecycle", operation: "update-settings", title: "Change release settings", description: "Change channel and/or maintenance slot with a stale-state guard.", fields: [serverField, { name: "patch.releaseChannel", label: "Release channel", kind: "select", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, { name: "patch.maintenanceSlot", label: "Maintenance slot", kind: "select", options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` }, reasonField] },
+        { group: "Server lifecycle", operation: "update-settings", title: "Change release settings", description: "Change channel and/or maintenance slot with a stale-state guard.", fields: [serverField, { name: "patch.releaseChannel", label: "Release channel", kind: "select", options: ["stable", "nightly"].map((value) => ({ label: releaseChannelLabel(value), value })) }, { name: "patch.maintenanceSlot", label: "Maintenance slot", kind: "searchable", options: maintenanceOptions, help: `All maintenance windows use ${MAINTENANCE_TIME_ZONE} (Central Time and its daylight-saving changes).` }, reasonField] },
         { group: "Server lifecycle", operation: "reset-password", title: "Reset game password", description: "Generate a password or set a custom value; generated output is shown once.", destructive: true, fields: [serverField, { name: "choice.kind", label: "Password source", kind: "select", required: true, options: enumOptions(["generated", "custom"]) }, { name: "choice.password", label: "Custom password", kind: "password", placeholder: "Required only for custom" }, reasonField] },
         { group: "Server lifecycle", operation: "suspend-server", title: "Suspend server", description: "Durably suspend owner operations and queue a safe stop.", destructive: true, fields: [plainServerField, reasonField] },
         { group: "Server lifecycle", operation: "reactivate-server", title: "Reactivate server", description: "Clear administrative suspension after entitlement checks.", fields: [plainServerField, reasonField] },
@@ -734,12 +720,12 @@ function BuildTable({ builds }: { builds: ReleaseBuild[] }) {
 
 function Stat({ label, value, href, destination, help }: { label: string; value: number; href: string; destination: string; help: string }) { return <Link href={href} className="group bg-surface px-5 py-4 outline-none transition-colors hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-gold" title={help} aria-label={`${label}: ${value}. ${help} Open ${destination}.`}><p className="font-display text-3xl font-semibold text-foreground">{value}</p><p className="mt-1 font-label text-[0.62rem] font-semibold uppercase tracking-[0.13em] text-foreground-muted group-hover:text-gold">{label}</p></Link>; }
 function RuntimeObservation({ server }: { server: ManagedServer }) {
-    const suspendedWhileRunning = server.operationState === "suspended" && server.observedGameState === "running";
+    const suspendedWhileRunning = (server.fleetStatus ?? server.operationState) === "suspended" && server.observedGameState === "running";
     const runtimeHelp = `Observed VM state is ${server.observedVmState}; the shared host may remain running while a game is stopped. Observed game state is ${server.observedGameState}; this is the latest runner-confirmed game-container state.`;
     const failedStopHref = `/admin/control-plane?view=jobs&state=failed&action=stop&serverId=${encodeURIComponent(server.serverId)}`;
     const stopHelp = server.provider === "experiment-host"
         ? "This retired experiment-provider server cannot be operated by the current manual-VPS runtime. Its last Stop failed and automatic VPS reconciliation intentionally excludes it."
-        : "The administrative hold is active, but the runner has not confirmed a graceful Stop. Review the failed Stop evidence.";
+        : "The hold is active and the runner still reports the game running. Review the Stop job evidence.";
     return <div className="text-xs text-foreground-muted" title={runtimeHelp}><p className="cursor-help">VM {server.observedVmState} · Game {server.observedGameState}</p>{suspendedWhileRunning && <Link href={failedStopHref} className="mt-1 block cursor-help font-semibold text-amber-300 underline decoration-dotted underline-offset-4" title={stopHelp}>Suspended · stop not confirmed</Link>}</div>;
 }
 

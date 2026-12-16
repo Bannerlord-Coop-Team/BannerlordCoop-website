@@ -15,11 +15,11 @@ export type ReadingSpec<T> = {
 /** One read's outcome, handed to the hook that owns the reading's state. */
 export type ReadingOutcome<T> = { ok: true; result: T } | { ok: false; error: string };
 
-/** When polling starts: at once or after one interval, restarting whenever `restartKey` changes. */
-export type PollingSchedule = { readImmediately: boolean; restartKey: unknown };
+/** When polling starts: at once or after one interval, restarting whenever `restartKey` changes; `enabled` false (default true) stops it. */
+export type PollingSchedule = { readImmediately: boolean; restartKey: unknown; enabled?: boolean };
 
 /** Polls `spec.read`: at once when asked or on retry, else after one interval; pauses while hidden, aborts on unmount. Returns a retry control. */
-export function usePolling<T>(spec: ReadingSpec<T>, settle: (outcome: ReadingOutcome<T>) => void, { readImmediately, restartKey }: PollingSchedule) {
+export function usePolling<T>(spec: ReadingSpec<T>, settle: (outcome: ReadingOutcome<T>) => void, { readImmediately, restartKey, enabled = true }: PollingSchedule) {
     const [attempt, setAttempt] = useState(0);
     // Refs keep a caller's new spec or settle object from restarting the loop; only the schedule and retries restart it.
     // Effects run in declaration order after all cleanups, so the refs hold the new spec and settle before the loop below restarts.
@@ -31,6 +31,7 @@ export function usePolling<T>(spec: ReadingSpec<T>, settle: (outcome: ReadingOut
     }, [spec, settle]);
     const refreshReadings = useCallback(() => setAttempt((value) => value + 1), []);
     useEffect(() => {
+        if (!enabled) return;
         let cancelled = false;
         let inFlight = false;
         let timer: ReturnType<typeof setTimeout>;
@@ -61,7 +62,7 @@ export function usePolling<T>(spec: ReadingSpec<T>, settle: (outcome: ReadingOut
             controller.abort();
             document.removeEventListener("visibilitychange", visibilityChanged);
         };
-    }, [restartKey, readImmediately, attempt]);
+    }, [restartKey, readImmediately, attempt, enabled]);
     return refreshReadings;
 }
 

@@ -6,10 +6,12 @@ import { VpsSlotCapacityRaise } from "@/app/components/admin/VpsSlotCapacityRais
 import { VpsSlotDecommission } from "@/app/components/admin/VpsSlotDecommission";
 import { hostPlacementLabel } from "@/app/lib/control-plane/presentation";
 import { slotOwnerAccountId } from "@/app/lib/control-plane/presentation";
+import { State } from "@/app/components/admin/ControlPlanePresentation";
 import { stateExplanation } from "@/app/lib/control-plane/explanations";
 import { classifyRunnerUpdate } from "@/app/lib/control-plane/runner-update-status";
 import { readSlotStorage } from "@/app/lib/control-plane/slot-storage";
 import { vpsProviderLabel } from "@/app/lib/control-plane/vps-providers";
+import { vpsCapacityCapLabel, vpsHostSlotCounts } from "@/app/lib/control-plane/vps-inventory-query";
 import type {
     HostingAdminHostResources,
     HostingAdminVpsHost,
@@ -163,11 +165,17 @@ function HostIdentity({ host, regionCatalog }: { host: HostingAdminVpsHost; regi
 }
 
 function CapacitySummary({ host }: { host: HostingAdminVpsHost }) {
-    return <dl aria-label={`${host.totalSlots} total slots, ${host.runningServers} running, ${host.availableServers} free`} className="grid max-w-28 grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-foreground-muted">Slots</dt><dd className="font-semibold text-foreground">{host.totalSlots}</dd>
-        <dt className="text-foreground-muted">Running</dt><dd className="font-semibold text-foreground">{host.runningServers}</dd>
-        <dt className="text-foreground-muted">Free</dt><dd className="font-semibold text-foreground">{host.availableServers}</dd>
-    </dl>;
+    const slots = vpsHostSlotCounts(host);
+    const caps = vpsCapacityCapLabel(slots.capped);
+    return <div className="max-w-32">
+        <dl aria-label={`${slots.totalSlots} total slots, ${slots.takenSlots} taken, ${host.runningServers} running, ${slots.allocatableSlots} free`} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+            <dt className="text-foreground-muted">Total</dt><dd className="font-semibold text-foreground">{slots.totalSlots}</dd>
+            <dt className="text-foreground-muted">Taken</dt><dd className="font-semibold text-foreground">{slots.takenSlots}</dd>
+            <dt className="text-foreground-muted">Running</dt><dd className="font-semibold text-foreground">{host.runningServers}</dd>
+            <dt className="text-foreground-muted">Free</dt><dd className="font-semibold text-foreground">{slots.allocatableSlots}</dd>
+        </dl>
+        {caps && <p className="mt-1 text-xs text-foreground-muted">{caps}</p>}
+    </div>;
 }
 
 type OwnerLabels = VpsHostInventoryProps["ownerLabels"];
@@ -182,7 +190,7 @@ function SlotSummary({ host, ownerLabels }: { host: HostingAdminVpsHost; ownerLa
     return <ul className="space-y-1 text-[0.625rem] leading-4">
         {slots.map((slot) => {
             const label = `${slotOwnerLabel(slot, ownerLabels)} (${slot.displayName})`;
-            return <li key={`${slot.slotIndex}:${slot.serverId}`} className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${slot.operationState === "running" ? "bg-emerald-400" : "bg-white/30"}`} /><Link href={`/admin/control-plane?view=server&serverId=${encodeURIComponent(slot.serverId)}`} className="min-w-0 break-words font-medium text-foreground hover:text-gold hover:underline" title={label}>{label}</Link></li>;
+            return <li key={`${slot.slotIndex}:${slot.serverId}`} className="flex min-w-0 items-center gap-2"><span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${(slot.fleetStatus ?? slot.operationState) === "running" ? "bg-emerald-400" : "bg-white/30"}`} /><Link href={`/admin/control-plane?view=server&serverId=${encodeURIComponent(slot.serverId)}`} className="min-w-0 break-words font-medium text-foreground hover:text-gold hover:underline" title={label}>{label}</Link></li>;
         })}
         {host.availableServers > 0 && <li className="flex items-center gap-2 text-foreground-dim"><span aria-hidden="true" className="size-2 rounded-full bg-white/20" />{host.availableServers} available</li>}
     </ul>;
@@ -221,7 +229,7 @@ function ExpandedHost({ id, host, ownerLabels, runnerTargetSourceCommit, pending
                                 <div role="cell" data-label="CPU" className={SLOT_LABEL}><p className="text-foreground-muted">{pending ? "Loading…" : formatCpu(slot.resources)}</p></div>
                                 <div role="cell" data-label="Memory" className={SLOT_LABEL}><p className="text-foreground-muted">{pending ? "Loading…" : formatMemory(slot.resources)}</p></div>
                                 <div role="cell" data-label="Storage" className={SLOT_LABEL}><SlotStorage storage={slot.storage} pending={pending} /></div>
-                                <div role="cell" data-label="Status" className={SLOT_LABEL}><StateBadge value={slot.operationState} /></div>
+                                <div role="cell" data-label="Status" className={SLOT_LABEL}>{slot.fleetStatus === undefined ? <StateBadge value={slot.operationState} /> : <State value={slot.operationState} fleetStatus={slot.fleetStatus} />}</div>
                             </div>)}
                         </div>
                     </div> : <p className="px-6 py-4 text-xs text-foreground-muted">No occupied slots.</p>}

@@ -27,7 +27,7 @@ const downloadSources = [
     {
         name: "download.nexus.name",
         description: "download.nexus.description",
-        href: "https://www.nexusmods.com/mountandblade2bannerlord/mods/2387",
+        href: "https://www.nexusmods.com/mountandblade2bannerlord/mods/11879",
     },
     {
         name: "download.moddb.name",

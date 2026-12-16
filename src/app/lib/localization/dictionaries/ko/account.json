@@ -35,6 +35,7 @@
   "patreon.connectPending": "Patreon 연결 중…",
   "patreon.verify": "Patreon으로 인증",
   "patreon.connect": "Patreon 연결",
+  "patreon.characters": "캐릭터 만들기",
   "servers.heading": "내 서버",
   "servers.description": "기존 서버를 확인하고 관리하세요.",
   "servers.link": "내 서버",
@@ -49,5 +50,13 @@
   "boosty.linked": "Boosty 구독이 계정 이메일로 연결되었습니다.",
   "boosty.notFound": "이 계정의 이메일을 사용하는 Boosty 구독이 없습니다. 연결하려면 같은 이메일로 Boosty에서 구독하세요.",
   "boosty.nonqualifying": "Boosty 구독에 자격을 충족하는 등급이 포함되어 있지 않습니다.",
-  "boosty.checking": "Boosty 멤버십이 곧 확인됩니다."
+  "boosty.checking": "Boosty 멤버십이 곧 확인됩니다.",
+  "afdian.linked": "Afdian 계정이 연결되었습니다.",
+  "afdian.benefits": "Afdian을 연결하여 후원을 이 계정에 연결하세요.",
+  "afdian.connect": "Afdian 연결",
+  "afdian.relink": "Afdian 다시 연결",
+  "afdian.connectPending": "Afdian 여는 중…",
+  "error.afdianAuthorization": "Afdian을 연결할 수 없습니다. 아래 연결 상태를 확인한 후 다시 시도하세요.",
+  "error.afdianExpired": "이 Afdian 로그인은 만료되었거나 이미 사용되었습니다. Afdian을 다시 연결하세요.",
+  "error.afdianInUse": "이 Afdian 계정은 이미 다른 웹사이트 계정에 연결되어 있습니다."
 }
