@@ -31,5 +31,11 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "nightly-gateway", "subscription"]
+  "exclude": [
+    "node_modules",
+    "nightly-gateway",
+    "subscription",
+    "supabase/functions/network-stats-cached/index.ts",
+    "supabase/functions/sync-platform-statistics/index.ts"
+  ]
 }
