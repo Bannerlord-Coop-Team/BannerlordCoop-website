@@ -105,4 +105,9 @@ jobs:
       - name: Check deployed Edge source against main
         env:
           SUPABASE_EDGE_READ_TOKEN: ${{ secrets.SUPABASE_EDGE_READ_TOKEN }}
-        run: node scripts/deploy-hosting-functions.mjs audit
+        run: |
+          if [ -z "$SUPABASE_EDGE_READ_TOKEN" ]; then
+            echo "::warning::edge audit skipped: SUPABASE_EDGE_READ_TOKEN not configured"
+            exit 0
+          fi
+          node scripts/deploy-hosting-functions.mjs audit
