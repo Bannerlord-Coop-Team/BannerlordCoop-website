@@ -24,7 +24,8 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
                 session_id, mod_version, commit_hash, started_at, player_count,
                 last_seen_at, updated_at
             ) values
-                ('active-session', '1.0.0', 'abc', now(), 3, now(), now()),
+                ('active-session', '1.0.0', 'abc', now() - interval '1 minute', 3,
+                 now() - interval '1 minute', now() - interval '1 minute'),
                 ('old-session', '1.0.0', 'abc', now() - interval '1 day', 50,
                  now() - interval '1 day', now() - interval '1 day');
             create index server_statistics_updated_at_idx on public.server_statistics(updated_at);
@@ -61,6 +62,19 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
             (await db.query("select count(*)::integer as total from public.server_telemetry_sessions where created_at is not null")).rows,
             [{ total: 1 }],
         );
+
+        // The old table freezes at cutover. Replaying the backfill must preserve the live heartbeat.
+        await db.exec(`
+            select public.report_server_statistics(session_id, mod_version, commit_hash, started_at, 9)
+            from public.server_statistics where session_id = 'active-session';
+        `);
+        const presence = async () => (await db.query(`
+            select player_count, last_seen_at::text from public.server_presence
+            where server_id = 'legacy:active-session'
+        `)).rows;
+        const heartbeat = await presence();
+        await db.exec(migration);
+        assert.deepEqual(await presence(), heartbeat);
 
         await db.query(
             "select public.report_server_statistics($1, $2, $3, $4::timestamptz, $5)",
@@ -99,7 +113,7 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
             [
                 { server_id: "expired-server", session_id: "expired-session", player_count: 2 },
                 { server_id: "future-server", session_id: "future-session", player_count: 8 },
-                { server_id: "legacy:active-session", session_id: "active-session", player_count: 3 },
+                { server_id: "legacy:active-session", session_id: "active-session", player_count: 9 },
                 { server_id: "legacy:legacy-session", session_id: "legacy-session", player_count: 4 },
                 { server_id: "stable-server", session_id: "new-session", player_count: 7 },
             ],
@@ -126,7 +140,7 @@ test("presence migration keeps fresh counts and removes heartbeat writes from th
         );
         assert.deepEqual(
             (await db.query("select * from public.get_network_stats()")).rows,
-            [{ server_count: 4, player_count: 22 }],
+            [{ server_count: 4, player_count: 28 }],
         );
         assert.deepEqual(
             (await db.query(

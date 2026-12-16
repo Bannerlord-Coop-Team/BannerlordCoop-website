@@ -97,7 +97,9 @@ on conflict (server_id) do update set
     session_started_at = excluded.session_started_at,
     player_count = excluded.player_count,
     last_seen_at = excluded.last_seen_at
-where excluded.session_started_at >= public.server_presence.session_started_at;
+-- A replay must not restore frozen legacy counts over a live session.
+where excluded.last_seen_at > public.server_presence.last_seen_at
+  and excluded.session_started_at > public.server_presence.session_started_at;
 
 -- Existing clients keep calling this RPC. They now write exactly one narrow
 -- compatibility presence row per session, so the wide server_statistics row stops
