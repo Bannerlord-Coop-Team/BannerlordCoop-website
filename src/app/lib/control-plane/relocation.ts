@@ -76,13 +76,14 @@ export function relocationTargets(
     hosts: readonly RelocationHost[],
     catalog: readonly HostingRegionPayload[] | null,
     currentHostName: string | null,
+    options: { includeLegacyRegion?: boolean } = {},
 ): RelocationRegionOption[] {
     const byRegion = new Map<string, RelocationHostOption[]>();
     for (const host of hosts) {
         if (host.name === currentHostName) continue;
         const candidates = host.provenServers ?? host.availableServers;
         const freeSlots = Number.isSafeInteger(candidates) && candidates > 0 ? candidates : 0;
-        for (const region of hostServedRegionKeys(host, catalog)) {
+        for (const region of hostServedRegionKeys(host, catalog, options.includeLegacyRegion)) {
             const regionHosts = byRegion.get(region) ?? [];
             regionHosts.push({ name: host.name, freeSlots });
             byRegion.set(region, regionHosts);

@@ -27,7 +27,11 @@ export async function planCallback(params: URLSearchParams, client: NightlyClien
     const state = params.get("state") ?? "";
     if (!isWellFormedOAuthCallback({ code, state })) return redirectPlan(errorPath("callback", "invalid_request"));
     const result = await client.completeOAuth(code, state);
-    if (!result.ok) return redirectPlan(errorPath("callback", result.code));
+    if (!result.ok) {
+        const membership = result.code === "discord_membership_required";
+        const code = result.status === 403 ? "discord_join_required" : "discord_check_unavailable";
+        return redirectPlan(errorPath("callback", membership ? code : result.code));
+    }
     return planOutcome(result.value);
 }
 
