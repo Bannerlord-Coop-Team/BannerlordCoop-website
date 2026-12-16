@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
+import { nightlyErrorMessage } from "./messages";
 import { decodeClaimContext, encodeClaimContext, readClaimCookie, readSponsorCookie, readSponsorSession } from "./cookies";
 import { planActivate, planCallback, planOutcome, planSponsorLogin, redirectResponse } from "./routes";
 import {
@@ -69,6 +70,16 @@ test("callback forwards the code and state once and maps failures to the callbac
     const plan = await planCallback(new URLSearchParams({ code: "discord-code", state: STATE }), client);
     assert.deepEqual(calls, [["discord-code", STATE]]);
     assert.deepEqual(plan, { location: "/nightly/error?context=callback&code=discord_unavailable", cookies: [] });
+});
+
+test("the callback distinguishes missing membership from an unavailable Discord check", async () => {
+    for (const [status, expected] of [[403, /Join the Bannerlord Co-op Discord/], [502, /Try again later/]] as const) {
+        const client = stubClient({ completeOAuth: async () => ({ ok: false, status, code: "discord_membership_required" }) });
+        const plan = await planCallback(new URLSearchParams({ code: "discord-code", state: STATE }), client);
+        const url = new URL(plan.location, "https://bannerlordcoop.com");
+        assert.equal(url.pathname, "/nightly/error");
+        assert.match(nightlyErrorMessage("callback", url.searchParams.get("code")!), expected);
+    }
 });
 
 test("each OAuth outcome maps to its page and cookies, and the sponsor cookie lives as long as the Edge Function says", () => {

@@ -28,6 +28,8 @@ const CONTEXT_MESSAGES: Record<NightlyErrorContext, Readonly<Record<string, stri
         invalid_request: "Discord sign-in could not be verified.",
         expired: INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE,
         supporter_role_required: ROLE_REQUIRED_MESSAGE,
+        discord_join_required: "Join the Bannerlord Co-op Discord, then run the installer again.",
+        discord_check_unavailable: "Discord membership could not be checked right now. Try again later.",
     },
     claim: {
         expired: INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE,
