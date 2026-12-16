@@ -9,7 +9,7 @@ import ts from "typescript";
 import { auditEdgeFunctions } from "./audit-edge-functions.mjs";
 
 export const PROJECT_REF = "wfvqnijwuyqjibhlcrhz";
-export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false });
+export const FUNCTIONS = Object.freeze({ "my-servers": true, "control-plane-admin": true, "public-servers": false, "subscription-grace-alert": false });
 const exec = promisify(execFile);
 const edgeName = /^[a-z][a-z0-9-]{1,60}$/u;
 const reviewedEdgeImports = new Set([
@@ -18,7 +18,7 @@ const reviewedEdgeImports = new Set([
 const canonical = (source) => source.replace(/\r\n/gu, "\n").trimEnd() + "\n";
 
 // Include transitive shared modules, not just each function's entrypoint.
-export async function sources(root, name, { audit = false, includeTypes = !audit } = {}) {
+export async function sources(root, name, { downloaded = false, audit = false, includeTypes = !audit } = {}) {
   if (audit ? !edgeName.test(name) : !Object.hasOwn(FUNCTIONS, name)) throw new Error("Unsupported hosting function");
   const directory = await realpath(path.join(root, "supabase/functions"));
   for (const config of ["deno.json", "deno.jsonc", name + "/deno.json", name + "/deno.jsonc"]) {
@@ -29,12 +29,18 @@ export async function sources(root, name, { audit = false, includeTypes = !audit
     throw new Error("Function runtime configuration requires a deployment recipe update");
   }
   const files = new Map();
-  async function visit(relative) {
+  async function visit(relative, typeOnly = false) {
     if (files.has(relative)) return;
     if (!/^[a-z0-9_/-]+\.ts$/u.test(relative) || relative.split("/").includes("..") || files.size >= 100) {
       throw new Error("Unsupported function dependency");
     }
-    const absolute = await realpath(path.join(directory, relative));
+    let absolute;
+    try { absolute = await realpath(path.join(directory, relative)); }
+    catch (error) {
+      // Supabase can omit type-only files from a download. Missing bytes still fail the source digest comparison.
+      if (downloaded && typeOnly && error.code === "ENOENT") return;
+      throw error;
+    }
     if (!absolute.startsWith(directory + path.sep)) throw new Error("Function dependency leaves its source directory");
     const source = await readFile(absolute, "utf8");
     if (Buffer.byteLength(source) > 1_048_576) throw new Error("Function source is too large");
@@ -44,21 +50,25 @@ export async function sources(root, name, { audit = false, includeTypes = !audit
     function inspect(node) {
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
         if (!ts.isStringLiteral(node.moduleSpecifier)) throw new Error("Unsupported function import");
-        const typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly : node.isTypeOnly;
-        if (includeTypes || !typeOnly) dependencies.push(node.moduleSpecifier.text);
+        const isTypeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
+        if (includeTypes || !isTypeOnly) dependencies.push([node.moduleSpecifier.text, isTypeOnly]);
       }
       if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
         || ts.isIdentifier(node.expression) && node.expression.text === "require")) {
         if (node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0])) throw new Error("Unsupported dynamic function import");
-        dependencies.push(node.arguments[0].text);
+        dependencies.push([node.arguments[0].text, false]);
       }
       ts.forEachChild(node, inspect);
     }
     inspect(ast);
-    for (const dependency of dependencies) {
+    for (const [dependency, isTypeOnly] of dependencies) {
       if (audit && reviewedEdgeImports.has(dependency)) continue;
-      if (!dependency.startsWith(".")) throw new Error("External function imports require a deployment recipe update");
-      await visit(path.posix.normalize(path.posix.join(path.posix.dirname(relative), dependency)));
+      if (!dependency.startsWith(".")) {
+        // A legacy download still hashes the importing file without resolving external imports.
+        if (downloaded) continue;
+        throw new Error("External function imports require a deployment recipe update");
+      }
+      await visit(path.posix.normalize(path.posix.join(path.posix.dirname(relative), dependency)), isTypeOnly);
     }
   }
   await visit(name + "/index.ts");
@@ -139,7 +149,7 @@ async function uploadedSources(name) {
     await mkdir(path.join(temporary, "supabase"));
     await writeFile(path.join(temporary, "supabase/config.toml"), 'project_id = "hosting-source-verification"\n');
     await cli(["download", name], temporary);
-    return await sources(temporary, name);
+    return await sources(temporary, name, { downloaded: true });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -162,8 +172,11 @@ export async function ensureDeployment({ name, expected, mode, read, deploy }) {
 async function smoke(name) {
   // Exercise routing and the gateway auth policy without an owner session or a server mutation.
   const endpoint = "https://" + PROJECT_REF + ".supabase.co/functions/v1/" + name;
-  const response = await fetch(endpoint, { signal: AbortSignal.timeout(30_000), redirect: "error" });
-  if (FUNCTIONS[name]) {
+  const response = await fetch(endpoint, {
+    ...(name === "subscription-grace-alert" ? { method: "POST" } : {}),
+    signal: AbortSignal.timeout(30_000), redirect: "error",
+  });
+  if (FUNCTIONS[name] || name === "subscription-grace-alert") {
     if (response.status !== 401) throw new Error(name + ": unauthenticated request was not rejected");
   } else {
     if (!response.ok) throw new Error(name + ": public read returned HTTP " + response.status);

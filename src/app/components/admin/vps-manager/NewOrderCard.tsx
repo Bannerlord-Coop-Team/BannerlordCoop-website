@@ -1,0 +1,134 @@
+"use client";
+
+import { useId, useState } from "react";
+import { formatUsdMicrocents } from "../../../../../supabase/functions/_shared/vps-manager-money";
+import { isValidVpsName } from "@/app/lib/vps-manager/orders";
+import type { OrderRequest, OrderResult, Plan, ProviderStatus } from "@/app/lib/vps-manager/types";
+import { WriteForm, OutcomeNotice } from "./WriteForm";
+import { useVpsPorts } from "./ports";
+import { actionButtonClass, cycleLabel, enumLabel, fieldClass, ImageSelect, specsText } from "./presentation";
+import { ReadCard } from "./ReadCard";
+import { inventoryRead, ordersRead, plansRead } from "./read-definitions";
+import { useManagerWrite } from "./use-manager-write";
+import { useReads, useRefreshReads } from "./use-reads";
+
+// The picker's value before a plan is picked; offers are keyed by plan and region, never by list position.
+const NO_OFFER = "";
+
+/** What the admin picked: an offer's plan and region, an image and the VPS name. */
+type Choice = Omit<OrderRequest, "reason">;
+const NO_CHOICE: Choice = { planId: "", regionId: "", imageId: "", name: "" };
+
+/** The picker key of one offer. */
+function offerKey(plan: Pick<Plan, "planId" | "regionId">): string {
+    return `${plan.planId}:${plan.regionId}`;
+}
+
+/** One provider's order form: pick an allowlisted plan, region and image (ORD1), review the first-term price (ORD6),
+ * then place the order with one key per intent (ORD2, ORD3). */
+export function NewOrderCard({ provider }: { provider: ProviderStatus }) {
+    const { writes } = useVpsPorts();
+    const { data: [list], sources, refresh } = useReads([plansRead(provider)]);
+    // An order changes both the orders list and, once provisioned, the inventory (UI6).
+    const refreshAffected = useRefreshReads([ordersRead(provider), inventoryRead(provider)]);
+    const order = useManagerWrite((intent: OrderRequest, key) => writes.createOrder(provider.id, intent, key), refreshAffected);
+    const [choice, setChoice] = useState(NO_CHOICE);
+    const [reviewing, setReviewing] = useState(false);
+    const plans = list?.items ?? [];
+    const plan = plans.find((offer) => offerKey(offer) === offerKey(choice));
+    const blocked = plan ? null : "The picked plan is no longer offered; go back and pick another.";
+
+    /** Places the reviewed order; only once it applied does the form reset, so a retry keeps its intent and key (UI6). */
+    async function place(reason: string) {
+        if (plan === undefined) return;
+        const { outcome } = await order.run({ planId: plan.planId, regionId: plan.regionId, imageId: choice.imageId, name: choice.name, reason });
+        if (outcome.kind !== "applied") return;
+        setReviewing(false);
+        setChoice(NO_CHOICE);
+    }
+
+    return (
+        <ReadCard title={`${provider.displayName} new order`} sources={sources} onRefresh={refresh}>
+            {plans.length === 0 && <p className="text-sm text-foreground-muted">The vendor offers none of the allowlisted plans.</p>}
+            {plans.length > 0 && !reviewing && (
+                <OrderChoice plans={plans} plan={plan} choice={choice} onChange={setChoice} pending={order.pending} onReview={() => setReviewing(true)} />
+            )}
+            {reviewing && (
+                <WriteForm label={`Confirm order ${choice.name}`} submitLabel="Place order" pending={order.pending} pendingText="Ordering and re-reading the orders…"
+                    blocked={blocked} onSubmit={(reason) => void place(reason)} onCancel={() => setReviewing(false)}>
+                    {plan && <OrderSummary plan={plan} choice={choice} />}
+                </WriteForm>
+            )}
+            <div className="mt-2">
+                <OutcomeNotice last={order.last} applied={orderText}
+                    check={(intent) => `Look for an order or VPS named ${intent.name} before ordering again; a retry is refused with order_name_in_use once the vendor lists it.`} />
+            </div>
+        </ReadCard>
+    );
+}
+
+/** The plan-and-region, image and name pickers (ORD1). */
+function OrderChoice({ plans, plan, choice, onChange, pending, onReview }: {
+    plans: readonly Plan[];
+    plan: Plan | undefined;
+    choice: Choice;
+    onChange: (choice: Choice) => void;
+    pending: boolean;
+    onReview: () => void;
+}) {
+    const id = useId();
+
+    /** Picks an offer and resets the image to that offer's first allowlisted image. */
+    function pick(key: string) {
+        const offer = plans.find((candidate) => offerKey(candidate) === key);
+        if (offer === undefined) return;
+        onChange({ ...choice, planId: offer.planId, regionId: offer.regionId, imageId: offer.imageIds[0] ?? "" });
+    }
+
+    return (
+        <div className="grid gap-3 text-xs md:grid-cols-3">
+            <label htmlFor={`${id}-offer`} className="text-foreground-muted">Plan and region
+                <select id={`${id}-offer`} className={fieldClass} value={plan ? offerKey(plan) : NO_OFFER} onChange={(event) => pick(event.target.value)}>
+                    <option value={NO_OFFER} disabled>Pick a plan</option>
+                    {plans.map((offer) => <option key={offerKey(offer)} value={offerKey(offer)}>{offerLabel(offer)}</option>)}
+                </select>
+            </label>
+            <ImageSelect label="Image" imageIds={plan?.imageIds ?? []} value={choice.imageId} disabled={!plan} onChange={(imageId) => onChange({ ...choice, imageId })} />
+            <label htmlFor={`${id}-name`} className="text-foreground-muted">VPS name (lowercase hostname label)
+                <input id={`${id}-name`} className={fieldClass} value={choice.name} autoComplete="off" onChange={(event) => onChange({ ...choice, name: event.target.value })} />
+            </label>
+            <div><button type="button" className={actionButtonClass} disabled={pending || !plan || !isValidVpsName(choice.name)} onClick={onReview}>Review order</button></div>
+        </div>
+    );
+}
+
+/** What the admin confirms (ORD6): plan, region, image, name, first-term price and billing cycle. */
+function OrderSummary({ plan, choice }: { plan: Plan; choice: Choice }) {
+    return (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-foreground-muted">Plan</dt><dd>{plan.name} ({plan.planId}), {specsText(plan)}</dd>
+            <dt className="text-foreground-muted">Region</dt><dd>{plan.regionId}</dd>
+            <dt className="text-foreground-muted">Image</dt><dd>{choice.imageId}</dd>
+            <dt className="text-foreground-muted">Name</dt><dd className="font-mono">{choice.name}</dd>
+            <dt className="text-foreground-muted">First term</dt><dd>{firstTermText(plan)}</dd>
+        </dl>
+    );
+}
+
+/** One picker option: plan, region, specs, first-term price and cycle (ORD1), and stock. */
+function offerLabel(plan: Plan): string {
+    return `${plan.name} — ${plan.regionId} — ${specsText(plan)} — ${firstTermText(plan)} — ${enumLabel(plan.stock)}`;
+}
+
+/** The first-term price per billing cycle, marking a price from the manager's price table as manual (ORD6, EXP7). */
+function firstTermText(plan: Plan): string {
+    if (plan.price === null) return `Price unknown per ${cycleLabel(plan.cycle)}`;
+    const manual = plan.source === "manual" ? " (manual)" : "";
+    return `${formatUsdMicrocents(plan.price.amountMicrocents)}${manual} per ${cycleLabel(plan.cycle)}`;
+}
+
+/** Describes an accepted order, flagging a fleet SSH key the vendor could not apply (ORD2). */
+function orderText({ order }: OrderResult): string {
+    const key = order.sshKeyApplied ? "" : " The vendor could not apply the fleet SSH key; reinstall the VPS from the Inventory tab once it is ready.";
+    return `Order ${order.orderRef} accepted (${enumLabel(order.status)}).${key}`;
+}

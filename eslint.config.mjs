@@ -25,6 +25,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "nightly-gateway/worker-configuration.d.ts",
+    // The character editors are their own Next.js app with their own lint config: npm --prefix subscription run lint.
+    "subscription/**",
   ]),
 ]);
 

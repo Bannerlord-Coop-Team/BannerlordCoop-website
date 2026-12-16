@@ -35,6 +35,19 @@ export async function linkPatreonAccount(form: FormData) {
     } catch { /* No provider bodies or credentials in errors. */ }
     redirect(destination);
 }
+/** Starts Afdian linking for the signed-in account and redirects only to Afdian's authorize page. */
+export async function linkAfdianAccount() {
+    let destination = "/account?afdian=error";
+    try {
+        const { supabase, session } = await authenticated();
+        const { data, error } = await supabase.functions.invoke("afdian-link", { headers: { Authorization: `Bearer ${session.access_token}` }, body: { operation: "start" } });
+        if (!error && typeof data?.url === "string") {
+            const url = new URL(data.url);
+            if (url.origin === "https://afdian.com" && url.pathname === "/oauth2/authorize" && !url.username && !url.password) destination = url.href;
+        }
+    } catch { /* No provider bodies or credentials in errors. */ }
+    redirect(destination);
+}
 export async function disconnectDiscordAccount(accountId: string, identityId: string) {
     let destination = "/account?discord=disconnect_error";
     try {

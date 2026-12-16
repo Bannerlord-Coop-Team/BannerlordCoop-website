@@ -96,6 +96,8 @@ The `/login` page uses [Supabase Auth](https://supabase.com/docs/guides/auth) fo
 2. Enable Google and Discord under **Authentication → Providers** and add the OAuth credentials from each provider.
 3. Add `http://localhost:3000/auth/callback` and your production `/auth/callback` URL to the Supabase redirect allow list under **Authentication → URL Configuration**.
 4. Configure the site URL in Supabase for the environment you are running.
+5. Set the **Magic Link** and **Confirm signup** email templates to show the code `{{ .Token }}` and link to `{{ .SiteURL }}/login?token_hash={{ .TokenHash }}&email={{ .Email }}&redirect_to={{ .RedirectTo }}`. `/login` reads `next` from `redirect_to`, shows the `email` account, and signs in only after a button press. Both steps verify in the browser, so Supabase's verify rate limit applies per user IP, not to the shared Worker address.
+   - `email` lets the page name the account. The link is verified on a client that keeps no session, and the browser keeps the session only if the verified account matches, so nobody can sign a visitor into their own account with a link they sent. Links without `email` show the sign-in form with an error and are never spent.
 
 The OAuth providers also require their Supabase callback URL (shown in the provider settings) to be allow-listed in the Google/Discord developer console.
 
@@ -219,33 +221,12 @@ Do not replace the unavailable state with mock production values. Live values sh
 
 ## Media Configuration
 
-Official YouTube links and approved creator channel IDs are configured in:
+Homepage videos and featured creators are rows in Supabase, so adding or reordering them needs no deployment:
 
-```text
-src/app/components/home/media/CommunityMedia.tsx
-```
+- Videos: `public.homepage_videos`, documented in [docs/homepage-videos.md](docs/homepage-videos.md).
+- Creators: `public.homepage_creators`, documented in [docs/homepage-creators.md](docs/homepage-creators.md).
 
-Videos require only a YouTube URL:
-
-```ts
-{ href: "https://www.youtube.com/watch?v=VIDEO_ID" }
-```
-
-YouTube creators require only a channel ID:
-
-```ts
-{ channelId: "UC_CHANNEL_ID" }
-```
-
-The server-side YouTube utility retrieves the remaining metadata.
-
-Creators on other platforms, such as Twitch, carry their full profile instead, because the site has no API integration for those platforms. Their avatar host must be allowed in `next.config.ts`:
-
-```ts
-{ profile: { id: "twitch:name", name: "Name", description: "", avatar: "https://...", href: "https://www.twitch.tv/name" } }
-```
-
-Creators appear in the order they are listed.
+YouTube rows need only a video URL or channel ID; the server-side YouTube utility retrieves the remaining metadata. Remote image hosts are listed in `src/app/lib/remote-image-hosts.ts`.
 
 ## Project Structure
 

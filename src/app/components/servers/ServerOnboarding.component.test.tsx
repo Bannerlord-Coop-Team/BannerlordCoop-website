@@ -13,11 +13,12 @@ import { onboardingIntentKey, storeOnboardingIntent } from "@/app/servers/onboar
 import { onboardingRegion, onboardingSummary, onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../../tests/onboarding-fixtures";
 import type { OnboardingSummary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS } from "../../../../supabase/functions/_shared/hosting-regions";
-const mocks = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), availability: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.auth }));
 vi.mock("@/app/lib/hosting/my-servers", async (original) => ({ ...await original<object>(), requestServerOnboarding: mocks.request }));
+vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getServerOnboarding: mocks.availability }));
 let container: HTMLDivElement; let root: Root;
 let dictionary: Dictionary;
 beforeEach(() => {
@@ -28,6 +29,7 @@ beforeEach(() => {
     Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value() { this.open = false; } });
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "account-a" } } }), getSession: async () => ({ data: { session: { access_token: "synthetic-token" } } }) } });
     mocks.request.mockResolvedValue(onboardingCreated());
+    mocks.availability.mockResolvedValue(null);
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -57,6 +59,16 @@ async function choose(region: string) {
     await act(async () => container.querySelector<HTMLInputElement>(`input[value="${region}"]`)!.click());
 }
 async function setup() { await render(); await click("Set up server "); }
+function acceptRegionRequest(emailStored = true) {
+    mocks.auth.mockResolvedValue({
+        auth: { getUser: async () => ({ data: { user: { id: "account-a", email: "owner@example.test", email_confirmed_at: "2026-12-01T08:00:00Z" } } }),
+            getSession: async () => ({ data: { session: { access_token: "synthetic-token" } } }) },
+    });
+    mocks.request.mockImplementationOnce(async (_token, intent) => ({
+        ...onboardingRequested(), request: { ...onboardingRequested().request, requestId: intent.requestId },
+        ...(emailStored ? { requesterEmailStored: true } : {}),
+    }));
+}
 function stored(user = "account-a") { const raw = sessionStorage.getItem(onboardingIntentKey(user)); return raw ? JSON.parse(raw) : null; }
 function deferred() {
     let resolve!: (value: ReturnType<typeof onboardingCreated>) => void;
@@ -197,18 +209,108 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(mocks.refresh).toHaveBeenCalled();
     });
     it("requests a full region without a name and shows the saved request on reload", async () => {
-        mocks.request.mockResolvedValueOnce(onboardingRequested()); await setup(); await choose("france");
-        expect(container.textContent).toContain("France is full. Request it to let us know you want a server there");
+        acceptRegionRequest(); await setup(); await choose("france");
+        expect(container.textContent).toContain("France is full. You can request it without using your server allowance.");
         await click("Request region");
         expect(mocks.request.mock.calls[0][1]).toEqual({ action: "request-region", region: "france", requestId: expect.any(String) });
         expect(stored()).toBeNull(); expect(container.textContent).toContain("Region request confirmed");
+        expect(container.textContent).toContain("Your request for France is saved. We’ll email you when capacity opens there.");
+        expect(container.textContent).not.toContain("Choose US-East");
+        expect(button("Refresh availability").disabled).toBe(false);
         await click("Done"); const summary = onboardingSummary(); onboardingRegion(summary, "france").request = onboardingRequested().request;
-        await render(summary); await click("Set up server "); await choose("france");
-        expect(container.textContent).toContain("Full · Requested"); expect(container.textContent).toContain("Your request for France is saved.");
+        mocks.availability.mockResolvedValueOnce(summary);
+        await click("Refresh availability"); await click("Set up server "); await choose("france");
+        expect(container.textContent).toContain("Full · Requested");
+        expect(container.textContent).toContain("Your request for France is saved. Check back for availability, or create a General Help ticket in our Discord.");
+        expect(container.querySelector('a[href="https://discord.gg/5vJzfz5Zzy"]')).not.toBeNull();
+        expect(container.textContent).not.toContain("We’ll email you");
         expect(button("Region requested").disabled).toBe(true);
         await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+        await click("Choose US-East");
         expect(mocks.request).toHaveBeenCalledTimes(1);
-        await choose("us-east"); expect(button("Create server").disabled).toBe(false);
+        const alternative = container.querySelector<HTMLInputElement>('input[value="us-east"]');
+        expect(alternative?.checked).toBe(true);
+        expect(document.activeElement).toBe(alternative);
+        expect(button("Create server").disabled).toBe(false);
+    });
+    it("keeps an availability snapshot delivered during a pending save out of the receipt", async () => {
+        let finish!: () => void;
+        const save = new Promise<void>(resolve => { finish = resolve; });
+        mocks.request.mockImplementationOnce(async (_token, intent) => {
+            await save;
+            return { ...onboardingRequested(), request: { ...onboardingRequested().request, requestId: intent.requestId } };
+        });
+        await setup(); await choose("france");
+        await click("Request region");
+        const duringSave = onboardingSummary();
+        await render(duringSave);
+        expect(mocks.availability).not.toHaveBeenCalled();
+        await act(async () => finish());
+        expect(container.textContent).toContain("Region request confirmed");
+        expect(container.textContent).not.toContain("Choose US-East");
+        await render(onboardingSummary());
+        expect(container.textContent).not.toContain("Choose US-East");
+        expect(mocks.availability).toHaveBeenCalledExactlyOnceWith("synthetic-token");
+    });
+    it("keeps refresh available when the post-save read is paused and restores setup on a later directory refresh", async () => {
+        acceptRegionRequest();
+        mocks.availability.mockResolvedValueOnce({ ...onboardingSummary(), unavailableReason: "provisioning_paused" });
+        await setup(); await choose("france");
+        await click("Request region");
+        expect(button("Refresh availability").disabled).toBe(false);
+        expect(container.textContent).not.toContain("Choose US-East");
+        await click("Done");
+        expect(button("Refresh availability").disabled).toBe(false);
+
+        const recovered = onboardingSummary();
+        onboardingRegion(recovered, "france").request = onboardingRequested().request;
+        await render(recovered);
+        expect(container.textContent).not.toContain("Choose US-East");
+        await click("Set up server ");
+        expect(button("Create server").disabled).toBe(false);
+    });
+    it("continues from the request receipt with the closest available region selected", async () => {
+        const summary = onboardingSummary();
+        onboardingRegion(summary, "germany").available = true;
+        onboardingRegion(summary, "united-kingdom").available = true;
+        let finishRead!: (value: OnboardingSummary) => void;
+        mocks.availability.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+        acceptRegionRequest();
+        await render(summary); await click("Set up server "); await choose("france");
+        await name("My Campaign"); await click("Request region");
+        expect(container.textContent).toContain("Region request confirmed");
+        expect(container.textContent).not.toContain("Choose United Kingdom");
+        expect(mocks.request).toHaveBeenCalledTimes(1);
+
+        await act(async () => finishRead({ ...summary, regions: summary.regions.map(region => {
+            if (region.region === "france") return { ...region, request: onboardingRequested().request };
+            return region.region === "united-kingdom" ? { ...region, available: false } : region;
+        }) }));
+        expect(container.textContent).toContain("Set up a server now in the closest region with capacity.");
+        expect(container.textContent).not.toContain("Choose United Kingdom");
+        await click("Choose Germany");
+        const alternative = container.querySelector<HTMLInputElement>('input[value="germany"]');
+        expect(alternative?.checked).toBe(true);
+        expect(document.activeElement).toBe(alternative);
+        mocks.request.mockResolvedValueOnce({ ...onboardingCreated(), region: "germany" });
+        await click("Create server");
+        expect(mocks.request.mock.calls[1][1]).toMatchObject({ action: "create-server", region: "germany", displayName: "My Campaign" });
+    });
+    it("offers support after a request without a verified email and shows when no alternative is available", async () => {
+        const summary = onboardingSummary();
+        for (const region of summary.regions) region.available = false;
+        summary.regions.push({ region: "spain", available: true, request: null });
+        acceptRegionRequest(false);
+        await render(summary); await click("Set up server "); await choose("france");
+        expect(container.textContent).toContain("You can request it without using your server allowance.");
+        expect(container.textContent).toContain("No other regions are available for setup right now.");
+        await click("Request region");
+        expect(container.textContent).not.toContain("We’ll email you");
+        expect(container.textContent).toContain("General Help ticket in our Discord");
+        mocks.availability.mockResolvedValueOnce({ ...summary });
+        await click("Refresh availability");
+        expect(container.textContent).toContain("No other regions are available for setup right now.");
+        expect([...container.querySelectorAll("button")].some((control) => control.textContent?.startsWith("Choose "))).toBe(false);
     });
     it("requires explicit confirmation before replacing another pending region request", async () => {
         const summary = onboardingSummary();
@@ -313,7 +415,16 @@ describe("ServerOnboarding real component and server-action recovery", () => {
     });
     it("fails closed on inaccessible or corrupt storage before any mutation", async () => {
         sessionStorage.setItem(onboardingIntentKey("account-a"), "broken"); await render(); expect(button("Set up server ").disabled).toBe(true); expect(container.textContent).toContain("Setup is blocked");
-        await render(onboardingSummary(), "account-b"); vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+        await render(onboardingSummary(), "account-b");
+        const storage = window.sessionStorage;
+        vi.spyOn(window, "sessionStorage", "get").mockReturnValue({
+            length: storage.length,
+            getItem: storage.getItem.bind(storage),
+            key: storage.key.bind(storage),
+            removeItem: storage.removeItem.bind(storage),
+            clear: storage.clear.bind(storage),
+            setItem() { throw new Error("denied"); },
+        });
         await click("Set up server "); await name("My Campaign"); await click("Create server"); expect(mocks.request).not.toHaveBeenCalled(); expect(container.textContent).toContain("Setup is blocked");
     });
     describe.each([false, true])("session completion authority (StrictMode=%s)", (strict) => {

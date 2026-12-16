@@ -1082,7 +1082,7 @@ function Get-InstallerPin {
     if ([string]::IsNullOrWhiteSpace($value)) { return '' }
     $pin = $value.Trim()
     if ($pin -cnotmatch '^[A-Za-z0-9_-]{43}$') {
-        throw 'The create-build installer pin is invalid. Ask staff for a new /create-build link.'
+        throw 'The create-build installer pin is invalid. You need a new /create-build link. Include that in your support ticket.'
     }
     return $pin
 }
@@ -1109,28 +1109,28 @@ function Get-CreateBuildPinRedeemDecision {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'That create-build installer link was already used. Ask staff for a new /create-build link.'
+            Message = 'That create-build installer link was already used. You need a new /create-build link. Include that in your support ticket.'
         }
     }
     if ($errorCode -ceq 'expired_token') {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'That create-build installer link has expired. Ask staff for a new /create-build link.'
+            Message = 'That create-build installer link has expired. You need a new /create-build link. Include that in your support ticket.'
         }
     }
     if ($errorCode -ceq 'pin_incomplete') {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'That create-build installer is not ready yet. Ask staff to run /create-build again.'
+            Message = 'That create-build installer is not ready yet. It needs to be regenerated with /create-build. Include that in your support ticket.'
         }
     }
     if ($statusCode -eq 400 -or $statusCode -eq 401 -or $errorCode -ceq 'invalid_request') {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'That create-build installer link is invalid. Ask staff for a new /create-build link.'
+            Message = 'That create-build installer link is invalid. You need a new /create-build link. Include that in your support ticket.'
         }
     }
     if ($null -eq $ErrorRecord) {
@@ -1323,12 +1323,20 @@ function Select-ClientModulesPath {
     }
 }
 
+function Get-ServerExecutableName {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    foreach ($name in @('ServerTUI.exe', 'BannerlordCoopServer.exe')) {
+        if (Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf) { return $name }
+    }
+}
+
 function Select-ServerPath {
     $recommended = Join-Path (Get-DownloadsPath) 'BannerlordCoop Dedicated Server'
     Write-Host ''
     Write-Host 'The dedicated server does not belong inside the Bannerlord game installation.' -ForegroundColor Cyan
     $recommendedItems = @(Get-ChildItem -LiteralPath $recommended -Force -ErrorAction SilentlyContinue)
-    $recommendedIsServer = Test-Path -LiteralPath (Join-Path $recommended 'BannerlordCoopServer.exe') -PathType Leaf
+    $recommendedIsServer = Get-ServerExecutableName $recommended
     if (($recommendedItems.Count -eq 0 -or $recommendedIsServer) -and
         (Read-YesNo "Install it in the recommended folder?`n  $recommended" $true)) {
         return (Get-NormalizedPath $recommended)
@@ -1348,7 +1356,7 @@ function Select-ServerPath {
             continue
         }
         $items = @(Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)
-        $existingServer = Test-Path -LiteralPath (Join-Path $path 'BannerlordCoopServer.exe') -PathType Leaf
+        $existingServer = Get-ServerExecutableName $path
         if ($items.Count -gt 0 -and -not $existingServer) {
             Write-Host 'That folder is not empty and is not an existing BannerlordCoop server installation.' -ForegroundColor Yellow
             Write-Host 'Choose an empty folder so unrelated files cannot be overwritten.' -ForegroundColor Yellow
@@ -1608,7 +1616,7 @@ function Get-PinManifest {
     } catch {
         $statusCode = Get-HttpStatusCode $_
         if ($statusCode -eq 401 -or $statusCode -eq 403) {
-            throw 'The create-build installer session expired. Ask staff for a new /create-build link.'
+            throw 'The create-build installer session expired. You need a new /create-build link. Include that in your support ticket.'
         }
         throw
     }
@@ -2054,8 +2062,10 @@ function Write-ServerInstallState {
 function Assert-ServerStage {
     param([Parameter(Mandatory = $true)][string]$Stage)
 
+    if (-not (Get-ServerExecutableName $Stage)) {
+        throw 'The server release is missing ServerTUI.exe or BannerlordCoopServer.exe.'
+    }
     foreach ($required in @(
-        'BannerlordCoopServer.exe',
         'engine\bin\Win64_Shipping_Server\TaleWorlds.Starter.DotNetCore.dll',
         'engine\Modules\Native\SubModule.xml',
         'engine\Modules\Coop\SubModule.xml',
@@ -2115,8 +2125,12 @@ function Install-ServerIncremental {
         Expand-SevenZipArchive $SevenZip $updateArchive $updateStage 'dedicated server update'
 
         if ($sameBase) {
+            $serverExecutable = Get-ServerExecutableName $updateStage
+            if (-not $serverExecutable) {
+                throw 'The server update is missing ServerTUI.exe or BannerlordCoopServer.exe.'
+            }
             $requiredOwned = @(
-                'BannerlordCoopServer.exe',
+                $serverExecutable,
                 'engine\Modules\Coop',
                 'engine\Modules\DedicatedServer.Windows\SubModule.xml',
                 'engine\Modules\DedicatedServer.Windows\bin\Win64_Shipping_Server\DedicatedServer.Windows.dll',
@@ -2239,7 +2253,7 @@ function Install-Server {
         $stage = Join-Path $work 'stage'
         Get-Archive ([string]$Release.publicUrl) $archive ([long]$Release.bytes) ([string]$Release.sha256) 'dedicated server'
         Expand-SevenZipArchive $SevenZip $archive $stage 'dedicated server'
-        if (-not (Test-Path -LiteralPath (Join-Path $stage 'BannerlordCoopServer.exe') -PathType Leaf) -or
+        if (-not (Get-ServerExecutableName $stage) -or
             -not (Test-Path -LiteralPath (Join-Path $stage 'engine') -PathType Container)) {
             throw 'The server archive does not contain a valid dedicated server.'
         }
@@ -2357,13 +2371,13 @@ function Get-InstallationSupportLines {
     if ($FailureMessage -match 'The nightly authorization token is invalid') {
         $lines += 'If Discord desktop did not complete verification, run the installer again and open its verification link in a web browser.'
     } elseif ($FailureMessage -match '(?i)7-Zip failed to extract|CRC Failed') {
-        $lines += 'The downloaded archive failed 7-Zip integrity checks. Run the installer again; if it repeats, copy this exact message when asking for help.'
+        $lines += 'The downloaded archive failed 7-Zip integrity checks. Run the installer again. If it repeats, include this exact message in your support ticket.'
     } elseif ([string]::IsNullOrWhiteSpace($FailureMessage) -or
         (($FailureMessage -match '(?i)download|HTTP|gateway|DNS|network|proxy|hash|incomplete|authorization') -and
             $FailureMessage -notmatch 'GoodbyeDPI|zapret|ByeDPI|SpoofDPI|PowerTunnel|GreenTunnel|youtubeUnblock|Cloudflare WARP|HTTPS scanning|DNS for the nightly|hostname could not be resolved|network filter replaced|Cloudflare challenged|internal_error|HTTP 50|not available yet|#nightly-releases|could not validate')) {
         $lines += 'If a DNS tool such as GoodbyeDPI is interfering, try Cloudflare WARP or turn that tool off, then run the installer again.'
     }
-    $lines += 'If you need help, copy this message and ask in the Bannerlord Co-op Discord.'
+    $lines += 'If you need help, create a General Help support ticket in our Discord (https://discord.gg/5vJzfz5Zzy) and include this message.'
     return $lines
 }
 

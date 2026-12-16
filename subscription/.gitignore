@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env.local
+*.tsbuildinfo
+coverage/
+scripts/bannerlord-thumbnail-exporter/bin/
+scripts/bannerlord-thumbnail-exporter/obj/
