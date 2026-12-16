@@ -428,10 +428,20 @@ test("audit aborts a stalled source stream when the overall time budget expires"
   assert.deepEqual(stalled.lines.error, ["patreon-callback: Edge audit time limit exceeded"]);
 });
 
-test("the independent main-only audit job runs after a failed deploy", async () => {
+test("the independent main-only audit warns without its credential and propagates configured audit failures", async () => {
   const workflow = (await readFile(new URL("../.github/workflows/deploy-hosting-functions.yml", import.meta.url), "utf8")).replace(/\r\n/gu, "\n");
   const auditJob = workflow.split("\n  audit:\n")[1];
   assert.match(auditJob, /^    needs: deploy\n    if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main'/u);
-  assert.match(auditJob, /run: node scripts\/deploy-hosting-functions\.mjs audit/u);
+  const script = auditJob.split("        run: |\n")[1];
+  assert.ok(script);
+  const run = (value) => spawnSync("bash", ["-e", "-c", 'node() { echo "$*"; return 19; }\n' + script], {
+    encoding: "utf8", env: { SUPABASE_EDGE_READ_TOKEN: value }, windowsHide: true,
+  });
+  const skipped = run("");
+  assert.equal(skipped.status, 0);
+  assert.equal(skipped.stdout.trim(), "::warning::edge audit skipped: SUPABASE_EDGE_READ_TOKEN not configured");
+  const configured = run("fixture");
+  assert.equal(configured.status, 19);
+  assert.equal(configured.stdout.trim(), "scripts/deploy-hosting-functions.mjs audit");
   assert.doesNotMatch(auditJob, /success\(\)|needs\.deploy\.result/u);
 });

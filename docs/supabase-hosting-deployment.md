@@ -25,7 +25,8 @@ secrets, and control-plane/runner deployments remain outside this workflow.
 Their documented commissioning and coordinated-release requirements still apply.
 
 A separate main-only audit runs after the deploy job, including a failed or
-skipped deploy. It reports functions deployed outside website main and fails
+skipped deploy. If the read-only credential is absent, the workflow warns and
+skips the audit. With that credential, it reports functions outside main and fails
 for missing tracked functions, a different entry point, source drift or a JWT
 mismatch. It compares every file Supabase returns and permits omitted modules
 only when the website references them exclusively through type-only imports.
