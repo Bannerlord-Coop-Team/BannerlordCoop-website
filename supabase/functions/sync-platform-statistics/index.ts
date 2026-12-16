@@ -96,12 +96,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
         results,
       );
     }
-  } catch (error) {
-    console.error("Could not configure Nexus statistics", error);
+  } catch {
+    console.error("Could not configure Nexus statistics");
     results.push({
       platform: "nexus",
       status: "failed",
-      reason: errorMessage(error),
+      reason: "nexus_configuration_failed",
     });
   }
 
@@ -133,23 +133,24 @@ async function synchronizePlatform(
   serviceRoleKey: string,
   results: SyncResult[],
 ): Promise<void> {
+  let statistic: PlatformStatistic;
   try {
-    const statistic = await collect();
-    await storeStatistic(supabaseUrl, serviceRoleKey, statistic);
-
-    results.push({
-      platform,
-      status: "updated",
-      value: statistic.value,
-    });
-  } catch (error) {
-    console.error(`Could not synchronize ${platform} statistics`, error);
-    results.push({
-      platform,
-      status: "failed",
-      reason: errorMessage(error),
-    });
+    statistic = await collect();
+  } catch {
+    console.error("Platform statistics collection failed", { platform });
+    results.push({ platform, status: "failed", reason: "statistics_collection_failed" });
+    return;
   }
+
+  const response = await storeStatistic(supabaseUrl, serviceRoleKey, statistic).catch(() => null);
+  if (!response?.ok) {
+    // The service-role response and transport exception may include private row data.
+    await response?.body?.cancel().catch(() => {});
+    console.error("Platform statistics write failed", { platform, status: response?.status ?? null });
+    results.push({ platform, status: "failed", reason: "statistics_write_failed" });
+    return;
+  }
+  results.push({ platform, status: "updated", value: statistic.value });
 }
 
 async function getSteamStatistic(): Promise<PlatformStatistic> {
@@ -282,12 +283,12 @@ async function getModDbStatistic(): Promise<PlatformStatistic> {
   };
 }
 
-async function storeStatistic(
+function storeStatistic(
   supabaseUrl: string,
   serviceRoleKey: string,
   statistic: PlatformStatistic,
-): Promise<void> {
-  const response = await fetch(
+): Promise<Response> {
+  return fetch(
     `${supabaseUrl}/rest/v1/platform_statistics?on_conflict=platform`,
     {
       method: "POST",
@@ -307,19 +308,6 @@ async function storeStatistic(
       }),
     },
   );
-
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(
-      `Could not store ${statistic.platform}: HTTP ${response.status}: ${body}`,
-    );
-  }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "Unknown synchronization error";
 }
 
 function readBearerToken(request: Request): string | null {
@@ -344,14 +332,6 @@ function constantTimeEqual(left: string, right: string): boolean {
   }
 
   return difference === 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
 }
 
 function json(
