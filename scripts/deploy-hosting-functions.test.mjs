@@ -428,7 +428,9 @@ test("audit aborts a stalled source stream when the overall time budget expires"
   assert.deepEqual(stalled.lines.error, ["patreon-callback: Edge audit time limit exceeded"]);
 });
 
-test("the independent main-only audit warns without its credential and propagates configured audit failures", async () => {
+test("the independent main-only audit warns without its credential and propagates configured audit failures", {
+  skip: process.platform !== "linux" && "The workflow runs in Ubuntu Bash. Windows bash.exe may launch WSL without the fixture environment.",
+}, async () => {
   const workflow = (await readFile(new URL("../.github/workflows/deploy-hosting-functions.yml", import.meta.url), "utf8")).replace(/\r\n/gu, "\n");
   const auditJob = workflow.split("\n  audit:\n")[1];
   assert.match(auditJob, /^    needs: deploy\n    if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main'/u);
