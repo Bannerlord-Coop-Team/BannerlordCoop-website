@@ -22,6 +22,7 @@ const definition: LocaleDefinition = {
         "support": () => import("../dictionaries/zh-CN/support.json"),
         "hosting": () => import("../dictionaries/zh-CN/hosting.json"),
         "not-found": () => import("../dictionaries/zh-CN/not-found.json"),
+        "guides": () => import("../dictionaries/zh-CN/guides.json"),
     },
 };
 

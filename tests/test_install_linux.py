@@ -168,8 +168,9 @@ class LinuxInstallerTests(unittest.TestCase):
         self.client["publicUrl"] = url
         self.config["artifacts"][url] = "client.7z"
 
-    def configure_server(self, incremental=True, revision="first"):
+    def configure_server(self, incremental=True, revision="first", executable="BannerlordCoopServer.exe"):
         update_files = {key: value + revision for key, value in UPDATE_FILES.items()}
+        update_files[executable] = update_files.pop("BannerlordCoopServer.exe")
         server = self.archive("server", {**BASE_FILES, **update_files})
         server["publicUrl"] = GATEWAY + f"/v1/artifacts/nightly/windows/full/{HEAD}/{'c' * 40}/{server['sha256']}/BannerlordCoop-DedicatedServer-Win64.7z"
         self.config["artifacts"][server["publicUrl"]] = "server.7z"
@@ -317,10 +318,16 @@ class LinuxInstallerTests(unittest.TestCase):
         self.run_installer(choice=3)
         self.assertEqual((self.modules / COOP_DLL).read_text(), "new-client")
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllfirst")
+        self.assertEqual((self.server / "BannerlordCoopServer.exe").read_text(), "serverfirst")
         self.assertIn(GATEWAY + "/v1/manifests/release", self.requests)
         self.assertIn(server["incremental"]["base"]["publicUrl"], self.requests)
         self.assertIn(server["incremental"]["update"]["publicUrl"], self.requests)
         self.assertNotIn(server["publicUrl"], self.requests)
+
+    def test_fresh_server_install_accepts_server_tui(self):
+        self.configure_server(executable="ServerTUI.exe")
+        self.run_installer(choice=2)
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serverfirst")
 
     def test_full_only_server_metadata_is_rejected_before_download(self):
         self.configure_server(incremental=False)
@@ -336,7 +343,7 @@ class LinuxInstallerTests(unittest.TestCase):
         (self.server / "server-data/mod-config.json").write_text("my-config")
         save = self.server / "server-data/Game Saves/my-save.sav"
         save.write_text("my-save")
-        release = self.configure_server(revision="second")
+        release = self.configure_server(revision="second", executable="ServerTUI.exe")
         release["incremental"]["baseFingerprint"] = "c" * 64
         release["incremental"]["compatibleBaseFingerprints"] = [installed["baseFingerprint"]]
         self.run_installer(choice=2)
@@ -344,6 +351,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual(updated["baseSha256"], installed["baseSha256"])
         self.assertEqual(updated["baseFingerprint"], "c" * 64)
         self.assertEqual((self.server / SERVER_DLL).read_text(), "server-dllsecond")
+        self.assertEqual((self.server / "ServerTUI.exe").read_text(), "serversecond")
         self.assertEqual((self.server / "server-data/mod-config.json").read_text(), "my-config")
         self.assertEqual(save.read_text(), "my-save")
         self.assertFalse(any("/windows/base/" in url for url in self.requests))

@@ -1,0 +1,110 @@
+"use client";
+
+import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
+import type { ProviderStatus } from "@/app/lib/vps-manager/types";
+import { useVpsPorts, type VpsPorts } from "./ports";
+
+/** One cached read: its key, a label for its error row, how to read it (with or without `refresh=true`) and its `asOf`.
+ * `staleTime` overrides the client default and also limits Refresh, for reads with a quota. */
+export type ReadDefinition<T> = {
+    queryKey: QueryKey;
+    label: string;
+    read: (refresh: boolean, signal: AbortSignal) => Promise<T>;
+    // Method syntax, so reads of different types fit one list of factories.
+    asOf?(data: T): string;
+    staleTime?: number;
+};
+
+/** The ports a read may use; writes and file saving are not among them. */
+export type ReadPorts = Pick<VpsPorts, "reads" | "controlPlane">;
+
+/** Builds a read from the wired read ports, so cards name reads without handling the ports themselves. */
+export type ReadFactory<T> = (ports: ReadPorts) => ReadDefinition<T>;
+
+/** What a card shell needs from one read, independent of its data type (UI2, UI3, UI5). */
+export type SourceState = {
+    label: string;
+    hasData: boolean;
+    isFetching: boolean;
+    error: Error | null;
+    asOf: string | null;
+    retry: () => void;
+};
+
+/** The sources and refresh a card shell takes; refresh settles once every re-read has, true when all succeeded. */
+export type CardReads = { sources: SourceState[]; refresh: () => Promise<boolean> };
+
+/** Returns a refresh that re-reads each read with `refresh=true` into its cache entry, without subscribing the caller,
+ * so an action can refetch the cards it affects (UI6). */
+export function useRefreshReads(factories: readonly ReadFactory<unknown>[]): () => Promise<boolean> {
+    const client = useQueryClient();
+    const ports = useVpsPorts();
+    const definitions = factories.map((factory) => factory(ports));
+    return async () => {
+        const results = await Promise.allSettled(definitions.map((definition) => client.fetchQuery({
+            queryKey: definition.queryKey,
+            queryFn: ({ signal }) => definition.read(true, signal),
+            staleTime: definition.staleTime ?? 0,
+        })));
+        // A failure is also kept on its query and shown by its card.
+        return results.every((result) => result.status === "fulfilled");
+    };
+}
+
+/** Runs one read only once `enabled`, for reads with a cost such as a host-key scan; its card shows its own error. */
+export function useOnDemandRead<T>(factory: ReadFactory<T>, enabled: boolean): UseQueryResult<T> {
+    const definition = factory(useVpsPorts());
+    return useQuery({ queryKey: definition.queryKey, queryFn: ({ signal }) => definition.read(false, signal), enabled, retry: false });
+}
+
+/** Runs one TanStack query per read and adds a refresh that re-reads each with `refresh=true`, keeping shown data. */
+export function useReads<T>(factories: readonly ReadFactory<T>[]): CardReads & { data: (T | undefined)[] } {
+    const ports = useVpsPorts();
+    const definitions = factories.map((factory) => factory(ports));
+    const refresh = useRefreshReads(factories);
+    const results = useQueries({
+        queries: definitions.map((definition) => ({
+            queryKey: definition.queryKey,
+            queryFn: ({ signal }: { signal: AbortSignal }) => definition.read(false, signal),
+            // Spread only when set: an explicit undefined would replace the client's default stale time.
+            ...(definition.staleTime === undefined ? {} : { staleTime: definition.staleTime }),
+        })),
+    });
+    return { data: results.map((result) => result.data), sources: results.map((result, index) => sourceState(definitions[index], result)), refresh };
+}
+
+/** Runs one read per provider and pairs each result and failure with its provider, so cards never match parallel arrays by index. */
+export function useProviderReads<T>(providers: readonly ProviderStatus[], read: (provider: ProviderStatus) => ReadFactory<T>) {
+    const reads = useReads(providers.map(read));
+    return { ...reads, items: providers.map((provider, index) => ({ provider, data: reads.data[index], failed: reads.sources[index].error !== null })) };
+}
+
+/** Combines several reads' sources and refreshes for one card. */
+export function mergeReads(...reads: CardReads[]): CardReads {
+    return {
+        sources: reads.flatMap((read) => read.sources),
+        refresh: async () => {
+            const results = await Promise.all(reads.map((read) => read.refresh()));
+            return results.every(Boolean);
+        },
+    };
+}
+
+/** Projects a query result onto the type-free state a card shell renders. */
+function sourceState<T>(definition: ReadDefinition<T>, result: UseQueryResult<T>): SourceState {
+    return {
+        label: definition.label,
+        hasData: result.data !== undefined,
+        isFetching: result.isFetching,
+        error: result.isError ? result.error : null,
+        asOf: readAsOf(definition, result),
+        retry: () => void result.refetch(),
+    };
+}
+
+/** The read's own `asOf`, else when the data arrived; null before any data. */
+function readAsOf<T>(definition: ReadDefinition<T>, result: UseQueryResult<T>): string | null {
+    if (result.data === undefined) return null;
+    if (definition.asOf) return definition.asOf(result.data);
+    return new Date(result.dataUpdatedAt).toISOString();
+}

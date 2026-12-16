@@ -1,0 +1,85 @@
+"use client";
+
+import { Empty } from "@/app/components/admin/ControlPlanePresentation";
+import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
+import { joinRegistration, type RegisteredVps } from "@/app/lib/vps-manager/inventory-join";
+import type { ProviderStatus, VpsBilling } from "@/app/lib/vps-manager/types";
+import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
+import { ReadCard } from "./ReadCard";
+import { Amount, CardTable, cellClass, cycleLabel, LivePollingStopped, specsText, vpsRegionLabel } from "./presentation";
+import { controlPlaneHostsRead, inventoryRead } from "./read-definitions";
+import { useInventoryFollows } from "./use-inventory-follows";
+import { mergeReads, useReads } from "./use-reads";
+import { VpsActionRows } from "./VpsActionRows";
+
+const COLUMNS = ["VPS", "Control plane", "Region", "IPv4", "Specs", "Status", "Price", "Next renewal", "Auto-renew", "Cancellation", "Actions"];
+
+/** One provider's VPSs with billing, whether the CP has registered each (INV1, INV2), and their lifecycle actions (TRM1–TRM5, none under
+ * read-only, PRV3); re-read by the live poll while any VPS is reinstalling, also one this page did not start, or a row follows an action (UI4). */
+export function InventoryCard({ provider, readOnly }: { provider: ProviderStatus; readOnly: boolean }) {
+    const inventory = useReads([inventoryRead(provider)]);
+    const hosts = useReads([controlPlaneHostsRead]);
+    const { sources, refresh } = mergeReads(inventory, hosts);
+    const [list] = inventory.data;
+    const [hostList] = hosts.data;
+    const { expired, limitMinutes, follows, start } = useInventoryFollows(provider, list?.items, inventory.refresh);
+
+    return (
+        <ReadCard title={`${provider.displayName} inventory`} sources={sources} onRefresh={refresh}>
+            {expired && <LivePollingStopped subject="the VPSs" limitMinutes={limitMinutes} />}
+            {list && !list.complete && (
+                <p className="mb-3 text-sm text-amber-300">
+                    The vendor listed {list.listedCount} VPSs; {list.listedCount - list.items.length} without a usable id are not shown.
+                </p>
+            )}
+            {list && (
+                <CardTable columns={COLUMNS}>
+                    {joinRegistration(list.items, hostList).map((row) => (
+                        <VpsActionRows key={row.vps.id} provider={provider} row={row} readOnly={readOnly} follow={follows.get(row.vps.id)} startFollow={start} colSpan={COLUMNS.length}>
+                            <VpsCells row={row} />
+                        </VpsActionRows>
+                    ))}
+                </CardTable>
+            )}
+            {list?.items.length === 0 && <Empty>The vendor lists no VPSs.</Empty>}
+        </ReadCard>
+    );
+}
+
+/** One VPS's cells before its actions: name and id, CP registration, region, IPv4, specs, status and billing (INV1, INV2). */
+function VpsCells({ row: { vps, registration } }: { row: RegisteredVps }) {
+    const { billing } = vps;
+    return (
+        <>
+            <td className={cellClass}><div>{vps.name}</div><div className="font-mono text-xs text-foreground-muted">{vps.id}</div></td>
+            <td className={cellClass}><RegistrationCell registration={registration} /></td>
+            <td className={cellClass}>{vpsRegionLabel(vps.region)}</td>
+            <td className={`${cellClass} font-mono text-xs`}>{vps.ipv4 ?? "—"}</td>
+            <td className={`${cellClass} text-xs`}>{[specsText(vps), vps.planId].filter(Boolean).join(" — ")}</td>
+            <td className={cellClass}>{vps.status}</td>
+            <td className={cellClass}><PriceCell billing={billing} /></td>
+            <td className={cellClass}><LocalDateTime value={billing.nextRenewalAt} empty="Unknown" /></td>
+            <td className={cellClass}>{nullableFlagLabel(billing.autoRenew, "On", "Off")}</td>
+            <td className={cellClass}>{nullableFlagLabel(billing.cancellationPending, "Pending", "None")}</td>
+        </>
+    );
+}
+
+/** Whether the CP has registered this VPS (INV2); unknown until the CP host list has loaded. */
+function RegistrationCell({ registration }: { registration: Registration }) {
+    if (registration === "unknown") return <>Unknown</>;
+    if (registration === "unregistered") return <span className="text-amber-300">Not registered</span>;
+    return <>Registered ({registration.occupiedSlots} occupied)</>;
+}
+
+/** The recurring price and cycle, or "Unknown" when the vendor and price table give none. */
+function PriceCell({ billing }: { billing: VpsBilling }) {
+    if (billing.price === null) return <>Unknown</>;
+    return <><Amount microcents={billing.price.amountMicrocents} manual={billing.source === "manual"} /> / {cycleLabel(billing.cycle)}</>;
+}
+
+/** Renders a nullable vendor flag. */
+function nullableFlagLabel(value: boolean | null, onText: string, offText: string): string {
+    if (value === null) return "Unknown";
+    return value ? onText : offText;
+}

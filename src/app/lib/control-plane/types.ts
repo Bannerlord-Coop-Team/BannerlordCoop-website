@@ -7,6 +7,9 @@ export type ManagedServer = {
     ownerDiscordUserId: string;
     /** Administrator display identity; omitted by older control-plane releases. */
     ownerAccountId?: string | null;
+    /** Shared with the overview counters on updated control planes. */
+    fleetStatus?: "running" | "stopped" | "sleeping" | "waking" | "suspended" | "provisioning"
+        | "failed-or-degraded" | "pending-deletion" | "other";
     displayName: string;
     provider: string;
     providerResourceId: string | null;
@@ -57,7 +60,7 @@ export type MyServerSummary = Pick<
     // Optional for older deployments; independent of the visibility rollout.
     connectionIp?: string | null;
     gamePorts?: number[];
-    // True only when the installed build can run a War Sails campaign; missing from older control planes.
+    // Verified support for the installed build. Missing means support is unknown.
     warSailsCapable?: boolean;
 };
 
@@ -166,7 +169,7 @@ export type HostingJobProgress = Pick<HostingJob, "jobId" | "serverId" | "action
     | "progressStage" | "errorCode" | "attemptCount" | "maximumAttempts" | "updatedAt">;
 export type ServerProgress = {
     server: Pick<ManagedServer, "serverId" | "updatedAt" | "operationState" | "desiredState"
-        | "observedVmState" | "observedGameState"> & { softDeletedAt: string | null };
+        | "observedVmState" | "observedGameState" | "fleetStatus"> & { softDeletedAt: string | null };
     activeJob: HostingJobProgress | null;
 };
 
@@ -239,6 +242,8 @@ export type HostingServerResources = {
     memoryLimitBytes: number;
 };
 
+export type VpsCapacityCaps = { ram: number; pressure: number; cpuSteal: number; disk: number; target: number };
+
 export type HostingAdminVpsHost = {
     /** Absent from older control planes and from complete live reads. */
     liveData?: { status: "unavailable"; reason: "timeout" | "unavailable" };
@@ -250,9 +255,21 @@ export type HostingAdminVpsHost = {
     countryCode: string;
     // Legacy region a retained host was registered with; null for hosts registered from provider facts.
     region: string | null;
+    /** Prepared slots, used by physical slot controls. */
     totalSlots: number;
+    /** Present when current sizing excludes vacancies from effective capacity. */
+    slotSizing?: { effectiveSlots: number; capped: VpsCapacityCaps };
     runningServers: number;
     availableServers: number;
+    provenServers?: number;
+    slotAvailability?: {
+        ready: number;
+        launchProven: number;
+        storageObservedAt: string | null;
+        reasons: Array<"storage_evidence_missing" | "storage_evidence_stale" | "storage_identity_changed" | "storage_reserve"
+            | "host_memory" | "shared_image_commission" | "slot_health"
+            | "slot_target" | "runner_onboarding" | "runner_update" | "host_decommission" | "native_ram_commission">;
+    };
     occupiedSlots: Array<{
         slotIndex: number;
         gamePort: number;
@@ -261,7 +278,10 @@ export type HostingAdminVpsHost = {
         ownerDiscordUserId: string;
         ownerAccountId?: string | null;
         operationState: string;
+        fleetStatus?: ManagedServer["fleetStatus"];
         resources?: HostingServerResources | null;
+        /** Effective runner quota; absent on older control planes. */
+        storage?: { usedBytes: number; quotaBytes: number | null } | null;
     }>;
     cost: {
         priceInMicrocents: number;
@@ -280,6 +300,7 @@ export type HostingAdminVpsHost = {
         sourceCommit: string | null;
         updatedAt: string;
         /** Present once the control plane reports them; absent from older control planes. */
+        failure?: { kind: "growth" | "onboarding"; progressStage: string | null };
         attemptCount?: number;
         maximumAttempts?: number;
         timeoutAt?: string;
@@ -349,6 +370,7 @@ export type HostingResolveVpsSlotDecommissionResult = {
 };
 
 export type HostingAdminVpsInventory = {
+    nextCursor?: string | null;
     liveDataIncluded?: boolean;
     controlPlaneHost: HostingAdminHostResources | null;
     hosts: HostingAdminVpsHost[];
@@ -368,16 +390,19 @@ export type HostingAdminVpsAvailableHost = {
     label: string;
 };
 
+/** Browser projection of an outstanding region request. */
 export type HostingAdminRegionRequest = {
+    requesterDiscord?: { id: string; username: string | null; displayName: string | null } | null;
+    requesterWebsiteEmail?: string | null;
     requestId: string;
-    guildId: string;
     discordUserId: string;
     region: string;
-    status: "outstanding";
     createdAt: string;
-    requesterEmail: string | null;
+    canNotify: boolean;
     allocatedRegions: string[];
     notifiedAt: string | null;
+    deliveryUnknownId?: string | null;
+    deliveryRejectedId?: string | null;
 };
 
 /** The outcome of emailing a region requester; `sent` is false when an earlier notification already went out. */
@@ -390,7 +415,6 @@ export type HostingAdminRegionRequestNotification = {
 export type OperationsData = {
     overview: Pick<Overview, "controls" | "servers" | "jobs">;
     inventory: HostingAdminVpsInventory;
-    vpsProviderError: string | null;
     selectedServer: ManagedServer | null;
     hostingRegions: HostingRegionCatalogRead;
 };
@@ -403,10 +427,11 @@ export type HostingRegionCatalogRead =
     | { regions: HostingAdminRegionEntry[]; error: null }
     | { regions: null; error: string };
 
-/** The VPS view's data: registered hosts and the stored catalog placements that label them (null when unreadable). */
+/** The VPS view's data: registered hosts and the stored catalog read whose placements label them and feed manual entry. */
 export type VpsViewData = {
     inventory: HostingAdminVpsInventory;
-    regionCatalog: HostingRegionPayload[] | null;
+    hostingRegions: HostingRegionCatalogRead;
+    ownerLabels?: Readonly<Record<string, string>>;
 };
 
 /** The Relocate view's data: servers, the slots they occupy, the catalog that places hosts in regions, and active jobs. */
@@ -474,6 +499,7 @@ export type HostingPlacementHost = {
     regionKeys: string[];
     vCpu: number;
     slots: number;
+    effectiveSlots?: number;
     freeSlots: number;
     acceptsRelocations: boolean;
     current: HostingPlacementHostSide;

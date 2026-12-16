@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "source": "Synthetic reproduction of optional dependency metadata previously accepted by the runner",
+  "modId": "LegacyMod",
+  "dependencyId": ".."
+}

@@ -15,15 +15,40 @@ export function getSafeDestination(value: string | null, origin: string) {
     }
 }
 
+/** Returns value as a same-site relative path, or "/" when it could leave this site. */
+export function getSafeRelativePath(value: string | null): string {
+    // This origin is used only to validate relative paths; the returned path is always relative.
+    const destination = getSafeDestination(value, "https://bannerlordcoop.com");
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+}
+
+/** Builds the /auth/callback URL that OAuth and sign-in emails return to, carrying next. */
+export function getAuthCallbackUrl(origin: string, next?: string): string {
+    const callback = new URL("/auth/callback", origin);
+    if (next) callback.searchParams.set("next", next);
+    return callback.toString();
+}
+
+/** Reads `next` from the callback URL a sign-in email carries as redirect_to; callers still validate it. */
+export function getNextFromEmailRedirect(redirectTo: string | undefined) {
+    if (!redirectTo || !URL.canParse(redirectTo)) return undefined;
+    return new URL(redirectTo).searchParams.get("next") ?? undefined;
+}
+
+/** Builds the /login URL, carrying next when given. */
+export function getLoginUrl(next?: string): string {
+    if (!next) return "/login";
+    return `/login?${new URLSearchParams({ next })}`;
+}
+
 /** Preserves an application destination through login, with query data encoded inside next. */
 export function getLoginRedirect(pathname: string, params: Record<string, string | string[] | undefined>) {
-    // This origin is used only to validate relative paths; the returned URL is always relative.
-    const destination = getSafeDestination(pathname, "https://bannerlordcoop.com");
+    const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
-            destination.searchParams.append(key, item);
+            query.append(key, item);
         }
     }
-    const next = `${destination.pathname}${destination.search}${destination.hash}`;
-    return `/login?${new URLSearchParams({ next })}`;
+    const next = getSafeRelativePath(query.size ? `${pathname}?${query}` : pathname);
+    return getLoginUrl(next);
 }

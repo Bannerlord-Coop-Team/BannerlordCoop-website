@@ -1,0 +1,168 @@
+{
+  "fixtureVersion": 1,
+  "provenance": {
+    "source": "test/hosting-api/public-directory.test.ts",
+    "environment": "Loopback HTTP and IPC through HostingApiHarness with an isolated PGlite database and synthetic server rows. The sample times and directory clock are fixed by the test.",
+    "normalization": "Synthetic server UUIDs were replaced with ordered fixture UUIDs. The response values are otherwise verbatim."
+  },
+  "request": {
+    "method": "POST",
+    "path": "/v1/public/control-plane",
+    "body": {
+      "version": 1,
+      "requestId": "aaaaaaaa-1111-4111-8111-111111111111",
+      "operation": "public-servers",
+      "input": {
+        "cursor": null,
+        "limit": 100
+      }
+    }
+  },
+  "responses": {
+    "empty": {
+      "version": 1,
+      "requestId": "aaaaaaaa-1111-4111-8111-111111111111",
+      "ok": true,
+      "result": {
+        "items": [],
+        "nextCursor": null
+      }
+    },
+    "populated": {
+      "version": 1,
+      "requestId": "aaaaaaaa-1111-4111-8111-111111111111",
+      "ok": true,
+      "result": {
+        "items": [
+          {
+            "serverId": "10000000-0000-4000-8000-000000000001",
+            "displayName": "Empty Stable",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": 0,
+            "playerCountExpiresAt": "2026-12-01T04:05:59.000Z",
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000002",
+            "displayName": "Active Nightly",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": 7,
+            "playerCountExpiresAt": "2026-12-01T04:05:59.000Z",
+            "releaseChannel": "nightly",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000003",
+            "displayName": "Missing",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000004",
+            "displayName": "Unknown",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000005",
+            "displayName": "Stale",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "nightly",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000006",
+            "displayName": "Legacy Observation",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000007",
+            "displayName": "Future",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000008",
+            "displayName": "Unreliable",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          },
+          {
+            "serverId": "10000000-0000-4000-8000-000000000009",
+            "displayName": "Unhealthy",
+            "friendlyRegion": "germany",
+            "observedGameState": "running",
+            "playerCount": null,
+            "playerCountExpiresAt": null,
+            "releaseChannel": "stable",
+            "passwordProtected": true,
+            "connectionIp": "203.0.113.4",
+            "gamePorts": [
+              4200
+            ]
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  }
+}

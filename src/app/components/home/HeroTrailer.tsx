@@ -5,9 +5,9 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { useEffect, useRef } from "react";
 
 const TRAILER_URL =
-    "https://pub-fb57b9aef9b04b45b38e7f22d548d6a1.r2.dev/trailers/bannerlord-coop-trailer-v4.mp4";
+    "https://media.bannerlordcoop.com/trailers/bannerlord-coop-trailer-v4.mp4";
 const TRAILER_POSTER_URL =
-    "https://pub-fb57b9aef9b04b45b38e7f22d548d6a1.r2.dev/trailers/bannerlord-thumbnail-v2.webp";
+    "https://media.bannerlordcoop.com/trailers/bannerlord-thumbnail-v2.webp";
 
 // Renders localized HeroTrailer presentation while preserving source values.
 export function HeroTrailer() {

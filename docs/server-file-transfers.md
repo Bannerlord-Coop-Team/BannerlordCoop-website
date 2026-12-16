@@ -34,8 +34,9 @@ authority and the job's server/action binding. The result contains only
 `serverId`, `jobId`, `state`, `errorCode` and `instruction`.
 
 A retained runner that cannot safely seed a new campaign refuses before removing
-any saves. The card displays: "Contact support to update this server's runner,
-then request Reset Campaign again." Polling never submits another Reset. Other
+any saves. The card asks the owner to create a General Help support ticket in
+[our Discord](https://discord.gg/5vJzfz5Zzy) to request a runner update, then
+request Reset Campaign again. Polling never submits another Reset. Other
 terminal failures use fixed safe messages; private worker/runner diagnostics are
 rejected. A successful job is reported even if the selected save ID is unchanged.
 
@@ -69,9 +70,9 @@ optional so today's control plane keeps working:
   from the active campaign's notes that switching changes the mode (and that
   players must enable War Sails for a War Sails campaign).
 - **Owner summary** may carry `warSailsCapable: boolean`, true only when the
-  installed build can run War Sails (nightly channel, an image with War Sails and a
-  Coop build with naval support). Only then does the "Start a new campaign?" dialog
-  offer a Classic / War Sails choice (Classic by default).
+  installed build can run War Sails (an image with War Sails and a Coop build
+  with naval support, on any release channel). Only then does the "Start a new
+  campaign?" dialog offer a Classic / War Sails choice (Classic by default).
 - **New campaign** sends `warSails: true` only when War Sails is chosen. A Classic
   reset sends exactly the request it sent before (`{ action, serverId,
   expectedUpdatedAt }`); the Edge Function accepts an optional boolean `warSails`
@@ -80,10 +81,11 @@ optional so today's control plane keeps working:
 - **Launch failures** `war_sails_save_mismatch` and `war_sails_unsupported` are
   accepted as Start refusals, failed-Start codes and runtime-insight codes, and
   shown with localized owner copy.
-- **Configuration** keeps `modOptions.warSails` in the contract, but the editor no
-  longer offers a toggle: it shows "War Sails: On / Off — set by the active
-  campaign" and every save (form or JSON) sends back the value it read. Imports
-  never change it either.
+- **Configuration** keeps `modOptions.warSails` in the contract, but the form has
+  no War Sails field and every save (form or JSON) sends back the value it read.
+  When the JSON view asks for the other value, a note under the editor says the
+  campaign sets War Sails and how to switch (New campaign → War Sails, or a
+  Classic campaign to turn it off). Imports never change it either.
 
 ## Inline configuration editing
 
@@ -118,8 +120,9 @@ foreign file parts and unsupported fields are rejected as invalid responses.
   until then the owner card shows the load failure and the stored preview.
 
 - Import a downloaded `.blcexport` or a `.sav` and its matching `.json` companion,
-  up to 20 MiB total (including archive metadata/encoding). Both
-  filenames must be simple basenames. Backend/runner limits may be stricter.
+  up to 30 MiB combined, including up to 5 MiB for the companion `.json`.
+  Both filenames must be simple basenames. The control plane also checks the
+  size of the save and companion inside an archive.
   The stopped-server workflow validates the import and adds a separate campaign
   under a unique stable basename. It does not replace existing saves or select
   the imported campaign; selection remains a separate operation.
@@ -162,10 +165,13 @@ Campaign names reject invisible control/format characters before review.
 Storage failures pause transfers.
 The existing backend validates archive shape, companion JSON and all config keys.
 
-The dedicated Edge POST resource `file-transfer` accepts at most 28 MiB of JSON;
-other request limits are unchanged. The Next server-action body allowance is
-22 MiB to carry the bounded 20 MiB multipart pair. Each action still applies its
-own format, count and size limits before encoding. Save downloads allow 36 MiB
+The dedicated Edge POST resource `file-transfer` accepts at most 42 MiB of JSON.
+The Next server-action body allowance is 32 MiB to carry the 30 MiB multipart
+pair. Each action applies its own format, count and size limits before encoding.
+A correlated, nonretryable `413 payload_too_large` releases the submission so
+the owner can select corrected files. A retryable `503 busy` triggers up to three
+save-import retries using the original request ID and body and the server's
+`Retry-After` delay. Save downloads allow 36 MiB
 of JSON for at most 25 MiB of inline attachment data. Larger exports use the
 existing expiring private download service. Responses are private/no-store and
 read with streaming byte limits. Actual worker memory/timeout limits can reduce

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_MANAGED_SERVER_CONFIGURATION,
   parseManagedServerConfiguration,
+  wireModConfiguration,
   type ManagedConfigurationMessages,
 } from './managed-server-configuration';
 
@@ -45,6 +46,22 @@ test('injected messages preserve accepted values and recursive freezing', () => 
   assert.equal(Object.isFrozen(input), false);
 });
 
+test('catalog mod options match the ControlPlane Int32 and Single bounds', () => {
+  const input = configuration();
+  const options = input.modConfig.modOptions;
+  options.wandererLimit = -2_147_483_648;
+  options.playerBattleAiJoinWindowHours = 2_147_483_647;
+  options.playerKingdomClanTierRequired = 7;
+  options.smithingStaminaRecoveryMultiplier = -3.4028234663852886e38;
+  options.maximumLootersMultiplier = 3.4028234663852886e38;
+  assert.deepEqual(parseManagedServerConfiguration(input).modConfig.modOptions, options);
+  options.wandererLimit -= 1;
+  assert.throws(() => parseManagedServerConfiguration(input, messages), { message: messages.integer });
+  options.wandererLimit += 1;
+  options.maximumLootersMultiplier = 3.5e38;
+  assert.throws(() => parseManagedServerConfiguration(input, messages), { message: messages.number });
+});
+
 test('battle size defaults when omitted and accepts only whole sizes the game applies', () => {
   const omitted = configuration() as { modConfig: { modOptions: Partial<typeof DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions> } };
   delete omitted.modConfig.modOptions.battleSize;
@@ -73,4 +90,27 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
   const invalid = configuration();
   Object.assign(invalid.modConfig.modOptions, { warSails: 'true' });
   assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
+});
+
+test('map clicks changing time defaults to on when omitted and accepts only a boolean', () => {
+  const omitted = configuration();
+  delete omitted.modConfig.modOptions.mapClickChangesTime;
+  assert.equal(parseManagedServerConfiguration(omitted).modConfig.modOptions.mapClickChangesTime, true);
+  for (const mapClickChangesTime of [true, false]) {
+    const value = configuration();
+    value.modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
+    assert.equal(parseManagedServerConfiguration(value).modConfig.modOptions.mapClickChangesTime, mapClickChangesTime);
+  }
+  const invalid = configuration();
+  Object.assign(invalid.modConfig.modOptions, { mapClickChangesTime: 'true' });
+  assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
+});
+
+test('the wire form omits map clicks changing time only at its default, without altering the input', () => {
+  const on = parseManagedServerConfiguration(configuration()).modConfig;
+  assert.equal(Object.hasOwn(wireModConfiguration(on).modOptions, 'mapClickChangesTime'), false);
+  assert.equal(on.modOptions.mapClickChangesTime, true);
+  const value = configuration();
+  value.modConfig.modOptions.mapClickChangesTime = false;
+  assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });
