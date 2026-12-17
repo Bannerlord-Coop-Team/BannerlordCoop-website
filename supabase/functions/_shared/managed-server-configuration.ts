@@ -83,6 +83,31 @@ export interface ManagedServerConfiguration {
   };
 }
 
+// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts
+// at df0ebe4f3. The catalog adds optional keys to schema-v1 responses.
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+const SINGLE_MAX = 3.4028234663852886e38;
+const catalogModOptions = {
+  allowClientTimeControls: [true, requireBoolean],
+  postBattleAiAmnestySeconds: [0, requireInt32],
+  spawnRateWanderers: [1, requireInt32],
+  playerWoundedBattleEntry: [true, requireBoolean],
+  showPlayerNameplates: [true, requireBoolean],
+  kingdomDecisionVoteTimeoutSeconds: [60, requireInt32],
+  clansAfterKingdomDestruction: ['Vanilla', (value, messages) => requireEnum(value, ['Vanilla', 'KeepClans'], messages)],
+  preferredBattleHosts: [[], requirePreferredBattleHosts],
+  pvpBlockLeave: [false, requireBoolean],
+  pvpResponseTimerSeconds: [0, (value, messages) => requireInteger(value, 0, INT32_MAX, messages)],
+  maxClansPerKingdom: [0, requireInt32],
+  maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
+} satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
+type CatalogModOptions = { [Key in keyof typeof catalogModOptions]?: ReturnType<(typeof catalogModOptions)[Key][1]> };
+
+const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
+  Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
+));
+
 export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfiguration> =
   deepFreeze({
     schemaVersion: 1,
@@ -141,6 +166,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         enablePlayerClanMemberExecutions: false,
         enablePlayerExecutions: false,
         warSails: false,
+        ...CATALOG_MOD_OPTION_DEFAULTS,
       },
     },
   });
@@ -165,35 +191,8 @@ const defaultConfigurationMessages: ManagedConfigurationMessages = {
   choice: 'Managed server configuration choice is invalid',
 };
 
-// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts
-// at df0ebe4f3. The catalog adds optional keys to schema-v1 responses.
-const INT32_MIN = -2_147_483_648;
-const INT32_MAX = 2_147_483_647;
-const SINGLE_MAX = 3.4028234663852886e38;
-const catalogModOptions = {
-  allowClientTimeControls: [true, requireBoolean],
-  postBattleAiAmnestySeconds: [0, requireInt32],
-  spawnRateWanderers: [1, requireInt32],
-  playerWoundedBattleEntry: [true, requireBoolean],
-  showPlayerNameplates: [true, requireBoolean],
-  kingdomDecisionVoteTimeoutSeconds: [60, requireInt32],
-  clansAfterKingdomDestruction: ['Vanilla', (value, messages) => requireEnum(value, ['Vanilla', 'KeepClans'], messages)],
-  preferredBattleHosts: [[], requirePreferredBattleHosts],
-  pvpBlockLeave: [false, requireBoolean],
-  pvpResponseTimerSeconds: [0, (value, messages) => requireInteger(value, 0, INT32_MAX, messages)],
-  maxClansPerKingdom: [0, requireInt32],
-  maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
-} satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
-type CatalogModOptions = { [Key in keyof typeof catalogModOptions]?: ReturnType<(typeof catalogModOptions)[Key][1]> };
-
-export const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
-  Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
-));
-const catalogModOptionKeys = Object.keys(catalogModOptions);
-
 function parseCatalogModOptions(value: Record<string, unknown>, messages: ManagedConfigurationMessages): CatalogModOptions {
   return Object.fromEntries(Object.entries(catalogModOptions)
-    .filter(([key]) => Object.hasOwn(value, key))
     .map(([key, [, parse]]) => [key, parse(value[key], messages)]));
 }
 
@@ -273,7 +272,9 @@ export function parseManagedServerConfiguration(
     battleSize: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.battleSize,
     warSails: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.warSails,
     mapClickChangesTime: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.mapClickChangesTime,
-  }, messages, catalogModOptionKeys);
+    // ControlPlane omits these from configuration reads while they hold their defaults.
+    ...CATALOG_MOD_OPTION_DEFAULTS,
+  }, messages);
   return deepFreeze({
     schemaVersion: 1,
     serverConfig: {
@@ -354,15 +355,15 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
-// peers that predate the setting still accept them.
+// Gameplay settings as exchanged between services. Like ControlPlane's direct configuration contract, this
+// omits settings added after schema version 1 while they hold their defaults; parsing restores them.
 export function wireModConfiguration(
   modConfig: ManagedServerConfiguration['modConfig'],
 ): ManagedServerConfiguration['modConfig'] {
-  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
-  const modOptions = { ...modConfig.modOptions };
-  delete modOptions.mapClickChangesTime;
-  return { ...modConfig, modOptions };
+  const omittedAtDefault: Record<string, unknown> = { mapClickChangesTime: true, ...CATALOG_MOD_OPTION_DEFAULTS };
+  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions).filter(([key, value]) =>
+    !Object.hasOwn(omittedAtDefault, key) || JSON.stringify(value) !== JSON.stringify(omittedAtDefault[key])));
+  return { ...modConfig, modOptions: modOptions as unknown as ManagedModOptionsConfiguration };
 }
 
 export function cloneManagedServerConfiguration(
@@ -391,10 +392,9 @@ function requireCompatibleRecord(
   requiredKeys: readonly string[],
   optionalDefaults: Readonly<Record<string, unknown>>,
   messages: ManagedConfigurationMessages,
-  optionalKeys: readonly string[] = [],
 ): Record<string, unknown> {
   if (!isPlainRecord(value)) throw new Error(messages.shape);
-  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults), ...optionalKeys]);
+  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults)]);
   const actual = Object.keys(value);
   if (actual.some((key) => !allowed.has(key)) || requiredKeys.some((key) => !Object.hasOwn(value, key))) {
     throw new Error(messages.shape);

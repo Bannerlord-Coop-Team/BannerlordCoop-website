@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ManagedServerCampaigns } from "./ManagedServerCampaigns";
 import { TestLocalization, serverTestMessages } from "./ManagedServerLocalization.test-utils";
-import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../../../../supabase/functions/_shared/managed-server-configuration";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
 const runnerUpdateMessage = campaignResetStatusMessage({ serverId: "server", jobId: "job", state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, createTranslator("en", serverTestMessages["managed-server"]).t);
 
@@ -60,7 +60,7 @@ it("lists campaigns with the selection marked and enables changes after reading 
     expect(button("Use this campaign").disabled).toBe(true); expect(button("New campaign").disabled).toBe(true);
     const config = stopped.managedConfig;
     const files = { ...stopped, managedConfig: { ...config, modConfig: { ...config.modConfig, modOptions: {
-        ...config.modConfig.modOptions, ...CATALOG_MOD_OPTION_DEFAULTS, wandererLimit: 1_001,
+        ...config.modConfig.modOptions, wandererLimit: 1_001,
     } } } };
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "synthetic-publishable-key-long-enough");

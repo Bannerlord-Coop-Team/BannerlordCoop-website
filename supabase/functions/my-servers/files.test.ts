@@ -411,7 +411,7 @@ function mapClickSettings(mapClickChangesTime?: boolean) {
 
 test("gameplay writes, reads and full imports omit map clicks changing time only at its default", async () => {
     for (const [sent, wired] of [[true, undefined], [undefined, undefined], [false, false]] as const) {
-        const expected = mapClickSettings(wired);
+        const expected = wireModConfiguration(mapClickSettings(wired));
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
         const write = { ...configRequest, configPart: "mod", settings: mapClickSettings(sent) };
         const saved = await handler(async (_url, init) => {

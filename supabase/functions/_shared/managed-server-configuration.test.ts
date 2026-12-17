@@ -114,3 +114,14 @@ test('the wire form omits map clicks changing time only at its default, without 
   value.modConfig.modOptions.mapClickChangesTime = false;
   assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });
+
+test('a control-plane read that omits newer settings shows each one at its default, and a changed one survives a save', () => {
+  const read = { ...DEFAULT_MANAGED_SERVER_CONFIGURATION, modConfig: wireModConfiguration(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig) };
+  assert.equal(Object.hasOwn(read.modConfig.modOptions, 'spawnRateWanderers'), false);
+  const shown = parseManagedServerConfiguration(read);
+  assert.deepEqual(shown, DEFAULT_MANAGED_SERVER_CONFIGURATION);
+  assert.equal(shown.modConfig.modOptions.spawnRateWanderers, 1);
+  assert.deepEqual(shown.modConfig.modOptions.preferredBattleHosts, []);
+  const edited = { ...shown.modConfig, modOptions: { ...shown.modConfig.modOptions, spawnRateWanderers: 10 } };
+  assert.deepEqual(wireModConfiguration(edited).modOptions, { ...read.modConfig.modOptions, spawnRateWanderers: 10 });
+});
