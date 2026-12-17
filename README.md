@@ -177,6 +177,10 @@ Comma-separated bootstrap administrator emails. These users always have admin ac
 
 Server-only base URL of the `nightly-gateway` Supabase Edge Function that backs the `/nightly/*` pages (installer activation, the Discord callback, sponsor claims and the sponsor portal); see `docs/nightly-backend-contract.md`. Production sets it in `wrangler.jsonc` `vars`. It must be `https://` (loopback `http://` is accepted only under `next dev`), without credentials, query or fragment; otherwise every nightly page fails closed with the generic access error.
 
+### `NIGHTLY_V2_FUNCTION_URL`
+
+Server-only base URL of the `nightly-gateway-v2` Edge Function behind the `/nightly/v2/*` pages (activation and the sponsor portal behind website sign-in); see `nightly-gateway/V2_CONTRACT.md`. Same rules and `wrangler.jsonc` `vars` placement as `NIGHTLY_FUNCTION_URL`; an invalid value fails only the v2 pages closed.
+
 ### `NIGHTLY_WEBSITE_KEY`
 
 Server-only shared secret sent as `x-nightly-website-key` on every Edge Function call. It must match the Edge Function's `NIGHTLY_WEBSITE_KEY` secret. Set it with `npx wrangler secret put NIGHTLY_WEBSITE_KEY`; never commit it or use a `NEXT_PUBLIC_` variable.

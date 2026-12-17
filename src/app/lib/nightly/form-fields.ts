@@ -5,3 +5,9 @@ export const SPONSOR_CODE_FIELD = "sponsor_code";
 
 /** The hidden field naming the seat a sponsor removes. */
 export const SEAT_USER_FIELD = "discord_user_id";
+
+/** The hidden field carrying the installer code a signed-in account approves (v2). */
+export const USER_CODE_FIELD = "user_code";
+
+/** The hidden field naming the website account a v2 sponsor removes. */
+export const SEAT_ACCOUNT_FIELD = "account_id";
