@@ -1,5 +1,6 @@
 import { WINDOWS_INSTALLER_FILENAME, WINDOWS_INSTALLER_URL } from "@/app/lib/nightly/links";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { primaryButtonClass, secondaryButtonClass } from "./styles";
 
@@ -64,5 +65,17 @@ export function SponsorIneligibleHelp() {
                 <a className={primaryButtonClass} href="/nightly/sponsor/login">Sign in again <span aria-hidden="true">&rarr;</span></a>
             </div>
         </>
+    );
+}
+
+/** Points a v2 account without a funding source to the account page, where Patreon, Boosty or Afdian is linked. */
+export function LinkMembershipHelp({ children }: { children: ReactNode }) {
+    return (
+        <HelpPanel
+            title="Link a membership"
+            action={<Link className={`${secondaryButtonClass} shrink-0`} href="/account" prefetch={false}>Open account page</Link>}
+        >
+            {children}
+        </HelpPanel>
     );
 }
