@@ -1,0 +1,65 @@
+# Nightly access v2 contract
+
+V2 signs installers in with a **website account** and approves when the account has a funding source.
+V1 (`/v1/device/*`, Discord OAuth, `install.cmd`) is unchanged and keeps running beside it.
+
+## Parts
+
+| Part | Owner | Change |
+|---|---|---|
+| Edge Function `nightly-gateway-v2` | `supabase/functions/nightly-gateway-v2`, `_shared/nightly-v2/` | New: device sessions, approval, sponsorship, token issue |
+| Schema `nightly_gateway_v2` | `supabase/migrations` | New tables keyed by website account id (`auth.users.id`) |
+| Worker `nightly-gateway` | `nightly-gateway/src` | Forward `/v2/device/*`, redirect `/v2/activate`, accept v2 download tokens |
+| Website | `src/app/nightly/v2/*` | Activate, claim and sponsor pages behind website sign-in |
+| Installer | `BannerlordCoop.Installer` PR #1 | Call `/v2/device/*`, new wording, `funding_required` |
+
+## Entitlement
+
+Approved when **any** adapter qualifies the account (`EntitlementAdapter.qualifies(accountId)`):
+
+| Adapter | Source |
+|---|---|
+| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (standard tier, same rule as the Discord role) |
+| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'`, `evidence->>'verification' = 'qualifying'` |
+| Discord roles | The account's linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter) |
+
+Every adapter erroring is `503 entitlement_unavailable`, never a denial. Afdian has no stored funding status yet and is covered by its Discord role.
+
+## Installer routes (Worker forwards from `https://nightly.bannerlordcoop.com`, unauthenticated)
+
+Same wire shapes as v1, form-encoded requests, snake_case JSON replies.
+
+| Route | Request | Replies |
+|---|---|---|
+| `POST /v2/device/sessions` | `client=installer` | `201 {device_code, user_code, verification_uri, expires_in, interval}` |
+| `POST /v2/device/token` | `device_code=<43 char base64url>` | `200 {access_token, token_type: "Bearer", expires_in}` · `428 authorization_pending` · `403 funding_required` · `409 already_used` · `400 expired_token` / `invalid_request` · `503 entitlement_unavailable` |
+
+- `user_code`: `^[A-Z2-9]{4}-[A-Z2-9]{4}$`. `device_code` and `access_token`: `^[A-Za-z0-9_-]{43}$`.
+- The Worker rewrites `verification_uri` to `https://nightly.bannerlordcoop.com/v2/activate?code=<user_code>`, which 302s to `https://bannerlordcoop.com/nightly/v2/activate?code=<user_code>`.
+- `403 funding_required` is returned once the website declined the session (see `/v2/device/decline`).
+- The access token is a download token: the Worker accepts it on `GET /v1/manifests/release` and `/v1/artifacts/*` by looking up `sha256(token)` in `nightly_gateway_v2.download_sessions` after `nightly_gateway.download_sessions`. Lifetime 3600 s.
+
+## Website routes (Next.js server only)
+
+Headers: `x-nightly-website-key: <NIGHTLY_WEBSITE_KEY>` and `authorization: Bearer <signed-in user's Supabase access token>`. JSON body and reply. The function resolves the account from the bearer token; the website never sends an account id it chose.
+
+| Route | Body | Replies |
+|---|---|---|
+| `POST /v2/device/approve` | `{user_code}` | `200 {outcome: "approved"}` · `200 {outcome: "sponsored-approved"}` · `200 {outcome: "needs-sponsor", device_id, previous_sponsor_revoked}` · `400 invalid_code` / `expired` |
+| `POST /v2/device/decline` | `{device_id}` | `200 {outcome: "declined"}` · `400 expired` |
+| `POST /v2/sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}` · `400 invalid_sponsor_code` / `expired` · `409 seats_full` |
+| `POST /v2/sponsor/portal` | `{}` | `200 {seats: [{account_id, label, created_at}], seat_limit}` · `403 funding_required` |
+| `POST /v2/sponsor/code` | `{}` | `200 {sponsor_code}` (shown once, replaces the previous one) · `403 funding_required` |
+| `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `403 funding_required` |
+
+- Any route: `401 unauthorized` (missing/invalid website key or user token), `503 entitlement_unavailable`.
+- `label` is the account's display name from its auth metadata, or `null`. `created_at` is epoch seconds.
+- A funded account is its own sponsor. An unfunded account with a seat under a still-funded sponsor is `sponsored-approved` without a code.
+
+## Configuration
+
+| Setting | Where | Value |
+|---|---|---|
+| `NIGHTLY_WEBSITE_KEY` | Function secret, website env | Same key as v1 |
+| `NIGHTLY_V2_FUNCTION_URL` | Worker var, website env | `https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway-v2` |
+| `DISCORD_BOT_TOKEN` | Function secret | Same bot as v1, for the Discord roles adapter |
