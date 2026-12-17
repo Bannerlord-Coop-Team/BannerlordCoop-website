@@ -5,10 +5,14 @@ import { authorizeDownload } from "./downloads";
 import { GatewayError } from "./http";
 import { createWorkerSchemaDatabase, workerDatabase } from "./postgres-test-database";
 import { nowSeconds, randomToken, sha256 } from "./primitives";
+import { insertDownloadSession } from "../../supabase/functions/_shared/nightly-v2/seats.ts";
+
+const ACCOUNT = "11111111-1111-4111-8111-111111111111";
+/** How many v2 device sessions this file has seeded, so each gets its own user code. */
+let issued = 0;
 
 // V2 download tokens: the Worker accepts a live nightly_gateway_v2.download_sessions row after the v1 lookup.
-// Rows are inserted with V2_CONTRACT.md's columns until the nightly-gateway-v2 migration lands on main; then issue
-// them through the Edge Function's own insert, as download-contract.test.ts does for v1.
+// Rows go through the v2 Edge Function's own insert, so the two deployables share one table contract.
 
 let database: PGlite;
 
@@ -23,10 +27,17 @@ after(async () => {
 // Stores a v2 download session for a fresh token, as the v2 Edge Function would, and returns the token.
 async function issueV2DownloadSession(expiresAt: number): Promise<string> {
     const token = randomToken(32);
+    const createdAt = expiresAt - 3600;
+    const deviceId = crypto.randomUUID();
     await database.query(
-        "insert into nightly_gateway_v2.download_sessions (token_hash, expires_at) values ($1, $2)",
-        [await sha256(token), expiresAt],
+        `insert into nightly_gateway_v2.device_sessions
+            (id, device_secret_hash, user_code, status, account_id, sponsor_account_id, created_at, expires_at)
+         values ($1, $2, $3, 'consumed', $4, $4, $5, $6)`,
+        [deviceId, await sha256(deviceId), `ABCD-${"EFGHJ"[issued++]!.repeat(4)}`, ACCOUNT, createdAt, createdAt + 600],
     );
+    await insertDownloadSession(workerDatabase(database), {
+        tokenHash: await sha256(token), deviceId, accountId: ACCOUNT, sponsorId: ACCOUNT, createdAt, expiresAt,
+    });
     return token;
 }
 

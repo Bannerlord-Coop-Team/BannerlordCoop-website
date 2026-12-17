@@ -5,15 +5,9 @@ import { PostgresGatewayDatabase, type GatewayDatabase } from "./database";
 // Test support: the real nightly_gateway schema in an in-process PostgreSQL, served through the Worker's own
 // production database class so its BEGIN/COMMIT/ROLLBACK transactions run for real.
 
-// Creates an in-memory PostgreSQL with every nightly_gateway migration applied, as production has them, plus the
-// v2 download-session table the Worker also reads (a V2_CONTRACT.md stand-in until the v2 migration is on main).
+// Creates an in-memory PostgreSQL with every nightly_gateway and nightly_gateway_v2 migration applied, as production has them.
 export async function createWorkerSchemaDatabase(): Promise<PGlite> {
-    const database = await createGatewayDatabase();
-    await database.exec(`
-        create schema if not exists nightly_gateway_v2;
-        create table if not exists nightly_gateway_v2.download_sessions (token_hash text primary key, expires_at bigint not null);
-    `);
-    return database;
+    return createGatewayDatabase();
 }
 
 // Serves the Worker's GatewayDatabase over PGlite through the production PostgresGatewayDatabase, using the
