@@ -4,7 +4,7 @@
     "kind": "synthetic",
     "sourceCommit": "fae874cb2d4272fe7598b425d35c05eef4c660d2",
     "catalogSha256": "86a23f3ea88d28f8a673e1cfe663c45f152ff60f3eedd0a49ec1884349be0475",
-    "exchangeSha256": "7b55ee1eba925b8a050954c80e5cbd71ad1362c40756783a875568926adb71b4",
+    "exchangeSha256": "b1a9162421ef21b1394d137d8241cf780cf1bf9c0a09531264280e87ba8596a9",
     "controlPlane": {
       "testedHead": "ff7a07c6773b2f485967a83fdbffa9e117a658a8",
       "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2277"
@@ -84,7 +84,7 @@
   },
   "response": {
     "configPart": "mod",
-    "revision": "fc88d358637a4730882153787f4d5a9bdd313a60b176ecea487147e2f4c6d01d",
+    "revision": "f7ca840faaa6d7eac4d91087eabc198b085c8b2a8c78dcfe75bb4c920407a546",
     "settings": {
       "voice": {
         "mapFullVolumeDistance": 5,
