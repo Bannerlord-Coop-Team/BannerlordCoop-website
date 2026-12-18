@@ -4,7 +4,15 @@
     "kind": "synthetic",
     "sourceCommit": "fae874cb2d4272fe7598b425d35c05eef4c660d2",
     "catalogSha256": "86a23f3ea88d28f8a673e1cfe663c45f152ff60f3eedd0a49ec1884349be0475",
-    "exchangeSha256": "7b55ee1eba925b8a050954c80e5cbd71ad1362c40756783a875568926adb71b4"
+    "exchangeSha256": "7b55ee1eba925b8a050954c80e5cbd71ad1362c40756783a875568926adb71b4",
+    "controlPlane": {
+      "testedHead": "ff7a07c6773b2f485967a83fdbffa9e117a658a8",
+      "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2277"
+    },
+    "website": {
+      "testedHead": "346695df7938a38cf47193dbda1f0d29294fd046",
+      "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/549"
+    }
   },
   "request": {
     "requestId": "22222222-2222-4222-8222-222222222222",
