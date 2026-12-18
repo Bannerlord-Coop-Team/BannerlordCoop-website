@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
-import { advancedStartCatalog } from "../../../../supabase/functions/_shared/advanced-start-catalog";
 import { advancedStartAvailableSince, type AdvancedStart } from "../../../../supabase/functions/_shared/managed-server-configuration";
 
 type StartKey = keyof AdvancedStart;
@@ -11,18 +10,6 @@ const START_SLOTS = {
     trader: "beforeResume", mercenary: "beforeResume", vassal: "beforeResume", king: "beforeResume",
     fleetAdmiral: "naval", merchantVenturer: "naval", maxSiblings: "siblings", personalShip: "ship",
 } satisfies Record<StartKey, Slot>;
-
-// Sets whether starts are offered. A disabled number input cannot be corrected, so turning starts off
-// restores the saved sibling limit when the draft one is invalid.
-export function withStartsEnabled(starts: AdvancedStart, enabled: boolean, saved: AdvancedStart, siblingsInvalid: boolean): AdvancedStart {
-    if (enabled || !siblingsInvalid) return { ...starts, enabled };
-    return { ...starts, enabled, maxSiblings: saved.maxSiblings };
-}
-
-// Whether an edit changes start choices on a build that cannot apply them.
-export function changesUnsupportedStarts(next: AdvancedStart, saved: AdvancedStart, supported: boolean): boolean {
-    return !supported && advancedStartCatalog.options.some(({ key }) => next[key] !== saved[key]);
-}
 
 type AdvancedStartFieldsetProps<F extends { key: StartKey }> = {
     title: string; fields: readonly F[]; starts: AdvancedStart; warSails: boolean; supported: boolean; editable: boolean;

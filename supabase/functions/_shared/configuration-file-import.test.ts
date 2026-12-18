@@ -167,6 +167,9 @@ test("native advanced starts patch only named choices and retain campaign mode",
     const { modConfig } = applyConfigurationImport(current, input);
     assert.deepEqual(modConfig.advancedStart, { ...current.modConfig.advancedStart, king: false, maxSiblings: 0 });
     assert.equal(modConfig.modOptions.warSails, false);
+});
+
+test("advanced start imports reject wrong types, out-of-range sibling limits and unknown choices", () => {
     for (const [advancedStart, rule] of [[{ king: 0 }, "boolean"], [{ maxSiblings: 11 }, "integer"], [{ maxSiblings: -1 }, "integer"], [{ maxSiblings: 0.5 }, "integer"]] as const) {
         assert.throws(() => parseConfigurationImport({ configPart: "mod", settings: { advancedStart } }, messages), { message: messages.configuration![rule] });
         assert.throws(() => readConfigurationFile(JSON.stringify({ advancedStart }), "mod", messages), { message: messages.unsupportedValues });

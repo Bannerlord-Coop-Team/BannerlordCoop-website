@@ -423,7 +423,7 @@ it.each([false, true])("enables naval starts only when the active campaign uses 
     }
 });
 
-it.each(["0.1.9", null])("explains unavailable starts and blocks JSON overrides on build %s", async installedVersion => {
+it.each(["0.1.9", null])("explains unavailable starts, blocks JSON start overrides and still saves other JSON edits on build %s", async installedVersion => {
     await render({ access, installedVersion });
     expect(container.querySelector("#config-advancedStart-enabled")).toBeNull();
     expect(container.textContent).toContain("Starting options require Coop 0.1.10");
@@ -433,4 +433,20 @@ it.each(["0.1.9", null])("explains unavailable starts and blocks JSON overrides 
     await type("config-json", JSON.stringify(settings));
     expect(button("Save config").disabled).toBe(true);
     expect(container.textContent).toContain("Starting options require Coop 0.1.10");
+    settings.modConfig.advancedStart.king = true;
+    settings.modConfig.modOptions.battleSize = 600;
+    await type("config-json", JSON.stringify(settings));
+    expect(container.querySelector("#config-json-error")).toBeNull();
+    expect(button("Save config").disabled).toBe(false);
+});
+
+it("lets an owner clear saved start overrides in JSON when the installed version is unknown", async () => {
+    const mod = structuredClone(config.modConfig);
+    mod.advancedStart.king = false;
+    mocks.read.mockImplementation(async (_id: string, part: RunnerConfigurationPart) => ({ ok: true,
+        file: part === "mod" ? { ...file(part), settings: mod } : file(part) }));
+    await render({ access, installedVersion: null });
+    await click("JSON");
+    await type("config-json", JSON.stringify({ serverConfig: liveServer, modConfig: config.modConfig }));
+    expect(button("Save config").disabled).toBe(false);
 });

@@ -9,13 +9,17 @@ export const advancedStartDefaults = Object.freeze(Object.fromEntries(
   advancedStartCatalog.options.map(({ key, default: value }) => [key, value]),
 ) as AdvancedStart);
 
-// Returns the one build that introduced every start option, so the editor gates them together.
-function sharedAvailableSince(options: readonly AdvancedStartOption[]): AdvancedStartOption['availableSince'] {
-  const [version, ...others] = new Set(options.map(option => option.availableSince));
-  if (version === undefined || others.length) throw new Error('Advanced start options must share one availableSince version');
-  return version;
+/** The build that introduced every start option; a test asserts the pinned catalog shares one version. */
+export const advancedStartAvailableSince = advancedStartCatalog.options[0].availableSince;
+// Whether two sets of start choices match on every catalog option.
+function sameStarts(a: AdvancedStart, b: AdvancedStart): boolean {
+  return advancedStartCatalog.options.every(({ key }) => a[key] === b[key]);
 }
-export const advancedStartAvailableSince = sharedAvailableSince(advancedStartCatalog.options);
+
+// An older build can accept a reset to defaults, but cannot apply a new custom start policy.
+export function introducesStartOverrides(next: AdvancedStart, saved: AdvancedStart): boolean {
+  return !sameStarts(next, saved) && !sameStarts(next, advancedStartDefaults);
+}
 
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
 export type ManagedDifficultyLevel = (typeof MANAGED_DIFFICULTY_LEVELS)[number];
@@ -64,8 +68,7 @@ export interface ManagedVoiceConfiguration {
 export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
-  /** Parsing always fills it; absent only in the wire form at its default. */
-  mapClickChangesTime?: boolean;
+  mapClickChangesTime: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -99,8 +102,11 @@ export interface ManagedModConfiguration {
   modOptions: ManagedModOptionsConfiguration;
 }
 
-/** Mod settings as sent to peers that predate advanced starts, which omit the group at its defaults. */
-export type ManagedModConfigurationWire = Omit<ManagedModConfiguration, 'advancedStart'> & { advancedStart?: AdvancedStart };
+/** Mod settings as sent to peers that predate advanced starts and map click time, which omit each at its default. */
+export type ManagedModConfigurationWire = Omit<ManagedModConfiguration, 'advancedStart' | 'modOptions'> & {
+  advancedStart?: AdvancedStart;
+  modOptions: Omit<ManagedModOptionsConfiguration, 'mapClickChangesTime'> & { mapClickChangesTime?: boolean };
+};
 
 export interface ManagedServerConfiguration {
   schemaVersion: 1;
@@ -388,10 +394,9 @@ export function parseManagedServerConfiguration(
 // Omit default extensions for peers that still validate the original configuration shape.
 export function wireModConfiguration(modConfig: ManagedModConfiguration): ManagedModConfigurationWire {
   const { advancedStart, ...legacy } = modConfig;
-  const modOptions = { ...legacy.modOptions };
+  const modOptions: ManagedModConfigurationWire['modOptions'] = { ...legacy.modOptions };
   if (modOptions.mapClickChangesTime === true) delete modOptions.mapClickChangesTime;
-  const startsAtDefaults = advancedStartCatalog.options.every(option => advancedStart[option.key] === option.default);
-  return startsAtDefaults ? { ...legacy, modOptions } : { advancedStart, ...legacy, modOptions };
+  return sameStarts(advancedStart, advancedStartDefaults) ? { ...legacy, modOptions } : { advancedStart, ...legacy, modOptions };
 }
 
 export function cloneManagedServerConfiguration(

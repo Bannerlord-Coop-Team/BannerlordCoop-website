@@ -13,11 +13,11 @@ import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { segmentedButtonClass, segmentedGroupClass } from "./segmented-controls";
 import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
-import { AdvancedStartFieldset, changesUnsupportedStarts, withStartsEnabled } from "./AdvancedStartFieldset";
-import { supportsVersion } from "@/app/lib/hosting/build-version";
+import { AdvancedStartFieldset } from "./AdvancedStartFieldset";
+import { supportsAdvancedStarts, supportsVersion } from "@/app/lib/hosting/build-version";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
-    advancedStartAvailableSince, advancedStartDefaults, parseManagedServerConfiguration, type AdvancedStart, type ManagedServerConfiguration,
+    advancedStartAvailableSince, advancedStartDefaults, parseManagedServerConfiguration, introducesStartOverrides, type AdvancedStart, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
@@ -70,6 +70,21 @@ function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSO
 // Replaces the draft's start choices without altering other configuration.
 function withStarts(settings: Settings, advancedStart: AdvancedStart): Settings {
     return { ...settings, modConfig: { ...settings.modConfig, advancedStart } };
+}
+// Sets whether starts are offered. Turning them off restores each saved number its disabled input could no longer correct.
+function withStartsEnabled(starts: AdvancedStart, enabled: boolean, saved: AdvancedStart): AdvancedStart {
+    if (enabled) return { ...starts, enabled };
+    const restored = advancedStartCatalog.options.flatMap((option) => {
+        if (option.type !== "integer") return [];
+        const value = starts[option.key];
+        return Number.isInteger(value) && value >= option.min && value <= option.max ? [] : [[option.key, saved[option.key]]];
+    });
+    return { ...starts, ...Object.fromEntries(restored), enabled };
+}
+// Applies one form edit; the starts toggle goes through withStartsEnabled so a disabled number stays valid.
+function withEdit(settings: Settings, group: Group, key: string, value: unknown, saved: Settings | null): Settings {
+    if (group !== "advancedStart" || key !== ("enabled" satisfies keyof AdvancedStart)) return withValue(settings, group, key, value);
+    return withStarts(settings, withStartsEnabled(settings.modConfig.advancedStart, value === true, saved?.modConfig.advancedStart ?? advancedStartDefaults));
 }
 // Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
 function withReadWarSails(settings: Settings, read: Settings | null): Settings {
@@ -187,11 +202,11 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "enableHeroExecutions", label: t("configuration.field.enableHeroExecutions"), kind: "boolean" },
         { key: "enablePlayerClanMemberExecutions", label: t("configuration.field.enablePlayerClanMemberExecutions"), kind: "boolean" },
     ];
-    const supportsStarts = supportsVersion(installedVersion, advancedStartAvailableSince, { allowUnknown: false });
+    const supportsStarts = supportsAdvancedStarts(installedVersion);
     const startFields = advancedStartCatalog.options.map((option): Field & { key: keyof AdvancedStart } => {
         const label = t(`advancedStart.${option.key}`);
         return option.type === "integer"
-            ? { key: option.key, label, kind: "integer", min: option.min, max: option.max, help: t("advancedStart.siblingHelp") }
+            ? { key: option.key, label, kind: "integer", min: option.min, max: option.max, help: option.key === "maxSiblings" ? t("advancedStart.siblingHelp") : undefined }
             : { key: option.key, label, kind: "boolean" };
     });
     const GROUPS: { group: Group; title: string; fields: Field[] }[] = [
@@ -287,7 +302,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         let parsed: Settings;
         try { parsed = parseSettings(JSON.parse(text), t, battleSizeLimit); }
         catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); return; }
-        if (baseline && changesUnsupportedStarts(parsed.modConfig.advancedStart, baseline.modConfig.advancedStart, supportsStarts)) {
+        if (!supportsStarts && baseline && introducesStartOverrides(parsed.modConfig.advancedStart, baseline.modConfig.advancedStart)) {
             setJsonError(t("advancedStart.requires", { version: advancedStartAvailableSince })); return;
         }
         setDraft(withReadWarSails(parsed, baseline));
@@ -342,20 +357,13 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         : loadState === "failed" ? loadMessage
         : access.canEdit ? null : t("configEditor.onlyTheServerOwnerCanEditConfiguration");
 
-    // Turns starts on or off through the rule that keeps a sibling limit its disabled input cannot correct valid.
-    function toggleStarts(settings: Settings, next: unknown): Settings {
-        const saved = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
-        const siblingsInvalid = problems.some((problem) => problem.key === "maxSiblings");
-        return withStarts(settings, withStartsEnabled(settings.modConfig.advancedStart, next === true, saved, siblingsInvalid));
-    }
-
-    // Renders one configuration field as a checkbox, choice or number input bound to the draft; `change` overrides the plain update.
-    function renderField(group: Group, field: Field, change?: (settings: Settings, next: unknown) => Settings) {
+    // Renders one configuration field as a checkbox, choice or number input bound to the draft.
+    function renderField(group: Group, field: Field) {
         if (!draft) return null;
         const id = `config-${group}-${field.key}`;
         const value = groupValues(draft, group)[field.key];
         const update = (next: unknown) => {
-            setDraft(change ? change(draft, next) : withValue(draft, group, field.key, next));
+            setDraft(withEdit(draft, group, field.key, next, baseline));
             setMessage("");
         };
         if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
@@ -396,14 +404,16 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
             {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
-            {GROUPS.map(({ group, title, fields }) => group === "advancedStart"
-                ? <AdvancedStartFieldset key={group} title={title} fields={startFields} starts={draft.modConfig.advancedStart} warSails={draft.modConfig.modOptions.warSails}
-                    supported={supportsStarts} editable={editable} renderField={(field) => renderField(group, field, field.key === "enabled" ? toggleStarts : undefined)} />
-                : <fieldset key={group} disabled={!editable} className="min-w-0">
-                <legend className="text-sm font-semibold">{title}</legend>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
-                {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}
-            </fieldset>)}
+            {GROUPS.map(({ group, title, fields }) => {
+                // startFields carries the StartKey keys the start layout places; the shared Field list does not.
+                if (group === "advancedStart") return <AdvancedStartFieldset key={group} title={title} fields={startFields} starts={draft.modConfig.advancedStart}
+                    warSails={draft.modConfig.modOptions.warSails} supported={supportsStarts} editable={editable} renderField={(field) => renderField(group, field)} />;
+                return <fieldset key={group} disabled={!editable} className="min-w-0">
+                    <legend className="text-sm font-semibold">{title}</legend>
+                    <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
+                    {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}
+                </fieldset>;
+            })}
         </div>}
         {notice}
         {message && <p role="status" className={`mt-4 ${workspaceNoticeClass}`}>{pending && <LoaderCircle aria-hidden className="mr-2 inline size-4 animate-spin" />}{message}{stale && <> <button type="button" className="underline" onClick={reload}>{t("configEditor.reloadSettings")}</button></>}</p>}

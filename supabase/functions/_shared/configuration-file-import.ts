@@ -157,7 +157,7 @@ export function readConfigurationFile(text: string, part: ConfigurationPart, mes
   if (Object.keys(raw).some((key) => ['schemaVersion', 'serverConfig', 'modConfig'].includes(key))) {
     throw new Error(messages.olderBackup);
   }
-  if (part === 'server' && Object.keys(raw).some((key) => ['difficulty', 'modoptions', 'advancedstart'].includes(key.toLowerCase()))) {
+  if (part === 'server' && Object.keys(raw).some((key) => modSections.some((section) => section.toLowerCase() === key.toLowerCase()))) {
     throw new Error(messages.expectedMod);
   }
   if (part === 'mod' && Object.keys(raw).some((key) => key.toLowerCase() === 'autosaveminutes')) {

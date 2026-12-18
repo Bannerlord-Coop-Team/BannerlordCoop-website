@@ -1,4 +1,5 @@
-// Generated from Coop deploy/managed-config-catalog.v2.json. Edge functions bundle only TS dependencies.
+// Pinned copy of Coop deploy/managed-config-catalog.v2.json at sourceCommit, as TS because edge functions bundle only TS.
+// my-servers/files.test.ts checks its digest against the paired fixture.
 export const advancedStartCatalog = {
   schemaVersion: 2,
   sourceCommit: "fae874cb2d4272fe7598b425d35c05eef4c660d2",

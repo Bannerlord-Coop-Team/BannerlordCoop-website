@@ -427,7 +427,7 @@ test("configuration write requires a durable request ID, forwards exact settings
 
 // Builds default gameplay settings carrying the given map click value, or none for the wire default.
 function mapClickSettings(mapClickChangesTime?: boolean) {
-    const modConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
+    const modConfig: ManagedModConfigurationWire = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
     delete modConfig.modOptions.mapClickChangesTime;
     if (mapClickChangesTime !== undefined) modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
     return modConfig;

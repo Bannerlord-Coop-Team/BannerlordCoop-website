@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { advancedStartCatalog } from './advanced-start-catalog';
 import {
   DEFAULT_MANAGED_SERVER_CONFIGURATION,
+  advancedStartAvailableSince,
   parseManagedServerConfiguration,
   wireModConfiguration,
   type ManagedConfigurationMessages,
+  type ManagedServerConfigurationWire,
 } from './managed-server-configuration';
 
 const messages: ManagedConfigurationMessages = {
@@ -93,7 +96,7 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
 });
 
 test('map clicks changing time defaults to on when omitted and accepts only a boolean', () => {
-  const omitted = configuration();
+  const omitted: ManagedServerConfigurationWire = configuration();
   delete omitted.modConfig.modOptions.mapClickChangesTime;
   assert.equal(parseManagedServerConfiguration(omitted).modConfig.modOptions.mapClickChangesTime, true);
   for (const mapClickChangesTime of [true, false]) {
@@ -113,6 +116,10 @@ test('the wire form omits map clicks changing time only at its default, without 
   const value = configuration();
   value.modConfig.modOptions.mapClickChangesTime = false;
   assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
+});
+
+test('every pinned start option shares the one build that gates them together', () => {
+  assert.deepEqual(new Set(advancedStartCatalog.options.map(option => option.availableSince)), new Set([advancedStartAvailableSince]));
 });
 
 test('omits default starts and rejects malformed complete sections', () => {

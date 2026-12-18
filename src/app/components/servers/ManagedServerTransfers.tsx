@@ -16,6 +16,8 @@ import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useRouter } from "next/navigation";
 import { checkManagedServerFile, downloadManagedServerSave, exportManagedServerConfig, readManagedServerFileStatus, submitManagedServerFile } from "@/app/servers/managed-server-file-actions";
 import { readConfigurationFile, applyConfigurationImport, type ConfigurationPart } from "../../../../supabase/functions/_shared/configuration-file-import";
+import { advancedStartAvailableSince, introducesStartOverrides } from "../../../../supabase/functions/_shared/managed-server-configuration";
+import { supportsAdvancedStarts } from "@/app/lib/hosting/build-version";
 import { MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, saveImportSizeIssue, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
 
 type Intent = {
@@ -223,6 +225,10 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             setIgnoredSettings(importedFile.ignoredSettings);
             if (!status) throw new Error(t("transfers.refreshThePageToLoadYourCurrentSettings"));
             const imported = applyConfigurationImport(status.managedConfig, importedFile.input, configurationImportMessages(t));
+            const starts = imported.modConfig.advancedStart;
+            if (!supportsAdvancedStarts(installedVersion) && introducesStartOverrides(starts, status.managedConfig.modConfig.advancedStart)) {
+                throw new Error(t("advancedStart.requires", { version: advancedStartAvailableSince }));
+            }
             const changes: string[] = [];
             // Collects configuration differences without exposing ignored values.
             function compare(before: unknown, after: unknown, prefix: string) {
