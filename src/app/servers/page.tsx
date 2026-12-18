@@ -1,5 +1,4 @@
 import { ownerMaintenanceMessage } from "@/app/lib/hosting/owner-maintenance";
-import { isColdSleeping } from "@/app/lib/hosting/cold-sleep";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import type { Translator } from "@/app/lib/localization/types";
 import { getLocale, getMessages, getTranslations } from "@/app/lib/localization/server";
@@ -289,10 +288,8 @@ function DirectoryLoading({ label }: { label: string }) {
 /** Maps an authenticated server record into its directory presentation. */
 function toDirectoryServer(server: MyServerSummary): ManagedServerDirectoryEntry {
     const isRunning = server.observedGameState === "running";
-    const isAsleep = isColdSleeping(server.operationState, server.runtimeInsight?.desiredState)
-        && server.observedGameState === "stopped" && !server.subscriptionHold
-        && server.runtimeInsight?.failureCode === null && server.runtimeInsight.observedAt !== null
-        && Date.parse(server.runtimeInsight.observedAt) > Date.now() - 10 * 60_000;
+    // The control plane checks holds, failures and sample age before it reports a server as asleep.
+    const isAsleep = server.observedGameState === "asleep" && !server.subscriptionHold;
     const isStopped = server.observedGameState === "stopped"
         || ["stopped", "suspended"].includes(server.operationState);
     return {

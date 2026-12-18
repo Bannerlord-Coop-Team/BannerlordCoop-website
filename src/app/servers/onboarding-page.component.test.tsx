@@ -371,27 +371,22 @@ it("signed-out directory retains sleepers and running rows but hides stopped and
 });
 
 it.each([
-    { desiredState: "running", subscriptionHold: null, label: "Asleep" },
-    { desiredState: "stopped", subscriptionHold: null, label: "Offline" },
-    { desiredState: "running", subscriptionHold: { state: "held" }, label: "Offline" },
-    { desiredState: undefined, subscriptionHold: null, label: "Offline" },
-])("My Servers distinguishes sleep from holds: $label $desiredState", async ({ desiredState, subscriptionHold, label }) => {
+    { state: "asleep", subscriptionHold: null, label: "Asleep" },
+    { state: "asleep", subscriptionHold: { state: "held" }, label: "Offline" },
+    { state: "unknown", subscriptionHold: null, label: "Offline" },
+    { state: "stopped", subscriptionHold: null, label: "Offline" },
+])("My Servers offers Join only for a server the control plane reports asleep: $state $label", async ({ state, subscriptionHold, label }) => {
     mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
-        observedGameState: "stopped", accessRole: "owner", runtimeInsight: { desiredState, failureCode: null, observedAt: new Date().toISOString() }, subscriptionHold }]);
+        observedGameState: state, accessRole: "owner", subscriptionHold }]);
     const html = await renderPage();
     expect(html).toContain(label);
     expect(html.includes("Your first join wakes it")).toBe(label === "Asleep");
 });
 
-it.each([
-    { state: "starting", failureCode: null, age: 0, label: "Starting / waking" },
-    { state: "stopped", failureCode: "operation_failed", age: 0, label: "Offline" },
-    { state: "stopped", failureCode: null, age: 600_001, label: "Offline" },
-])("My Servers shows $label during wake or unavailable sleep", async ({ state, failureCode, age, label }) => {
+it("My Servers shows a waking server as starting without the sleep hint", async () => {
     mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
-        observedGameState: state, accessRole: "owner", runtimeInsight: { desiredState: "running", failureCode,
-            observedAt: new Date(Date.now() - age).toISOString(), allowedActions: state === "starting" ? ["stop"] : [] }, subscriptionHold: null }]);
+        observedGameState: "starting", accessRole: "owner", subscriptionHold: null }]);
     const html = await renderPage();
-    expect(html).toContain(label);
+    expect(html).toContain("Starting / waking");
     expect(html).not.toContain("Your first join wakes it");
 });
