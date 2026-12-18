@@ -1,5 +1,6 @@
 "use client";
 
+import { advancedStartDefaults, type AdvancedStart } from "../../../../supabase/functions/_shared/advanced-start";
 import { advancedStartCatalog } from "../../../../supabase/functions/_shared/advanced-start-catalog";
 import { configurationMessages } from "@/app/servers/managed-server-messages";
 
@@ -18,7 +19,7 @@ import { supportsVersion } from "@/app/lib/hosting/build-version";
 import { advancedStartLabel, advancedStartRefusal, supportsAdvancedStarts, withStartEdit } from "@/app/lib/hosting/advanced-starts";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
-    advancedStartDefaults, parseManagedServerConfiguration, type AdvancedStart, type ManagedServerConfiguration,
+    parseManagedServerConfiguration, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
@@ -274,17 +275,15 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
     const savedStarts = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
-    const gameplayChanged = draft && baseline && !sameSettings(draft.modConfig, baseline.modConfig);
+    const gameplayWrite = draft && baseline && !sameSettings(draft.modConfig, baseline.modConfig) ? draft.modConfig : null;
     const dirtyParts = draft && baseline ? ([
         ...(sameSettings(draft.serverConfig, baseline.serverConfig) ? [] : [t("configEditor.serverSettings2")]),
-        ...(gameplayChanged ? [t("configEditor.gameplaySettings")] : []),
+        ...(gameplayWrite ? [t("configEditor.gameplaySettings")] : []),
     ]) : [];
     // JSON that does not parse yet is still an edit the user may want to discard.
     const dirty = dirtyParts.length > 0 || jsonError !== "";
     const warSailsRequest = mode === "json" ? requestedWarSailsChange(jsonText, baseline) : null;
-    // ControlPlane checks every start a gameplay write carries, so a kept override blocks it as much as a new one.
-    const startsRefusal = gameplayChanged
-        ? advancedStartRefusal(installedVersion, draft.modConfig.advancedStart, t) : null;
+    const startsRefusal = advancedStartRefusal(installedVersion, gameplayWrite, t);
     const problems = draft ? GROUPS.flatMap(({ group, fields }) => fields.filter((field) => numberProblem(field, groupValues(draft, group)[field.key], t, number) !== null)) : [];
     const canSave = editable && dirty && !jsonError && startsRefusal === null && problems.length === 0;
 

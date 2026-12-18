@@ -225,7 +225,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             if (!status) throw new Error(t("transfers.refreshThePageToLoadYourCurrentSettings"));
             const imported = applyConfigurationImport(status.managedConfig, importedFile.input, configurationImportMessages(t));
             // ControlPlane checks the whole merged target, so even a server-only import is refused while saved overrides remain.
-            const startsRefusal = advancedStartRefusal(installedVersion, imported.modConfig.advancedStart, t);
+            const startsRefusal = advancedStartRefusal(installedVersion, imported.modConfig, t);
             if (startsRefusal) throw new Error(startsRefusal);
             const changes: string[] = [];
             // Collects configuration differences without exposing ignored values.

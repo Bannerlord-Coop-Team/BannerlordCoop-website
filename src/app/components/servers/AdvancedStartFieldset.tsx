@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { advancedStartRequirement } from "@/app/lib/hosting/advanced-starts";
 import { fileButtonClass } from "./server-file-styles";
-import { hasStartOverrides, type AdvancedStart } from "../../../../supabase/functions/_shared/managed-server-configuration";
+import { hasStartOverrides, type AdvancedStart } from "../../../../supabase/functions/_shared/advanced-start";
 
 type StartKey = keyof AdvancedStart;
 type Slot = "toggle" | "fallback" | "beforeResume" | "naval" | "siblings" | "ship";

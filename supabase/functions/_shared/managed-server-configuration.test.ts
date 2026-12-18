@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { advancedStartAvailableSince } from './advanced-start';
 import { advancedStartCatalog } from './advanced-start-catalog';
 import {
   DEFAULT_MANAGED_SERVER_CONFIGURATION,
-  advancedStartAvailableSince,
   parseManagedServerConfiguration,
   wireModConfiguration,
   type ManagedConfigurationMessages,

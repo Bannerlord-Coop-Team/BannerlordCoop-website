@@ -150,9 +150,10 @@ test("imports that cannot be stripped are unchanged without reading the server",
     }
 });
 
-test("a full-settings import omits only the default map click value on the wire", () => {
+test("a full-settings import omits default starting options and map click behavior on the wire", () => {
     const wired = wireConfigurationImport({ managedConfig: defaults });
     assert.ok("managedConfig" in wired);
+    assert.equal(Object.hasOwn(wired.managedConfig.modConfig, "advancedStart"), false);
     assert.equal(Object.hasOwn(wired.managedConfig.modConfig.modOptions, "mapClickChangesTime"), false);
     const patch = readConfigurationFile('{"modOptions":{"mapClickChangesTime":true}}', "mod").input;
     assert.equal(wireConfigurationImport(patch), patch);

@@ -1,7 +1,7 @@
 import type { Translator } from "@/app/lib/localization/types";
 import { supportsVersion } from "./build-version";
 import { advancedStartCatalog } from "../../../../supabase/functions/_shared/advanced-start-catalog";
-import { advancedStartAvailableSince, hasStartOverrides, isValidStartValue, type AdvancedStart } from "../../../../supabase/functions/_shared/managed-server-configuration";
+import { advancedStartAvailableSince, hasStartOverrides, isValidStartValue, type AdvancedStart } from "../../../../supabase/functions/_shared/advanced-start";
 
 const STARTS_TOGGLE = "enabled" satisfies keyof AdvancedStart;
 
@@ -17,13 +17,14 @@ export function advancedStartRequirement(t: Translator["t"]): string {
 
 // Names one start option; review lists and the editor share it.
 export function advancedStartLabel(key: string, t: Translator["t"]): string {
-    return t(`advancedStart.${key}`);
+    return t(`advancedStart.option.${key}`);
 }
 
-// Explains why ControlPlane refuses a gameplay write carrying these starts to this build, or null when it accepts them.
-// Older and unknown builds reject even previously saved overrides.
-export function advancedStartRefusal(installedVersion: string | null | undefined, starts: AdvancedStart, t: Translator["t"]): string | null {
-    if (!hasStartOverrides(starts) || supportsAdvancedStarts(installedVersion)) return null;
+// A server-only direct edit has no gameplay target. Imports always check the complete merged target.
+export function advancedStartRefusal(
+    installedVersion: string | null | undefined, target: { advancedStart: AdvancedStart } | null, t: Translator["t"],
+): string | null {
+    if (!target || !hasStartOverrides(target.advancedStart) || supportsAdvancedStarts(installedVersion)) return null;
     return advancedStartRequirement(t);
 }
 
@@ -33,7 +34,7 @@ export function withStartEdit(starts: AdvancedStart, key: string, value: unknown
     return { ...starts, [key]: value };
 }
 
-// Sets whether starts are offered. Turning them off restores each saved number its disabled input could no longer correct.
+// Turning starts off disables the number inputs, so restore the saved value of any invalid number first.
 function withStartsEnabled(starts: AdvancedStart, enabled: boolean, saved: AdvancedStart): AdvancedStart {
     const next = { ...starts, enabled };
     if (enabled) return next;

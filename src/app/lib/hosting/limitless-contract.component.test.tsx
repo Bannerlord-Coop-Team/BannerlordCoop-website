@@ -1,4 +1,4 @@
-import { advancedStartDefaults } from '../../../../supabase/functions/_shared/managed-server-configuration';
+import { advancedStartDefaults } from '../../../../supabase/functions/_shared/advanced-start';
 import { expect, it } from 'vitest';
 import { parseRunnerConfigurationFile } from '../../../../supabase/functions/_shared/server-configuration-contract';
 import { parseModsState } from '../../../../supabase/functions/_shared/server-mods-contract';
