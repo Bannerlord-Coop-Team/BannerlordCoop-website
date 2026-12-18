@@ -201,6 +201,7 @@
   "advancedStart.fallback": "Si aucun autre départ n’est possible, le départ par défaut reste disponible.",
   "advancedStart.beforeResume": "Uniquement avant la première reprise de la campagne",
   "advancedStart.naval": "Nécessite une campagne War Sails",
+  "advancedStart.reset": "Rétablir les options de départ par défaut",
   "advancedStart.requires": "Les options de départ nécessitent Coop {version} ou une version ultérieure.",
   "configEditor.difficulty": "Difficulté",
   "configEditor.gameplayOptions": "Options de jeu",

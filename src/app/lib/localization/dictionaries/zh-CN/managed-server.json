@@ -201,6 +201,7 @@
   "advancedStart.fallback": "没有其他可选开局时，玩家始终可以选择默认开局。",
   "advancedStart.beforeResume": "仅在战役首次解除暂停前可选",
   "advancedStart.naval": "需要 War Sails 战役",
+  "advancedStart.reset": "将开局选项恢复为默认值",
   "advancedStart.requires": "开局选项需要 Coop {version} 或更高版本。",
   "configEditor.difficulty": "难度",
   "configEditor.gameplayOptions": "游戏选项",

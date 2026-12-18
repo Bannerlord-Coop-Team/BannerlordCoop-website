@@ -1,5 +1,3 @@
-import { advancedStartAvailableSince } from "../../../../supabase/functions/_shared/managed-server-configuration";
-
 /** Whether a build with no recognizable version counts as supporting the feature. */
 export type UnknownBuildPolicy = { allowUnknown: boolean };
 
@@ -13,9 +11,4 @@ export function supportsVersion(installedVersion: string | null | undefined, min
         if (difference !== 0) return difference > 0;
     }
     return true;
-}
-
-// Whether a build can apply start options; one with no recognizable version cannot.
-export function supportsAdvancedStarts(installedVersion: string | null | undefined): boolean {
-    return supportsVersion(installedVersion, advancedStartAvailableSince, { allowUnknown: false });
 }

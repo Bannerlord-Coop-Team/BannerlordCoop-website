@@ -201,6 +201,7 @@
   "advancedStart.fallback": "If no other start is available, players can always use the default.",
   "advancedStart.beforeResume": "Only before the campaign first resumes",
   "advancedStart.naval": "Requires a War Sails campaign",
+  "advancedStart.reset": "Reset starting options to defaults",
   "advancedStart.requires": "Starting options require Coop {version} or later.",
   "configEditor.difficulty": "Difficulty",
   "configEditor.gameplayOptions": "Gameplay options",

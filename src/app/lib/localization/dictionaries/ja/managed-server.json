@@ -201,6 +201,7 @@
   "advancedStart.fallback": "他に選べる開始条件がない場合は、常に標準を選べます。",
   "advancedStart.beforeResume": "キャンペーンを初めて再開する前のみ",
   "advancedStart.naval": "War Sails のキャンペーンが必要です",
+  "advancedStart.reset": "開始オプションを初期設定に戻す",
   "advancedStart.requires": "開始オプションには Coop {version} 以降が必要です。",
   "configEditor.difficulty": "難易度",
   "configEditor.gameplayOptions": "ゲームプレイオプション",

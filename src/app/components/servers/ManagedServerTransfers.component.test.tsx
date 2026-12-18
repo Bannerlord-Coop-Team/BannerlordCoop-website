@@ -265,7 +265,7 @@ it("guides individual imports, catches choosing the wrong file, and previews onl
     expect(mocks.submit).not.toHaveBeenCalled();
 });
 
-it.each(["0.1.9", undefined])("refuses new start choices before review on build %s but reviews start resets and other settings", async (installedVersion) => {
+it.each(["0.1.9", undefined])("refuses imports leaving any start override before review on build %s but reviews start resets", async (installedVersion) => {
     const current = { ...status, managedConfig: { ...status.managedConfig, modConfig: { ...status.managedConfig.modConfig,
         advancedStart: { ...status.managedConfig.modConfig.advancedStart, trader: false } } } };
     await render(current, true, "owner", installedVersion); await click("Import config");
@@ -273,6 +273,8 @@ it.each(["0.1.9", undefined])("refuses new start choices before review on build 
     await act(async () => { choice.value = "mod"; choice.dispatchEvent(new Event("change", { bubbles: true })); });
     const dialog = () => container.querySelector("dialog")!.textContent;
     await chooseConfigFile('{"advancedStart":{"king":false}}');
+    expect(dialog()).toContain("Starting options require Coop 0.1.10");
+    await chooseConfigFile('{"modOptions":{"autoPauseEnabled":false}}');
     expect(dialog()).toContain("Starting options require Coop 0.1.10");
     await chooseConfigFile('{"advancedStart":{"trader":true},"modOptions":{"autoPauseEnabled":false}}');
     expect(dialog()).not.toContain("Starting options require Coop 0.1.10");

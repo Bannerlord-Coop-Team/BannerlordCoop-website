@@ -122,9 +122,15 @@ test('every pinned start option shares the one build that gates them together', 
   assert.deepEqual(new Set(advancedStartCatalog.options.map(option => option.availableSince)), new Set([advancedStartAvailableSince]));
 });
 
-test('omits default starts and rejects malformed complete sections', () => {
+test('the wire form omits advanced starts only at their defaults', () => {
   const config = configuration();
   assert.equal(wireModConfiguration(config.modConfig).advancedStart, undefined);
+  const custom = { ...config.modConfig, advancedStart: { ...config.modConfig.advancedStart, king: false } };
+  assert.deepEqual(wireModConfiguration(custom).advancedStart, custom.advancedStart);
+});
+
+test('rejects an advanced start section that is null, empty or has unknown keys', () => {
+  const config = configuration();
   for (const advancedStart of [null, {}, { ...config.modConfig.advancedStart, extra: true }]) {
     assert.throws(() => parseManagedServerConfiguration({ ...config, modConfig: { ...config.modConfig, advancedStart } }, messages), { message: messages.shape });
   }

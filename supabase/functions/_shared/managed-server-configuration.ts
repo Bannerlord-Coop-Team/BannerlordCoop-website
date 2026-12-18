@@ -11,14 +11,9 @@ export const advancedStartDefaults = Object.freeze(Object.fromEntries(
 
 /** The build that introduced every start option; a test asserts the pinned catalog shares one version. */
 export const advancedStartAvailableSince = advancedStartCatalog.options[0].availableSince;
-// Whether two sets of start choices match on every catalog option.
-function sameStarts(a: AdvancedStart, b: AdvancedStart): boolean {
-  return advancedStartCatalog.options.every(({ key }) => a[key] === b[key]);
-}
-
-// An older build can accept a reset to defaults, but cannot apply a new custom start policy.
-export function introducesStartOverrides(next: AdvancedStart, saved: AdvancedStart): boolean {
-  return !sameStarts(next, saved) && !sameStarts(next, advancedStartDefaults);
+// Whether any start choice differs from its catalog default.
+export function hasStartOverrides(starts: AdvancedStart): boolean {
+  return advancedStartCatalog.options.some(({ key }) => starts[key] !== advancedStartDefaults[key]);
 }
 
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
@@ -391,12 +386,13 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Omit default extensions for peers that still validate the original configuration shape.
+// Omits advancedStart at its defaults and mapClickChangesTime when on, for peers that still validate the original shape.
 export function wireModConfiguration(modConfig: ManagedModConfiguration): ManagedModConfigurationWire {
   const { advancedStart, ...legacy } = modConfig;
   const modOptions: ManagedModConfigurationWire['modOptions'] = { ...legacy.modOptions };
   if (modOptions.mapClickChangesTime === true) delete modOptions.mapClickChangesTime;
-  return sameStarts(advancedStart, advancedStartDefaults) ? { ...legacy, modOptions } : { advancedStart, ...legacy, modOptions };
+  if (!hasStartOverrides(advancedStart)) return { ...legacy, modOptions };
+  return { advancedStart, ...legacy, modOptions };
 }
 
 export function cloneManagedServerConfiguration(

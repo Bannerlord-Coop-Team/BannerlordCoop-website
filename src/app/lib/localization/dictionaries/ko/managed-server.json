@@ -201,6 +201,7 @@
   "advancedStart.fallback": "다른 시작 조건을 선택할 수 없으면 기본 시작을 항상 사용할 수 있습니다.",
   "advancedStart.beforeResume": "캠페인을 처음 재개하기 전까지 가능",
   "advancedStart.naval": "War Sails 캠페인 필요",
+  "advancedStart.reset": "시작 옵션을 기본값으로 재설정",
   "advancedStart.requires": "시작 옵션을 사용하려면 Coop {version} 이상이 필요합니다.",
   "configEditor.difficulty": "난이도",
   "configEditor.gameplayOptions": "게임플레이 옵션",

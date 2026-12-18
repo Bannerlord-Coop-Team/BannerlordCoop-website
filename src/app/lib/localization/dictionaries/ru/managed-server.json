@@ -201,6 +201,7 @@
   "advancedStart.fallback": "Если другие варианты недоступны, всегда можно выбрать обычный старт.",
   "advancedStart.beforeResume": "Только до первого снятия кампании с паузы",
   "advancedStart.naval": "Требуется кампания War Sails",
+  "advancedStart.reset": "Вернуть настройки старта по умолчанию",
   "advancedStart.requires": "Для выбора старта нужна версия Coop {version} или новее.",
   "configEditor.difficulty": "Сложность",
   "configEditor.gameplayOptions": "Параметры игрового процесса",

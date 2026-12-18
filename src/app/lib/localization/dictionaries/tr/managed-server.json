@@ -201,6 +201,7 @@
   "advancedStart.fallback": "Başka seçenek yoksa varsayılan başlangıç her zaman kullanılabilir.",
   "advancedStart.beforeResume": "Yalnızca sefer ilk kez devam ettirilmeden önce",
   "advancedStart.naval": "War Sails seferi gerekir",
+  "advancedStart.reset": "Başlangıç seçeneklerini varsayılana sıfırla",
   "advancedStart.requires": "Başlangıç seçenekleri için Coop {version} veya üzeri gerekir.",
   "configEditor.difficulty": "Zorluk",
   "configEditor.gameplayOptions": "Oynanış seçenekleri",

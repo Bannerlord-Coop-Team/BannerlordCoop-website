@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
-import { advancedStartAvailableSince, type AdvancedStart } from "../../../../supabase/functions/_shared/managed-server-configuration";
+import { advancedStartRequirement } from "@/app/lib/hosting/advanced-starts";
+import { fileButtonClass } from "./server-file-styles";
+import { hasStartOverrides, type AdvancedStart } from "../../../../supabase/functions/_shared/managed-server-configuration";
 
 type StartKey = keyof AdvancedStart;
 type Slot = "toggle" | "fallback" | "beforeResume" | "naval" | "siblings" | "ship";
@@ -13,20 +15,20 @@ const START_SLOTS = {
 
 type AdvancedStartFieldsetProps<F extends { key: StartKey }> = {
     title: string; fields: readonly F[]; starts: AdvancedStart; warSails: boolean; supported: boolean; editable: boolean;
+    onReset: () => void;
     renderField: (field: F) => ReactNode;
 };
 
 // Lays out the start options by when players choose them; naval choices need a War Sails campaign.
-export function AdvancedStartFieldset<F extends { key: StartKey }>({ title, fields, starts, warSails, supported, editable, renderField }: AdvancedStartFieldsetProps<F>) {
+export function AdvancedStartFieldset<F extends { key: StartKey }>({ title, fields, starts, warSails, supported, editable, onReset, renderField }: AdvancedStartFieldsetProps<F>) {
     const { t } = useTranslations("managed-server");
     const slot = (name: Slot) => fields.filter((field) => START_SLOTS[field.key] === name).map((field) => renderField(field));
-    if (!supported) return <fieldset disabled={!editable} className="min-w-0">
-        <legend className="text-sm font-semibold">{title}</legend>
-        <p className="mt-2 text-sm text-foreground-muted">{t("advancedStart.requires", { version: advancedStartAvailableSince })}</p>
-    </fieldset>;
     return <fieldset disabled={!editable} className="min-w-0">
         <legend className="text-sm font-semibold">{title}</legend>
-        <div className="mt-3 space-y-4 rounded-md border border-white/10 bg-white/[0.02] p-4">
+        {!supported ? <div className="mt-2 space-y-2">
+            <p className="text-sm text-foreground-muted">{advancedStartRequirement(t)}</p>
+            {editable && hasStartOverrides(starts) && <button type="button" className={fileButtonClass} onClick={onReset}>{t("advancedStart.reset")}</button>}
+        </div> : <div className="mt-3 space-y-4 rounded-md border border-white/10 bg-white/[0.02] p-4">
             {slot("toggle")}
             <fieldset disabled={!starts.enabled} className="min-w-0 space-y-4 [&_label:has(:disabled)]:text-foreground-muted">
                 <div className="grid gap-3 sm:grid-cols-3">{slot("fallback")}</div>
@@ -46,6 +48,6 @@ export function AdvancedStartFieldset<F extends { key: StartKey }>({ title, fiel
                     <fieldset disabled={!warSails} className="min-w-0">{slot("ship")}</fieldset>
                 </div>
             </fieldset>
-        </div>
+        </div>}
     </fieldset>;
 }
