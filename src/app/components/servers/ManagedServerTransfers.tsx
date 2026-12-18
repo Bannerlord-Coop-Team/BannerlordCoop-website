@@ -228,7 +228,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             function compare(before: unknown, after: unknown, prefix: string) {
                 if (after !== null && typeof after === "object") {
                     for (const [key, value] of Object.entries(after)) compare((before as Record<string, unknown> | undefined)?.[key], value, prefix ? `${prefix}.${key}` : key);
-                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: settingLabel(prefix.split(".").at(-1)!, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
+                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: settingLabel(prefix, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
             }
             compare(status?.managedConfig, imported, "");
             return changes.length ? changes : [t("transfers.thisFileMatchesYourCurrentSettings")];
@@ -434,7 +434,8 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             saveName={status ? status.activeSave?.displayName ?? t("transfers.noActiveCampaignSave") : undefined}
             campaigns={campaigns}
             configuration={status?.managedConfig}
-            configAccess={canEditConfig ? { serverId, userId, canEdit: true, installedVersion } : undefined}
+            installedVersion={installedVersion}
+            configAccess={canEditConfig ? { serverId, userId, canEdit: true } : undefined}
             saveActions={<>
                 <DisabledControlHint disabled={importSaveDisabled} message={importSaveHint}>
                     <button className={buttonClass} disabled={importSaveDisabled} onClick={() => openImport("import-save")}><Upload aria-hidden className="size-4" />{t("transfers.importSave")}</button>
@@ -503,7 +504,9 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
 }
 
 // Resolves an approved configuration review label from its canonical key.
-function settingLabel(value: string, t: Translator["t"]) {
+function settingLabel(path: string, t: Translator["t"]) {
+    const value = path.split(".").at(-1)!;
+    if (path.startsWith("modConfig.advancedStart.")) return `${t("advancedStart.title")} › ${t(`advancedStart.${value}`)}`;
     try { return t(`configuration.reviewField.${value}`); }
     catch { return value.replace(/([a-z])([A-Z])/gu, "$1 $2").replace(/^./u, (first) => first.toUpperCase()); }
 }

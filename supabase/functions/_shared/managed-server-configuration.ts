@@ -1,3 +1,22 @@
+import { advancedStartCatalog } from './advanced-start-catalog.ts';
+
+type AdvancedStartOption = typeof advancedStartCatalog.options[number];
+type AdvancedStart = {
+  [Option in AdvancedStartOption as Option['key']]: Option['type'] extends 'integer' ? number : boolean;
+};
+export const advancedStartDefaults = Object.freeze(Object.fromEntries(
+  advancedStartCatalog.options.map(({ key, default: value }) => [key, value]),
+) as AdvancedStart);
+
+function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
+  const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
+  return Object.fromEntries(advancedStartCatalog.options.map(option => [
+    option.key, option.type === 'integer'
+      ? requireInteger(settings[option.key], option.min, option.max, messages)
+      : requireBoolean(settings[option.key], messages),
+  ])) as AdvancedStart;
+}
+
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
 export type ManagedDifficultyLevel = (typeof MANAGED_DIFFICULTY_LEVELS)[number];
 
@@ -77,6 +96,7 @@ export interface ManagedServerConfiguration {
   schemaVersion: 1;
   serverConfig: ManagedServerProcessConfiguration;
   modConfig: {
+    advancedStart?: AdvancedStart;
     voice: ManagedVoiceConfiguration;
     difficulty: ManagedDifficultyConfiguration;
     modOptions: ManagedModOptionsConfiguration;
@@ -95,6 +115,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
       traceBandits: false,
     },
     modConfig: {
+      advancedStart: advancedStartDefaults,
       voice: {
         mapFullVolumeDistance: 5,
         mapMaximumDistance: 20,
@@ -230,6 +251,7 @@ export function parseManagedServerConfiguration(
     'traceBandits',
   ], messages);
   const modConfig = requireCompatibleRecord(value.modConfig, ['difficulty', 'modOptions'], {
+    advancedStart: advancedStartDefaults,
     voice: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.voice,
   }, messages);
   const difficulty = requireExactRecord(modConfig.difficulty, [
@@ -285,6 +307,7 @@ export function parseManagedServerConfiguration(
       traceBandits: requireBoolean(serverConfig.traceBandits, messages),
     },
     modConfig: {
+      advancedStart: parseAdvancedStart(modConfig.advancedStart, messages),
       voice: {
         mapFullVolumeDistance: requireVoiceDistance(modConfig.voice, 'mapFullVolumeDistance', messages),
         mapMaximumDistance: requireVoiceDistance(modConfig.voice, 'mapMaximumDistance', messages),
@@ -354,15 +377,16 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
-// peers that predate the setting still accept them.
+// Omit default extensions for peers that still validate the original configuration shape.
 export function wireModConfiguration(
   modConfig: ManagedServerConfiguration['modConfig'],
 ): ManagedServerConfiguration['modConfig'] {
-  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
-  const modOptions = { ...modConfig.modOptions };
-  delete modOptions.mapClickChangesTime;
-  return { ...modConfig, modOptions };
+  const wire = { ...modConfig, modOptions: { ...modConfig.modOptions } };
+  if (wire.modOptions.mapClickChangesTime === true) delete wire.modOptions.mapClickChangesTime;
+  if (advancedStartCatalog.options.every(option => wire.advancedStart?.[option.key] === option.default)) {
+    delete wire.advancedStart;
+  }
+  return wire;
 }
 
 export function cloneManagedServerConfiguration(

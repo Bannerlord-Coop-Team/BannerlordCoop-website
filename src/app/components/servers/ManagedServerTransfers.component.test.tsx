@@ -30,8 +30,8 @@ beforeEach(() => {
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-async function render(current = status, owner = true, userId = "owner") {
-    await act(async () => root.render(<TestLocalization>{<ManagedServerTransfers userId={userId} serverId={current.serverId} status={current} canImportConfig={owner} canEditConfig={owner} canExportSave={owner} />} </TestLocalization>));
+async function render(current = status, owner = true, userId = "owner", installedVersion?: string) {
+    await act(async () => root.render(<TestLocalization>{<ManagedServerTransfers userId={userId} serverId={current.serverId} installedVersion={installedVersion} status={current} canImportConfig={owner} canEditConfig={owner} canExportSave={owner} />} </TestLocalization>));
     await act(async () => vi.advanceTimersByTimeAsync(0));
 }
 function button(label: string) { const found = [...container.querySelectorAll("button")].find((el) => el.textContent === label); if (!found) throw Error(`Missing button ${label}`); return found; }
@@ -255,7 +255,8 @@ it("guides individual imports, catches choosing the wrong file, and previews onl
     await click("Back");
     const choice = container.querySelector<HTMLSelectElement>("dialog select")!;
     await act(async () => { choice.value = "mod"; choice.dispatchEvent(new Event("change", { bubbles: true })); });
-    await choose('{"modOptions":{"autoPauseEnabled":false}}');
+    await choose('{"modOptions":{"autoPauseEnabled":false},"advancedStart":{"king":false}}');
+    expect(container.textContent).toContain("Starting options › King: On → Off");
     expect(container.textContent).toContain("Importing gameplay settings only");
     expect(container.textContent).toContain("Your server settings will stay the same");
     expect(container.textContent).toContain("Auto Pause Enabled: On → Off");
@@ -680,4 +681,11 @@ it.each([true, false])("offers only export during a subscription hold when rescu
     expect(button("Export save").disabled).toBe(!subscriptionRescue);
     expect(button("Import save").disabled).toBe(true);
     expect(button("Import config").disabled).toBe(true);
+});
+
+it("shows saved starts on supported read-only servers without fetching editable files", async () => {
+    await render(status, false, "manager", "0.1.10");
+    expect(container.querySelector("#config-advancedStart-king:disabled")).not.toBeNull();
+    expect(container.textContent).not.toContain("Starting options require Coop");
+    expect(mocks.read).not.toHaveBeenCalled();
 });

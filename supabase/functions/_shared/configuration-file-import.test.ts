@@ -156,3 +156,17 @@ test("a full-settings import omits only the default map click value on the wire"
     const patch = readConfigurationFile('{"modOptions":{"mapClickChangesTime":true}}', "mod").input;
     assert.equal(wireConfigurationImport(patch), patch);
 });
+
+test("native advanced starts patch only named choices and retain campaign mode", () => {
+    const { input, ignoredSettings } = readConfigurationFile('{"advancedStart":{"King":false,"maxSiblings":0},"modOptions":{"warSails":true}}', "mod");
+    assert.deepEqual(ignoredSettings, ["warSails"]);
+    assert.deepEqual(input, { configPart: "mod", settings: { advancedStart: { king: false, maxSiblings: 0 }, modOptions: {} } });
+    const current = structuredClone(defaults);
+    current.modConfig.advancedStart!.trader = false;
+    const { modConfig } = applyConfigurationImport(current, input);
+    assert.deepEqual(modConfig.advancedStart, { ...current.modConfig.advancedStart, king: false, maxSiblings: 0 });
+    assert.equal(modConfig.modOptions.warSails, false);
+    for (const advancedStart of [{ king: 0 }, { maxSiblings: 11 }, { maxSiblings: -1 }, { maxSiblings: 0.5 }, { future: true }]) {
+        assert.throws(() => readConfigurationFile(JSON.stringify({ advancedStart }), "mod"));
+    }
+});

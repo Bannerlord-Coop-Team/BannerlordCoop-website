@@ -114,3 +114,11 @@ test('the wire form omits map clicks changing time only at its default, without 
   value.modConfig.modOptions.mapClickChangesTime = false;
   assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });
+
+test('omits default starts and rejects malformed complete sections', () => {
+  const config = configuration();
+  assert.equal(wireModConfiguration(config.modConfig).advancedStart, undefined);
+  for (const advancedStart of [null, {}, { ...config.modConfig.advancedStart, extra: true }]) {
+    assert.throws(() => parseManagedServerConfiguration({ ...config, modConfig: { ...config.modConfig, advancedStart } }));
+  }
+});

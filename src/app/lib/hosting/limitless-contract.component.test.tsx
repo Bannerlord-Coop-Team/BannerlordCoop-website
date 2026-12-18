@@ -1,3 +1,4 @@
+import { advancedStartDefaults } from '../../../../supabase/functions/_shared/managed-server-configuration';
 import { expect, it } from 'vitest';
 import { parseRunnerConfigurationFile } from '../../../../supabase/functions/_shared/server-configuration-contract';
 import { parseModsState } from '../../../../supabase/functions/_shared/server-mods-contract';
@@ -9,7 +10,7 @@ it('consumes the same versioned CP config/catalog fixture and fails closed for e
     expect(fixture.schema).toBe('limitless-battle-size-v1');
     const file = parseRunnerConfigurationFile(fixture.file);
     // The retained v1 wire fixture predates these settings; current website parsing fills their defaults.
-    expect(file).toEqual({ ...fixture.file, settings: { ...fixture.file.settings,
+    expect(file).toEqual({ ...fixture.file, settings: { ...fixture.file.settings, advancedStart: advancedStartDefaults,
         modOptions: { ...fixture.file.settings.modOptions, warSails: false, mapClickChangesTime: true } } });
     const state = parseModsState(fixture.state);
     expect(state).toEqual(fixture.state);

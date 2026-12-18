@@ -1,5 +1,5 @@
 import { GENERAL_HELP_TICKET } from "./discord-support.ts";
-import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
+import { advancedStartDefaults, CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
 
 export type ConfigurationImportMessages = {
   invalidImport: string;
@@ -41,11 +41,9 @@ const defaultImportMessages: ConfigurationImportMessages = {
 };
 
 export type ServerSettings = Partial<ManagedServerConfiguration['serverConfig']>;
-export interface ModSettings {
-  voice?: Partial<ManagedServerConfiguration['modConfig']['voice']>;
-  difficulty?: Partial<ManagedServerConfiguration['modConfig']['difficulty']>;
-  modOptions?: Partial<ManagedServerConfiguration['modConfig']['modOptions']>;
-}
+const modDefaults = { ...defaults.modConfig, advancedStart: advancedStartDefaults };
+const modSections = Object.keys(modDefaults) as (keyof typeof modDefaults)[];
+export type ModSettings = { [Section in keyof typeof modDefaults]?: Partial<typeof modDefaults[Section]> };
 export type ConfigurationPart = 'server' | 'mod' | 'combined';
 export type ConfigurationImport = { managedConfig: ManagedServerConfiguration }
   | { configPart: 'server'; settings: ServerSettings }
@@ -68,33 +66,34 @@ export function parseConfigurationImport(value: unknown, messages: Configuration
     return { configPart: 'server', settings };
   }
   if (input.configPart !== 'mod') throw new Error(messages.chooseFile);
-  requireKeys(settings, defaults.modConfig, messages);
+  requireKeys(settings, modDefaults, messages);
   let count = 0;
-  for (const part of ['voice', 'difficulty', 'modOptions'] as const) {
+  for (const part of modSections) {
     if (settings[part] !== undefined) {
       const block = object(settings[part], messages);
-      requireKeys(block, part === 'modOptions' ? modOptionDefaults : defaults.modConfig[part], messages);
+      requireKeys(block, part === 'modOptions' ? modOptionDefaults : modDefaults[part], messages);
       count += Object.keys(block).length;
     }
   }
-  parseManagedServerConfiguration({ ...defaults, modConfig: {
-    voice: { ...defaults.modConfig.voice, ...object(settings.voice ?? {}, messages) },
-    difficulty: { ...defaults.modConfig.difficulty, ...object(settings.difficulty ?? {}, messages) },
-    modOptions: { ...defaults.modConfig.modOptions, ...object(settings.modOptions ?? {}, messages) },
-  } }, messages.configuration);
+  parseManagedServerConfiguration({ ...defaults, modConfig: mergeModSettings(defaults.modConfig, settings) }, messages.configuration);
   if (!count) throw new Error(messages.noGameplaySettings);
   return { configPart: 'mod', settings };
+}
+
+function mergeModSettings(current: ManagedServerConfiguration['modConfig'], patch: ModSettings) {
+  return {
+    advancedStart: { ...advancedStartDefaults, ...current.advancedStart, ...patch.advancedStart },
+    voice: { ...current.voice, ...patch.voice },
+    difficulty: { ...current.difficulty, ...patch.difficulty },
+    modOptions: { ...current.modOptions, ...patch.modOptions },
+  };
 }
 
 // Applies only the selected import while retaining omitted values; War Sails always keeps its current value.
 export function applyConfigurationImport(current: ManagedServerConfiguration, input: ConfigurationImport, messages: ConfigurationImportMessages = defaultImportMessages): ManagedServerConfiguration {
   const imported = 'managedConfig' in input ? input.managedConfig : input.configPart === 'server'
     ? { ...current, serverConfig: { ...current.serverConfig, ...input.settings } }
-    : { ...current, modConfig: {
-      voice: { ...current.modConfig.voice, ...input.settings.voice },
-      difficulty: { ...current.modConfig.difficulty, ...input.settings.difficulty },
-      modOptions: { ...current.modConfig.modOptions, ...input.settings.modOptions },
-    } };
+    : { ...current, modConfig: mergeModSettings(current.modConfig, input.settings) };
   return parseManagedServerConfiguration({ ...imported, modConfig: { ...imported.modConfig,
     modOptions: { ...imported.modConfig.modOptions, warSails: current.modConfig.modOptions.warSails } } }, messages.configuration);
 }
@@ -157,7 +156,7 @@ export function readConfigurationFile(text: string, part: ConfigurationPart, mes
   if (Object.keys(raw).some((key) => ['schemaVersion', 'serverConfig', 'modConfig'].includes(key))) {
     throw new Error(messages.olderBackup);
   }
-  if (part === 'server' && Object.keys(raw).some((key) => ['difficulty', 'modoptions'].includes(key.toLowerCase()))) {
+  if (part === 'server' && Object.keys(raw).some((key) => ['difficulty', 'modoptions', 'advancedstart'].includes(key.toLowerCase()))) {
     throw new Error(messages.expectedMod);
   }
   if (part === 'mod' && Object.keys(raw).some((key) => key.toLowerCase() === 'autosaveminutes')) {
@@ -187,11 +186,11 @@ export function readConfigurationFile(text: string, part: ConfigurationPart, mes
     if (unknown.length) throw new Error(messages.unknownSettingsWithNames?.(unknown) ?? messages.unknownSettings);
     return result;
   }
-  const settings = part === 'server' ? pick(raw, defaults.serverConfig, ignoredServerKeys) : pick(raw, defaults.modConfig, ignoredModRootKeys);
-  if (part === 'mod') for (const section of ['voice', 'difficulty', 'modOptions'] as const) {
+  const settings = part === 'server' ? pick(raw, defaults.serverConfig, ignoredServerKeys) : pick(raw, modDefaults, ignoredModRootKeys);
+  if (part === 'mod') for (const section of modSections) {
     if (settings[section] !== undefined) settings[section] = section === 'modOptions'
       ? pick(object(settings[section], messages), importableModOptions, ignoredModKeys, true, section)
-      : pick(object(settings[section], messages), defaults.modConfig[section], [], true, section);
+      : pick(object(settings[section], messages), modDefaults[section], [], true, section);
   }
   try { return { input: parseConfigurationImport({ configPart: part, settings }, messages), ignoredSettings }; }
   catch { throw new Error(messages.unsupportedValues); }

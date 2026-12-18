@@ -348,7 +348,7 @@ it("refreshes the invisible limit after a mod-tab visit while preserving unsaved
 });
 
 it("hides offline war protection on 0.1.5 and still saves other gameplay edits", async () => {
-    await render({ configuration: config, access: { ...access, installedVersion: "v0.1.5" } });
+    await render({ configuration: config, access, installedVersion: "v0.1.5" });
     expect(container.querySelector("#config-modOptions-blockAiWarDeclarationsOnOfflinePlayers")).toBeNull();
     await type("config-modOptions-battleSize", "600");
     const saved = { ...config.modConfig, modOptions: { ...config.modConfig.modOptions, battleSize: 600 } };
@@ -358,7 +358,7 @@ it("hides offline war protection on 0.1.5 and still saves other gameplay edits",
 });
 
 it("lets the owner block AI war declarations against offline players on 0.1.6", async () => {
-    await render({ configuration: config, access: { ...access, installedVersion: "0.1.6" } });
+    await render({ configuration: config, access, installedVersion: "0.1.6" });
     const toggle = field<HTMLInputElement>("config-modOptions-blockAiWarDeclarationsOnOfflinePlayers");
     expect(toggle.checked).toBe(false);
     expect(toggle.closest("label")!.textContent).toContain("Block AI war declarations against offline players");
@@ -380,4 +380,59 @@ it("offers map clicks changing time on by default with its help, and saves it tu
     await click("Save config");
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "mod", settings: saved }), "owner");
     expect(field<HTMLInputElement>("config-modOptions-mapClickChangesTime").checked).toBe(false);
+});
+
+it("saves start choices for new characters and preserves them while their controls are disabled", async () => {
+    await render({ access, installedVersion: "v0.1.10" });
+    const start = (key: string) => field<HTMLInputElement>(`config-advancedStart-${key}`);
+    expect(container.textContent).toContain("Only before the campaign first resumes");
+    expect(start("fleetAdmiral").matches(":disabled")).toBe(true);
+    expect(start("personalShip").matches(":disabled")).toBe(true);
+    expect(start("maxSiblings").value).toBe("3");
+    await act(async () => start("king").click());
+    await type("config-advancedStart-maxSiblings", "11");
+    expect(button("Save config").disabled).toBe(true);
+    await type("config-advancedStart-maxSiblings", "0");
+    await act(async () => start("enabled").click());
+    expect(start("king").matches(":disabled")).toBe(true);
+    await act(async () => start("enabled").click());
+    expect(start("king").checked).toBe(false);
+    await click("JSON");
+    const settings = JSON.parse(field<HTMLTextAreaElement>("config-json").value).modConfig;
+    expect(settings.advancedStart).toEqual({ ...config.modConfig.advancedStart, king: false, maxSiblings: 0 });
+    mocks.save.mockResolvedValue({ ok: true, file: { configPart: "mod", revision: "c".repeat(64), settings } });
+    await click("Save config");
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "mod", expectedRevision: revisions.mod, settings }), "owner");
+    expect(container.textContent).toContain("No pending changes");
+});
+
+it("can turn off starts while a sibling limit is invalid without blocking save", async () => {
+    await render({ access, installedVersion: "0.1.10" });
+    await type("config-advancedStart-maxSiblings", "-1");
+    await act(async () => field<HTMLInputElement>("config-advancedStart-enabled").click());
+    expect(button("Save config").disabled).toBe(false);
+    expect(field<HTMLInputElement>("config-advancedStart-maxSiblings").value).toBe("3");
+});
+
+it("uses the active campaign for naval starts and restores draft values on discard", async () => {
+    liveWarSails(true);
+    await render({ access, installedVersion: "0.1.11-nightly" });
+    const ship = field<HTMLInputElement>("config-advancedStart-personalShip");
+    expect(ship.matches(":disabled")).toBe(false);
+    await act(async () => ship.click());
+    expect(ship.checked).toBe(false);
+    await click("Discard");
+    expect(ship.checked).toBe(true);
+});
+
+it.each(["0.1.9", null])("explains unavailable starts and blocks JSON overrides on build %s", async installedVersion => {
+    await render({ access, installedVersion });
+    expect(container.querySelector("#config-advancedStart-enabled")).toBeNull();
+    expect(container.textContent).toContain("Starting options require Coop 0.1.10");
+    await click("JSON");
+    const settings = JSON.parse(field<HTMLTextAreaElement>("config-json").value);
+    settings.modConfig.advancedStart.king = false;
+    await type("config-json", JSON.stringify(settings));
+    expect(button("Save config").disabled).toBe(true);
+    expect(container.textContent).toContain("Starting options require Coop 0.1.10");
 });

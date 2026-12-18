@@ -1,0 +1,141 @@
+{
+  "schema": "advanced-start-v1",
+  "provenance": {
+    "kind": "synthetic",
+    "sourceCommit": "fae874cb2d4272fe7598b425d35c05eef4c660d2",
+    "catalogSha256": "86a23f3ea88d28f8a673e1cfe663c45f152ff60f3eedd0a49ec1884349be0475",
+    "exchangeSha256": "7b55ee1eba925b8a050954c80e5cbd71ad1362c40756783a875568926adb71b4"
+  },
+  "request": {
+    "requestId": "22222222-2222-4222-8222-222222222222",
+    "serverId": "11111111-1111-4111-8111-111111111111",
+    "expectedRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "configPart": "mod",
+    "settings": {
+      "advancedStart": {
+        "enabled": true,
+        "default": true,
+        "outlaw": true,
+        "beggar": true,
+        "trader": true,
+        "mercenary": true,
+        "vassal": true,
+        "king": false,
+        "fleetAdmiral": true,
+        "merchantVenturer": true,
+        "personalShip": true,
+        "maxSiblings": 0
+      },
+      "voice": {
+        "mapFullVolumeDistance": 5,
+        "mapMaximumDistance": 20,
+        "sceneFullVolumeDistance": 10,
+        "sceneMaximumDistance": 50
+      },
+      "difficulty": {
+        "playerReceivedDamage": "VeryEasy",
+        "playerTroopsReceivedDamage": "VeryEasy",
+        "combatAIDifficulty": "VeryEasy",
+        "recruitmentDifficulty": "VeryEasy",
+        "playerMapMovementSpeed": "VeryEasy",
+        "stealthAndDisguiseDifficulty": "VeryEasy",
+        "persuasionSuccessChance": "VeryEasy",
+        "clanMemberDeathChance": "VeryEasy",
+        "battleDeath": "VeryEasy",
+        "birthAndDeath": false,
+        "autoAllocateClanMemberPerks": false
+      },
+      "modOptions": {
+        "voiceEnabled": true,
+        "battleSize": 1000,
+        "fastForwardEnabled": true,
+        "autoPauseEnabled": true,
+        "clientsCanUseCheats": false,
+        "goldFoodInfluenceChangeInSettlements": true,
+        "goldFoodInfluenceChangeInBattles": "OneDayMax",
+        "goldFoodInfluenceChangeForDisconnectedPlayers": false,
+        "blockAiWarDeclarationsOnOfflinePlayers": false,
+        "playerBattleAiJoinWindowHours": 24,
+        "speedLimitWhilePlayersInBattle": true,
+        "ensureUnaffiliatedWanderers": true,
+        "wandererLimit": 32,
+        "wandererLimitScalesWithPlayers": false,
+        "playerKingdomClanTierRequired": 4,
+        "coopClansEnabled": true,
+        "smithingStaminaRecoveryOutsideSettlements": true,
+        "smithingStaminaRecoveryMultiplier": 0.1,
+        "maximumLootersMultiplier": 1,
+        "looterPartySizeMultiplier": 1,
+        "lordDefectionRetries": "Vanilla",
+        "enableHeroExecutions": true,
+        "enablePlayerClanMemberExecutions": false,
+        "enablePlayerExecutions": false,
+        "warSails": false
+      }
+    }
+  },
+  "response": {
+    "configPart": "mod",
+    "revision": "fc88d358637a4730882153787f4d5a9bdd313a60b176ecea487147e2f4c6d01d",
+    "settings": {
+      "voice": {
+        "mapFullVolumeDistance": 5,
+        "mapMaximumDistance": 20,
+        "sceneFullVolumeDistance": 10,
+        "sceneMaximumDistance": 50
+      },
+      "difficulty": {
+        "playerReceivedDamage": "VeryEasy",
+        "playerTroopsReceivedDamage": "VeryEasy",
+        "combatAIDifficulty": "VeryEasy",
+        "recruitmentDifficulty": "VeryEasy",
+        "playerMapMovementSpeed": "VeryEasy",
+        "stealthAndDisguiseDifficulty": "VeryEasy",
+        "persuasionSuccessChance": "VeryEasy",
+        "clanMemberDeathChance": "VeryEasy",
+        "battleDeath": "VeryEasy",
+        "birthAndDeath": false,
+        "autoAllocateClanMemberPerks": false
+      },
+      "modOptions": {
+        "voiceEnabled": true,
+        "fastForwardEnabled": true,
+        "autoPauseEnabled": true,
+        "clientsCanUseCheats": false,
+        "goldFoodInfluenceChangeInSettlements": true,
+        "goldFoodInfluenceChangeInBattles": "OneDayMax",
+        "goldFoodInfluenceChangeForDisconnectedPlayers": false,
+        "blockAiWarDeclarationsOnOfflinePlayers": false,
+        "playerBattleAiJoinWindowHours": 24,
+        "speedLimitWhilePlayersInBattle": true,
+        "ensureUnaffiliatedWanderers": true,
+        "wandererLimit": 32,
+        "wandererLimitScalesWithPlayers": false,
+        "playerKingdomClanTierRequired": 4,
+        "coopClansEnabled": true,
+        "smithingStaminaRecoveryOutsideSettlements": true,
+        "smithingStaminaRecoveryMultiplier": 0.1,
+        "maximumLootersMultiplier": 1,
+        "looterPartySizeMultiplier": 1,
+        "lordDefectionRetries": "Vanilla",
+        "enableHeroExecutions": true,
+        "enablePlayerClanMemberExecutions": false,
+        "enablePlayerExecutions": false
+      },
+      "advancedStart": {
+        "enabled": true,
+        "default": true,
+        "outlaw": true,
+        "beggar": true,
+        "trader": true,
+        "mercenary": true,
+        "vassal": true,
+        "king": false,
+        "fleetAdmiral": true,
+        "merchantVenturer": true,
+        "personalShip": true,
+        "maxSiblings": 0
+      }
+    }
+  }
+}
