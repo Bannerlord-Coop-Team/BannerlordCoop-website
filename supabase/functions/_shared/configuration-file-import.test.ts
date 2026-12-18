@@ -16,11 +16,12 @@ const messages: ConfigurationImportMessages = {
 for (const [text, part, key, english] of [
     ["not json", "server", "unreadable", "We could not read this file."],
     ['{"difficulty":{}}', "server", "expectedMod", "This looks like mod-config.json."],
+    ['{"advancedStart":{"king":false}}', "server", "expectedMod", "This looks like mod-config.json."],
     ['{"autosaveMinutes":5,"AUTOSAVEMINUTES":6}', "server", "duplicateNames", "This file contains duplicate"],
     ['{"unknown":true}', "server", "unknownSettings", "This file contains settings this website does not recognise."],
     ['{"autosaveMinutes":-1}', "server", "unsupportedValues", "Some settings in this file are missing"],
 ] as const) {
-    test(`preserves and injects the ${key} diagnostic`, () => {
+    test(`preserves and injects the ${key} diagnostic for ${text}`, () => {
         assert.throws(() => readConfigurationFile(text, part), (error: Error) => error.message.startsWith(english));
         assert.throws(() => readConfigurationFile(text, part, messages), { message: messages[key] });
     });
@@ -149,10 +150,30 @@ test("imports that cannot be stripped are unchanged without reading the server",
     }
 });
 
-test("a full-settings import omits only the default map click value on the wire", () => {
+test("a full-settings import omits default starting options and map click behavior on the wire", () => {
     const wired = wireConfigurationImport({ managedConfig: defaults });
     assert.ok("managedConfig" in wired);
+    assert.equal(Object.hasOwn(wired.managedConfig.modConfig, "advancedStart"), false);
     assert.equal(Object.hasOwn(wired.managedConfig.modConfig.modOptions, "mapClickChangesTime"), false);
     const patch = readConfigurationFile('{"modOptions":{"mapClickChangesTime":true}}', "mod").input;
     assert.equal(wireConfigurationImport(patch), patch);
+});
+
+test("native advanced starts patch only named choices and retain campaign mode", () => {
+    const { input, ignoredSettings } = readConfigurationFile('{"advancedStart":{"King":false,"maxSiblings":0},"modOptions":{"warSails":true}}', "mod");
+    assert.deepEqual(ignoredSettings, ["warSails"]);
+    assert.deepEqual(input, { configPart: "mod", settings: { advancedStart: { king: false, maxSiblings: 0 }, modOptions: {} } });
+    const current = structuredClone(defaults);
+    current.modConfig.advancedStart.trader = false;
+    const { modConfig } = applyConfigurationImport(current, input);
+    assert.deepEqual(modConfig.advancedStart, { ...current.modConfig.advancedStart, king: false, maxSiblings: 0 });
+    assert.equal(modConfig.modOptions.warSails, false);
+});
+
+test("advanced start imports reject wrong types, out-of-range sibling limits and unknown choices", () => {
+    for (const [advancedStart, rule] of [[{ king: 0 }, "boolean"], [{ maxSiblings: 11 }, "integer"], [{ maxSiblings: -1 }, "integer"], [{ maxSiblings: 0.5 }, "integer"]] as const) {
+        assert.throws(() => parseConfigurationImport({ configPart: "mod", settings: { advancedStart } }, messages), { message: messages.configuration![rule] });
+        assert.throws(() => readConfigurationFile(JSON.stringify({ advancedStart }), "mod", messages), { message: messages.unsupportedValues });
+    }
+    assert.throws(() => readConfigurationFile('{"advancedStart":{"future":true}}', "mod", messages), { message: messages.unknownSettings });
 });

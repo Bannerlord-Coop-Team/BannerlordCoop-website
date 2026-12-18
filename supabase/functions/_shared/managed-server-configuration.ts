@@ -1,3 +1,6 @@
+import { advancedStartCatalog } from './advanced-start-catalog.ts';
+import { advancedStartDefaults, hasStartOverrides, isValidStartValue, type AdvancedStart } from './advanced-start.ts';
+
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
 export type ManagedDifficultyLevel = (typeof MANAGED_DIFFICULTY_LEVELS)[number];
 
@@ -45,8 +48,7 @@ export interface ManagedVoiceConfiguration {
 export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
-  /** Parsing always fills it; absent only in the wire form at its default. */
-  mapClickChangesTime?: boolean;
+  mapClickChangesTime: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -73,15 +75,27 @@ export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   warSails: boolean;
 }
 
+export interface ManagedModConfiguration {
+  advancedStart: AdvancedStart;
+  voice: ManagedVoiceConfiguration;
+  difficulty: ManagedDifficultyConfiguration;
+  modOptions: ManagedModOptionsConfiguration;
+}
+
+/** Mod settings as sent to peers that predate advanced starts and map click time, which omit each at its default. */
+export type ManagedModConfigurationWire = Omit<ManagedModConfiguration, 'advancedStart' | 'modOptions'> & {
+  advancedStart?: AdvancedStart;
+  modOptions: Omit<ManagedModOptionsConfiguration, 'mapClickChangesTime'> & { mapClickChangesTime?: boolean };
+};
+
 export interface ManagedServerConfiguration {
   schemaVersion: 1;
   serverConfig: ManagedServerProcessConfiguration;
-  modConfig: {
-    voice: ManagedVoiceConfiguration;
-    difficulty: ManagedDifficultyConfiguration;
-    modOptions: ManagedModOptionsConfiguration;
-  };
+  modConfig: ManagedModConfiguration;
 }
+
+/** A complete configuration in the form sent to another service. */
+export type ManagedServerConfigurationWire = Omit<ManagedServerConfiguration, 'modConfig'> & { modConfig: ManagedModConfigurationWire };
 
 export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfiguration> =
   deepFreeze({
@@ -95,6 +109,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
       traceBandits: false,
     },
     modConfig: {
+      advancedStart: advancedStartDefaults,
       voice: {
         mapFullVolumeDistance: 5,
         mapMaximumDistance: 20,
@@ -230,6 +245,7 @@ export function parseManagedServerConfiguration(
     'traceBandits',
   ], messages);
   const modConfig = requireCompatibleRecord(value.modConfig, ['difficulty', 'modOptions'], {
+    advancedStart: advancedStartDefaults,
     voice: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.voice,
   }, messages);
   const difficulty = requireExactRecord(modConfig.difficulty, [
@@ -285,6 +301,7 @@ export function parseManagedServerConfiguration(
       traceBandits: requireBoolean(serverConfig.traceBandits, messages),
     },
     modConfig: {
+      advancedStart: parseAdvancedStart(modConfig.advancedStart, messages),
       voice: {
         mapFullVolumeDistance: requireVoiceDistance(modConfig.voice, 'mapFullVolumeDistance', messages),
         mapMaximumDistance: requireVoiceDistance(modConfig.voice, 'mapMaximumDistance', messages),
@@ -354,15 +371,13 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
-// peers that predate the setting still accept them.
-export function wireModConfiguration(
-  modConfig: ManagedServerConfiguration['modConfig'],
-): ManagedServerConfiguration['modConfig'] {
-  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
-  const modOptions = { ...modConfig.modOptions };
-  delete modOptions.mapClickChangesTime;
-  return { ...modConfig, modOptions };
+// Omits advancedStart at its defaults and mapClickChangesTime when on, for peers that still validate the original shape.
+export function wireModConfiguration(modConfig: ManagedModConfiguration): ManagedModConfigurationWire {
+  const { advancedStart, ...legacy } = modConfig;
+  const modOptions: ManagedModConfigurationWire['modOptions'] = { ...legacy.modOptions };
+  if (modOptions.mapClickChangesTime === true) delete modOptions.mapClickChangesTime;
+  if (!hasStartOverrides(advancedStart)) return { ...legacy, modOptions };
+  return { advancedStart, ...legacy, modOptions };
 }
 
 export function cloneManagedServerConfiguration(
@@ -373,6 +388,15 @@ export function cloneManagedServerConfiguration(
 
 export function canonicalManagedServerConfiguration(value: ManagedServerConfiguration): string {
   return JSON.stringify(parseManagedServerConfiguration(value));
+}
+
+// Requires exactly the catalog's start choices, each within its catalog type and bounds.
+function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
+  const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
+  for (const option of advancedStartCatalog.options) {
+    if (!isValidStartValue(option, settings[option.key])) throw new Error(option.type === 'integer' ? messages.integer : messages.boolean);
+  }
+  return Object.fromEntries(advancedStartCatalog.options.map(({ key }) => [key, settings[key]])) as AdvancedStart;
 }
 
 // Requires the existing exact object shape with the selected diagnostic.
