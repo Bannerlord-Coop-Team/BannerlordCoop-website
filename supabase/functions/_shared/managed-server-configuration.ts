@@ -408,11 +408,16 @@ export function canonicalManagedServerConfiguration(value: ManagedServerConfigur
 // Requires exactly the catalog's start choices, each within its catalog type and bounds.
 function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
   const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
-  return Object.fromEntries(advancedStartCatalog.options.map(option => [
-    option.key, option.type === 'integer'
-      ? requireInteger(settings[option.key], option.min, option.max, messages)
-      : requireBoolean(settings[option.key], messages),
-  ])) as AdvancedStart;
+  for (const option of advancedStartCatalog.options) {
+    if (!isValidStartValue(option, settings[option.key])) throw new Error(option.type === 'integer' ? messages.integer : messages.boolean);
+  }
+  return Object.fromEntries(advancedStartCatalog.options.map(({ key }) => [key, settings[key]])) as AdvancedStart;
+}
+
+// Whether a value is one this start option accepts; parsing and the editor share this rule.
+export function isValidStartValue(option: AdvancedStartOption, value: unknown): boolean {
+  if (option.type !== 'integer') return typeof value === 'boolean';
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= option.min && value <= option.max;
 }
 
 // Requires the existing exact object shape with the selected diagnostic.

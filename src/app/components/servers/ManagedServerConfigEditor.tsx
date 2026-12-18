@@ -15,7 +15,7 @@ import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import { AdvancedStartFieldset } from "./AdvancedStartFieldset";
 import { supportsVersion } from "@/app/lib/hosting/build-version";
-import { advancedStartRefusal, supportsAdvancedStarts, withStartsEnabled } from "@/app/lib/hosting/advanced-starts";
+import { advancedStartLabel, advancedStartRefusal, supportsAdvancedStarts, withStartEdit } from "@/app/lib/hosting/advanced-starts";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
     advancedStartDefaults, parseManagedServerConfiguration, type AdvancedStart, type ManagedServerConfiguration,
@@ -31,6 +31,9 @@ type Field = { key: string; label: string; help?: string } & (
     | { kind: "integer"; min: number; max: number }
     | { kind: "number"; min: number; max: number; step: number }
     | { kind: "choice"; options: readonly string[] });
+type StartField = Field & { key: keyof AdvancedStart };
+// The start group carries StartField keys so the start layout can place each field; other groups use plain fields.
+type GroupFields = { group: Exclude<Group, "advancedStart">; fields: Field[] } | { group: "advancedStart"; fields: StartField[] };
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
 
@@ -72,11 +75,19 @@ function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSO
 function withStarts(settings: Settings, advancedStart: AdvancedStart): Settings {
     return { ...settings, modConfig: { ...settings.modConfig, advancedStart } };
 }
-// Applies one form edit; the starts toggle goes through withStartsEnabled so a disabled number stays valid.
+// Applies one form edit; start edits follow the start rules, which may restore saved values.
 function withEdit(settings: Settings, group: Group, key: string, value: unknown, savedStarts: AdvancedStart): Settings {
-    const isStartsToggle = group === "advancedStart" && key === ("enabled" satisfies keyof AdvancedStart);
-    if (!isStartsToggle) return withValue(settings, group, key, value);
-    return withStarts(settings, withStartsEnabled(settings.modConfig.advancedStart, value === true, savedStarts));
+    if (group !== "advancedStart") return withValue(settings, group, key, value);
+    return withStarts(settings, withStartEdit(settings.modConfig.advancedStart, key, value, savedStarts));
+}
+// Builds one form field per pinned catalog start option, with its bounds and help.
+function advancedStartFields(t: Translator["t"], number: Translator["number"]): StartField[] {
+    return advancedStartCatalog.options.map((option): StartField => {
+        const label = advancedStartLabel(option.key, t);
+        if (option.type !== "integer") return { key: option.key, label, kind: "boolean" };
+        const help = option.key === "maxSiblings" ? t("advancedStart.siblingHelp", { min: number(option.min), max: number(option.max) }) : undefined;
+        return { key: option.key, label, kind: "integer", min: option.min, max: option.max, help };
+    });
 }
 // Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
 function withReadWarSails(settings: Settings, read: Settings | null): Settings {
@@ -117,6 +128,12 @@ function jsonErrorLocation(text: string, error: SyntaxError) {
 // Keeps the browser's description of a JSON error without its location wording, which is shown separately.
 function jsonErrorDetail(error: SyntaxError) {
     return error.message.replace(/^JSON\.parse: /u, "").replace(/\s+(?:in JSON )?at (?:position \d+|line \d+ column \d+).*$/u, "").trim();
+}
+// Describes why JSON text could not become a draft.
+function jsonEditError(text: string, error: unknown, t: Translator["t"]) {
+    if (error instanceof SyntaxError) return jsonSyntaxMessage(text, error, t);
+    if (error instanceof Error) return error.message;
+    return t("configEditor.unsupportedSettings");
 }
 // Describes invalid JSON with its location when known.
 function jsonSyntaxMessage(text: string, error: SyntaxError, t: Translator["t"]) {
@@ -195,16 +212,10 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "enablePlayerClanMemberExecutions", label: t("configuration.field.enablePlayerClanMemberExecutions"), kind: "boolean" },
     ];
     const supportsStarts = supportsAdvancedStarts(installedVersion);
-    const startFields = advancedStartCatalog.options.map((option): Field & { key: keyof AdvancedStart } => {
-        const label = t(`advancedStart.${option.key}`);
-        if (option.type !== "integer") return { key: option.key, label, kind: "boolean" };
-        const help = option.key === "maxSiblings" ? t("advancedStart.siblingHelp") : undefined;
-        return { key: option.key, label, kind: "integer", min: option.min, max: option.max, help };
-    });
-    const GROUPS: { group: Group; title: string; fields: Field[] }[] = [
+    const GROUPS: ({ title: string } & GroupFields)[] = [
         { group: "serverConfig", title: t("configEditor.serverSettings"), fields: SERVER_FIELDS },
         { group: "difficulty", title: t("configEditor.difficulty"), fields: DIFFICULTY_FIELDS },
-        { group: "advancedStart", title: t("advancedStart.title"), fields: startFields },
+        { group: "advancedStart", title: t("advancedStart.title"), fields: advancedStartFields(t, number) },
         { group: "modOptions", title: t("configEditor.gameplayOptions"), fields: MOD_OPTION_FIELDS },
     ];
     const stored: Settings | null = configuration ? { serverConfig: configuration.serverConfig, modConfig: configuration.modConfig } : null;
@@ -261,6 +272,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
 
     const baseline: Settings | null = loadState === "ready" && live.server && live.mod
         ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
+    const savedStarts = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
     const gameplayChanged = draft && baseline && !sameSettings(draft.modConfig, baseline.modConfig);
     const dirtyParts = draft && baseline ? ([
@@ -274,6 +286,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
     const startsRefusal = gameplayChanged
         ? advancedStartRefusal(installedVersion, draft.modConfig.advancedStart, t) : null;
     const problems = draft ? GROUPS.flatMap(({ group, fields }) => fields.filter((field) => numberProblem(field, groupValues(draft, group)[field.key], t, number) !== null)) : [];
+    const canSave = editable && dirty && !jsonError && startsRefusal === null && problems.length === 0;
 
     // Reloads current configuration, confirming first when that would discard unsaved edits.
     function reload() {
@@ -297,7 +310,10 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         setJsonText(text); setMessage("");
         let parsed: Settings;
         try { parsed = parseSettings(JSON.parse(text), t, battleSizeLimit); }
-        catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); return; }
+        catch (error) {
+            setJsonError(jsonEditError(text, error, t));
+            return;
+        }
         setDraft(withReadWarSails(parsed, baseline));
         setJsonError("");
     }
@@ -306,9 +322,14 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         if (!baseline) return;
         setDraft(baseline); setJsonText(pretty(baseline)); setJsonError(""); setMessage("");
     }
+    // Puts every start back to its default in the draft only; the owner still saves it.
+    function resetStarts() {
+        if (!draft) return;
+        setDraft(withStarts(draft, advancedStartDefaults)); setMessage("");
+    }
     // Submits the existing settings operation and presents its outcome.
     function save() {
-        if (!access || !editable || !draft || !dirty || jsonError || startsRefusal) return;
+        if (!access || !draft || !canSave) return;
         let parsed: Settings;
         try { parsed = withReadWarSails(parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t, battleSizeLimit), baseline); }
         catch { setMessage(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe")); return; }
@@ -356,7 +377,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         const id = `config-${group}-${field.key}`;
         const value = groupValues(draft, group)[field.key];
         const update = (next: unknown) => {
-            setDraft(withEdit(draft, group, field.key, next, baseline?.modConfig.advancedStart ?? advancedStartDefaults));
+            setDraft(withEdit(draft, group, field.key, next, savedStarts));
             setMessage("");
         };
         if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
@@ -398,10 +419,16 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
             {GROUPS.map(({ group, title, fields }) => {
-                // startFields carries the StartKey keys the start layout places; the shared Field list does not.
-                if (group === "advancedStart") return <AdvancedStartFieldset key={group} title={title} fields={startFields} starts={draft.modConfig.advancedStart}
-                    onReset={() => { setDraft(withStarts(draft, advancedStartDefaults)); setMessage(""); }}
-                    warSails={draft.modConfig.modOptions.warSails} supported={supportsStarts} editable={editable} renderField={(field) => renderField(group, field)} />;
+                if (group === "advancedStart") return <AdvancedStartFieldset
+                    key={group}
+                    title={title}
+                    fields={fields}
+                    starts={draft.modConfig.advancedStart}
+                    warSails={draft.modConfig.modOptions.warSails}
+                    supported={supportsStarts}
+                    editable={editable}
+                    onReset={resetStarts}
+                    renderField={(field) => renderField(group, field)} />;
                 return <fieldset key={group} disabled={!editable} className="min-w-0">
                     <legend className="text-sm font-semibold">{title}</legend>
                     <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
@@ -420,7 +447,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
                     <p className="text-sm text-foreground-muted">{dirty ? <span className="flex items-center gap-2 font-semibold text-gold"><CircleAlert className="size-4 shrink-0" aria-hidden="true" />{jsonError ? t("configEditor.theJsonHasUnsavedEditsThatArenTValidYet") : t("configEditor.unsavedChanges", { settings: new Intl.ListFormat(locale, { type: "conjunction" }).format(dirtyParts) })}</span> : t("configEditor.noPendingChanges")}</p>
                     <div className="ml-auto flex gap-2">
                         <button type="button" disabled={!dirty || pending} className={fileButtonClass} onClick={discard}>{t("configEditor.discard")}</button>
-                        <button type="button" disabled={!dirty || !editable || !!jsonError || startsRefusal !== null || problems.length > 0} className={filePrimaryButtonClass} onClick={save}>{pending ? t("configEditor.saving") : t("configEditor.saveConfig")}</button>
+                        <button type="button" disabled={!canSave} className={filePrimaryButtonClass} onClick={save}>{pending ? t("configEditor.saving") : t("configEditor.saveConfig")}</button>
                     </div>
                 </div>
             </div>

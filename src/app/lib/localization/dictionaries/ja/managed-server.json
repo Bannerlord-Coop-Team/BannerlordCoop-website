@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "海商",
   "advancedStart.personalShip": "個人所有の船（War Sails のみ）",
   "advancedStart.maxSiblings": "兄弟姉妹の最大人数",
-  "advancedStart.siblingHelp": "0～10 人。0 にするとこの選択肢を非表示にします。",
+  "advancedStart.siblingHelp": "{min}～{max} 人。0 にするとこの選択肢を非表示にします。",
   "advancedStart.fallback": "他に選べる開始条件がない場合は、常に標準を選べます。",
   "advancedStart.beforeResume": "キャンペーンを初めて再開する前のみ",
   "advancedStart.naval": "War Sails のキャンペーンが必要です",

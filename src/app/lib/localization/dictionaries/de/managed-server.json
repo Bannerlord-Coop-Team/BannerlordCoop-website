@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Seehandelskaufmann",
   "advancedStart.personalShip": "Eigenes Schiff (nur War Sails)",
   "advancedStart.maxSiblings": "Maximale Geschwisterzahl",
-  "advancedStart.siblingHelp": "Wähle 0–10. Bei 0 wird die Option ausgeblendet.",
+  "advancedStart.siblingHelp": "Wähle {min}–{max}. Bei 0 wird die Option ausgeblendet.",
   "advancedStart.fallback": "Wenn kein anderer Start verfügbar ist, bleibt der Standardstart möglich.",
   "advancedStart.beforeResume": "Nur bis zum ersten Fortsetzen der Kampagne",
   "advancedStart.naval": "Erfordert eine War Sails-Kampagne",

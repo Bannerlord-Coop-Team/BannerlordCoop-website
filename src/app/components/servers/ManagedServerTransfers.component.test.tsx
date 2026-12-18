@@ -265,7 +265,7 @@ it("guides individual imports, catches choosing the wrong file, and previews onl
     expect(mocks.submit).not.toHaveBeenCalled();
 });
 
-it.each(["0.1.9", undefined])("refuses imports leaving any start override before review on build %s but reviews start resets", async (installedVersion) => {
+it.each(["0.1.9", undefined])("refuses mod and server-only imports leaving any start override before review on build %s but reviews start resets", async (installedVersion) => {
     const current = { ...status, managedConfig: { ...status.managedConfig, modConfig: { ...status.managedConfig.modConfig,
         advancedStart: { ...status.managedConfig.modConfig.advancedStart, trader: false } } } };
     await render(current, true, "owner", installedVersion); await click("Import config");
@@ -280,6 +280,11 @@ it.each(["0.1.9", undefined])("refuses imports leaving any start override before
     expect(dialog()).not.toContain("Starting options require Coop 0.1.10");
     expect(dialog()).toContain("Starting options › Trader: Off → On");
     expect(dialog()).toContain("Auto Pause Enabled: On → Off");
+    await click("Back");
+    const serverChoice = container.querySelector<HTMLSelectElement>("dialog select")!;
+    await act(async () => { serverChoice.value = "server"; serverChoice.dispatchEvent(new Event("change", { bubbles: true })); });
+    await chooseConfigFile('{"autosaveMinutes":20}');
+    expect(dialog()).toContain("Starting options require Coop 0.1.10");
     expect(mocks.submit).not.toHaveBeenCalled();
 });
 

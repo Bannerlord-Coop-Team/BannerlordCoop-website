@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Marchand maritime",
   "advancedStart.personalShip": "Navire personnel (War Sails uniquement)",
   "advancedStart.maxSiblings": "Nombre maximal de frères et sœurs",
-  "advancedStart.siblingHelp": "Choisissez de 0 à 10. La valeur 0 masque cette option.",
+  "advancedStart.siblingHelp": "Choisissez de {min} à {max}. La valeur 0 masque cette option.",
   "advancedStart.fallback": "Si aucun autre départ n’est possible, le départ par défaut reste disponible.",
   "advancedStart.beforeResume": "Uniquement avant la première reprise de la campagne",
   "advancedStart.naval": "Nécessite une campagne War Sails",

@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Deniz tüccarı",
   "advancedStart.personalShip": "Kişisel gemi (yalnızca War Sails)",
   "advancedStart.maxSiblings": "En fazla kardeş sayısı",
-  "advancedStart.siblingHelp": "0–10 arasında seçin. 0 bu seçeneği gizler.",
+  "advancedStart.siblingHelp": "{min}–{max} arasında seçin. 0 bu seçeneği gizler.",
   "advancedStart.fallback": "Başka seçenek yoksa varsayılan başlangıç her zaman kullanılabilir.",
   "advancedStart.beforeResume": "Yalnızca sefer ilk kez devam ettirilmeden önce",
   "advancedStart.naval": "War Sails seferi gerekir",

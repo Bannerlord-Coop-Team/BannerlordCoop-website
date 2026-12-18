@@ -23,12 +23,13 @@ type AdvancedStartFieldsetProps<F extends { key: StartKey }> = {
 export function AdvancedStartFieldset<F extends { key: StartKey }>({ title, fields, starts, warSails, supported, editable, onReset, renderField }: AdvancedStartFieldsetProps<F>) {
     const { t } = useTranslations("managed-server");
     const slot = (name: Slot) => fields.filter((field) => START_SLOTS[field.key] === name).map((field) => renderField(field));
-    return <fieldset disabled={!editable} className="min-w-0">
-        <legend className="text-sm font-semibold">{title}</legend>
-        {!supported ? <div className="mt-2 space-y-2">
+    // Chooses the fieldset's content: a requirement note on builds that cannot apply starts, otherwise the start layout.
+    function content() {
+        if (!supported) return <div className="mt-2 space-y-2">
             <p className="text-sm text-foreground-muted">{advancedStartRequirement(t)}</p>
             {editable && hasStartOverrides(starts) && <button type="button" className={fileButtonClass} onClick={onReset}>{t("advancedStart.reset")}</button>}
-        </div> : <div className="mt-3 space-y-4 rounded-md border border-white/10 bg-white/[0.02] p-4">
+        </div>;
+        return <div className="mt-3 space-y-4 rounded-md border border-white/10 bg-white/[0.02] p-4">
             {slot("toggle")}
             <fieldset disabled={!starts.enabled} className="min-w-0 space-y-4 [&_label:has(:disabled)]:text-foreground-muted">
                 <div className="grid gap-3 sm:grid-cols-3">{slot("fallback")}</div>
@@ -48,6 +49,10 @@ export function AdvancedStartFieldset<F extends { key: StartKey }>({ title, fiel
                     <fieldset disabled={!warSails} className="min-w-0">{slot("ship")}</fieldset>
                 </div>
             </fieldset>
-        </div>}
+        </div>;
+    }
+    return <fieldset disabled={!editable} className="min-w-0">
+        <legend className="text-sm font-semibold">{title}</legend>
+        {content()}
     </fieldset>;
 }

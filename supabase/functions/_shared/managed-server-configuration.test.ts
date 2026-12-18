@@ -118,8 +118,9 @@ test('the wire form omits map clicks changing time only at its default, without 
   assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
 });
 
-test('every pinned start option shares the one build that gates them together', () => {
+test('every pinned start option shares the one x.y.z build that gates them together', () => {
   assert.deepEqual(new Set(advancedStartCatalog.options.map(option => option.availableSince)), new Set([advancedStartAvailableSince]));
+  assert.match(advancedStartAvailableSince, /^\d+\.\d+\.\d+$/u);
 });
 
 test('the wire form omits advanced starts only at their defaults', () => {

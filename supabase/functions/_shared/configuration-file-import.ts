@@ -42,6 +42,8 @@ const defaultImportMessages: ConfigurationImportMessages = {
 
 export type ServerSettings = Partial<ManagedServerConfiguration['serverConfig']>;
 const modSections = Object.keys(defaults.modConfig) as (keyof ManagedModConfiguration)[];
+// Whether a file key names a mod section, ignoring case as hand-edited files may.
+const isModSectionKey = (key: string) => modSections.some((section) => section.toLowerCase() === key.toLowerCase());
 export type ModSettings = { [Section in keyof ManagedModConfiguration]?: Partial<ManagedModConfiguration[Section]> };
 export type ConfigurationPart = 'server' | 'mod' | 'combined';
 type ConfigurationPatch = { configPart: 'server'; settings: ServerSettings } | { configPart: 'mod'; settings: ModSettings };
@@ -157,7 +159,7 @@ export function readConfigurationFile(text: string, part: ConfigurationPart, mes
   if (Object.keys(raw).some((key) => ['schemaVersion', 'serverConfig', 'modConfig'].includes(key))) {
     throw new Error(messages.olderBackup);
   }
-  if (part === 'server' && Object.keys(raw).some((key) => modSections.some((section) => section.toLowerCase() === key.toLowerCase()))) {
+  if (part === 'server' && Object.keys(raw).some(isModSectionKey)) {
     throw new Error(messages.expectedMod);
   }
   if (part === 'mod' && Object.keys(raw).some((key) => key.toLowerCase() === 'autosaveminutes')) {

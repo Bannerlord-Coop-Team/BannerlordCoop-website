@@ -399,6 +399,7 @@ it("saves start choices for new characters and keeps them while starts are turne
     await render({ access, installedVersion: "v0.1.10" });
     const start = (key: string) => field<HTMLInputElement>(`config-advancedStart-${key}`);
     expect(start("maxSiblings").value).toBe("3");
+    expect(field("config-advancedStart-maxSiblings-help").textContent).toBe("Choose 0–10. Set to 0 to hide this option.");
     await act(async () => start("king").click());
     await type("config-advancedStart-maxSiblings", "0");
     await act(async () => start("enabled").click());
@@ -432,7 +433,7 @@ it.each([false, true])("enables naval starts only when the active campaign uses 
     }
 });
 
-it.each(["0.1.9", null])("explains unavailable starts, blocks JSON start overrides and still saves other JSON edits on build %s", async installedVersion => {
+it.each(["0.1.9", null])("blocks new JSON start overrides but allows other JSON edits on build %s", async installedVersion => {
     await render({ access, installedVersion });
     expect(container.querySelector("#config-advancedStart-enabled")).toBeNull();
     expect(container.textContent).toContain("Starting options require Coop 0.1.10");
@@ -449,15 +450,7 @@ it.each(["0.1.9", null])("explains unavailable starts, blocks JSON start overrid
     expect(button("Save config").disabled).toBe(false);
 });
 
-it("lets an owner clear saved start overrides in JSON when the installed version is unknown", async () => {
-    liveStarts({ king: false });
-    await render({ access, installedVersion: null });
-    await click("JSON");
-    await type("config-json", JSON.stringify({ serverConfig: liveServer, modConfig: config.modConfig }));
-    expect(button("Save config").disabled).toBe(false);
-});
-
-it.each(["0.1.9", null])("blocks gameplay edits that keep saved start overrides on build %s but saves unchanged server-only edits", async installedVersion => {
+it.each(["0.1.9", null])("blocks retained start overrides in gameplay writes but allows server-only edits and resets on build %s", async installedVersion => {
     const live = liveStarts({ king: false });
     await render({ access, installedVersion });
     await type("config-modOptions-battleSize", "600");
@@ -474,6 +467,8 @@ it.each(["0.1.9", null])("blocks gameplay edits that keep saved start overrides 
     mocks.save.mockResolvedValue({ ok: true, file: { configPart: "server", revision: "c".repeat(64), settings: saved } });
     await click("Save config");
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "server", settings: saved }), "owner");
+    await type("config-json", JSON.stringify({ serverConfig: saved, modConfig: config.modConfig }));
+    expect(button("Save config").disabled).toBe(false);
 });
 
 it("resets unsupported starting options in the form without losing other edits or saving early", async () => {

@@ -16,7 +16,7 @@ import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useRouter } from "next/navigation";
 import { checkManagedServerFile, downloadManagedServerSave, exportManagedServerConfig, readManagedServerFileStatus, submitManagedServerFile } from "@/app/servers/managed-server-file-actions";
 import { readConfigurationFile, applyConfigurationImport, type ConfigurationPart } from "../../../../supabase/functions/_shared/configuration-file-import";
-import { advancedStartRefusal } from "@/app/lib/hosting/advanced-starts";
+import { advancedStartLabel, advancedStartRefusal } from "@/app/lib/hosting/advanced-starts";
 import { MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, saveImportSizeIssue, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
 
 type Intent = {
@@ -510,8 +510,8 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
 // Resolves a changed setting's review label; start keys only make sense beside the starts title.
 function reviewLabel(path: string, t: Translator["t"]) {
     const key = path.split(".").at(-1)!;
-    if (path.slice(0, path.lastIndexOf(".")) !== "modConfig.advancedStart") return settingLabel(key, t);
-    return `${t("advancedStart.title")} › ${t(`advancedStart.${key}`)}`;
+    if (!path.startsWith("modConfig.advancedStart.")) return settingLabel(key, t);
+    return `${t("advancedStart.title")} › ${advancedStartLabel(key, t)}`;
 }
 // Resolves an approved configuration review label from its canonical key.
 function settingLabel(value: string, t: Translator["t"]) {

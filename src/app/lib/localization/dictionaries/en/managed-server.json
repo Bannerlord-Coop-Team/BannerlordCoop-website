@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Merchant venturer",
   "advancedStart.personalShip": "Personal ship (War Sails only)",
   "advancedStart.maxSiblings": "Maximum siblings",
-  "advancedStart.siblingHelp": "Choose 0–10. Set to 0 to hide this option.",
+  "advancedStart.siblingHelp": "Choose {min}–{max}. Set to 0 to hide this option.",
   "advancedStart.fallback": "If no other start is available, players can always use the default.",
   "advancedStart.beforeResume": "Only before the campaign first resumes",
   "advancedStart.naval": "Requires a War Sails campaign",

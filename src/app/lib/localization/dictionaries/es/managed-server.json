@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Mercader marítimo",
   "advancedStart.personalShip": "Barco propio (solo War Sails)",
   "advancedStart.maxSiblings": "Máximo de hermanos",
-  "advancedStart.siblingHelp": "Elige de 0 a 10. Con 0 se oculta la opción.",
+  "advancedStart.siblingHelp": "Elige de {min} a {max}. Con 0 se oculta la opción.",
   "advancedStart.fallback": "Si no hay otro inicio disponible, siempre se puede elegir el predeterminado.",
   "advancedStart.beforeResume": "Solo antes de reanudar la campaña por primera vez",
   "advancedStart.naval": "Requiere una campaña de War Sails",

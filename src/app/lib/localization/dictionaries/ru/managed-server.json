@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "Морской торговец",
   "advancedStart.personalShip": "Личный корабль (только War Sails)",
   "advancedStart.maxSiblings": "Максимум братьев и сестёр",
-  "advancedStart.siblingHelp": "От 0 до 10. Укажите 0, чтобы скрыть эту возможность.",
+  "advancedStart.siblingHelp": "От {min} до {max}. Укажите 0, чтобы скрыть эту возможность.",
   "advancedStart.fallback": "Если другие варианты недоступны, всегда можно выбрать обычный старт.",
   "advancedStart.beforeResume": "Только до первого снятия кампании с паузы",
   "advancedStart.naval": "Требуется кампания War Sails",

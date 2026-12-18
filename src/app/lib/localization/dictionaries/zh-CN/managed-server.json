@@ -197,7 +197,7 @@
   "advancedStart.merchantVenturer": "海商",
   "advancedStart.personalShip": "个人船只（仅限 War Sails）",
   "advancedStart.maxSiblings": "兄弟姐妹人数上限",
-  "advancedStart.siblingHelp": "可选 0 至 10，设为 0 可隐藏此选项。",
+  "advancedStart.siblingHelp": "可选 {min} 至 {max}，设为 0 可隐藏此选项。",
   "advancedStart.fallback": "没有其他可选开局时，玩家始终可以选择默认开局。",
   "advancedStart.beforeResume": "仅在战役首次解除暂停前可选",
   "advancedStart.naval": "需要 War Sails 战役",
