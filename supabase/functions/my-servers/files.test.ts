@@ -8,7 +8,7 @@ import { parseRunnerConfigurationFile } from "../_shared/server-configuration-co
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION, wireModConfiguration } from "../_shared/managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION, wireModConfiguration, type ManagedModConfigurationWire } from "../_shared/managed-server-configuration.ts";
 import { parseOwnerFileMutation, parseOwnerFileDownload, parseOwnerFileResult, parseOwnerFileStatus, OWNER_CONFIGURATION_ERROR_CODES, OWNER_FILE_FAILURE_REASONS, OWNER_FILE_REJECTION_REASONS } from "../_shared/server-file-contract.ts";
 const requestId = "aaaaaaaa-1111-4111-8111-111111111111";
 const input = { action: "import-config", serverId: requestId, expectedUpdatedAt: "2026-09-13T00:00:00.000Z", managedConfig: DEFAULT_MANAGED_SERVER_CONFIGURATION };
@@ -382,7 +382,7 @@ test("replays the advanced start request and rendered response shared with Contr
     assert.equal(digest({ request, response }), provenance.exchangeSha256);
     const { requestId, ...mutation } = request;
     const settings = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
-    Object.assign(settings.advancedStart!, { king: false, maxSiblings: 0 });
+    Object.assign(settings.advancedStart, { king: false, maxSiblings: 0 });
     const post = configPost({ action: "save-config", ...mutation, settings });
     post.headers.set("x-request-id", requestId);
     const saved = await handler(async (_url, init) => {
@@ -435,7 +435,7 @@ function mapClickSettings(mapClickChangesTime?: boolean) {
 
 test("gameplay writes, reads and full imports omit map clicks changing time only at its default", async () => {
     for (const [sent, wired] of [[true, undefined], [undefined, undefined], [false, false]] as const) {
-        const expected = mapClickSettings(wired);
+        const expected: ManagedModConfigurationWire = mapClickSettings(wired);
         delete expected.advancedStart;
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
         const write = { ...configRequest, configPart: "mod", settings: mapClickSettings(sent) };

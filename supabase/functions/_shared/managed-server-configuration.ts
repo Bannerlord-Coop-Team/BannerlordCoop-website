@@ -1,21 +1,21 @@
 import { advancedStartCatalog } from './advanced-start-catalog.ts';
 
 type AdvancedStartOption = typeof advancedStartCatalog.options[number];
-type AdvancedStart = {
+/** The character start choices a server offers, keyed by catalog option. */
+export type AdvancedStart = {
   [Option in AdvancedStartOption as Option['key']]: Option['type'] extends 'integer' ? number : boolean;
 };
 export const advancedStartDefaults = Object.freeze(Object.fromEntries(
   advancedStartCatalog.options.map(({ key, default: value }) => [key, value]),
 ) as AdvancedStart);
 
-function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
-  const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
-  return Object.fromEntries(advancedStartCatalog.options.map(option => [
-    option.key, option.type === 'integer'
-      ? requireInteger(settings[option.key], option.min, option.max, messages)
-      : requireBoolean(settings[option.key], messages),
-  ])) as AdvancedStart;
+// Returns the one build that introduced every start option, so the editor gates them together.
+function sharedAvailableSince(options: readonly AdvancedStartOption[]): AdvancedStartOption['availableSince'] {
+  const [version, ...others] = new Set(options.map(option => option.availableSince));
+  if (version === undefined || others.length) throw new Error('Advanced start options must share one availableSince version');
+  return version;
 }
+export const advancedStartAvailableSince = sharedAvailableSince(advancedStartCatalog.options);
 
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
 export type ManagedDifficultyLevel = (typeof MANAGED_DIFFICULTY_LEVELS)[number];
@@ -92,16 +92,24 @@ export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   warSails: boolean;
 }
 
+export interface ManagedModConfiguration {
+  advancedStart: AdvancedStart;
+  voice: ManagedVoiceConfiguration;
+  difficulty: ManagedDifficultyConfiguration;
+  modOptions: ManagedModOptionsConfiguration;
+}
+
+/** Mod settings as sent to peers that predate advanced starts, which omit the group at its defaults. */
+export type ManagedModConfigurationWire = Omit<ManagedModConfiguration, 'advancedStart'> & { advancedStart?: AdvancedStart };
+
 export interface ManagedServerConfiguration {
   schemaVersion: 1;
   serverConfig: ManagedServerProcessConfiguration;
-  modConfig: {
-    advancedStart?: AdvancedStart;
-    voice: ManagedVoiceConfiguration;
-    difficulty: ManagedDifficultyConfiguration;
-    modOptions: ManagedModOptionsConfiguration;
-  };
+  modConfig: ManagedModConfiguration;
 }
+
+/** A complete configuration in the form sent to another service. */
+export type ManagedServerConfigurationWire = Omit<ManagedServerConfiguration, 'modConfig'> & { modConfig: ManagedModConfigurationWire };
 
 export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfiguration> =
   deepFreeze({
@@ -378,15 +386,12 @@ export function parseManagedServerConfiguration(
 }
 
 // Omit default extensions for peers that still validate the original configuration shape.
-export function wireModConfiguration(
-  modConfig: ManagedServerConfiguration['modConfig'],
-): ManagedServerConfiguration['modConfig'] {
-  const wire = { ...modConfig, modOptions: { ...modConfig.modOptions } };
-  if (wire.modOptions.mapClickChangesTime === true) delete wire.modOptions.mapClickChangesTime;
-  if (advancedStartCatalog.options.every(option => wire.advancedStart?.[option.key] === option.default)) {
-    delete wire.advancedStart;
-  }
-  return wire;
+export function wireModConfiguration(modConfig: ManagedModConfiguration): ManagedModConfigurationWire {
+  const { advancedStart, ...legacy } = modConfig;
+  const modOptions = { ...legacy.modOptions };
+  if (modOptions.mapClickChangesTime === true) delete modOptions.mapClickChangesTime;
+  const startsAtDefaults = advancedStartCatalog.options.every(option => advancedStart[option.key] === option.default);
+  return startsAtDefaults ? { ...legacy, modOptions } : { advancedStart, ...legacy, modOptions };
 }
 
 export function cloneManagedServerConfiguration(
@@ -397,6 +402,16 @@ export function cloneManagedServerConfiguration(
 
 export function canonicalManagedServerConfiguration(value: ManagedServerConfiguration): string {
   return JSON.stringify(parseManagedServerConfiguration(value));
+}
+
+// Requires exactly the catalog's start choices, each within its catalog type and bounds.
+function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
+  const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
+  return Object.fromEntries(advancedStartCatalog.options.map(option => [
+    option.key, option.type === 'integer'
+      ? requireInteger(settings[option.key], option.min, option.max, messages)
+      : requireBoolean(settings[option.key], messages),
+  ])) as AdvancedStart;
 }
 
 // Requires the existing exact object shape with the selected diagnostic.

@@ -13,9 +13,11 @@ import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { segmentedButtonClass, segmentedGroupClass } from "./segmented-controls";
 import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
+import { AdvancedStartFieldset, changesUnsupportedStarts, withStartsEnabled } from "./AdvancedStartFieldset";
+import { supportsVersion } from "@/app/lib/hosting/build-version";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
-    advancedStartDefaults, parseManagedServerConfiguration, type ManagedServerConfiguration,
+    advancedStartAvailableSince, advancedStartDefaults, parseManagedServerConfiguration, type AdvancedStart, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
@@ -31,24 +33,12 @@ type Field = { key: string; label: string; help?: string } & (
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
 
-function supportsVersion(installedVersion: string | null | undefined, minimum: string, unknown = false) {
-    const version = /(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:$|[^0-9])/u.exec(installedVersion ?? "");
-    if (!version) return unknown;
-    const required = minimum.split(".").map(Number);
-    for (let index = 0; index < required.length; index++) {
-        const difference = Number(version[index + 1]) - required[index];
-        if (difference) return difference > 0;
-    }
-    return true;
-}
-
 // Resolves the label for an unchanged configuration choice value.
 function configurationChoiceLabel(value: string, t: Translator["t"]) {
     return t(`configuration.option.${value}`);
 }
 // Selects the configuration group without modifying its values.
 function groupValues(settings: Settings, group: Group): Record<string, unknown> {
-    if (group === "advancedStart") return settings.modConfig.advancedStart ?? advancedStartDefaults;
     return (group === "serverConfig" ? settings.serverConfig : settings.modConfig[group]) as unknown as Record<string, unknown>;
 }
 // Updates the selected draft setting without altering other configuration.
@@ -77,6 +67,10 @@ function parseSettings(value: unknown, t: Translator["t"], maximumBattleSize: nu
 }
 // Compares serialized settings to detect unsaved changes.
 function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+// Replaces the draft's start choices without altering other configuration.
+function withStarts(settings: Settings, advancedStart: AdvancedStart): Settings {
+    return { ...settings, modConfig: { ...settings.modConfig, advancedStart } };
+}
 // Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
 function withReadWarSails(settings: Settings, read: Settings | null): Settings {
     if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
@@ -176,7 +170,8 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "goldFoodInfluenceChangeInSettlements", label: t("configuration.field.goldFoodInfluenceChangeInSettlements"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInBattles", label: t("configuration.field.goldFoodInfluenceChangeInBattles"), kind: "choice", options: MANAGED_GOLD_FOOD_CHANGE_MODES },
         { key: "goldFoodInfluenceChangeForDisconnectedPlayers", label: t("configuration.field.goldFoodInfluenceChangeForDisconnectedPlayers"), kind: "boolean" },
-        ...(supportsVersion(installedVersion, "0.1.6", true) ? [
+        // ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
+        ...(supportsVersion(installedVersion, "0.1.6", { allowUnknown: true }) ? [
             { key: "blockAiWarDeclarationsOnOfflinePlayers", label: t("configuration.field.blockAiWarDeclarationsOnOfflinePlayers"), kind: "boolean" as const },
         ] : []),
         { key: "playerBattleAiJoinWindowHours", label: t("configuration.field.playerBattleAiJoinWindowHours"), kind: "integer", min: 0, max: 8760 },
@@ -192,9 +187,8 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "enableHeroExecutions", label: t("configuration.field.enableHeroExecutions"), kind: "boolean" },
         { key: "enablePlayerClanMemberExecutions", label: t("configuration.field.enablePlayerClanMemberExecutions"), kind: "boolean" },
     ];
-    const startVersion = advancedStartCatalog.options[0].availableSince;
-    const supportsStarts = supportsVersion(installedVersion, startVersion);
-    const startFields: Field[] = advancedStartCatalog.options.map(option => {
+    const supportsStarts = supportsVersion(installedVersion, advancedStartAvailableSince, { allowUnknown: false });
+    const startFields = advancedStartCatalog.options.map((option): Field & { key: keyof AdvancedStart } => {
         const label = t(`advancedStart.${option.key}`);
         return option.type === "integer"
             ? { key: option.key, label, kind: "integer", min: option.min, max: option.max, help: t("advancedStart.siblingHelp") }
@@ -290,15 +284,14 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
     // Parses a JSON draft and reports validation without changing saved settings.
     function editJson(text: string) {
         setJsonText(text); setMessage("");
-        try {
-            const parsed = parseSettings(JSON.parse(text), t, battleSizeLimit);
-            if (!supportsStarts && baseline && !sameSettings(groupValues(parsed, "advancedStart"), groupValues(baseline, "advancedStart"))) {
-                throw new Error(t("advancedStart.requires", { version: startVersion }));
-            }
-            setDraft(withReadWarSails(parsed, baseline));
-            setJsonError("");
+        let parsed: Settings;
+        try { parsed = parseSettings(JSON.parse(text), t, battleSizeLimit); }
+        catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); return; }
+        if (baseline && changesUnsupportedStarts(parsed.modConfig.advancedStart, baseline.modConfig.advancedStart, supportsStarts)) {
+            setJsonError(t("advancedStart.requires", { version: advancedStartAvailableSince })); return;
         }
-        catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); }
+        setDraft(withReadWarSails(parsed, baseline));
+        setJsonError("");
     }
     // Restores the draft from the last confirmed configuration.
     function discard() {
@@ -349,18 +342,20 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         : loadState === "failed" ? loadMessage
         : access.canEdit ? null : t("configEditor.onlyTheServerOwnerCanEditConfiguration");
 
-    // Renders one configuration field as a checkbox, choice or number input bound to the draft.
-    function renderField(group: Group, field: Field) {
+    // Turns starts on or off through the rule that keeps a sibling limit its disabled input cannot correct valid.
+    function toggleStarts(settings: Settings, next: unknown): Settings {
+        const saved = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
+        const siblingsInvalid = problems.some((problem) => problem.key === "maxSiblings");
+        return withStarts(settings, withStartsEnabled(settings.modConfig.advancedStart, next === true, saved, siblingsInvalid));
+    }
+
+    // Renders one configuration field as a checkbox, choice or number input bound to the draft; `change` overrides the plain update.
+    function renderField(group: Group, field: Field, change?: (settings: Settings, next: unknown) => Settings) {
         if (!draft) return null;
         const id = `config-${group}-${field.key}`;
         const value = groupValues(draft, group)[field.key];
         const update = (next: unknown) => {
-            let updated = withValue(draft, group, field.key, next);
-            // A disabled number input cannot be corrected. Keep the last saved limit if its draft is invalid.
-            if (group === "advancedStart" && field.key === "enabled" && !next && problems.some(problem => problem.key === "maxSiblings")) {
-                updated = withValue(updated, group, "maxSiblings", baseline?.modConfig.advancedStart?.maxSiblings ?? advancedStartDefaults.maxSiblings);
-            }
-            setDraft(updated);
+            setDraft(change ? change(draft, next) : withValue(draft, group, field.key, next));
             setMessage("");
         };
         if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
@@ -383,39 +378,6 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         </div>;
     }
 
-    function startingOptions() {
-        if (!draft) return null;
-        const starts = groupValues(draft, "advancedStart");
-        const naval = draft.modConfig.modOptions.warSails;
-        const startField = (key: keyof typeof advancedStartDefaults) =>
-            renderField("advancedStart", startFields.find(field => field.key === key)!);
-        return <fieldset key="advancedStart" disabled={!editable} className="min-w-0">
-            <legend className="text-sm font-semibold">{t("advancedStart.title")}</legend>
-            {!supportsStarts ? <p className="mt-2 text-sm text-foreground-muted">{t("advancedStart.requires", { version: startVersion })}</p> :
-                <div className="mt-3 space-y-4 rounded-md border border-white/10 bg-white/[0.02] p-4">
-                    {startField("enabled")}
-                    <fieldset disabled={!starts.enabled} className="min-w-0 space-y-4 [&_label:has(:disabled)]:text-foreground-muted">
-                        <div className="grid gap-3 sm:grid-cols-3">{startField("default")}{startField("outlaw")}{startField("beggar")}</div>
-                        <p className="text-xs leading-5 text-foreground-muted">{t("advancedStart.fallback")}</p>
-                        <fieldset className="min-w-0 border-t border-white/10 pt-3">
-                            <legend className="pr-2 text-xs font-semibold text-foreground-muted">{t("advancedStart.beforeResume")}</legend>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                {startField("trader")}{startField("mercenary")}{startField("vassal")}{startField("king")}
-                                <fieldset disabled={!naval} className="col-span-full grid min-w-0 gap-3 sm:grid-cols-2">
-                                    <legend className="mb-2 text-xs text-foreground-muted">{t("advancedStart.naval")}</legend>
-                                    {startField("fleetAdmiral")}{startField("merchantVenturer")}
-                                </fieldset>
-                            </div>
-                        </fieldset>
-                        <div className="grid items-start gap-4 border-t border-white/10 pt-3 sm:grid-cols-2">
-                            {startField("maxSiblings")}
-                            <fieldset disabled={!naval} className="min-w-0">{startField("personalShip")}</fieldset>
-                        </div>
-                    </fieldset>
-                </div>}
-        </fieldset>;
-    }
-
     return <div className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className={segmentedGroupClass} role="group" aria-label={t("configEditor.configEditorMode")}>
@@ -434,7 +396,10 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
             {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
-            {GROUPS.map(({ group, title, fields }) => group === "advancedStart" ? startingOptions() : <fieldset key={group} disabled={!editable} className="min-w-0">
+            {GROUPS.map(({ group, title, fields }) => group === "advancedStart"
+                ? <AdvancedStartFieldset key={group} title={title} fields={startFields} starts={draft.modConfig.advancedStart} warSails={draft.modConfig.modOptions.warSails}
+                    supported={supportsStarts} editable={editable} renderField={(field) => renderField(group, field, field.key === "enabled" ? toggleStarts : undefined)} />
+                : <fieldset key={group} disabled={!editable} className="min-w-0">
                 <legend className="text-sm font-semibold">{title}</legend>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
                 {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}

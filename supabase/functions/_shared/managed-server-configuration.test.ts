@@ -119,6 +119,6 @@ test('omits default starts and rejects malformed complete sections', () => {
   const config = configuration();
   assert.equal(wireModConfiguration(config.modConfig).advancedStart, undefined);
   for (const advancedStart of [null, {}, { ...config.modConfig.advancedStart, extra: true }]) {
-    assert.throws(() => parseManagedServerConfiguration({ ...config, modConfig: { ...config.modConfig, advancedStart } }));
+    assert.throws(() => parseManagedServerConfiguration({ ...config, modConfig: { ...config.modConfig, advancedStart } }, messages), { message: messages.shape });
   }
 });

@@ -369,6 +369,11 @@ it("lets the owner block AI war declarations against offline players on 0.1.6", 
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "mod", expectedRevision: revisions.mod, settings: saved }), "owner");
 });
 
+it.each([null, "nightly"])("offers offline war protection on builds with no recognizable version (%s)", async installedVersion => {
+    await render({ configuration: config, access, installedVersion });
+    expect(field<HTMLInputElement>("config-modOptions-blockAiWarDeclarationsOnOfflinePlayers").checked).toBe(false);
+});
+
 it("offers map clicks changing time on by default with its help, and saves it turned off", async () => {
     await render();
     const toggle = field<HTMLInputElement>("config-modOptions-mapClickChangesTime");
@@ -382,16 +387,11 @@ it("offers map clicks changing time on by default with its help, and saves it tu
     expect(field<HTMLInputElement>("config-modOptions-mapClickChangesTime").checked).toBe(false);
 });
 
-it("saves start choices for new characters and preserves them while their controls are disabled", async () => {
+it("saves start choices for new characters and keeps them while starts are turned off", async () => {
     await render({ access, installedVersion: "v0.1.10" });
     const start = (key: string) => field<HTMLInputElement>(`config-advancedStart-${key}`);
-    expect(container.textContent).toContain("Only before the campaign first resumes");
-    expect(start("fleetAdmiral").matches(":disabled")).toBe(true);
-    expect(start("personalShip").matches(":disabled")).toBe(true);
     expect(start("maxSiblings").value).toBe("3");
     await act(async () => start("king").click());
-    await type("config-advancedStart-maxSiblings", "11");
-    expect(button("Save config").disabled).toBe(true);
     await type("config-advancedStart-maxSiblings", "0");
     await act(async () => start("enabled").click());
     expect(start("king").matches(":disabled")).toBe(true);
@@ -406,23 +406,21 @@ it("saves start choices for new characters and preserves them while their contro
     expect(container.textContent).toContain("No pending changes");
 });
 
-it("can turn off starts while a sibling limit is invalid without blocking save", async () => {
+it.each(["-1", "11"])("blocks save on sibling limit %s until starts are turned off, which restores the saved limit", async limit => {
     await render({ access, installedVersion: "0.1.10" });
-    await type("config-advancedStart-maxSiblings", "-1");
+    await type("config-advancedStart-maxSiblings", limit);
+    expect(button("Save config").disabled).toBe(true);
     await act(async () => field<HTMLInputElement>("config-advancedStart-enabled").click());
     expect(button("Save config").disabled).toBe(false);
     expect(field<HTMLInputElement>("config-advancedStart-maxSiblings").value).toBe("3");
 });
 
-it("uses the active campaign for naval starts and restores draft values on discard", async () => {
-    liveWarSails(true);
+it.each([false, true])("enables naval starts only when the active campaign uses War Sails (%s)", async warSails => {
+    liveWarSails(warSails);
     await render({ access, installedVersion: "0.1.11-nightly" });
-    const ship = field<HTMLInputElement>("config-advancedStart-personalShip");
-    expect(ship.matches(":disabled")).toBe(false);
-    await act(async () => ship.click());
-    expect(ship.checked).toBe(false);
-    await click("Discard");
-    expect(ship.checked).toBe(true);
+    for (const key of ["fleetAdmiral", "merchantVenturer", "personalShip"]) {
+        expect(field<HTMLInputElement>(`config-advancedStart-${key}`).matches(":disabled")).toBe(!warSails);
+    }
 });
 
 it.each(["0.1.9", null])("explains unavailable starts and blocks JSON overrides on build %s", async installedVersion => {

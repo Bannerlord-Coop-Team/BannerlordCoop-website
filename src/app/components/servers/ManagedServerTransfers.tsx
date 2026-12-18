@@ -228,7 +228,7 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             function compare(before: unknown, after: unknown, prefix: string) {
                 if (after !== null && typeof after === "object") {
                     for (const [key, value] of Object.entries(after)) compare((before as Record<string, unknown> | undefined)?.[key], value, prefix ? `${prefix}.${key}` : key);
-                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: settingLabel(prefix, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
+                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: reviewLabel(prefix, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
             }
             compare(status?.managedConfig, imported, "");
             return changes.length ? changes : [t("transfers.thisFileMatchesYourCurrentSettings")];
@@ -503,10 +503,18 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
     </div>;
 }
 
+// Groups whose keys only make sense beside the group title, mapped to their dictionary namespace.
+const QUALIFIED_REVIEW_GROUPS: Readonly<Record<string, string>> = { "modConfig.advancedStart": "advancedStart" };
+// Resolves a changed setting's review label, prefixed by its group title where the group needs one.
+function reviewLabel(path: string, t: Translator["t"]) {
+    const key = path.split(".").at(-1)!;
+    const group = path.slice(0, path.lastIndexOf("."));
+    if (!Object.hasOwn(QUALIFIED_REVIEW_GROUPS, group)) return settingLabel(key, t);
+    const namespace = QUALIFIED_REVIEW_GROUPS[group];
+    return `${t(`${namespace}.title`)} › ${t(`${namespace}.${key}`)}`;
+}
 // Resolves an approved configuration review label from its canonical key.
-function settingLabel(path: string, t: Translator["t"]) {
-    const value = path.split(".").at(-1)!;
-    if (path.startsWith("modConfig.advancedStart.")) return `${t("advancedStart.title")} › ${t(`advancedStart.${value}`)}`;
+function settingLabel(value: string, t: Translator["t"]) {
     try { return t(`configuration.reviewField.${value}`); }
     catch { return value.replace(/([a-z])([A-Z])/gu, "$1 $2").replace(/^./u, (first) => first.toUpperCase()); }
 }

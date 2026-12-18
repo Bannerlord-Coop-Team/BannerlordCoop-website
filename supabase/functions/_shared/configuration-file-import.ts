@@ -1,5 +1,5 @@
 import { GENERAL_HELP_TICKET } from "./discord-support.ts";
-import { advancedStartDefaults, CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
+import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedModConfiguration, type ManagedServerConfiguration, type ManagedServerConfigurationWire, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
 
 export type ConfigurationImportMessages = {
   invalidImport: string;
@@ -41,13 +41,13 @@ const defaultImportMessages: ConfigurationImportMessages = {
 };
 
 export type ServerSettings = Partial<ManagedServerConfiguration['serverConfig']>;
-const modDefaults = { ...defaults.modConfig, advancedStart: advancedStartDefaults };
-const modSections = Object.keys(modDefaults) as (keyof typeof modDefaults)[];
-export type ModSettings = { [Section in keyof typeof modDefaults]?: Partial<typeof modDefaults[Section]> };
+const modSections = Object.keys(defaults.modConfig) as (keyof ManagedModConfiguration)[];
+export type ModSettings = { [Section in keyof ManagedModConfiguration]?: Partial<ManagedModConfiguration[Section]> };
 export type ConfigurationPart = 'server' | 'mod' | 'combined';
-export type ConfigurationImport = { managedConfig: ManagedServerConfiguration }
-  | { configPart: 'server'; settings: ServerSettings }
-  | { configPart: 'mod'; settings: ModSettings };
+type ConfigurationPatch = { configPart: 'server'; settings: ServerSettings } | { configPart: 'mod'; settings: ModSettings };
+export type ConfigurationImport = { managedConfig: ManagedServerConfiguration } | ConfigurationPatch;
+/** An import in the form sent to the control plane, whose full settings may omit default-valued groups. */
+export type ConfigurationImportWire = { managedConfig: ManagedServerConfigurationWire } | ConfigurationPatch;
 
 const modOptionDefaults = { ...defaults.modConfig.modOptions, ...CATALOG_MOD_OPTION_DEFAULTS };
 
@@ -66,12 +66,12 @@ export function parseConfigurationImport(value: unknown, messages: Configuration
     return { configPart: 'server', settings };
   }
   if (input.configPart !== 'mod') throw new Error(messages.chooseFile);
-  requireKeys(settings, modDefaults, messages);
+  requireKeys(settings, defaults.modConfig, messages);
   let count = 0;
   for (const part of modSections) {
     if (settings[part] !== undefined) {
       const block = object(settings[part], messages);
-      requireKeys(block, part === 'modOptions' ? modOptionDefaults : modDefaults[part], messages);
+      requireKeys(block, part === 'modOptions' ? modOptionDefaults : defaults.modConfig[part], messages);
       count += Object.keys(block).length;
     }
   }
@@ -80,9 +80,10 @@ export function parseConfigurationImport(value: unknown, messages: Configuration
   return { configPart: 'mod', settings };
 }
 
-function mergeModSettings(current: ManagedServerConfiguration['modConfig'], patch: ModSettings) {
+// Overlays a patch on each mod section; the return type makes a new section fail typecheck until it is merged here.
+function mergeModSettings(current: ManagedModConfiguration, patch: ModSettings): ManagedModConfiguration {
   return {
-    advancedStart: { ...advancedStartDefaults, ...current.advancedStart, ...patch.advancedStart },
+    advancedStart: { ...current.advancedStart, ...patch.advancedStart },
     voice: { ...current.voice, ...patch.voice },
     difficulty: { ...current.difficulty, ...patch.difficulty },
     modOptions: { ...current.modOptions, ...patch.modOptions },
@@ -99,7 +100,7 @@ export function applyConfigurationImport(current: ManagedServerConfiguration, in
 }
 
 // Returns a full-settings import as sent to the control plane; a patch keeps exactly the settings it names.
-export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImport {
+export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImportWire {
   if (!('managedConfig' in input)) return input;
   const { managedConfig } = input;
   return { managedConfig: { ...managedConfig, modConfig: wireModConfiguration(managedConfig.modConfig) } };
@@ -186,11 +187,11 @@ export function readConfigurationFile(text: string, part: ConfigurationPart, mes
     if (unknown.length) throw new Error(messages.unknownSettingsWithNames?.(unknown) ?? messages.unknownSettings);
     return result;
   }
-  const settings = part === 'server' ? pick(raw, defaults.serverConfig, ignoredServerKeys) : pick(raw, modDefaults, ignoredModRootKeys);
+  const settings = part === 'server' ? pick(raw, defaults.serverConfig, ignoredServerKeys) : pick(raw, defaults.modConfig, ignoredModRootKeys);
   if (part === 'mod') for (const section of modSections) {
     if (settings[section] !== undefined) settings[section] = section === 'modOptions'
       ? pick(object(settings[section], messages), importableModOptions, ignoredModKeys, true, section)
-      : pick(object(settings[section], messages), modDefaults[section], [], true, section);
+      : pick(object(settings[section], messages), defaults.modConfig[section], [], true, section);
   }
   try { return { input: parseConfigurationImport({ configPart: part, settings }, messages), ignoredSettings }; }
   catch { throw new Error(messages.unsupportedValues); }
