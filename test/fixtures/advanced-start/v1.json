@@ -6,11 +6,11 @@
     "catalogSha256": "86a23f3ea88d28f8a673e1cfe663c45f152ff60f3eedd0a49ec1884349be0475",
     "exchangeSha256": "b1a9162421ef21b1394d137d8241cf780cf1bf9c0a09531264280e87ba8596a9",
     "controlPlane": {
-      "testedHead": "ff7a07c6773b2f485967a83fdbffa9e117a658a8",
+      "testedHead": "9fb64cd4a147b6ed6389c093430467b3f47d1637",
       "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2277"
     },
     "website": {
-      "testedHead": "346695df7938a38cf47193dbda1f0d29294fd046",
+      "testedHead": "48549f68ec2d6dd4590e7a94bfa4f6e901de023d",
       "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/549"
     }
   },
