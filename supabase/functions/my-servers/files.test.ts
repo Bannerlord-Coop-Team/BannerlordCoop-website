@@ -5,7 +5,8 @@ import test from "node:test";
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION, wireModConfiguration } from "../_shared/managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../_shared/managed-server-configuration.ts";
+import { withoutCatalogSettings } from "../_shared/managed-server-configuration.test-utils.ts";
 import { parseOwnerFileMutation, parseOwnerFileDownload, parseOwnerFileResult, parseOwnerFileStatus, OWNER_CONFIGURATION_ERROR_CODES, OWNER_FILE_FAILURE_REASONS, OWNER_FILE_REJECTION_REASONS } from "../_shared/server-file-contract.ts";
 const requestId = "aaaaaaaa-1111-4111-8111-111111111111";
 const input = { action: "import-config", serverId: requestId, expectedUpdatedAt: "2026-09-13T00:00:00.000Z", managedConfig: DEFAULT_MANAGED_SERVER_CONFIGURATION };
@@ -56,30 +57,27 @@ test("transfer failures accept only optional closed reasons and pass through the
 function request(body: unknown, auth = true, id = true) { return new Request("https://edge.test/my-servers?resource=file-transfer", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${token}` } : {}), ...(id ? { "x-request-id": requestId } : {}) }, body: JSON.stringify(body) }); }
 function handler(fetchImplementation: typeof fetch) { return createMyServersHandler({ allowedOrigins: ["https://website.test"], controlPlaneUrl: "https://cp.test", waitUntil: () => {}, fetchImplementation }); }
 
-test("save metadata and mod configuration reads accept the expanded live configuration", async () => {
-    const legacyConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION);
-    legacyConfig.modConfig.voice.sceneMaximumDistance = 75;
-    legacyConfig.modConfig.modOptions.coopClansEnabled = false;
-    const managedConfig = { ...legacyConfig, modConfig: { ...legacyConfig.modConfig, modOptions: {
-        ...legacyConfig.modConfig.modOptions, allowClientTimeControls: true, postBattleAiAmnestySeconds: 0,
+test("save metadata and mod configuration reads fill settings an older reply omits and accept the expanded live configuration", async () => {
+    const baseConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION);
+    baseConfig.modConfig.voice.sceneMaximumDistance = 75;
+    baseConfig.modConfig.modOptions.coopClansEnabled = false;
+    const olderConfig = { ...baseConfig, modConfig: withoutCatalogSettings(baseConfig.modConfig) };
+    const managedConfig = { ...baseConfig, modConfig: { ...baseConfig.modConfig, modOptions: { ...baseConfig.modConfig.modOptions,
         wandererLimit: 1_001, playerBattleAiJoinWindowHours: 8_761, looterPartySizeMultiplier: 101,
-        spawnRateWanderers: 1, playerWoundedBattleEntry: true, showPlayerNameplates: true,
-        kingdomDecisionVoteTimeoutSeconds: 60, clansAfterKingdomDestruction: "Vanilla",
-        preferredBattleHosts: ["00000000000000000"], pvpBlockLeave: false, pvpResponseTimerSeconds: 10,
-        maxClansPerKingdom: 0, maxClansPerKingdomCountsMercenaries: false,
+        preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10,
     } } };
-    for (const config of [legacyConfig, managedConfig]) {
+    for (const [sent, shown] of [[olderConfig, baseConfig], [managedConfig, managedConfig]]) {
         for (const state of ["stopped", "running"]) {
             const files = { serverId: requestId, updatedAt: input.expectedUpdatedAt, operationState: state,
-                observedGameState: state, activeSave: { saveId: requestId, displayName: "Default New Game" }, managedConfig: config };
+                observedGameState: state, activeSave: { saveId: requestId, displayName: "Default New Game" }, managedConfig: shown };
             const response = await handler(async (_url, init) => {
                 const upstream = JSON.parse(String(init?.body));
                 assert.equal(upstream.operation, "server-files");
-                return Response.json({ version: 1, requestId: upstream.requestId, ok: true, result: files });
+                return Response.json({ version: 1, requestId: upstream.requestId, ok: true, result: { ...files, managedConfig: sent } });
             })(new Request(`https://edge.test/my-servers?resource=files&serverId=${requestId}`, { headers: { authorization: `Bearer ${token}` } }));
             const body = await response.json();
             assert.equal(response.status, 200, JSON.stringify(body.error));
-            assert.deepEqual(body.result, files);
+            assert.deepEqual(body.result, { ...files, managedConfig: sent });
             assert.deepEqual(parseOwnerFileStatus(body.result), files);
         }
     }
@@ -87,7 +85,9 @@ test("save metadata and mod configuration reads accept the expanded live configu
     const config = await handler(async () => Response.json({ requestId, ok: true, result: mod }))(
         new Request(`https://edge.test/my-servers?resource=config&serverId=${requestId}&configPart=mod`, { headers: { authorization: `Bearer ${token}` } }));
     assert.equal(config.status, 200);
-    assert.deepEqual((await config.json()).result, { ...mod, settings: wireModConfiguration(mod.settings as typeof DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig) });
+    const wired = withoutCatalogSettings(managedConfig.modConfig);
+    Object.assign(wired.modOptions, { preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10 });
+    assert.deepEqual((await config.json()).result, { ...mod, settings: wired });
     const invalid = { ...mod, settings: { ...mod.settings, modOptions: {
         ...mod.settings.modOptions, preferredBattleHosts: ["invalid"],
     } } };
@@ -100,7 +100,7 @@ test("configuration transfer preserves verified bearer, exact input and durable 
     const response = await handler(async (url, init) => {
         assert.equal(String(url), "https://cp.test/v1/user/files");
         assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${token}`);
-        const wired = { ...input, managedConfig: { ...input.managedConfig, modConfig: wireModConfiguration(input.managedConfig.modConfig) } };
+        const wired = { ...input, managedConfig: { ...input.managedConfig, modConfig: withoutCatalogSettings(input.managedConfig.modConfig) } };
         assert.deepEqual(JSON.parse(String(init?.body)), { version: 1, requestId, operation: "file-transfer", input: wired });
         return Response.json({ version: 1, requestId, ok: true, result });
     })(request(input));
@@ -401,29 +401,25 @@ test("configuration write requires a durable request ID, forwards exact settings
     assert.equal((await conflict.json()).error.code, "configuration_unavailable");
 });
 
-// Builds default gameplay settings in their wire form, carrying only the given map click value.
-function mapClickSettings(mapClickChangesTime?: boolean) {
-    const modConfig = wireModConfiguration(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
-    if (mapClickChangesTime !== undefined) modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
-    return modConfig;
-}
-
-test("gameplay writes, reads and full imports omit map clicks changing time only at its default", async () => {
-    for (const [sent, wired] of [[true, undefined], [undefined, undefined], [false, false]] as const) {
-        const expected = mapClickSettings(wired);
+test("gameplay writes, reads and full imports omit catalog settings only at their defaults", async () => {
+    const { modConfig } = DEFAULT_MANAGED_SERVER_CONFIGURATION;
+    const omitted = withoutCatalogSettings(modConfig);
+    const changed = { mapClickChangesTime: false, spawnRateWanderers: 10 };
+    for (const [sent, expected] of [[modConfig, omitted], [omitted, omitted],
+        [{ ...modConfig, modOptions: { ...modConfig.modOptions, ...changed } }, { ...omitted, modOptions: { ...omitted.modOptions, ...changed } }]]) {
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
-        const write = { ...configRequest, configPart: "mod", settings: mapClickSettings(sent) };
+        const write = { ...configRequest, configPart: "mod", settings: sent };
         const saved = await handler(async (_url, init) => {
             assert.deepEqual(JSON.parse(String(init?.body)).settings, expected);
             // A newer control plane may answer with the default spelled out.
-            return Response.json({ ok: true, requestId, result: { ...written, settings: mapClickSettings(sent) } });
+            return Response.json({ ok: true, requestId, result: { ...written, settings: sent } });
         })(configPost(write));
         assert.equal(saved.status, 200);
         assert.deepEqual((await saved.json()).result, written);
         const imported = await handler(async (_url, init) => {
             assert.deepEqual(JSON.parse(String(init?.body)).input.managedConfig.modConfig, expected);
             return Response.json({ version: 1, requestId, ok: true, result });
-        })(request({ ...input, managedConfig: { ...input.managedConfig, modConfig: mapClickSettings(sent) } }));
+        })(request({ ...input, managedConfig: { ...input.managedConfig, modConfig: sent } }));
         assert.equal(imported.status, 200);
     }
 });
@@ -442,7 +438,7 @@ test("typed configuration refusals pass through direct writes and transfer resul
     for (const code of OWNER_CONFIGURATION_ERROR_CODES) {
         const error = { code, message: "mapClickChangesTime is unavailable for this server.", retryable: false };
         const write = await handler(async () => Response.json({ version: 1, requestId, ok: false, error }, { status: 409 }))(
-            configPost({ ...configRequest, configPart: "mod", settings: mapClickSettings(false) }));
+            configPost({ ...configRequest, configPart: "mod", settings: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig }));
         assert.equal(write.status, 409);
         assert.deepEqual((await write.json()).error, error);
         const rejected = { kind: "rejected", configurationError: { code, message: error.message } };

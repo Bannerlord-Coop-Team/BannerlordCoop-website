@@ -6,6 +6,7 @@ import {
   wireModConfiguration,
   type ManagedConfigurationMessages,
 } from './managed-server-configuration';
+import { catalogSettings } from './managed-server-configuration.test-utils';
 
 const messages: ManagedConfigurationMessages = {
   root: 'localized root', version: 'localized version', shape: 'localized shape',
@@ -92,35 +93,25 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
   assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
 });
 
-// ControlPlane's read omits each of these at the default listed here.
-const catalogSettings = [
-  ['mapClickChangesTime', true, false, 'true', 'boolean'],
-  ['allowClientTimeControls', true, false, 'true', 'boolean'],
-  ['postBattleAiAmnestySeconds', 0, 30, 0.5, 'integer'],
-  ['spawnRateWanderers', 1, 10, '10', 'integer'],
-  ['playerWoundedBattleEntry', true, false, 1, 'boolean'],
-  ['showPlayerNameplates', true, false, null, 'boolean'],
-  ['kingdomDecisionVoteTimeoutSeconds', 60, 120, 2_147_483_648, 'integer'],
-  ['clansAfterKingdomDestruction', 'Vanilla', 'KeepClans', 'keepclans', 'choice'],
-  ['preferredBattleHosts', [], ['00000000000000000'], ['1'], 'choice'],
-  ['pvpBlockLeave', false, true, 0, 'boolean'],
-  ['pvpResponseTimerSeconds', 0, 20, -1, 'integer'],
-  ['maxClansPerKingdom', 0, 5, 1.5, 'integer'],
-  ['maxClansPerKingdomCountsMercenaries', false, true, 'false', 'boolean'],
-] as const;
-
 for (const [key, fallback, changed, invalid, problem] of catalogSettings) {
+  // Creates a default configuration with this one setting replaced.
+  const configurationWith = (setting: unknown) => {
+    const value = configuration();
+    Object.assign(value.modConfig.modOptions, { [key]: setting });
+    return value;
+  };
+
   test(`${key} shows its default when a read omits it, and only a changed value is sent`, () => {
-    const withSetting = (value?: unknown) => {
-      const modOptions: Record<string, unknown> = { ...configuration().modConfig.modOptions, [key]: value };
-      if (value === undefined) delete modOptions[key];
-      return { ...configuration(), modConfig: { ...configuration().modConfig, modOptions } };
-    };
-    const shown = parseManagedServerConfiguration(withSetting()).modConfig;
+    const omitted = configuration();
+    Reflect.deleteProperty(omitted.modConfig.modOptions, key);
+    const shown = parseManagedServerConfiguration(omitted).modConfig;
     assert.deepEqual(shown.modOptions[key], fallback);
     assert.equal(Object.hasOwn(wireModConfiguration(shown).modOptions, key), false);
-    const edited = parseManagedServerConfiguration(withSetting(changed)).modConfig;
+    const edited = parseManagedServerConfiguration(configurationWith(changed)).modConfig;
     assert.deepEqual(wireModConfiguration(edited).modOptions[key], changed);
-    assert.throws(() => parseManagedServerConfiguration(withSetting(invalid), messages), { message: messages[problem] });
+  });
+
+  test(`${key} refuses an invalid value`, () => {
+    assert.throws(() => parseManagedServerConfiguration(configurationWith(invalid), messages), { message: messages[problem] });
   });
 }

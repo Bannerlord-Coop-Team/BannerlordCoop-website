@@ -32,7 +32,7 @@ export function requireRunnerConfigurationRevision(value: unknown): asserts valu
   if (typeof value !== "string" || !REVISION.test(value)) throw new Error("Invalid configuration revision");
 }
 
-/** Validates one file's complete supported settings without substituting defaults for missing values. */
+/** Validates one file's settings: a missing original setting is refused, and a later addition is filled with its default. */
 export function parseRunnerConfigurationSettings(part: "server", value: unknown): RunnerServerSettings;
 export function parseRunnerConfigurationSettings(part: "mod", value: unknown): RunnerModSettings;
 export function parseRunnerConfigurationSettings(part: RunnerConfigurationPart, value: unknown): RunnerServerSettings | RunnerModSettings;

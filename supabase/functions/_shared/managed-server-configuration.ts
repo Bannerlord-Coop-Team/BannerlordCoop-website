@@ -93,8 +93,9 @@ export type ManagedServerConfigurationWire = Omit<ManagedServerConfiguration, 'm
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 const SINGLE_MAX = 3.4028234663852886e38;
-// Settings the catalog added after schema version 1, each with its default and validator. ControlPlane omits them
-// from configuration reads at their defaults, so parsing fills them and the wire form omits them again.
+// Settings that parsing fills when absent and the wire form omits at their defaults. Add new catalog settings here.
+// Each default must equal the one in ControlPlane's managed-config-catalog.json, which fills in the omitted value.
+// ControlPlane's reads also omit battleSize and warSails, but the website always sends those, so they stay outside.
 const catalogModOptions = {
   mapClickChangesTime: [true, requireBoolean],
   allowClientTimeControls: [true, requireBoolean],
@@ -362,8 +363,10 @@ export function parseManagedServerConfiguration(
 // Returns gameplay settings in the form sent to another service, without catalog settings at their defaults.
 export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
   const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
-  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions).filter(([key, value]) =>
-    !Object.hasOwn(defaults, key) || JSON.stringify(value) !== JSON.stringify(defaults[key])));
+  // Compared as JSON because preferredBattleHosts is an array.
+  const atCatalogDefault = (key: string, value: unknown) =>
+    Object.hasOwn(defaults, key) && JSON.stringify(value) === JSON.stringify(defaults[key]);
+  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions).filter(([key, value]) => !atCatalogDefault(key, value)));
   return { ...modConfig, modOptions: modOptions as ManagedModConfigurationWire['modOptions'] };
 }
 

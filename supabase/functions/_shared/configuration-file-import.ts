@@ -52,8 +52,6 @@ export type ConfigurationImport = { managedConfig: ManagedServerConfiguration } 
 /** An import in the form sent to the control plane. */
 export type ConfigurationImportWire = { managedConfig: ManagedServerConfigurationWire } | ConfigurationPatch;
 
-const modOptionDefaults = defaults.modConfig.modOptions;
-
 /** Validate the selected patch without substituting defaults for omitted settings. */
 export function parseConfigurationImport(value: unknown, messages: ConfigurationImportMessages = defaultImportMessages): ConfigurationImport {
   const input = object(value, messages);
@@ -74,7 +72,7 @@ export function parseConfigurationImport(value: unknown, messages: Configuration
   for (const part of ['voice', 'difficulty', 'modOptions'] as const) {
     if (settings[part] !== undefined) {
       const block = object(settings[part], messages);
-      requireKeys(block, part === 'modOptions' ? modOptionDefaults : defaults.modConfig[part], messages);
+      requireKeys(block, defaults.modConfig[part], messages);
       count += Object.keys(block).length;
     }
   }
@@ -130,7 +128,7 @@ const ignoredModRootKeys = ['network'];
 const WAR_SAILS_KEY = 'warSails';
 const ignoredModKeys = ['showPlayerNameplates', 'playerWoundedBattleEntry', WAR_SAILS_KEY];
 const importableModOptions: Readonly<Record<string, unknown>> = Object.freeze(Object.fromEntries(
-  Object.entries(modOptionDefaults).filter(([key]) => !ignoredModKeys.includes(key)),
+  Object.entries(defaults.modConfig.modOptions).filter(([key]) => !ignoredModKeys.includes(key)),
 ));
 
 // Whether a website backup names War Sails, which its import ignores.
