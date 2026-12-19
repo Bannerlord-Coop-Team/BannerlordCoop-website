@@ -100,7 +100,7 @@ export async function removeSeatActionResult(
 }
 
 /** Normalizes a submitted sponsor code with the Edge Function's bounds; null when it is missing, blank or too long. */
-function usableSponsorCode(value: unknown): string | null {
+export function usableSponsorCode(value: unknown): string | null {
     if (typeof value !== "string" || value.length > MAXIMUM_SPONSOR_CODE_LENGTH) return null;
     const code = normalizeSponsorCode(value);
     if (code.length === 0) return null;

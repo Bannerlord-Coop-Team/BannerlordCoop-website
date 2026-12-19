@@ -9,14 +9,15 @@ import { websiteRedirectFor } from "./redirects";
 import { noLog } from "./test-log";
 
 const FUNCTION_URL = "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway";
+const V2_FUNCTION_URL = "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway-v2";
 const LEGACY_R2 = "https://pub-bf6bfe4b880e4d1b83f4b09b10419f78.r2.dev";
 const SESSION = Object.freeze({ device_code: "d".repeat(43), user_code: "AB2D-EF3H", expires_in: 600, interval: 3 });
 
 type UpstreamCall = { url: string; init: RequestInit; body: string };
 
 // Env without Hyperdrive: these routes must answer without opening a database connection.
-function statelessEnv(functionUrl = FUNCTION_URL): Env {
-    return { LEGACY_R2_ORIGIN: LEGACY_R2, NIGHTLY_FUNCTION_URL: functionUrl } as unknown as Env;
+function statelessEnv(functionUrl = FUNCTION_URL, v2FunctionUrl = V2_FUNCTION_URL): Env {
+    return { LEGACY_R2_ORIGIN: LEGACY_R2, NIGHTLY_FUNCTION_URL: functionUrl, NIGHTLY_V2_FUNCTION_URL: v2FunctionUrl } as unknown as Env;
 }
 
 // A body stream that fails on its first read, standing in for a dropped connection.
@@ -72,6 +73,59 @@ test("device session creation is forwarded with a timeout and the gateway adds i
     const headers = new Headers(call.init.headers);
     assert.equal(headers.get("content-type"), "application/x-www-form-urlencoded");
     assert.equal(headers.get("cookie"), null);
+});
+
+test("v2 device session creation is forwarded to the v2 Edge Function and links the v2 activation page", async () => {
+    const stale = { ...SESSION, verification_uri: "https://attacker.invalid/activate?code=AB2D-EF3H" };
+    const upstream = recordingFetch(() => Response.json(stale, { status: 201 }));
+    const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
+
+    const response = await gateway.fetch(formRequest(CANONICAL_GATEWAY_ORIGIN, "/v2/device/sessions", "client=installer"), statelessEnv());
+
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { ...SESSION, verification_uri: `${CANONICAL_GATEWAY_ORIGIN}/v2/activate?code=AB2D-EF3H` });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const [call] = upstream.calls;
+    assert.equal(call.url, `${V2_FUNCTION_URL}/v2/device/sessions`);
+    assert.equal(call.init.redirect, "manual");
+    assert.ok(call.init.signal instanceof AbortSignal);
+    assert.equal(call.body, "client=installer");
+    assert.equal(new Headers(call.init.headers).get("cookie"), null);
+});
+
+test("v2 device token polling passes every contract status through from the v2 Edge Function", async () => {
+    const outcomes = [
+        { status: 200, body: { access_token: "a".repeat(43), token_type: "Bearer", expires_in: 3600 } },
+        { status: 428, body: { error: "authorization_pending" } },
+        { status: 403, body: { error: "funding_required" } },
+        { status: 503, body: { error: "entitlement_unavailable" } },
+    ];
+    for (const outcome of outcomes) {
+        const upstream = recordingFetch(() => Response.json(outcome.body, { status: outcome.status }));
+        const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
+        const response = await gateway.fetch(
+            formRequest(LEGACY_GATEWAY_ORIGIN, "/v2/device/token", `device_code=${"d".repeat(43)}`),
+            statelessEnv(FUNCTION_URL, `${V2_FUNCTION_URL}/`),
+        );
+        assert.equal(response.status, outcome.status);
+        assert.deepEqual(await response.json(), outcome.body);
+        assert.equal(upstream.calls[0].url, `${V2_FUNCTION_URL}/v2/device/token`);
+    }
+});
+
+test("a missing v2 Edge Function URL fails only v2 device requests and leaves v1 forwarding working", async () => {
+    const upstream = recordingFetch(() => Response.json(SESSION, { status: 201 }));
+    const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
+    const env = statelessEnv(FUNCTION_URL, undefined as unknown as string);
+    delete (env as unknown as Record<string, unknown>).NIGHTLY_V2_FUNCTION_URL;
+
+    const v2 = await gateway.fetch(formRequest(CANONICAL_GATEWAY_ORIGIN, "/v2/device/sessions", "client=installer"), env);
+    assert.equal(v2.status, 500);
+    assert.equal(upstream.calls.length, 0);
+
+    const v1 = await gateway.fetch(formRequest(CANONICAL_GATEWAY_ORIGIN, "/v1/device/sessions", "client=installer"), env);
+    assert.equal(v1.status, 201);
+    assert.equal(upstream.calls[0].url, `${FUNCTION_URL}/v1/device/sessions`);
 });
 
 test("the activation link follows the allowlisted request host and replaces any upstream link", async () => {
@@ -221,6 +275,8 @@ test("retired gateway pages redirect to the website on both gateway hosts", asyn
     const cases = [
         { method: "GET", path: "/", status: 302, location: "https://bannerlordcoop.com/nightly" },
         { method: "GET", path: "/activate?code=AB2D-EF3H", status: 302, location: "https://bannerlordcoop.com/nightly/activate?code=AB2D-EF3H" },
+        { method: "GET", path: "/v2/activate?code=AB2D-EF3H", status: 302, location: "https://bannerlordcoop.com/nightly/v2/activate?code=AB2D-EF3H" },
+        { method: "HEAD", path: "/v2/activate?code=AB2D-EF3H", status: 302, location: "https://bannerlordcoop.com/nightly/v2/activate?code=AB2D-EF3H" },
         { method: "GET", path: "/sponsor", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor" },
         { method: "GET", path: "/sponsor/login", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor/login" },
         { method: "GET", path: "/oauth/callback?code=abc&state=xyz", status: 301, location: "https://bannerlordcoop.com/nightly/callback?code=abc&state=xyz" },
@@ -239,11 +295,12 @@ test("retired gateway pages redirect to the website on both gateway hosts", asyn
 });
 
 test("routes the gateway still serves are never redirected", () => {
-    for (const path of ["/health", "/install?pin=x", "/install.cmd", "/v1/pins/install.cmd", "/v1/manifests/client", "/v1/device/sessions", "/activate/extra"]) {
+    for (const path of ["/health", "/install?pin=x", "/install.cmd", "/v1/pins/install.cmd", "/v1/manifests/client", "/v1/device/sessions", "/activate/extra", "/v2/device/sessions", "/v2/activate/extra"]) {
         assert.equal(websiteRedirectFor("GET", new URL(`${CANONICAL_GATEWAY_ORIGIN}${path}`)), null, path);
     }
     assert.equal(websiteRedirectFor("POST", new URL(`${CANONICAL_GATEWAY_ORIGIN}/`)), null);
     assert.equal(websiteRedirectFor("POST", new URL(`${CANONICAL_GATEWAY_ORIGIN}/activate?code=AB2D-EF3H`)), null);
+    assert.equal(websiteRedirectFor("POST", new URL(`${CANONICAL_GATEWAY_ORIGIN}/v2/activate?code=AB2D-EF3H`)), null);
 });
 
 test("health is served behind the database: it fails when Postgres is unreachable and answers once it opens", async () => {

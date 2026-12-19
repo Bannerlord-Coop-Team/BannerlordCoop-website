@@ -22,7 +22,7 @@ export async function requirePinDownloadSession(request: Request, database: Gate
     return authorization;
 }
 
-// Resolves a bearer token to a live pin or nightly download session, or throws 401.
+// Resolves a bearer token to a live pin or nightly (v1 or v2) download session, or throws 401.
 export async function authorizeDownload(request: Request, database: GatewayQuery): Promise<DownloadAuthorization> {
     const authorization = request.headers.get("authorization");
     if (!authorization?.startsWith("Bearer ")) throw new GatewayError(401, "authorization_required");
@@ -46,8 +46,12 @@ export async function authorizeDownload(request: Request, database: GatewayQuery
         }
         return { kind: "pin", buildId: pinSession.build_id };
     }
+    // V1 (Discord) sessions are looked up first; v2 (website account) sessions only when v1 has no row for the token.
     const row = firstRow(await database.query<{ expires_at: number }>(
         "SELECT expires_at FROM nightly_gateway.download_sessions WHERE token_hash = $1",
+        [tokenHash],
+    )) ?? firstRow(await database.query<{ expires_at: number }>(
+        "SELECT expires_at FROM nightly_gateway_v2.download_sessions WHERE token_hash = $1",
         [tokenHash],
     ));
     if (row === null || row.expires_at < now) throw new GatewayError(401, "authorization_expired");

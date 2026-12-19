@@ -64,9 +64,13 @@ const DISCORD_AUTHORIZE_ORIGIN = "https://discord.com";
 const DISCORD_AUTHORIZE_PATHS = new Set(["/oauth2/authorize", "/api/oauth2/authorize", "/api/v10/oauth2/authorize"]);
 
 /** Decodes a success body; undefined marks a body that does not match the contract. */
-type Decoder<T> = (body: unknown) => T | undefined;
+export type Decoder<T> = (body: unknown) => T | undefined;
+/** Sends one contract call to an Edge Function and returns its decoded result. */
+export type FunctionCall = <T>(path: string, body: unknown, decode: Decoder<T>) => Promise<NightlyResult<T>>;
+/** Request headers added to every call, such as the signed-in user's bearer token; the website key always wins. */
+type ExtraHeaders = Readonly<Record<string, string>>;
 /** The injected dependencies one call runs against. */
-type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger };
+type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger; headers: ExtraHeaders };
 /** A response body: parsed JSON (undefined when empty, oversized or malformed), or the error that broke its stream. */
 type BodyRead = { readable: true; body: unknown } | { readable: false; error: unknown };
 
@@ -76,10 +80,7 @@ export function createNightlyClient(
     fetcher: NightlyFetch,
     log: NightlyLogger,
 ): NightlyClient {
-    const call = <T>(path: string, body: unknown, decode: Decoder<T>): Promise<NightlyResult<T>> => {
-        if (config === null) return Promise.resolve(failure(0, "not_configured"));
-        return callFunction({ config, fetcher, log }, path, body, decode);
-    };
+    const call = createFunctionCall(config, fetcher, log);
     return {
         startDeviceOAuth: (userCode) => call("/oauth/start", { purpose: "device", user_code: userCode }, decodeAuthorizeUrl),
         startSponsorOAuth: () => call("/oauth/start", { purpose: "sponsor-portal" }, decodeAuthorizeUrl),
@@ -90,6 +91,19 @@ export function createNightlyClient(
         createSponsorCode: (session) => call("/sponsor/code", { session }, decodeSponsorCode),
         removeSponsoredAccount: (session, discordUserId) =>
             call("/sponsor/remove", { session, discord_user_id: discordUserId }, decodeEmpty),
+    };
+}
+
+/** Builds the call function for one Edge Function; without a config every call fails as `not_configured`. */
+export function createFunctionCall(
+    config: NightlyConfig | null,
+    fetcher: NightlyFetch,
+    log: NightlyLogger,
+    headers: ExtraHeaders = {},
+): FunctionCall {
+    return (path, body, decode) => {
+        if (config === null) return Promise.resolve(failure(0, "not_configured"));
+        return callFunction({ config, fetcher, log, headers }, path, body, decode);
     };
 }
 
@@ -123,10 +137,11 @@ async function callFunction<T>(transport: Transport, path: string, body: unknown
 }
 
 /** Sends the authenticated JSON POST to one contract route. */
-function post({ config, fetcher }: Transport, path: string, body: unknown): Promise<Response> {
+function post({ config, fetcher, headers }: Transport, path: string, body: unknown): Promise<Response> {
     return fetcher(`${config.functionUrl}${path}`, {
         method: "POST",
         headers: {
+            ...headers,
             accept: "application/json",
             "content-type": "application/json",
             [WEBSITE_KEY_HEADER]: config.websiteKey,
@@ -224,7 +239,7 @@ function failure(status: number, code: string): NightlyFailure {
 }
 
 /** Narrows unknown JSON to a plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

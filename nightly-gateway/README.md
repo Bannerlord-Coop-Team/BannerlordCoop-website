@@ -19,6 +19,21 @@ How forwarding failures are answered and logged is specified in
 [§1](../docs/nightly-backend-contract.md#1-installer-facing-api-worker-host) of
 the nightly backend contract.
 
+### Nightly access v2 (website account)
+
+V2 runs beside v1 and is specified in [V2_CONTRACT.md](V2_CONTRACT.md).
+
+| Route | Worker behaviour |
+|---|---|
+| `POST /v2/device/sessions`, `POST /v2/device/token` | Forwarded to `NIGHTLY_V2_FUNCTION_URL` with v1's bounds, timeout and errors; a created session's `verification_uri` becomes `<host>/v2/activate?code=<user_code>` |
+| `GET`/`HEAD /v2/activate` | 302 to `https://bannerlordcoop.com/nightly/v2/activate`, query kept |
+| `/v1/manifests/release`, `/v1/artifacts/*` | Also accept a live `nightly_gateway_v2.download_sessions` token, looked up after v1 |
+
+Apply the `nightly_gateway_v2` migration (with `SELECT` on `download_sessions` for
+`nightly_gateway_runtime`) before deploying this Worker: until then an unknown
+download token is a 500 instead of a 401. A bad `NIGHTLY_V2_FUNCTION_URL` fails only
+the v2 device routes.
+
 The installer script is intentionally public. It carries no Discord, R2, or
 shared download secret. Every install or update starts a new device session,
 opens Discord OAuth in the user's browser, and receives a short-lived bearer
@@ -164,8 +179,9 @@ Linux and checks that the packaged Linux scripts match their canonical sources.
    [§7](../docs/nightly-backend-contract.md#7-rollout-each-step-after-explicit-approval)
    of the nightly backend contract. For maintenance, see
    [SUPABASE_CUTOVER.md](SUPABASE_CUTOVER.md#maintenance).
-4. Keep the `NIGHTLY_FUNCTION_URL` var in `wrangler.jsonc` pointed at the
-   deployed `nightly-gateway` Edge Function. Discord OAuth, the Discord bot
+4. Keep the `NIGHTLY_FUNCTION_URL` and `NIGHTLY_V2_FUNCTION_URL` vars in
+   `wrangler.jsonc` pointed at the deployed `nightly-gateway` and
+   `nightly-gateway-v2` Edge Functions. Discord OAuth, the Discord bot
    token, and the website key are Edge Function secrets; the Worker holds no
    Discord secret.
 5. `nightly.bannerlordcoop.com` is attached to this Worker as a custom domain

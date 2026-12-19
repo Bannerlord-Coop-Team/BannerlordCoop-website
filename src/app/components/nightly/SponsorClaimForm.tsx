@@ -5,14 +5,17 @@ import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/flows";
 import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
 import { MAXIMUM_SPONSOR_CODE_LENGTH } from "../../../../supabase/functions/_shared/nightly/formats";
 import { alertClass, primaryButtonClass } from "./styles";
 
 export type ClaimFormAction = (state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
 
+/** Who can sponsor, under the form; v2 replaces the role wording with its funding sources. */
+const ROLE_HELP = <>Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is checked again on every install and update.</>;
+
 /** Collects a friend's sponsor code and submits it through the injected server action. */
-export function SponsorClaimForm({ action }: { action: ClaimFormAction }) {
+export function SponsorClaimForm({ action, help = ROLE_HELP }: { action: ClaimFormAction; help?: ReactNode }) {
     const [state, formAction] = useActionState(action, { error: null });
     return (
         <form action={formAction} className="mt-2">
@@ -37,10 +40,7 @@ export function SponsorClaimForm({ action }: { action: ClaimFormAction }) {
                 </LoadingButton>
             </div>
             {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
-            <p id="sponsor-help" className="mt-3 text-xs leading-5 text-foreground-dim">
-                Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is
-                checked again on every install and update.
-            </p>
+            <p id="sponsor-help" className="mt-3 text-xs leading-5 text-foreground-dim">{help}</p>
         </form>
     );
 }
