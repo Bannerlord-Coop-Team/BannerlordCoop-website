@@ -14,7 +14,7 @@ import {
     ServerDirectoryTable,
     type ManagedServerDirectoryEntry,
 } from "@/app/components/servers/ServerDirectoryTable";
-import type { MyServerSummary } from "@/app/lib/control-plane/types";
+import type { MyServerListItem } from "@/app/lib/control-plane/types";
 import { getServerOnboarding, listAllMyServers } from "@/app/lib/hosting/my-servers-server";
 import { prepareWebsiteAccountStatusRequest } from "@/app/lib/hosting/website-account-status";
 import { ServerOnboarding } from "@/app/components/servers/ServerOnboarding";
@@ -173,7 +173,7 @@ async function loadViewer() {
     let user: User | null = null;
     let accessToken: string | null = null;
     let client: SupabaseClient | null = null;
-    let inventory: Promise<PromiseSettledResult<MyServerSummary[]>> | undefined;
+    let inventory: Promise<PromiseSettledResult<MyServerListItem[]>> | undefined;
     let accountRead: Promise<PromiseSettledResult<Awaited<ReturnType<typeof prepareWebsiteAccountStatusRequest>>>> | undefined;
     const controller = new AbortController();
 
@@ -222,8 +222,8 @@ async function loadHostingStatus(user: User | null, accessToken: string | null,
 
 /** Loads authenticated managed inventory once for all private directory sections. */
 async function loadManagedInventory(user: User | null, accessToken: string | null,
-    inventory: Promise<PromiseSettledResult<MyServerSummary[]>> | undefined, t: Translator["t"]) {
-    let listed: MyServerSummary[] = [];
+    inventory: Promise<PromiseSettledResult<MyServerListItem[]>> | undefined, t: Translator["t"]) {
+    let listed: MyServerListItem[] = [];
     let managedServersError = "";
     if (user) {
         if (!accessToken) {
@@ -251,6 +251,11 @@ async function loadManagedInventory(user: User | null, accessToken: string | nul
 /** Game states that cannot accept players, so the public directory omits them. */
 const OFFLINE_GAME_STATES: ReadonlySet<string> = new Set(["stopped", "failed"]);
 
+/** Directory status of each game state that players can join or wait for. */
+const LIVE_STATUSES: ReadonlyMap<string, "Online" | "Asleep" | "Starting"> = new Map([
+    ["running", "Online"], ["asleep", "Asleep"], ["starting", "Starting"],
+] as const);
+
 /** Loads joinable public inventory (offline servers hidden) independently, keeping failures inside its section. */
 async function loadPublicInventory() {
     let allServers: ManagedServerDirectoryEntry[] = [];
@@ -261,8 +266,7 @@ async function loadPublicInventory() {
         allServers = listedServers.map(server => ({
             id: server.serverId,
             name: server.displayName,
-            status: server.observedGameState === "running" ? "Online" : server.observedGameState === "asleep" ? "Asleep"
-                : server.observedGameState === "starting" ? "Starting" : "Unknown",
+            status: LIVE_STATUSES.get(server.observedGameState ?? "") ?? "Unknown",
             connectionType: "Direct",
             joinUrl: "",
             connectionAddress: connectionAddress(server.connectionIp, server.gamePorts),
@@ -286,17 +290,16 @@ function DirectoryLoading({ label }: { label: string }) {
 }
 
 /** Maps an authenticated server record into its directory presentation. */
-function toDirectoryServer(server: MyServerSummary): ManagedServerDirectoryEntry {
-    const isRunning = server.observedGameState === "running";
-    // The list reports `asleep` only for a server that a join wakes, so it already excludes holds and failures.
-    const isAsleep = server.observedGameState === "asleep";
+function toDirectoryServer(server: MyServerListItem): ManagedServerDirectoryEntry {
+    // A held server can still report `starting`. The control plane never reports a held one as `asleep`.
+    const isHeldStart = server.observedGameState === "starting" && Boolean(server.subscriptionHold);
+    const liveStatus = isHeldStart ? undefined : LIVE_STATUSES.get(server.observedGameState);
     const isStopped = server.observedGameState === "stopped"
         || ["stopped", "suspended"].includes(server.operationState);
     return {
         id: server.serverId,
         name: server.displayName,
-        status: isRunning ? "Online" : isAsleep ? "Asleep"
-            : server.observedGameState === "starting" && !server.subscriptionHold ? "Starting" : isStopped ? "Offline" : "Unknown",
+        status: liveStatus ?? (isStopped ? "Offline" : "Unknown"),
         connectionType: "Direct",
         joinUrl: `bannerlordcoop://join/${encodeURIComponent(server.serverId)}`,
         connectionAddress: connectionAddress(server.connectionIp ?? null, server.gamePorts ?? []),

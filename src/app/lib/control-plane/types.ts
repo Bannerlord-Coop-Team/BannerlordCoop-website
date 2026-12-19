@@ -34,17 +34,19 @@ export type ManagedServer = {
     updatedAt: string;
 };
 
+/** One My Servers row. Its `observedGameState` is `asleep` while a join wakes the server, and it never carries runtime insight. */
+export type MyServerListItem = Omit<MyServerSummary, "runtimeInsight" | "runtimeInsightWarning">;
+
 export type MyServerSummary = Pick<
     ManagedServer,
     | "serverId"
     | "displayName"
     | "friendlyRegion"
     | "operationState"
+    | "observedGameState"
     | "releaseChannel"
     | "updatedAt"
 > & {
-    /** Only the My Servers list reports `asleep`. A single summary keeps the raw state, so use `isColdSleeping` there. */
-    observedGameState: string;
     subscriptionHold?: { state: "held" | "removal-pending"; reason: "subscription-funding-lapsed"; removalDueAt: string; canExportSave: boolean } | null;
     runtimeInsight?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsight;
     /** Present only when the optional insight was rejected, so the page can explain the degraded view. */
