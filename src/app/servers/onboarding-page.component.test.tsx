@@ -373,12 +373,14 @@ it("signed-out directory retains sleepers and running rows but hides stopped and
 
 // The control plane reports a native sleeper that is held or failed as `unknown`.
 it.each([
-    { state: "asleep", label: "Asleep" },
-    { state: "starting", label: "Starting / waking" },
-    { state: "unknown", label: "Offline" },
-])("My Servers shows a suspended server reported as $state as $label and enables Join only while asleep", async ({ state, label }) => {
+    { state: "asleep", holdState: null, label: "Asleep" },
+    { state: "starting", holdState: null, label: "Starting / waking" },
+    { state: "starting", holdState: "held", label: "Offline" },
+    { state: "unknown", holdState: null, label: "Offline" },
+])("My Servers shows a suspended server reported as $state with hold $holdState as $label and enables Join only while asleep", async ({ state, holdState, label }) => {
     const [sleeping] = myServersCapture.responses.asleep.result.items;
-    mocks.list.mockResolvedValue([{ ...sleeping, observedGameState: state, connectionIp: "203.0.113.4", gamePorts: [4200] }]);
+    mocks.list.mockResolvedValue([{ ...sleeping, observedGameState: state, connectionIp: "203.0.113.4", gamePorts: [4200],
+        subscriptionHold: holdState === null ? null : { state: holdState } }]);
     const html = await renderPage();
     expect(html).toContain(label);
     expect(html.includes("Your first join wakes it")).toBe(state === "asleep");
