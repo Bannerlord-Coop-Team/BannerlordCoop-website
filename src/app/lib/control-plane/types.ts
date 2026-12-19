@@ -60,7 +60,7 @@ export type MyServerListItem = Pick<
     gamePorts?: number[];
 };
 
-/** One server's own page read, which adds detail that My Servers rows never carry and reports the raw game state. */
+/** Detail for one server's page. It adds fields that My Servers rows never carry, and its `observedGameState` is never `asleep`. */
 export type MyServerSummary = MyServerListItem & {
     runtimeInsight?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsight;
     /** Present only when the optional insight was rejected, so the page can explain the degraded view. */
