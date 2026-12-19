@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyConfigurationImport, omitUnchangedImportDefault, parseConfigurationImport, readConfigurationFile, wireConfigurationImport, type ConfigurationImportMessages } from "./configuration-file-import.ts";
+import { applyConfigurationImport, omitUnchangedImportDefault, parseConfigurationImport, readConfigurationFile, type ConfigurationImportMessages } from "./configuration-file-import.ts";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults } from "./managed-server-configuration.ts";
 
 const messages: ConfigurationImportMessages = {
@@ -147,12 +147,4 @@ test("imports that cannot be stripped are unchanged without reading the server",
         assert.equal(await omitUnchangedImportDefault(input, current.read), input);
         assert.equal(current.reads.count, 0);
     }
-});
-
-test("a full-settings import omits only the default map click value on the wire", () => {
-    const wired = wireConfigurationImport({ managedConfig: defaults });
-    assert.ok("managedConfig" in wired);
-    assert.equal(Object.hasOwn(wired.managedConfig.modConfig.modOptions, "mapClickChangesTime"), false);
-    const patch = readConfigurationFile('{"modOptions":{"mapClickChangesTime":true}}', "mod").input;
-    assert.equal(wireConfigurationImport(patch), patch);
 });

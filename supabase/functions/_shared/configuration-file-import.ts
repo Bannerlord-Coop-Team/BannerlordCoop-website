@@ -1,5 +1,5 @@
 import { GENERAL_HELP_TICKET } from "./discord-support.ts";
-import { CATALOG_MOD_OPTION_DEFAULTS, DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedServerConfigurationWire, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
 
 export type ConfigurationImportMessages = {
   invalidImport: string;
@@ -47,11 +47,10 @@ export interface ModSettings {
   modOptions?: Partial<ManagedServerConfiguration['modConfig']['modOptions']>;
 }
 export type ConfigurationPart = 'server' | 'mod' | 'combined';
-export type ConfigurationImport = { managedConfig: ManagedServerConfiguration }
-  | { configPart: 'server'; settings: ServerSettings }
-  | { configPart: 'mod'; settings: ModSettings };
-
-const modOptionDefaults = { ...defaults.modConfig.modOptions, ...CATALOG_MOD_OPTION_DEFAULTS };
+type ConfigurationPatch = { configPart: 'server'; settings: ServerSettings } | { configPart: 'mod'; settings: ModSettings };
+export type ConfigurationImport = { managedConfig: ManagedServerConfiguration } | ConfigurationPatch;
+/** An import in the form sent to the control plane. */
+export type ConfigurationImportWire = { managedConfig: ManagedServerConfigurationWire } | ConfigurationPatch;
 
 /** Validate the selected patch without substituting defaults for omitted settings. */
 export function parseConfigurationImport(value: unknown, messages: ConfigurationImportMessages = defaultImportMessages): ConfigurationImport {
@@ -73,7 +72,7 @@ export function parseConfigurationImport(value: unknown, messages: Configuration
   for (const part of ['voice', 'difficulty', 'modOptions'] as const) {
     if (settings[part] !== undefined) {
       const block = object(settings[part], messages);
-      requireKeys(block, part === 'modOptions' ? modOptionDefaults : defaults.modConfig[part], messages);
+      requireKeys(block, defaults.modConfig[part], messages);
       count += Object.keys(block).length;
     }
   }
@@ -100,7 +99,7 @@ export function applyConfigurationImport(current: ManagedServerConfiguration, in
 }
 
 // Returns a full-settings import as sent to the control plane; a patch keeps exactly the settings it names.
-export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImport {
+export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImportWire {
   if (!('managedConfig' in input)) return input;
   const { managedConfig } = input;
   return { managedConfig: { ...managedConfig, modConfig: wireModConfiguration(managedConfig.modConfig) } };
@@ -129,7 +128,7 @@ const ignoredModRootKeys = ['network'];
 const WAR_SAILS_KEY = 'warSails';
 const ignoredModKeys = ['showPlayerNameplates', 'playerWoundedBattleEntry', WAR_SAILS_KEY];
 const importableModOptions: Readonly<Record<string, unknown>> = Object.freeze(Object.fromEntries(
-  Object.entries(modOptionDefaults).filter(([key]) => !ignoredModKeys.includes(key)),
+  Object.entries(defaults.modConfig.modOptions).filter(([key]) => !ignoredModKeys.includes(key)),
 ));
 
 // Whether a website backup names War Sails, which its import ignores.
