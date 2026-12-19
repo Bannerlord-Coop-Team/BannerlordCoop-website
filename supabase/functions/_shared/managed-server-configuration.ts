@@ -45,8 +45,6 @@ export interface ManagedVoiceConfiguration {
 export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
-  /** Parsing always fills it; absent only in the wire form at its default. */
-  mapClickChangesTime?: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -82,6 +80,42 @@ export interface ManagedServerConfiguration {
     modOptions: ManagedModOptionsConfiguration;
   };
 }
+
+/** Gameplay settings as sent to another service: a catalog setting at its default is absent. */
+export type ManagedModConfigurationWire = Omit<ManagedServerConfiguration['modConfig'], 'modOptions'> & {
+  modOptions: Omit<ManagedModOptionsConfiguration, keyof CatalogModOptions> & Partial<CatalogModOptions>;
+};
+
+/** A complete configuration in the form sent to another service. */
+export type ManagedServerConfigurationWire = Omit<ManagedServerConfiguration, 'modConfig'> & { modConfig: ManagedModConfigurationWire };
+
+// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts at df0ebe4f3.
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+const SINGLE_MAX = 3.4028234663852886e38;
+// Settings that parsing fills when absent and the wire form omits at their defaults. Add new catalog settings here.
+// Each default must equal the one in ControlPlane's managed-config-catalog.json, which fills in the omitted value.
+// ControlPlane's reads also omit battleSize and warSails, but the website always sends those, so they stay outside.
+const catalogModOptions = {
+  mapClickChangesTime: [true, requireBoolean],
+  allowClientTimeControls: [true, requireBoolean],
+  postBattleAiAmnestySeconds: [0, requireInt32],
+  spawnRateWanderers: [1, requireInt32],
+  playerWoundedBattleEntry: [true, requireBoolean],
+  showPlayerNameplates: [true, requireBoolean],
+  kingdomDecisionVoteTimeoutSeconds: [60, requireInt32],
+  clansAfterKingdomDestruction: ['Vanilla', (value, messages) => requireEnum(value, ['Vanilla', 'KeepClans'], messages)],
+  preferredBattleHosts: [[], requirePreferredBattleHosts],
+  pvpBlockLeave: [false, requireBoolean],
+  pvpResponseTimerSeconds: [0, (value, messages) => requireInteger(value, 0, INT32_MAX, messages)],
+  maxClansPerKingdom: [0, requireInt32],
+  maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
+} satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
+type CatalogModOptions = { [Key in keyof typeof catalogModOptions]: ReturnType<(typeof catalogModOptions)[Key][1]> };
+
+const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
+  Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
+)) as unknown as Readonly<CatalogModOptions>;
 
 export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfiguration> =
   deepFreeze({
@@ -119,7 +153,6 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         battleSize: 1000,
         fastForwardEnabled: true,
         autoPauseEnabled: true,
-        mapClickChangesTime: true,
         clientsCanUseCheats: false,
         goldFoodInfluenceChangeInSettlements: true,
         goldFoodInfluenceChangeInBattles: 'OneDayMax',
@@ -141,6 +174,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         enablePlayerClanMemberExecutions: false,
         enablePlayerExecutions: false,
         warSails: false,
+        ...CATALOG_MOD_OPTION_DEFAULTS,
       },
     },
   });
@@ -165,36 +199,9 @@ const defaultConfigurationMessages: ManagedConfigurationMessages = {
   choice: 'Managed server configuration choice is invalid',
 };
 
-// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts
-// at df0ebe4f3. The catalog adds optional keys to schema-v1 responses.
-const INT32_MIN = -2_147_483_648;
-const INT32_MAX = 2_147_483_647;
-const SINGLE_MAX = 3.4028234663852886e38;
-const catalogModOptions = {
-  allowClientTimeControls: [true, requireBoolean],
-  postBattleAiAmnestySeconds: [0, requireInt32],
-  spawnRateWanderers: [1, requireInt32],
-  playerWoundedBattleEntry: [true, requireBoolean],
-  showPlayerNameplates: [true, requireBoolean],
-  kingdomDecisionVoteTimeoutSeconds: [60, requireInt32],
-  clansAfterKingdomDestruction: ['Vanilla', (value, messages) => requireEnum(value, ['Vanilla', 'KeepClans'], messages)],
-  preferredBattleHosts: [[], requirePreferredBattleHosts],
-  pvpBlockLeave: [false, requireBoolean],
-  pvpResponseTimerSeconds: [0, (value, messages) => requireInteger(value, 0, INT32_MAX, messages)],
-  maxClansPerKingdom: [0, requireInt32],
-  maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
-} satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
-type CatalogModOptions = { [Key in keyof typeof catalogModOptions]?: ReturnType<(typeof catalogModOptions)[Key][1]> };
-
-export const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
-  Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
-));
-const catalogModOptionKeys = Object.keys(catalogModOptions);
-
 function parseCatalogModOptions(value: Record<string, unknown>, messages: ManagedConfigurationMessages): CatalogModOptions {
   return Object.fromEntries(Object.entries(catalogModOptions)
-    .filter(([key]) => Object.hasOwn(value, key))
-    .map(([key, [, parse]]) => [key, parse(value[key], messages)]));
+    .map(([key, [, parse]]) => [key, parse(value[key], messages)])) as CatalogModOptions;
 }
 
 function requireInt32(value: unknown, messages: ManagedConfigurationMessages): number {
@@ -272,8 +279,8 @@ export function parseManagedServerConfiguration(
     enablePlayerExecutions: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.enablePlayerExecutions,
     battleSize: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.battleSize,
     warSails: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.warSails,
-    mapClickChangesTime: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.mapClickChangesTime,
-  }, messages, catalogModOptionKeys);
+    ...CATALOG_MOD_OPTION_DEFAULTS,
+  }, messages);
   return deepFreeze({
     schemaVersion: 1,
     serverConfig: {
@@ -310,7 +317,6 @@ export function parseManagedServerConfiguration(
         battleSize: requireInteger(modOptions.battleSize, 200, 12_000, messages),
         fastForwardEnabled: requireBoolean(modOptions.fastForwardEnabled, messages),
         autoPauseEnabled: requireBoolean(modOptions.autoPauseEnabled, messages),
-        mapClickChangesTime: requireBoolean(modOptions.mapClickChangesTime, messages),
         clientsCanUseCheats: requireBoolean(modOptions.clientsCanUseCheats, messages),
         goldFoodInfluenceChangeInSettlements: requireBoolean(
           modOptions.goldFoodInfluenceChangeInSettlements, messages,
@@ -354,15 +360,18 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Gameplay settings as exchanged between services: a default mapClickChangesTime is omitted, so
-// peers that predate the setting still accept them.
-export function wireModConfiguration(
-  modConfig: ManagedServerConfiguration['modConfig'],
-): ManagedServerConfiguration['modConfig'] {
-  if (modConfig.modOptions.mapClickChangesTime === false) return modConfig;
-  const modOptions = { ...modConfig.modOptions };
-  delete modOptions.mapClickChangesTime;
-  return { ...modConfig, modOptions };
+// Whether a setting belongs to the catalog table and holds its default, compared as JSON because one is an array.
+function isCatalogDefault(key: string, value: unknown): boolean {
+  const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
+  return Object.hasOwn(defaults, key) && JSON.stringify(value) === JSON.stringify(defaults[key]);
+}
+
+// Returns gameplay settings in the form sent to another service. Catalog settings at their defaults are omitted, so
+// a peer that predates one still accepts the request.
+export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
+  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions)
+    .filter(([key, value]) => !isCatalogDefault(key, value)));
+  return { ...modConfig, modOptions: modOptions as ManagedModConfigurationWire['modOptions'] };
 }
 
 export function cloneManagedServerConfiguration(
@@ -391,10 +400,9 @@ function requireCompatibleRecord(
   requiredKeys: readonly string[],
   optionalDefaults: Readonly<Record<string, unknown>>,
   messages: ManagedConfigurationMessages,
-  optionalKeys: readonly string[] = [],
 ): Record<string, unknown> {
   if (!isPlainRecord(value)) throw new Error(messages.shape);
-  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults), ...optionalKeys]);
+  const allowed = new Set([...requiredKeys, ...Object.keys(optionalDefaults)]);
   const actual = Object.keys(value);
   if (actual.some((key) => !allowed.has(key)) || requiredKeys.some((key) => !Object.hasOwn(value, key))) {
     throw new Error(messages.shape);
