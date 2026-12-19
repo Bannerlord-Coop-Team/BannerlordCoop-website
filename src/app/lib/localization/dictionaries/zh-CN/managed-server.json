@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "正在加载存档、配置和备份",
   "page.loadingServerManagement": "正在加载服务器管理",
   "page.loadingServerManagement2": "正在加载服务器管理…",
+  "log.partMissing": "缺失",
   "log.notFound": "在此服务器的 logs 目录中未找到 .log 文件。",
   "log.tooLarge": "最新日志超过 100 MiB 的下载上限。",
   "log.unavailable": "无法下载日志。服务器可能不可用，请重试。",

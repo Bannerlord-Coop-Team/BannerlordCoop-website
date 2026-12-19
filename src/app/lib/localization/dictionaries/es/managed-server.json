@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "Cargando partidas guardadas, configuraciones y copias de seguridad",
   "page.loadingServerManagement": "Cargando la gestión del servidor",
   "page.loadingServerManagement2": "Cargando la gestión del servidor…",
+  "log.partMissing": "Falta",
   "log.notFound": "No se encontró ningún archivo .log en el directorio de registros de este servidor.",
   "log.tooLarge": "El registro más reciente supera el límite de descarga de 100 MiB.",
   "log.unavailable": "No se pudo descargar el registro. Es posible que el servidor no esté disponible; inténtalo de nuevo.",

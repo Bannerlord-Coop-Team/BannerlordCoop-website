@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "저장 파일, 설정 및 백업 불러오는 중",
   "page.loadingServerManagement": "서버 관리 불러오는 중",
   "page.loadingServerManagement2": "서버 관리 불러오는 중…",
+  "log.partMissing": "누락",
   "log.notFound": "이 서버의 logs 디렉터리에서 .log 파일을 찾지 못했습니다.",
   "log.tooLarge": "최신 로그가 다운로드 한도인 100 MiB를 초과합니다.",
   "log.unavailable": "로그를 다운로드하지 못했습니다. 서버를 사용할 수 없는 상태일 수 있습니다. 다시 시도하세요.",
