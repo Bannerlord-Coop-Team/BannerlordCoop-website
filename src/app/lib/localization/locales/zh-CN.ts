@@ -19,6 +19,7 @@ const definition: LocaleDefinition = {
         "managed-server": () => import("../dictionaries/zh-CN/managed-server.json"),
         "server-common": () => import("../dictionaries/zh-CN/server-common.json"),
         "server-wireframe": () => import("../dictionaries/zh-CN/server-wireframe.json"),
+        "server-v2": () => import("../dictionaries/zh-CN/server-v2.json"),
         "support": () => import("../dictionaries/zh-CN/support.json"),
         "hosting": () => import("../dictionaries/zh-CN/hosting.json"),
         "not-found": () => import("../dictionaries/zh-CN/not-found.json"),

@@ -28,6 +28,7 @@ const definition: LocaleDefinition = {
         "server-common": () => import("../dictionaries/pt-PT/server-common.json"),
         // Loads the server-wireframe namespace only when requested.
         "server-wireframe": () => import("../dictionaries/pt-PT/server-wireframe.json"),
+        "server-v2": () => import("../dictionaries/pt-PT/server-v2.json"),
         // Loads the support namespace only when requested.
         "support": () => import("../dictionaries/pt-PT/support.json"),
         "hosting": () => import("../dictionaries/pt-PT/hosting.json"),

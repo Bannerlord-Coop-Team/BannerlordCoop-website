@@ -16,6 +16,18 @@ const eslintConfig = defineConfig([
     files: ["supabase/functions/network-stats-cached/index.ts"],
     rules: { "@typescript-eslint/no-explicit-any": "off" },
   },
+  {
+    // V2 pages talk only to Control Plane V2, so they share nothing with the V1 server pages and their libraries.
+    files: ["src/app/v2/**", "src/app/api/v2/**", "src/app/components/servers-v2/**", "src/app/lib/control-plane-v2/**"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          regex: "(^|/)(components/servers|app/servers|lib/hosting|lib/control-plane|supabase/functions)(/|$)|^(\\.\\./)+(servers|hosting|control-plane)(/|$)",
+          message: "V2 code must not import V1 server code.",
+        }],
+      }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

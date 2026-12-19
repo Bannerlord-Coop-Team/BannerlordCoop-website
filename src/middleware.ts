@@ -18,6 +18,8 @@ const REFRESH_BEFORE_EXPIRY_SECONDS = 5 * 60;
 const ROUTE_HANDLER = /^\/(?:api\/|download\/|auth\/callback$|account\/(?:discord|patreon|afdian)\/callback$)/u;
 
 export async function middleware(request: NextRequest) {
+    // The site-wide loading screen streams with status 200 before the V2 layout can answer not found.
+    if (/^\/v2(?:\/|$)/u.test(request.nextUrl.pathname) && !process.env.CONTROL_PLANE_V2_ORIGIN) return NextResponse.rewrite(new URL("/no-such-page", request.url));
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
     const impersonating = request.cookies.has(IMPERSONATION_COOKIE);
