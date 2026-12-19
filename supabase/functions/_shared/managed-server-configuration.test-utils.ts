@@ -1,6 +1,6 @@
 import type { ManagedServerConfiguration } from './managed-server-configuration.ts';
 
-/** Every setting ControlPlane omits from a read at the default listed here, written out so tests don't reuse the parser's table. */
+/** Every setting parsing fills when absent and the wire form omits at its default, written out so tests don't reuse the parser's table. */
 export const catalogSettings = [
   // [key, default, changed value]
   ['mapClickChangesTime', true, false],
@@ -18,7 +18,7 @@ export const catalogSettings = [
   ['maxClansPerKingdomCountsMercenaries', false, true],
 ] as const;
 
-/** Copies gameplay settings without any catalog setting, whatever its value, as ControlPlane sends them at their defaults. */
+/** Copies gameplay settings without any catalog setting, whatever its value. */
 export function withoutCatalogSettings(modConfig: ManagedServerConfiguration['modConfig']) {
   const copy = structuredClone(modConfig);
   for (const [key] of catalogSettings) Reflect.deleteProperty(copy.modOptions, key);

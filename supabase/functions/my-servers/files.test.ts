@@ -58,16 +58,22 @@ test("transfer failures accept only optional closed reasons and pass through the
 function request(body: unknown, auth = true, id = true) { return new Request("https://edge.test/my-servers?resource=file-transfer", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${token}` } : {}), ...(id ? { "x-request-id": requestId } : {}) }, body: JSON.stringify(body) }); }
 function handler(fetchImplementation: typeof fetch) { return createMyServersHandler({ allowedOrigins: ["https://website.test"], controlPlaneUrl: "https://cp.test", waitUntil: () => {}, fetchImplementation }); }
 
-test("save metadata and mod configuration reads fill settings a reply omits and accept the expanded live configuration", async () => {
+// Catalog settings the expanded configuration below changes from their defaults.
+const changedCatalogSettings = { preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10 };
+// Builds a configuration at the catalog defaults, the same one as a reply that omits them, and one that changes values.
+function liveConfigurations() {
     const baseConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION);
     baseConfig.modConfig.voice.sceneMaximumDistance = 75;
     baseConfig.modConfig.modOptions.coopClansEnabled = false;
     const omittingConfig = { ...baseConfig, modConfig: withoutCatalogSettings(baseConfig.modConfig) };
-    const managedConfig = { ...baseConfig, modConfig: { ...baseConfig.modConfig, modOptions: { ...baseConfig.modConfig.modOptions,
-        wandererLimit: 1_001, playerBattleAiJoinWindowHours: 8_761, looterPartySizeMultiplier: 101,
-        preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10,
-    } } };
-    for (const [sent, shown] of [[omittingConfig, baseConfig], [managedConfig, managedConfig]]) {
+    const expandedConfig = { ...baseConfig, modConfig: { ...baseConfig.modConfig, modOptions: { ...baseConfig.modConfig.modOptions,
+        wandererLimit: 1_001, playerBattleAiJoinWindowHours: 8_761, looterPartySizeMultiplier: 101, ...changedCatalogSettings } } };
+    return { baseConfig, omittingConfig, expandedConfig };
+}
+
+test("a save status read fills settings the reply omits and accepts the expanded configuration", async () => {
+    const { baseConfig, omittingConfig, expandedConfig } = liveConfigurations();
+    for (const [sent, shown] of [[omittingConfig, baseConfig], [expandedConfig, expandedConfig]]) {
         for (const state of ["stopped", "running"]) {
             const files = { serverId: requestId, updatedAt: input.expectedUpdatedAt, operationState: state,
                 observedGameState: state, activeSave: { saveId: requestId, displayName: "Default New Game" }, managedConfig: shown };
@@ -82,25 +88,27 @@ test("save metadata and mod configuration reads fill settings a reply omits and 
             assert.deepEqual(parseOwnerFileStatus(body.result), files);
         }
     }
-    const mod = { configPart: "mod", revision: "a".repeat(64), settings: managedConfig.modConfig };
-    const managedWire = withoutCatalogSettings(managedConfig.modConfig);
-    Object.assign(managedWire.modOptions, { preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10 });
-    for (const [sent, wired, shown] of [[omittingConfig.modConfig, omittingConfig.modConfig, baseConfig.modConfig],
-        [managedConfig.modConfig, managedWire, managedConfig.modConfig]]) {
-        const config = await handler(async () => Response.json({ requestId, ok: true, result: { ...mod, settings: sent } }))(
-            new Request(`https://edge.test/my-servers?resource=config&serverId=${requestId}&configPart=mod`, { headers: { authorization: `Bearer ${token}` } }));
-        assert.equal(config.status, 200);
-        const { result } = await config.json();
-        assert.deepEqual(result, { ...mod, settings: wired });
-        // The editor shows every setting, including the ones the reply omits.
-        assert.deepEqual(parseRunnerConfigurationFile(result), { ...mod, settings: shown });
-    }
-    const invalid = { ...mod, settings: { ...mod.settings, modOptions: {
-        ...mod.settings.modOptions, preferredBattleHosts: ["invalid"],
-    } } };
-    const invalidConfig = await handler(async () => Response.json({ requestId, ok: true, result: invalid }))(
+});
+
+test("a gameplay config read omits catalog settings at their defaults on the wire and fills them for the editor", async () => {
+    const { baseConfig, omittingConfig, expandedConfig } = liveConfigurations();
+    const expandedWire = withoutCatalogSettings(expandedConfig.modConfig);
+    Object.assign(expandedWire.modOptions, changedCatalogSettings);
+    const read = (settings: unknown) => handler(async () => Response.json({ requestId, ok: true,
+        result: { configPart: "mod", revision: "a".repeat(64), settings } }))(
         new Request(`https://edge.test/my-servers?resource=config&serverId=${requestId}&configPart=mod`, { headers: { authorization: `Bearer ${token}` } }));
-    assert.equal(invalidConfig.status, 502);
+    for (const { sent, wired, shown } of [
+        { sent: omittingConfig.modConfig, wired: omittingConfig.modConfig, shown: baseConfig.modConfig },
+        { sent: expandedConfig.modConfig, wired: expandedWire, shown: expandedConfig.modConfig },
+    ]) {
+        const response = await read(sent);
+        assert.equal(response.status, 200);
+        const { result } = await response.json();
+        assert.deepEqual(result.settings, wired);
+        assert.deepEqual(parseRunnerConfigurationFile(result).settings, shown);
+    }
+    const invalid = { ...expandedConfig.modConfig, modOptions: { ...expandedConfig.modConfig.modOptions, preferredBattleHosts: ["invalid"] } };
+    assert.equal((await read(invalid)).status, 502);
 });
 
 test("configuration transfer preserves verified bearer, exact input and durable request ID", async () => {

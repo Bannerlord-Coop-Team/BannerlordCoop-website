@@ -360,14 +360,17 @@ export function parseManagedServerConfiguration(
   });
 }
 
+// Whether a setting belongs to the catalog table and holds its default, compared as JSON because one is an array.
+function isCatalogDefault(key: string, value: unknown): boolean {
+  const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
+  return Object.hasOwn(defaults, key) && JSON.stringify(value) === JSON.stringify(defaults[key]);
+}
+
 // Returns gameplay settings in the form sent to another service. Catalog settings at their defaults are omitted, so
 // a peer that predates one still accepts the request.
 export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
-  const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
-  // Compared as JSON because preferredBattleHosts is an array.
-  const atCatalogDefault = (key: string, value: unknown) =>
-    Object.hasOwn(defaults, key) && JSON.stringify(value) === JSON.stringify(defaults[key]);
-  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions).filter(([key, value]) => !atCatalogDefault(key, value)));
+  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions)
+    .filter(([key, value]) => !isCatalogDefault(key, value)));
   return { ...modConfig, modOptions: modOptions as ManagedModConfigurationWire['modOptions'] };
 }
 
