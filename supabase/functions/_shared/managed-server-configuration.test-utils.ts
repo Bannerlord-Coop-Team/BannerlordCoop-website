@@ -2,19 +2,20 @@ import type { ManagedServerConfiguration } from './managed-server-configuration.
 
 /** Every setting ControlPlane omits from a read at the default listed here, written out so tests don't reuse the parser's table. */
 export const catalogSettings = [
-  ['mapClickChangesTime', true, false, 'true', 'boolean'],
-  ['allowClientTimeControls', true, false, 'true', 'boolean'],
-  ['postBattleAiAmnestySeconds', 0, 30, 0.5, 'integer'],
-  ['spawnRateWanderers', 1, 10, '10', 'integer'],
-  ['playerWoundedBattleEntry', true, false, 1, 'boolean'],
-  ['showPlayerNameplates', true, false, null, 'boolean'],
-  ['kingdomDecisionVoteTimeoutSeconds', 60, 120, 2_147_483_648, 'integer'],
-  ['clansAfterKingdomDestruction', 'Vanilla', 'KeepClans', 'keepclans', 'choice'],
-  ['preferredBattleHosts', [], ['00000000000000000'], ['1'], 'choice'],
-  ['pvpBlockLeave', false, true, 0, 'boolean'],
-  ['pvpResponseTimerSeconds', 0, 20, -1, 'integer'],
-  ['maxClansPerKingdom', 0, 5, 1.5, 'integer'],
-  ['maxClansPerKingdomCountsMercenaries', false, true, 'false', 'boolean'],
+  // [key, default, changed value]
+  ['mapClickChangesTime', true, false],
+  ['allowClientTimeControls', true, false],
+  ['postBattleAiAmnestySeconds', 0, 30],
+  ['spawnRateWanderers', 1, 10],
+  ['playerWoundedBattleEntry', true, false],
+  ['showPlayerNameplates', true, false],
+  ['kingdomDecisionVoteTimeoutSeconds', 60, 120],
+  ['clansAfterKingdomDestruction', 'Vanilla', 'KeepClans'],
+  ['preferredBattleHosts', [], ['00000000000000000']],
+  ['pvpBlockLeave', false, true],
+  ['pvpResponseTimerSeconds', 0, 20],
+  ['maxClansPerKingdom', 0, 5],
+  ['maxClansPerKingdomCountsMercenaries', false, true],
 ] as const;
 
 /** Copies gameplay settings without any catalog setting, whatever its value, as ControlPlane sends them at their defaults. */

@@ -7,6 +7,7 @@ import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/s
 import { createMyServersHandler } from "../_shared/my-servers.ts";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../_shared/managed-server-configuration.ts";
 import { withoutCatalogSettings } from "../_shared/managed-server-configuration.test-utils.ts";
+import { parseRunnerConfigurationFile } from "../_shared/server-configuration-contract.ts";
 import { parseOwnerFileMutation, parseOwnerFileDownload, parseOwnerFileResult, parseOwnerFileStatus, OWNER_CONFIGURATION_ERROR_CODES, OWNER_FILE_FAILURE_REASONS, OWNER_FILE_REJECTION_REASONS } from "../_shared/server-file-contract.ts";
 const requestId = "aaaaaaaa-1111-4111-8111-111111111111";
 const input = { action: "import-config", serverId: requestId, expectedUpdatedAt: "2026-09-13T00:00:00.000Z", managedConfig: DEFAULT_MANAGED_SERVER_CONFIGURATION };
@@ -57,16 +58,16 @@ test("transfer failures accept only optional closed reasons and pass through the
 function request(body: unknown, auth = true, id = true) { return new Request("https://edge.test/my-servers?resource=file-transfer", { method: "POST", headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${token}` } : {}), ...(id ? { "x-request-id": requestId } : {}) }, body: JSON.stringify(body) }); }
 function handler(fetchImplementation: typeof fetch) { return createMyServersHandler({ allowedOrigins: ["https://website.test"], controlPlaneUrl: "https://cp.test", waitUntil: () => {}, fetchImplementation }); }
 
-test("save metadata and mod configuration reads fill settings an older reply omits and accept the expanded live configuration", async () => {
+test("save metadata and mod configuration reads fill settings a reply omits and accept the expanded live configuration", async () => {
     const baseConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION);
     baseConfig.modConfig.voice.sceneMaximumDistance = 75;
     baseConfig.modConfig.modOptions.coopClansEnabled = false;
-    const olderConfig = { ...baseConfig, modConfig: withoutCatalogSettings(baseConfig.modConfig) };
+    const omittingConfig = { ...baseConfig, modConfig: withoutCatalogSettings(baseConfig.modConfig) };
     const managedConfig = { ...baseConfig, modConfig: { ...baseConfig.modConfig, modOptions: { ...baseConfig.modConfig.modOptions,
         wandererLimit: 1_001, playerBattleAiJoinWindowHours: 8_761, looterPartySizeMultiplier: 101,
         preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10,
     } } };
-    for (const [sent, shown] of [[olderConfig, baseConfig], [managedConfig, managedConfig]]) {
+    for (const [sent, shown] of [[omittingConfig, baseConfig], [managedConfig, managedConfig]]) {
         for (const state of ["stopped", "running"]) {
             const files = { serverId: requestId, updatedAt: input.expectedUpdatedAt, operationState: state,
                 observedGameState: state, activeSave: { saveId: requestId, displayName: "Default New Game" }, managedConfig: shown };
@@ -82,12 +83,18 @@ test("save metadata and mod configuration reads fill settings an older reply omi
         }
     }
     const mod = { configPart: "mod", revision: "a".repeat(64), settings: managedConfig.modConfig };
-    const config = await handler(async () => Response.json({ requestId, ok: true, result: mod }))(
-        new Request(`https://edge.test/my-servers?resource=config&serverId=${requestId}&configPart=mod`, { headers: { authorization: `Bearer ${token}` } }));
-    assert.equal(config.status, 200);
-    const wired = withoutCatalogSettings(managedConfig.modConfig);
-    Object.assign(wired.modOptions, { preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10 });
-    assert.deepEqual((await config.json()).result, { ...mod, settings: wired });
+    const managedWire = withoutCatalogSettings(managedConfig.modConfig);
+    Object.assign(managedWire.modOptions, { preferredBattleHosts: ["00000000000000000"], pvpResponseTimerSeconds: 10 });
+    for (const [sent, wired, shown] of [[omittingConfig.modConfig, omittingConfig.modConfig, baseConfig.modConfig],
+        [managedConfig.modConfig, managedWire, managedConfig.modConfig]]) {
+        const config = await handler(async () => Response.json({ requestId, ok: true, result: { ...mod, settings: sent } }))(
+            new Request(`https://edge.test/my-servers?resource=config&serverId=${requestId}&configPart=mod`, { headers: { authorization: `Bearer ${token}` } }));
+        assert.equal(config.status, 200);
+        const { result } = await config.json();
+        assert.deepEqual(result, { ...mod, settings: wired });
+        // The editor shows every setting, including the ones the reply omits.
+        assert.deepEqual(parseRunnerConfigurationFile(result), { ...mod, settings: shown });
+    }
     const invalid = { ...mod, settings: { ...mod.settings, modOptions: {
         ...mod.settings.modOptions, preferredBattleHosts: ["invalid"],
     } } };
@@ -405,8 +412,9 @@ test("gameplay writes, reads and full imports omit catalog settings only at thei
     const { modConfig } = DEFAULT_MANAGED_SERVER_CONFIGURATION;
     const omitted = withoutCatalogSettings(modConfig);
     const changed = { mapClickChangesTime: false, spawnRateWanderers: 10 };
-    for (const [sent, expected] of [[modConfig, omitted], [omitted, omitted],
-        [{ ...modConfig, modOptions: { ...modConfig.modOptions, ...changed } }, { ...omitted, modOptions: { ...omitted.modOptions, ...changed } }]]) {
+    const changedSettings = { ...modConfig, modOptions: { ...modConfig.modOptions, ...changed } };
+    const changedWire = { ...omitted, modOptions: { ...omitted.modOptions, ...changed } };
+    for (const [sent, expected] of [[modConfig, omitted], [omitted, omitted], [changedSettings, changedWire]]) {
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
         const write = { ...configRequest, configPart: "mod", settings: sent };
         const saved = await handler(async (_url, init) => {

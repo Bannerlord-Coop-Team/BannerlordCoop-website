@@ -360,7 +360,8 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Returns gameplay settings in the form sent to another service, without catalog settings at their defaults.
+// Returns gameplay settings in the form sent to another service. Catalog settings at their defaults are omitted, so
+// a peer that predates one still accepts the request.
 export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
   const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
   // Compared as JSON because preferredBattleHosts is an array.

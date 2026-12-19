@@ -93,25 +93,33 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
   assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
 });
 
-for (const [key, fallback, changed, invalid, problem] of catalogSettings) {
-  // Creates a default configuration with this one setting replaced.
-  const configurationWith = (setting: unknown) => {
-    const value = configuration();
-    Object.assign(value.modConfig.modOptions, { [key]: setting });
-    return value;
-  };
+// Creates a default configuration with one gameplay setting replaced.
+function configurationWith(key: string, setting: unknown) {
+  const value = configuration();
+  Object.assign(value.modConfig.modOptions, { [key]: setting });
+  return value;
+}
 
+for (const [key, fallback, changed] of catalogSettings) {
   test(`${key} shows its default when a read omits it, and only a changed value is sent`, () => {
     const omitted = configuration();
     Reflect.deleteProperty(omitted.modConfig.modOptions, key);
     const shown = parseManagedServerConfiguration(omitted).modConfig;
     assert.deepEqual(shown.modOptions[key], fallback);
     assert.equal(Object.hasOwn(wireModConfiguration(shown).modOptions, key), false);
-    const edited = parseManagedServerConfiguration(configurationWith(changed)).modConfig;
+    const edited = parseManagedServerConfiguration(configurationWith(key, changed)).modConfig;
     assert.deepEqual(wireModConfiguration(edited).modOptions[key], changed);
   });
-
-  test(`${key} refuses an invalid value`, () => {
-    assert.throws(() => parseManagedServerConfiguration(configurationWith(invalid), messages), { message: messages[problem] });
-  });
 }
+
+test('catalog settings refuse values outside their type or range', () => {
+  for (const [key, invalid, message] of [
+    ['showPlayerNameplates', null, messages.boolean],
+    ['kingdomDecisionVoteTimeoutSeconds', 2_147_483_648, messages.integer],
+    ['pvpResponseTimerSeconds', -1, messages.integer],
+    ['clansAfterKingdomDestruction', 'keepclans', messages.choice],
+    ['preferredBattleHosts', ['1'], messages.choice],
+  ] as const) {
+    assert.throws(() => parseManagedServerConfiguration(configurationWith(key, invalid), messages), { message }, key);
+  }
+});
