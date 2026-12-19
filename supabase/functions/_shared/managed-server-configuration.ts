@@ -45,8 +45,6 @@ export interface ManagedVoiceConfiguration {
 export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   fastForwardEnabled: boolean;
   autoPauseEnabled: boolean;
-  /** Parsing always fills it; absent only in the wire form at its default. */
-  mapClickChangesTime?: boolean;
   clientsCanUseCheats: boolean;
   goldFoodInfluenceChangeInSettlements: boolean;
   goldFoodInfluenceChangeInBattles: ManagedGoldFoodChangeMode;
@@ -83,12 +81,22 @@ export interface ManagedServerConfiguration {
   };
 }
 
-// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts
-// at df0ebe4f3. The catalog adds optional keys to schema-v1 responses.
+/** Gameplay settings as sent to another service: a catalog setting at its default is absent. */
+export type ManagedModConfigurationWire = Omit<ManagedServerConfiguration['modConfig'], 'modOptions'> & {
+  modOptions: Omit<ManagedModOptionsConfiguration, keyof CatalogModOptions> & Partial<CatalogModOptions>;
+};
+
+/** A complete configuration in the form sent to another service. */
+export type ManagedServerConfigurationWire = Omit<ManagedServerConfiguration, 'modConfig'> & { modConfig: ManagedModConfigurationWire };
+
+// Match the CLR numeric types in ControlPlane's managed-config-catalog.ts at df0ebe4f3.
 const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
 const SINGLE_MAX = 3.4028234663852886e38;
+// Settings the catalog added after schema version 1, each with its default and validator. ControlPlane omits them
+// from configuration reads at their defaults, so parsing fills them and the wire form omits them again.
 const catalogModOptions = {
+  mapClickChangesTime: [true, requireBoolean],
   allowClientTimeControls: [true, requireBoolean],
   postBattleAiAmnestySeconds: [0, requireInt32],
   spawnRateWanderers: [1, requireInt32],
@@ -102,11 +110,11 @@ const catalogModOptions = {
   maxClansPerKingdom: [0, requireInt32],
   maxClansPerKingdomCountsMercenaries: [false, requireBoolean],
 } satisfies Record<string, [unknown, (value: unknown, messages: ManagedConfigurationMessages) => unknown]>;
-type CatalogModOptions = { [Key in keyof typeof catalogModOptions]?: ReturnType<(typeof catalogModOptions)[Key][1]> };
+type CatalogModOptions = { [Key in keyof typeof catalogModOptions]: ReturnType<(typeof catalogModOptions)[Key][1]> };
 
 const CATALOG_MOD_OPTION_DEFAULTS = Object.freeze(Object.fromEntries(
   Object.entries(catalogModOptions).map(([key, [fallback]]) => [key, fallback]),
-));
+)) as unknown as Readonly<CatalogModOptions>;
 
 export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfiguration> =
   deepFreeze({
@@ -144,7 +152,6 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
         battleSize: 1000,
         fastForwardEnabled: true,
         autoPauseEnabled: true,
-        mapClickChangesTime: true,
         clientsCanUseCheats: false,
         goldFoodInfluenceChangeInSettlements: true,
         goldFoodInfluenceChangeInBattles: 'OneDayMax',
@@ -193,7 +200,7 @@ const defaultConfigurationMessages: ManagedConfigurationMessages = {
 
 function parseCatalogModOptions(value: Record<string, unknown>, messages: ManagedConfigurationMessages): CatalogModOptions {
   return Object.fromEntries(Object.entries(catalogModOptions)
-    .map(([key, [, parse]]) => [key, parse(value[key], messages)]));
+    .map(([key, [, parse]]) => [key, parse(value[key], messages)])) as CatalogModOptions;
 }
 
 function requireInt32(value: unknown, messages: ManagedConfigurationMessages): number {
@@ -271,8 +278,6 @@ export function parseManagedServerConfiguration(
     enablePlayerExecutions: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.enablePlayerExecutions,
     battleSize: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.battleSize,
     warSails: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.warSails,
-    mapClickChangesTime: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.modOptions.mapClickChangesTime,
-    // ControlPlane omits these from configuration reads while they hold their defaults.
     ...CATALOG_MOD_OPTION_DEFAULTS,
   }, messages);
   return deepFreeze({
@@ -311,7 +316,6 @@ export function parseManagedServerConfiguration(
         battleSize: requireInteger(modOptions.battleSize, 200, 12_000, messages),
         fastForwardEnabled: requireBoolean(modOptions.fastForwardEnabled, messages),
         autoPauseEnabled: requireBoolean(modOptions.autoPauseEnabled, messages),
-        mapClickChangesTime: requireBoolean(modOptions.mapClickChangesTime, messages),
         clientsCanUseCheats: requireBoolean(modOptions.clientsCanUseCheats, messages),
         goldFoodInfluenceChangeInSettlements: requireBoolean(
           modOptions.goldFoodInfluenceChangeInSettlements, messages,
@@ -355,15 +359,12 @@ export function parseManagedServerConfiguration(
   });
 }
 
-// Gameplay settings as exchanged between services. Like ControlPlane's direct configuration contract, this
-// omits settings added after schema version 1 while they hold their defaults; parsing restores them.
-export function wireModConfiguration(
-  modConfig: ManagedServerConfiguration['modConfig'],
-): ManagedServerConfiguration['modConfig'] {
-  const omittedAtDefault: Record<string, unknown> = { mapClickChangesTime: true, ...CATALOG_MOD_OPTION_DEFAULTS };
+// Returns gameplay settings in the form sent to another service, without catalog settings at their defaults.
+export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
+  const defaults: Readonly<Record<string, unknown>> = CATALOG_MOD_OPTION_DEFAULTS;
   const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions).filter(([key, value]) =>
-    !Object.hasOwn(omittedAtDefault, key) || JSON.stringify(value) !== JSON.stringify(omittedAtDefault[key])));
-  return { ...modConfig, modOptions: modOptions as unknown as ManagedModOptionsConfiguration };
+    !Object.hasOwn(defaults, key) || JSON.stringify(value) !== JSON.stringify(defaults[key])));
+  return { ...modConfig, modOptions: modOptions as ManagedModConfigurationWire['modOptions'] };
 }
 
 export function cloneManagedServerConfiguration(

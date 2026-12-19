@@ -92,36 +92,35 @@ test('War Sails defaults to off when omitted and accepts only a boolean', () => 
   assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
 });
 
-test('map clicks changing time defaults to on when omitted and accepts only a boolean', () => {
-  const omitted = configuration();
-  delete omitted.modConfig.modOptions.mapClickChangesTime;
-  assert.equal(parseManagedServerConfiguration(omitted).modConfig.modOptions.mapClickChangesTime, true);
-  for (const mapClickChangesTime of [true, false]) {
-    const value = configuration();
-    value.modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
-    assert.equal(parseManagedServerConfiguration(value).modConfig.modOptions.mapClickChangesTime, mapClickChangesTime);
-  }
-  const invalid = configuration();
-  Object.assign(invalid.modConfig.modOptions, { mapClickChangesTime: 'true' });
-  assert.throws(() => parseManagedServerConfiguration(invalid, messages), { message: messages.boolean });
-});
+// ControlPlane's read omits each of these at the default listed here.
+const catalogSettings = [
+  ['mapClickChangesTime', true, false, 'true', 'boolean'],
+  ['allowClientTimeControls', true, false, 'true', 'boolean'],
+  ['postBattleAiAmnestySeconds', 0, 30, 0.5, 'integer'],
+  ['spawnRateWanderers', 1, 10, '10', 'integer'],
+  ['playerWoundedBattleEntry', true, false, 1, 'boolean'],
+  ['showPlayerNameplates', true, false, null, 'boolean'],
+  ['kingdomDecisionVoteTimeoutSeconds', 60, 120, 2_147_483_648, 'integer'],
+  ['clansAfterKingdomDestruction', 'Vanilla', 'KeepClans', 'keepclans', 'choice'],
+  ['preferredBattleHosts', [], ['00000000000000000'], ['1'], 'choice'],
+  ['pvpBlockLeave', false, true, 0, 'boolean'],
+  ['pvpResponseTimerSeconds', 0, 20, -1, 'integer'],
+  ['maxClansPerKingdom', 0, 5, 1.5, 'integer'],
+  ['maxClansPerKingdomCountsMercenaries', false, true, 'false', 'boolean'],
+] as const;
 
-test('the wire form omits map clicks changing time only at its default, without altering the input', () => {
-  const on = parseManagedServerConfiguration(configuration()).modConfig;
-  assert.equal(Object.hasOwn(wireModConfiguration(on).modOptions, 'mapClickChangesTime'), false);
-  assert.equal(on.modOptions.mapClickChangesTime, true);
-  const value = configuration();
-  value.modConfig.modOptions.mapClickChangesTime = false;
-  assert.equal(wireModConfiguration(value.modConfig).modOptions.mapClickChangesTime, false);
-});
-
-test('a control-plane read that omits newer settings shows each one at its default, and a changed one survives a save', () => {
-  const read = { ...DEFAULT_MANAGED_SERVER_CONFIGURATION, modConfig: wireModConfiguration(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig) };
-  assert.equal(Object.hasOwn(read.modConfig.modOptions, 'spawnRateWanderers'), false);
-  const shown = parseManagedServerConfiguration(read);
-  assert.deepEqual(shown, DEFAULT_MANAGED_SERVER_CONFIGURATION);
-  assert.equal(shown.modConfig.modOptions.spawnRateWanderers, 1);
-  assert.deepEqual(shown.modConfig.modOptions.preferredBattleHosts, []);
-  const edited = { ...shown.modConfig, modOptions: { ...shown.modConfig.modOptions, spawnRateWanderers: 10 } };
-  assert.deepEqual(wireModConfiguration(edited).modOptions, { ...read.modConfig.modOptions, spawnRateWanderers: 10 });
-});
+for (const [key, fallback, changed, invalid, problem] of catalogSettings) {
+  test(`${key} shows its default when a read omits it, and only a changed value is sent`, () => {
+    const withSetting = (value?: unknown) => {
+      const modOptions: Record<string, unknown> = { ...configuration().modConfig.modOptions, [key]: value };
+      if (value === undefined) delete modOptions[key];
+      return { ...configuration(), modConfig: { ...configuration().modConfig, modOptions } };
+    };
+    const shown = parseManagedServerConfiguration(withSetting()).modConfig;
+    assert.deepEqual(shown.modOptions[key], fallback);
+    assert.equal(Object.hasOwn(wireModConfiguration(shown).modOptions, key), false);
+    const edited = parseManagedServerConfiguration(withSetting(changed)).modConfig;
+    assert.deepEqual(wireModConfiguration(edited).modOptions[key], changed);
+    assert.throws(() => parseManagedServerConfiguration(withSetting(invalid), messages), { message: messages[problem] });
+  });
+}

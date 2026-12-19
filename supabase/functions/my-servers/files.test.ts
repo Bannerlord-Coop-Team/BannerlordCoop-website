@@ -401,17 +401,16 @@ test("configuration write requires a durable request ID, forwards exact settings
     assert.equal((await conflict.json()).error.code, "configuration_unavailable");
 });
 
-// Builds default gameplay settings carrying the given map click value, or none for the wire default.
+// Builds default gameplay settings in their wire form, carrying only the given map click value.
 function mapClickSettings(mapClickChangesTime?: boolean) {
-    const modConfig = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
-    delete modConfig.modOptions.mapClickChangesTime;
+    const modConfig = wireModConfiguration(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
     if (mapClickChangesTime !== undefined) modConfig.modOptions.mapClickChangesTime = mapClickChangesTime;
     return modConfig;
 }
 
 test("gameplay writes, reads and full imports omit map clicks changing time only at its default", async () => {
     for (const [sent, wired] of [[true, undefined], [undefined, undefined], [false, false]] as const) {
-        const expected = wireModConfiguration(mapClickSettings(wired));
+        const expected = mapClickSettings(wired);
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
         const write = { ...configRequest, configPart: "mod", settings: mapClickSettings(sent) };
         const saved = await handler(async (_url, init) => {

@@ -1,4 +1,4 @@
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedModConfigurationWire, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
 import { requireUuid } from "./server-file-contract.ts";
 
 // Mirrors the control plane's direct runner configuration contract
@@ -9,13 +9,17 @@ export type RunnerConfigurationPart = (typeof RUNNER_CONFIGURATION_PARTS)[number
 export type RunnerServerSettings = ManagedServerConfiguration["serverConfig"];
 export type RunnerModSettings = ManagedServerConfiguration["modConfig"];
 
-export type RunnerConfigurationFile =
+type ConfigurationFileOf<ModSettings> =
   | { configPart: "server"; revision: string; settings: RunnerServerSettings }
-  | { configPart: "mod"; revision: string; settings: RunnerModSettings };
+  | { configPart: "mod"; revision: string; settings: ModSettings };
+/** A parsed file with every supported setting filled. */
+export type RunnerConfigurationFile = ConfigurationFileOf<RunnerModSettings>;
+/** A file in the form sent to another service. */
+export type RunnerConfigurationWireFile = ConfigurationFileOf<ManagedModConfigurationWire>;
 
 export type RunnerConfigurationMutation = { serverId: string; expectedRevision: string } & (
   | { configPart: "server"; settings: RunnerServerSettings }
-  | { configPart: "mod"; settings: RunnerModSettings }
+  | { configPart: "mod"; settings: ManagedModConfigurationWire }
 );
 
 const REVISION = /^[a-f0-9]{64}$/u;
@@ -63,7 +67,7 @@ export function parseRunnerConfigurationMutation(value: unknown): RunnerConfigur
 }
 
 /** Returns a configuration file in the form sent to another service, which may predate a default-valued setting. */
-export function wireRunnerConfigurationFile(file: RunnerConfigurationFile): RunnerConfigurationFile {
+export function wireRunnerConfigurationFile(file: RunnerConfigurationFile): RunnerConfigurationWireFile {
   if (file.configPart !== "mod") return file;
   return { ...file, settings: wireModConfiguration(file.settings) };
 }

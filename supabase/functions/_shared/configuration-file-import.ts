@@ -1,5 +1,5 @@
 import { GENERAL_HELP_TICKET } from "./discord-support.ts";
-import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults, parseManagedServerConfiguration, wireModConfiguration, type ManagedServerConfiguration, type ManagedServerConfigurationWire, type ManagedConfigurationMessages } from "./managed-server-configuration.ts";
 
 export type ConfigurationImportMessages = {
   invalidImport: string;
@@ -47,9 +47,10 @@ export interface ModSettings {
   modOptions?: Partial<ManagedServerConfiguration['modConfig']['modOptions']>;
 }
 export type ConfigurationPart = 'server' | 'mod' | 'combined';
-export type ConfigurationImport = { managedConfig: ManagedServerConfiguration }
-  | { configPart: 'server'; settings: ServerSettings }
-  | { configPart: 'mod'; settings: ModSettings };
+type ConfigurationPatch = { configPart: 'server'; settings: ServerSettings } | { configPart: 'mod'; settings: ModSettings };
+export type ConfigurationImport = { managedConfig: ManagedServerConfiguration } | ConfigurationPatch;
+/** An import in the form sent to the control plane. */
+export type ConfigurationImportWire = { managedConfig: ManagedServerConfigurationWire } | ConfigurationPatch;
 
 const modOptionDefaults = defaults.modConfig.modOptions;
 
@@ -100,7 +101,7 @@ export function applyConfigurationImport(current: ManagedServerConfiguration, in
 }
 
 // Returns a full-settings import as sent to the control plane; a patch keeps exactly the settings it names.
-export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImport {
+export function wireConfigurationImport(input: ConfigurationImport): ConfigurationImportWire {
   if (!('managedConfig' in input)) return input;
   const { managedConfig } = input;
   return { managedConfig: { ...managedConfig, modConfig: wireModConfiguration(managedConfig.modConfig) } };
