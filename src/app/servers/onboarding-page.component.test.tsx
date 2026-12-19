@@ -2,6 +2,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 import { renderToReadableStream } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { onboardingSummary, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
+import myServersCapture from "../../../tests/fixtures/my-servers-v1.json";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), list: vi.fn(), onboarding: vi.fn(), publicList: vi.fn(), directory: vi.fn(), prepareAccount: vi.fn(), account: vi.fn(), navbar: vi.fn() }));
 vi.mock("@/app/lib/hosting/website-account-status", () => ({ getWebsiteAccountStatus: mocks.account, prepareWebsiteAccountStatusRequest: mocks.prepareAccount }));
 vi.mock("@/app/lib/hosting/public-servers", () => ({ listPublicServers: mocks.publicList }));
@@ -370,23 +371,16 @@ it("signed-out directory retains sleepers and running rows but hides stopped and
     expect(mocks.list).not.toHaveBeenCalled();
 });
 
+// The control plane reports a native sleeper that is held or failed as `unknown`.
 it.each([
-    { state: "asleep", subscriptionHold: null, label: "Asleep" },
-    { state: "asleep", subscriptionHold: { state: "held" }, label: "Offline" },
-    { state: "unknown", subscriptionHold: null, label: "Offline" },
-    { state: "stopped", subscriptionHold: null, label: "Offline" },
-])("My Servers offers Join only for a server the control plane reports asleep: $state $label", async ({ state, subscriptionHold, label }) => {
-    mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
-        observedGameState: state, accessRole: "owner", subscriptionHold }]);
+    { state: "asleep", label: "Asleep" },
+    { state: "starting", label: "Starting / waking" },
+    { state: "unknown", label: "Offline" },
+])("My Servers shows a suspended server reported as $state as $label and enables Join only while asleep", async ({ state, label }) => {
+    const [sleeping] = myServersCapture.responses.asleep.result.items;
+    mocks.list.mockResolvedValue([{ ...sleeping, observedGameState: state, connectionIp: "203.0.113.4", gamePorts: [4200] }]);
     const html = await renderPage();
     expect(html).toContain(label);
-    expect(html.includes("Your first join wakes it")).toBe(label === "Asleep");
-});
-
-it("My Servers shows a waking server as starting without the sleep hint", async () => {
-    mocks.list.mockResolvedValue([{ serverId: ONBOARDING_TEST_ID, displayName: "Assigned campaign", operationState: "suspended",
-        observedGameState: "starting", accessRole: "owner", subscriptionHold: null }]);
-    const html = await renderPage();
-    expect(html).toContain("Starting / waking");
-    expect(html).not.toContain("Your first join wakes it");
+    expect(html.includes("Your first join wakes it")).toBe(state === "asleep");
+    expect(/disabled=""/.test(html)).toBe(state !== "asleep");
 });

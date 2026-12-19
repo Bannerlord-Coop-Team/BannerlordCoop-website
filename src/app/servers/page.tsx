@@ -288,8 +288,8 @@ function DirectoryLoading({ label }: { label: string }) {
 /** Maps an authenticated server record into its directory presentation. */
 function toDirectoryServer(server: MyServerSummary): ManagedServerDirectoryEntry {
     const isRunning = server.observedGameState === "running";
-    // The control plane checks holds, failures and sample age before it reports a server as asleep.
-    const isAsleep = server.observedGameState === "asleep" && !server.subscriptionHold;
+    // The list reports `asleep` only for a server that a join wakes, so it already excludes holds and failures.
+    const isAsleep = server.observedGameState === "asleep";
     const isStopped = server.observedGameState === "stopped"
         || ["stopped", "suspended"].includes(server.operationState);
     return {

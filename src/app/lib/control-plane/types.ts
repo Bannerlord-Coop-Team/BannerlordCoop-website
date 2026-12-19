@@ -40,10 +40,11 @@ export type MyServerSummary = Pick<
     | "displayName"
     | "friendlyRegion"
     | "operationState"
-    | "observedGameState"
     | "releaseChannel"
     | "updatedAt"
 > & {
+    /** Only the My Servers list reports `asleep`. A single summary keeps the raw state, so use `isColdSleeping` there. */
+    observedGameState: string;
     subscriptionHold?: { state: "held" | "removal-pending"; reason: "subscription-funding-lapsed"; removalDueAt: string; canExportSave: boolean } | null;
     runtimeInsight?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsight;
     /** Present only when the optional insight was rejected, so the page can explain the degraded view. */
