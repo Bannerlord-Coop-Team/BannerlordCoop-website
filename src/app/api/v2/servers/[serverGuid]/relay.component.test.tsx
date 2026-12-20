@@ -28,7 +28,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); api.mockReset(); })
 it("calls nothing while the V2 origin is unset", async () => {
     vi.stubEnv("CONTROL_PLANE_V2_ORIGIN", "");
     expect((await GET(browserRequest("status"), context("status"))).status).toBe(404);
-    expect((await GET_CONSOLE(browserRequest("console"), context())).status).toBe(404);
+    const opened = await admitConsole(browserRequest("console", { headers: { origin: SITE } }), { askSite: (inner) => GET_CONSOLE(inner, context()), connect: vi.fn() });
+    expect(opened).toEqual({ api: null, refusal: "NOT_FOUND", cookies: [] });
     expect(api).not.toHaveBeenCalled();
 });
 

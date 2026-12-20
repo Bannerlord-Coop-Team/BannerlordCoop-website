@@ -39,9 +39,12 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     /** Shows the saves the server has now and returns them, or reports why it cannot and returns null. */
     const load = useCallback(async () => {
         const result = await requestV2<V2File[]>(serverGuid, "saves");
-        if (result.ok) setFiles(result.data);
-        else report("campaigns", result);
-        return result.ok ? result.data : null;
+        if (!result.ok) {
+            report("campaigns", result);
+            return null;
+        }
+        setFiles(result.data);
+        return result.data;
     }, [report, serverGuid]);
     useEffect(() => {
         if (!ready) return;

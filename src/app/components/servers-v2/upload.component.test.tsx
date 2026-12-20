@@ -14,9 +14,9 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeSocket.opened =
 /** Two and a half pieces that all differ. */
 const bytes = Uint8Array.from({ length: V2_MAX_PIECE_BYTES * 2.5 }, (_, index) => index / 65_521);
 
-type Answer = (offset: number, attempt: number) => V2ErrorCode | null;
+type Answer = (offset: number, attempt: number, fileName: string) => V2ErrorCode | null;
 
-/** An API that holds the saves in `saved`; `answer` refuses a piece by its offset and attempt, or lets it arrive. `uploads` holds what arrived, by upload and file. */
+/** An API that holds the saves in `saved`; `answer` refuses a piece by its offset, attempt and file, or lets it arrive. `uploads` holds what arrived, by upload and file. */
 function fakeApi(answer: Answer, saved: string[]) {
     const sent: number[] = [];
     const uploads: Record<string, Buffer> = {};
@@ -26,7 +26,7 @@ function fakeApi(answer: Answer, saved: string[]) {
         if (!url.pathname.includes("/uploads/")) return Response.json(url.pathname.endsWith("/backups") ? [] : server);
         const offset = Number(url.searchParams.get("offset"));
         sent.push(offset);
-        const refusal = answer(offset, sent.filter((earlier) => earlier === offset).length);
+        const refusal = answer(offset, sent.filter((earlier) => earlier === offset).length, url.searchParams.get("file_name")!);
         if (refusal) return Response.json({ error_code: refusal }, { status: 409 });
         const piece = Buffer.from(await init!.body.arrayBuffer());
         if (createHash("sha256").update(piece).digest("hex") !== url.searchParams.get("sha256")) return Response.json({ error_code: "UPLOAD_BROKEN" }, { status: 409 });
@@ -37,16 +37,16 @@ function fakeApi(answer: Answer, saved: string[]) {
     return { sent, uploads };
 }
 
-type Import = { status?: V2DisplayStatus; file?: File; saved?: string[]; /** What happens while the dialog is open. */ onChosen?: () => void; /** What the live connection says long after the import. */ later?: V2DisplayStatus };
+type Import = { status?: V2DisplayStatus; files?: File[]; saved?: string[]; /** Whether the viewer agrees to replace saves. */ agrees?: boolean; /** What happens while the dialog is open. */ onChosen?: () => void; /** What the live connection says long after the import. */ later?: V2DisplayStatus };
 
 /** Imports a save on the Campaigns tab of a server page and returns what the page says in the end. */
-async function importSave(answer: Answer, { status = displayStatus("STOPPED"), file = new File([bytes], "Big World.sav"), saved = [], onChosen = () => {}, later = status }: Import = {}) {
+async function importSave(answer: Answer, { status = displayStatus("STOPPED"), files = [new File([bytes], "Big World.sav")], saved = [], agrees = false, onChosen = () => {}, later = status }: Import = {}) {
     const bars = new Set<number>();
     const { sent, uploads } = fakeApi(answer, saved);
     // jsdom's own files cannot be read.
     vi.stubGlobal("Blob", Blob);
     vi.stubGlobal("WebSocket", FakeSocket);
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal("confirm", vi.fn(() => agrees));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const { container, unmount } = await render(<ServerPage server={server} status={status} isOwner initialTab="campaigns" />);
     const say = (told: V2DisplayStatus) => act(async () => FakeSocket.opened.at(-1)!.say({ type: "status", console_attached: false, server: told }));
@@ -55,7 +55,7 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
     const button = () => [...container.querySelectorAll("button")].filter((each) => each.textContent === "Import save").at(-1)!;
     await act(async () => button().click());
     const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
-    Object.defineProperty(input, "files", { value: [file] });
+    Object.defineProperty(input, "files", { value: files });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     onChosen();
     await act(async () => button().click());
@@ -97,9 +97,12 @@ it("gives up and names the file when the API stays away", async () => {
 
 it("asks before it replaces a save, also one that appeared after the page listed them", async () => {
     const saved: string[] = [];
-    const { sent } = await importSave(() => null, { saved, onChosen: () => saved.push("Big World.sav") });
+    const refused = await importSave(() => null, { saved, onChosen: () => saved.push("Big World.sav") });
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("will be replaced: Big World.sav."));
-    expect(sent).toEqual([]);
+    expect(refused.sent).toEqual([]);
+
+    const agreed = await importSave(() => null, { saved, agrees: true });
+    expect([agreed.sent.length, agreed.said.includes("Upload finished.")]).toEqual([3, true]);
 });
 
 it("replaces no save of a running server, which would write its own world over it when it stops", async () => {
@@ -108,16 +111,17 @@ it("replaces no save of a running server, which would write its own world over i
     expect(said).toContain("Stop the server before you delete or replace a campaign.");
 });
 
-it("gives up at once when the server has no room, and still names the file when its owner comes back later", async () => {
-    const { sent, said } = await importSave(() => "QUOTA_EXCEEDED", { later: displayStatus("RUNNING") });
-    expect(sent).toEqual([0]);
-    expect(said).toContain(`Big World.sav: ${messages["error.QUOTA_EXCEEDED"]}`);
+it("uploads both files of a campaign, and still names the one that found no room when its owner comes back later", async () => {
+    const files = [new File([bytes], "Big World.sav"), new File(["{}"], "Big World.json")];
+    const { uploads, said } = await importSave((_offset, _attempt, fileName) => fileName === "Big World.json" ? "QUOTA_EXCEEDED" : null, { files, later: displayStatus("RUNNING") });
+    expect(Object.keys(uploads)).toEqual([expect.stringContaining("Big World.sav")]);
+    expect(said).toContain(`Big World.json: ${messages["error.QUOTA_EXCEEDED"]}`);
 });
 
 it("ends the import when the file changes on disk while it is read", async () => {
     const file = new File(["x"], "Big World.sav");
     file.slice = () => Object.assign(new Blob(["x"]), { arrayBuffer: () => Promise.reject(new DOMException("changed", "NotReadableError")) });
-    const { sent, said } = await importSave(() => null, { file });
+    const { sent, said } = await importSave(() => null, { files: [file] });
     expect(sent).toEqual([]);
     expect(said).toContain("Big World.sav: Part of the file was lost on the way. Upload it again.");
 });

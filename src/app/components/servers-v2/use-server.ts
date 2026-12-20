@@ -15,7 +15,7 @@ export type PowerAction = "start" | "stop" | "restart";
 export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "delete";
 /** What came of an action: the API's refusal, or the page's own words. */
 type ActionResult = { code: V2ErrorCode; saveName?: string } | { text: string; error?: boolean };
-/** `code` is null for the page's own words, which stay until the next action. */
+/** `code` is null for the page's own words. */
 type Notice = { place: NoticePlace; error: boolean; text: string; code: V2ErrorCode | null; at: number };
 
 export type ServerState = {
@@ -36,9 +36,9 @@ function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boole
     return before?.kind !== now.kind || before.active_operation !== now.active_operation || before.last_operation?.finished_at !== now.last_operation?.finished_at;
 }
 
-/** The notice, unless it is an error whose cause is gone: the server changed, or the condition was a passing one. */
+/** The notice, unless its time is over: the server changed, or the condition was a passing one. Own words about anything but power stay. */
 function remainingNotice(notice: Notice | null, changed: boolean): Notice | null {
-    if (!notice?.code) return notice;
+    if (notice === null || (notice.code === null && notice.place !== "power")) return notice;
     const passed = TRANSIENT_CODES.has(notice.code) && Date.now() - notice.at > TRANSIENT_ERROR_MILLISECONDS;
     return changed || passed ? null : notice;
 }
@@ -61,9 +61,11 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     const follow = useCallback(async (status: V2DisplayStatus) => {
         const before = latest.current;
         apply({ status, notice: remainingNotice(before.notice, hasChanged(before.status, status)) });
-        if (load.current !== null && !hasChanged(load.current.status, status) && Date.now() - load.current.at < RELOAD_MILLISECONDS) return apply({ problem: null });
+        const isFresh = load.current !== null && !hasChanged(load.current.status, status) && Date.now() - load.current.at < RELOAD_MILLISECONDS;
+        if (isFresh) return apply({ problem: null });
 
-        const current = load.current = { status, at: Date.now() };
+        const current = { status, at: Date.now() };
+        load.current = current;
         const [server, loaded] = await Promise.all([requestV2<V2ServerView>(serverGuid, ""), requestV2<V2Backup[]>(serverGuid, "backups")]);
         // Something newer took over meanwhile.
         if (load.current !== current) return;
@@ -75,7 +77,10 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
 
     /** Asks for the status once; `refusal` is why the live connection was refused for good, if it was, and explains a failure best. */
     const refresh = useCallback(async (refusal: V2ErrorCode | null = null) => {
+        const before = latest.current.status;
         const status = await requestV2<V2DisplayStatus>(serverGuid, "status");
+        // The live connection was faster, and this answer may be older.
+        if (latest.current.status !== before) return;
         return status.ok ? follow(status.data) : apply({ problem: refusal ?? status.code });
     }, [apply, follow, serverGuid]);
 
@@ -101,29 +106,20 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         const result = operation === "delete"
             ? await requestV2(serverGuid, "", "DELETE")
             : await requestV2(serverGuid, operation, "POST", body);
-        if (!result.ok) {
-            report(place, result);
-            void refresh();
-            return false;
-        }
+        // First, because the status may have changed, which takes older errors away.
         await refresh();
-        return true;
+        if (!result.ok) report(place, result);
+        return result.ok;
     }, [apply, refresh, report, serverGuid]);
 
     /** Starts, stops or restarts the game, which answers only once the host has done it; false when it was refused. */
     const power = useCallback(async (action: PowerAction): Promise<boolean> => {
         apply({ pending: action, notice: null });
         const result = await requestV2(serverGuid, action, "POST");
-        if (!result.ok) {
-            apply({ pending: null });
-            report("power", result);
-            void refresh();
-            return false;
-        }
         await refresh();
         apply({ pending: null });
-        report("power", { text: t(`power.${action}Done`) });
-        return true;
+        report("power", result.ok ? { text: t(`power.${action}Done`) } : result);
+        return result.ok;
     }, [apply, refresh, report, serverGuid, t]);
 
     return { state, live, report, setServer, operate, power, clearNotice: useCallback(() => apply({ notice: null }), [apply]) };

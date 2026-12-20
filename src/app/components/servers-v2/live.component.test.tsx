@@ -13,10 +13,13 @@ const attached = (status: Partial<V2DisplayStatus> = {}) => ({ type: "status", c
 /** A result as the API sends it. */
 const result = (id: string, outcome: string, command: string | null, output: string, continues = false) => ({ type: "command_result", id, outcome, command, output, continues });
 
+/** An API that gives these replies by path, and an empty list for any other. */
+const answers = (replies: Record<string, object>) => (path: string) => Response.json(replies[path] ?? []);
+
 /** Opens the server page with its live connection up; `api` answers the page's other calls. */
-async function openPage(api: (path: string) => Response = (path) => Response.json(path === "" ? server : path === "status" ? running : [])) {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => api(url.split("/").slice(5).join("/"))));
-    const { container, unmount } = await render(<ServerPage server={server} status={running} isOwner initialTab="console" />);
+async function openPage(api: (path: string, method: string) => Response | Promise<Response> = answers({ "": server, status: running }), status = running) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, { method }: { method: string }) => api(url.split("/").slice(5).join("/"), method)));
+    const { container, unmount } = await render(<ServerPage server={server} status={status} isOwner initialTab="console" />);
     const input = container.querySelector("input")!;
     const page = {
         input,
@@ -34,7 +37,7 @@ async function openPage(api: (path: string) => Response = (path) => Response.jso
         },
         unmount,
     };
-    await page.say(attached());
+    await page.say({ ...attached(), server: status });
     return page;
 }
 
@@ -171,7 +174,7 @@ it("tells a manager that the server was deleted, although the API only refuses a
 
 it("tells the owner why an installation failed, although the server is gone", async () => {
     const gone = { ...running, kind: "DELETED", last_operation: { kind: "install", finished_at: new Date().toISOString(), failure: "NO_SPACE" } };
-    const page = await openPage((path) => Response.json(path === "status" ? gone : path === "" ? { ...server, deleted_at: new Date().toISOString() } : []));
+    const page = await openPage(answers({ "": { ...server, deleted_at: new Date().toISOString() }, status: gone }));
     await page.say(attached({ kind: "BUSY", active_operation: "install" }));
     await page.drop("GONE");
     expect(page.text()).toContain("Installation: failed. There is not enough disk space for it.");
@@ -185,5 +188,47 @@ it("stops saying that a failed update left the server stopped once it runs again
     expect(page.text()).toContain("so the server is stopped");
     await page.say(attached({ last_operation }));
     expect(page.text()).not.toContain("so the server is stopped");
+    await page.unmount();
+});
+
+it("follows a wake-up from the Start button to a running game", async () => {
+    const waking = displayStatus("BUSY", { active_operation: "wake", progress_percent: 40 });
+    const page = await openPage(answers({ "": server, status: waking }), displayStatus("OFFLOADED"));
+    await page.click("Start");
+    expect(page.text()).toContain("Wake-up40%");
+    expect(page.button("Send")).toBeUndefined();
+    await page.say(attached());
+    expect(page.button("Send")).toBeDefined();
+    await page.unmount();
+});
+
+it("still says why a restart failed when the failed restart changed the server", async () => {
+    const page = await openPage((path, method) => method === "POST" ? Response.json({ error_code: "RUNTIME_FAILURE" }, { status: 500 }) : answers({ "": server, status: displayStatus("EXITED") })(path));
+    vi.stubGlobal("confirm", () => true);
+    await page.click("Restart");
+    expect(page.text()).toContain("Crashed");
+    expect(page.alert()).toBe(messages["error.RUNTIME_FAILURE"]);
+    await page.unmount();
+});
+
+it("believes the live connection over a slower answer from before", async () => {
+    let answerStatus: (reply: Response) => void = () => {};
+    const slow = new Promise<Response>((resolve) => { answerStatus = resolve; });
+    const page = await openPage((path) => path === "status" ? slow : answers({ "": server })(path));
+    await page.drop();
+    await page.pass(5_000);
+    await page.say(attached({ kind: "STOPPED" }));
+    await act(async () => answerStatus(new Response(null, { status: 502 })));
+    expect([page.alert(), page.text().includes("Stopped")]).toEqual([undefined, true]);
+    await page.unmount();
+});
+
+it("stops saying that the server was stopped once someone starts it", async () => {
+    const page = await openPage(answers({ "": server, status: displayStatus("STOPPED") }));
+    vi.stubGlobal("confirm", () => true);
+    await page.click("Stop");
+    expect(page.text()).toContain(messages["power.stopDone"]);
+    await page.say(attached());
+    expect(page.text()).not.toContain(messages["power.stopDone"]);
     await page.unmount();
 });

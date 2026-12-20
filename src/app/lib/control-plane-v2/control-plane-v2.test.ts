@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { joinAddress, parseServerGuid, type V2ServerView } from "./contract";
+import { joinAddress, parseServerGuid } from "./contract";
 import { groupWorlds } from "@/app/components/servers-v2/CampaignsCard";
 import { ControlPlaneV2OriginError, controlPlaneV2Origin } from "./origin";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
-const server = { server_guid: GUID, slot_id: "slot-1", external_port: 7210, image_digest: "sha256:a", release_channel: "stable" } as V2ServerView;
+const server = { server_guid: GUID, external_port: 7210 };
 
 test("an unset V2 origin turns V2 off and never falls back to another address", () => {
     assert.equal(controlPlaneV2Origin(undefined), null);

@@ -22,7 +22,7 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": ["error", {
         patterns: [{
-          regex: "(^|/)(components/servers|app/servers|app/api/servers|app/admin|lib/hosting|lib/control-plane|lib/console|lib/vps-manager|supabase/functions)(/|$)|^(\\.\\./)+(servers|admin|hosting|control-plane|console|vps-manager)(/|$)",
+          regex: "(^|/)(components/servers|components/admin|app/servers|app/api/servers|app/admin|lib/hosting|lib/control-plane|lib/console|lib/vps-manager|supabase/functions)(/|$)|^(\\.\\./)+(servers|admin|hosting|control-plane|console|vps-manager)(/|$)",
           message: "V2 code must not import V1 server code.",
         }],
       }],

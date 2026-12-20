@@ -30,7 +30,6 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<{ error: boolean; text: string } | null>(null);
     const ready = live.consoleAttached;
-    const answered = live.entries.findLast((entry) => entry.kind === "command");
     const connecting = live.state === "connecting" || live.state === "reconnecting" || (live.state === "open" && !ready && isRunning(view.state));
 
     /** Says why there is no output right now; empty while there is. */
@@ -72,8 +71,6 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
                 <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
             </div>
             <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
-            {/* A screen reader does not read the output by itself, so it is told the newest answer here. */}
-            <div aria-live="polite" className="sr-only">{answered && <p key={answered.key}>{answered.command}: <AnswerText entry={answered} /></p>}</div>
             {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>
@@ -152,6 +149,7 @@ function Output({ entries, message, busy }: { entries: readonly TranscriptEntry[
     const { t } = useTranslations("server-v2");
     const output = useRef<HTMLDivElement>(null);
     const [following, setFollowing] = useState(true);
+    const answered = entries.findLast((entry) => entry.kind === "command");
     useLayoutEffect(() => {
         if (following && output.current) output.current.scrollTop = output.current.scrollHeight;
     }, [entries, following, message]);
@@ -160,6 +158,8 @@ function Output({ entries, message, busy }: { entries: readonly TranscriptEntry[
             className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">
             {entries.map((entry) => entry.kind === "command" ? <Answer key={entry.key} entry={entry} /> : <PlainOutput key={entry.key} text={entry.text} />)}
             <span role="status" className={entries.length > 0 ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></div>
+        {/* A screen reader does not read the output by itself, so it is told the newest answer here. */}
+        <div aria-live="polite" className="sr-only">{answered && <p key={answered.key}>{answered.command}: <AnswerText entry={answered} /></p>}</div>
         {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
     </div>;
 }
