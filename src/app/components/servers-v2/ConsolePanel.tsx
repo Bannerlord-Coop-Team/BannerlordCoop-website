@@ -10,8 +10,7 @@ import { PowerControls } from "./PowerControls";
 import { SleepingConsole } from "./SleepingConsole";
 import { buttonClass, saveButtonClass, segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./styles";
 import { ActionNotice, Card, NotAvailableYet } from "./ui";
-import { useConsole } from "./use-console";
-import { canStart, hasConsole, isAsleep, isReady, type ServerView } from "./use-server";
+import { canStart, isAsleep, isReady, isRunning, type ServerView } from "./use-server";
 
 const MAXIMUM_COMMAND_CHARACTERS = 4_096;
 /** Scroll distance from the end that still counts as reading the newest line. */
@@ -22,27 +21,28 @@ const LINE_TIME = /^(\[\d{1,2}:\d{2}[\d:.]*\])/mu;
 /** The console tab: power, live output, the command field and the in-game controls. */
 export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
     const { t } = useTranslations("server-v2");
-    const { server } = view.state;
-    const open = hasConsole(view.state);
-    const { state, text, send: sendCommand } = useConsole(server.server_guid, open);
+    const { live } = view;
     const input = useRef<HTMLInputElement>(null);
     const [draft, setDraft] = useState("");
     const [browsing, setBrowsing] = useState(false);
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<{ error: boolean; text: string } | null>(null);
-    const ready = open && state === "attached";
+    const ready = live.consoleAttached;
+    const connecting = live.state === "connecting" || live.state === "reconnecting" || (live.state === "open" && !ready && isRunning(view.state));
 
-    /** Says why there is no output right now; empty while the console is connected. */
+    /** Says why there is no output right now; empty while there is. */
     function consoleMessage() {
-        if (!open) return t("console.unavailable");
-        return state === "attached" && text ? "" : t(`console.${state}`);
+        if (live.state === "reconnecting" || live.state === "refused") return t(`console.${live.state}`);
+        if (connecting) return t("console.connecting");
+        if (ready) return live.text ? "" : t("console.attached");
+        return t(canStart(view.state) ? "console.stopped" : "console.unavailable");
     }
 
     /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
     async function send(command: string) {
         setResult(null);
         setSending(true);
-        const outcome = await sendCommand(command);
+        const outcome = await live.send(command);
         setSending(false);
         setResult({ error: outcome !== "sent", text: t(`command.${outcome}`, { command }) });
         if (outcome === "refused") setDraft((current) => current || command);
@@ -59,7 +59,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <OperationNotice view={view} operations={["update"]} />
             <ActionNotice view={view} place="power" />
         </div>
-        <Output text={text} message={consoleMessage()} busy={open && (state === "connecting" || state === "reconnecting")} />
+        <Output text={live.text} message={consoleMessage()} busy={connecting} />
         <div className="border-t border-white/10 px-5 py-4">
             <div className="flex gap-2 sm:gap-3">
                 <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>

@@ -22,6 +22,8 @@ async function renderPower(kind: V2DisplayStatus["kind"], refusal?: object) {
         if (init?.method === "POST") return Response.json(refusal, { status: 409 });
         return Response.json(url.endsWith("/status") ? status : url.endsWith("/backups") ? [] : server);
     }));
+    // The live connection stays silent here; live.component.test.tsx covers it.
+    vi.stubGlobal("WebSocket", class { close() {} });
     /** Connects the page's own state to the parts under test. */
     function Power() {
         const view = useServer({ server, status });

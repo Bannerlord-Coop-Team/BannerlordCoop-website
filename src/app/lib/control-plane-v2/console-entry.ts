@@ -7,7 +7,7 @@ const POLICY_VIOLATION = 1008;
 const INTERNAL_ERROR = 1011;
 
 /** The part of a WebSocket the relay needs, the same on Cloudflare and in the `ws` package. */
-export type RelaySocket = Pick<WebSocket, "addEventListener" | "binaryType" | "close" | "readyState" | "send">;
+export type RelaySocket = Pick<WebSocket, "addEventListener" | "close" | "readyState" | "send">;
 
 /** What the Next.js app answers the entry: where the console is and the token that opens it. */
 export type ConsoleTicket = { endpoint: string; token: string };
@@ -57,9 +57,8 @@ export function relayConsole(browser: RelaySocket, { api, refusal }: ConsoleAdmi
     forward(api, browser);
 }
 
-/** Passes every message and the end of one socket on to the other. */
+/** Passes every message, all of them text, and the end of one socket on to the other. */
 function forward(from: RelaySocket, to: RelaySocket): void {
-    from.binaryType = "arraybuffer";
     from.addEventListener("message", ({ data }) => {
         if (to.readyState === WebSocket.OPEN) to.send(data);
     });

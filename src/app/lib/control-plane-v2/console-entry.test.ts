@@ -6,7 +6,6 @@ const ADDRESS = "https://site.example/api/v2/servers/3f2a9c1e-5b7d-4e0a-9c31-7d2
 
 /** One end of a connection, recording what is sent to it and how it was closed. */
 class FakeSocket extends EventTarget {
-    binaryType = "blob";
     readyState = 1;
     sent: unknown[] = [];
     closed: [number, string] | null = null;

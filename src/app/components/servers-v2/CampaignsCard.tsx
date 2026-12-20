@@ -8,7 +8,7 @@ import { requestV2 } from "./client";
 import { useFileSize } from "./format";
 import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, Modal, NotAvailableYet } from "./ui";
-import { isReady, type ServerView } from "./use-server";
+import { isReady, isRunning, type ServerView } from "./use-server";
 
 type World = { name: string; files: V2File[] };
 
@@ -31,7 +31,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const [importing, setImporting] = useState(false);
     const [working, setWorking] = useState(false);
     const ready = isReady(view.state);
-    const stopped = ready && view.state.status?.kind !== "RUNNING";
+    const stopped = ready && !isRunning(view.state);
     const { report } = view;
 
     const load = useCallback(async () => {

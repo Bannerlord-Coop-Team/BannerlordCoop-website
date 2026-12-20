@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { joinAddress, operationOutcome, parseServerGuid, type V2ServerView } from "./contract";
 import { groupWorlds } from "@/app/components/servers-v2/CampaignsCard";
-import { hasConsole, type ServerState } from "@/app/components/servers-v2/use-server";
 import { ControlPlaneV2OriginError, controlPlaneV2Origin } from "./origin";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
@@ -40,15 +39,6 @@ test("an operation that left no trace of success is reported as failed, or as un
     assert.equal(operationOutcome("wake", { ...before, server: { ...server, slot_id: null } }, before), "done");
     assert.equal(operationOutcome("update", before, before), "unknown");
     assert.equal(operationOutcome("restore", before, before), "unknown");
-});
-
-test("the console stays closed while a server sleeps or wakes, and open while a running one is backed up", () => {
-    const state = (kind: string, operation: string | null, placed = true) => ({ server: { ...server, slot_id: placed ? "slot-1" : null }, status: { kind, active_operation: operation } }) as ServerState;
-    assert.equal(hasConsole(state("OFFLOADED", null, false)), false);
-    assert.equal(hasConsole(state("BUSY", "wake", false)), false);
-    assert.equal(hasConsole(state("BUSY", "wake")), false);
-    assert.equal(hasConsole(state("BUSY", "backup")), true);
-    assert.equal(hasConsole(state("RUNNING", null)), true);
 });
 
 test("a campaign's two files are listed and deleted as one", () => {

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { operationOutcome, type V2Backup, type V2DisplayStatus, type V2ErrorCode, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
+import { useLive } from "./use-live";
 
-const BUSY_POLL_MILLISECONDS = 2_000;
-/** Every API read writes an audit row, so an idle page asks rarely. */
-const IDLE_POLL_MILLISECONDS = 15_000;
+/** How often the page asks for the status itself while its live connection is down. */
+const POLL_MILLISECONDS = 15_000;
 /** How long an error about a passing condition stays once the API answers normally again. */
 const TRANSIENT_ERROR_MILLISECONDS = 10_000;
 /** Crashes older than this are history rather than news. */
@@ -40,6 +40,13 @@ function recentCrash(server: V2ServerView): string | null {
     return crashedAt !== undefined && Date.now() - Date.parse(crashedAt) < RECENT_CRASH_MILLISECONDS ? crashedAt : null;
 }
 
+/** The notice, unless it is an error whose cause is gone: the server changed, or the condition was a passing one. */
+function remainingNotice(notice: Notice | null, changed: boolean): Notice | null {
+    if (!notice?.error) return notice;
+    const passed = TRANSIENT_CODES.has(notice.code) && Date.now() - notice.at > TRANSIENT_ERROR_MILLISECONDS;
+    return changed || passed ? null : notice;
+}
+
 /** Keeps one server's state current and carries out the viewer's actions on it. */
 export function useServer(initial: { server: V2ServerView; status: V2DisplayStatus | null }) {
     const { t } = useTranslations("server-v2");
@@ -53,21 +60,20 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         setState(latest.current);
     }, []);
 
-    const refresh = useCallback(async () => {
+    /** Applies the server's new status; a real change also loads what the status leaves out: the server view and its backups. */
+    const follow = useCallback(async (status: V2DisplayStatus) => {
+        const before = latest.current;
+        const changed = before.status?.kind !== status.kind || before.status.active_operation !== status.active_operation;
+        apply({ status, problem: null, notice: remainingNotice(before.notice, changed) });
+        if (!changed && before.backups !== null) return;
+
         const current = ++run.current;
-        const [status, server] = await Promise.all([requestV2<V2DisplayStatus>(serverGuid, "status"), requestV2<V2ServerView>(serverGuid, "")]);
+        const [server, loaded] = await Promise.all([requestV2<V2ServerView>(serverGuid, ""), requestV2<V2Backup[]>(serverGuid, "backups")]);
         if (current !== run.current) return;
-        if (!status.ok) return apply({ problem: status.code });
         if (!server.ok) return apply({ problem: server.code });
 
-        const before = latest.current;
-        const changed = before.status?.kind !== status.data.kind || before.status.active_operation !== status.data.active_operation;
-        let { backups, finished, notice } = before;
-        if (changed || backups === null) {
-            const result = await requestV2<V2Backup[]>(serverGuid, "backups");
-            if (current !== run.current) return;
-            if (result.ok) backups = result.data;
-        }
+        let { finished } = latest.current;
+        const backups = loaded.ok ? loaded.data : before.backups;
         const ended = changed && before.status?.kind === "BUSY" ? before.status.active_operation : null;
         // The host skips an automatic hibernation while someone plays, so one that changed nothing is no news.
         if (ended !== null && ended !== "hibernate") {
@@ -77,23 +83,22 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
                     { server: server.data, newestBackupId: backups?.[0]?.backup_id }),
             };
         }
-        const passed = notice?.error && (changed || (TRANSIENT_CODES.has(notice.code) && Date.now() - notice.at > TRANSIENT_ERROR_MILLISECONDS));
-        if (passed) notice = null;
-        apply({ server: server.data, status: status.data, backups, finished, notice, problem: null, crashedAt: recentCrash(server.data) });
+        apply({ server: server.data, backups, finished, crashedAt: recentCrash(server.data) });
     }, [apply, serverGuid]);
 
-    const busy = state.status?.kind === "BUSY";
+    /** Asks for the status once. */
+    const refresh = useCallback(async () => {
+        const status = await requestV2<V2DisplayStatus>(serverGuid, "status");
+        return status.ok ? follow(status.data) : apply({ problem: status.code });
+    }, [apply, follow, serverGuid]);
+
+    const live = useLive(serverGuid, follow, refresh);
+    const down = live.state === "connecting" || live.state === "reconnecting";
     useEffect(() => {
-        const refreshIfVisible = () => { if (document.visibilityState === "visible") void refresh(); };
-        const first = setTimeout(refreshIfVisible, 0);
-        const timer = setInterval(refreshIfVisible, busy ? BUSY_POLL_MILLISECONDS : IDLE_POLL_MILLISECONDS);
-        document.addEventListener("visibilitychange", refreshIfVisible);
-        return () => {
-            clearTimeout(first);
-            clearInterval(timer);
-            document.removeEventListener("visibilitychange", refreshIfVisible);
-        };
-    }, [busy, refresh]);
+        if (!down) return;
+        const timer = setInterval(refresh, POLL_MILLISECONDS);
+        return () => clearInterval(timer);
+    }, [down, refresh]);
 
     /** Shows what came of an action; `text` replaces the usual wording of an error code. */
     const report = useCallback((place: NoticePlace, result: { code?: V2ErrorCode; saveName?: string; text?: string }) => {
@@ -140,14 +145,19 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         return true;
     }, [apply, refresh, report, serverGuid, t]);
 
-    return { state, refresh, report, setServer, operate, power, clearNotice: useCallback(() => apply({ notice: null }), [apply]) };
+    return { state, live, report, setServer, operate, power, clearNotice: useCallback(() => apply({ notice: null }), [apply]) };
 }
 
 export type ServerView = ReturnType<typeof useServer>;
 
 /** Whether the API accepts files and operations now: the server has a reachable host and nothing else runs. */
 export function isReady({ status, pending }: ServerState): boolean {
-    return pending === null && status !== null && ["RUNNING", "STOPPED", "EXITED"].includes(status.kind);
+    return pending === null && status !== null && ["LOADING", "RUNNING", "STOPPED", "EXITED"].includes(status.kind);
+}
+
+/** Whether the game runs, even if players cannot join yet. */
+export function isRunning({ status }: ServerState): boolean {
+    return status?.kind === "LOADING" || status?.kind === "RUNNING";
 }
 
 /** Whether the server has a machine but its game is not running. */
@@ -158,11 +168,4 @@ export function canStart({ status }: ServerState): boolean {
 /** Whether the server sleeps or is only now waking up, so it has no game and no address yet. */
 export function isAsleep({ status }: ServerState): boolean {
     return status?.kind === "OFFLOADED" || status?.active_operation === "wake";
-}
-
-/** Whether the server has a game whose console can be opened now; while it wakes or moves in there is none yet. */
-export function hasConsole({ server, status }: ServerState): boolean {
-    if (server.slot_id === null || status === null) return false;
-    if (status.kind === "BUSY") return !["install", "wake", "recover", "delete"].includes(status.active_operation ?? "");
-    return ["RUNNING", "STOPPED", "EXITED"].includes(status.kind);
 }

@@ -1,9 +1,8 @@
 // Mirrors BannerlordCoop.ControlPlaneV2 `Contracts/Http`. Shared by server and browser code, so it stays free of both.
 
 export type V2Visibility = "public" | "private";
-export type V2DisplayKind = "DELETED" | "BUSY" | "OFFLOADED" | "HOST_OUT_OF_SERVICE" | "HOST_UNREACHABLE" | "RUNNING" | "STOPPED" | "EXITED";
+export type V2DisplayKind = "DELETED" | "BUSY" | "OFFLOADED" | "HOST_OUT_OF_SERVICE" | "HOST_UNREACHABLE" | "LOADING" | "RUNNING" | "STOPPED" | "EXITED";
 export type V2Operation = "install" | "update" | "backup" | "restore" | "hibernate" | "wake" | "move" | "recover" | "delete";
-export type V2ConsoleStatus = "ATTACHED" | "STOPPED" | "RECONNECTING" | "STDIN_REJECTED" | "STDIN_NOT_DELIVERED";
 
 export type V2ServerView = {
     server_guid: string;
@@ -28,6 +27,15 @@ export type V2DisplayStatus = {
     progress_percent: number | null;
     exit_code: number | null;
 };
+
+/** A message of the live connection (`ConsoleContract`): the server's whole state, a piece of console output, or what became of a command. */
+export type V2ServerMessage =
+    | { type: "status"; console_attached: boolean; server: V2DisplayStatus }
+    | { type: "output"; text: string }
+    | { type: "command_result"; id: string; outcome: "SENT" | "REFUSED" | "UNKNOWN" };
+
+/** What the page sends: a typed command, or that it has the oldest message it was sent. */
+export type V2ViewerMessage = { type: "command"; id: string; text: string } | { type: "received" };
 
 export type V2Backup = {
     backup_id: string;
