@@ -1,20 +1,18 @@
 "use client";
 
-import { BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, LoaderCircle, MemoryStick, Pause, Play, Save, Terminal } from "lucide-react";
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, MemoryStick, Pause, Play, Save } from "lucide-react";
+import { useRef, useState } from "react";
 import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
-import { CommandBrowser, completeCommand } from "./CommandBrowser";
-import { NEW_COMMAND, remember, step } from "./command-history";
+import { CommandBrowser } from "./CommandBrowser";
+import { CommandField } from "./CommandField";
 import { ConsoleOutput } from "./ConsoleOutput";
 import { OperationNotice } from "./Notices";
 import { PowerControls } from "./PowerControls";
 import { SleepingConsole } from "./SleepingConsole";
-import { buttonClass, saveButtonClass, segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./styles";
-import { ActionNotice, Card, NotAvailableYet } from "./ui";
+import { actionCellClass, cellClass } from "./styles";
+import { ActionNotice, ConsoleFrame, NotAvailableYet } from "./ui";
 import { canStart, isAsleep, isReady, isRunning, type ServerView } from "./use-server";
-
-const MAXIMUM_COMMAND_CHARACTERS = 4_096;
 
 /** The console tab: power, live output, the command field and the in-game controls. */
 export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
@@ -50,26 +48,24 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
 
     if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
 
-    return <Card headingId="console-heading" icon={Terminal} title={t("console.title")} flush actions={<>
-        {!canStart(view.state) && <button type="button" disabled={!ready || sending} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
+    return <ConsoleFrame actions={<>
+        {!canStart(view.state) && <button type="button" disabled={!ready || sending} onClick={() => send("save")} className={actionCellClass}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
         <PowerControls view={view} onStarted={onStarted} />
         <MoreMenu view={view} />
     </>}>
-        <div className="flex flex-col items-start gap-2 border-b border-white/10 px-5 py-3 empty:hidden">
+        <div className="flex flex-col items-start gap-2 border-b border-white/10 px-4 py-3 empty:hidden">
             <OperationNotice view={view} operations={["install", "update", "wake"]} />
             <ActionNotice view={view} place="power" />
         </div>
         <ConsoleOutput entries={live.entries} message={consoleMessage()} busy={connecting} />
-        <div className="border-t border-white/10 px-5 py-4">
-            <div className="flex gap-2 sm:gap-3">
-                <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
-                <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
-            </div>
-            <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
-            {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
+        <div className="relative flex divide-x divide-white/15 border-t border-white/15">
+            <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={cellClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
+            <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>
-    </Card>;
+        <p role={result?.error ? "alert" : "status"} className={`px-4 py-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
+        {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
+        <div className="flex flex-col border-t border-white/15 md:flex-row md:justify-between"><SpeedControls view={view} /><ResourceUsage /></div>
+    </ConsoleFrame>;
 }
 
 /** The menu of rarer server actions, beside the card's title on phones; leaving it or pressing Escape closes it. */
@@ -84,13 +80,13 @@ function MoreMenu({ view }: { view: ServerView }) {
         if (window.confirm(t("update.confirm", { name: server.name }))) void view.operate("power", "update", { target_image_ref: server.release_channel });
     }
 
-    return <details ref={menu} className="absolute top-2 right-5 sm:relative sm:top-0 sm:right-0"
+    return <details ref={menu} className="absolute top-0 right-0 sm:relative"
         onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) currentTarget.open = false; }}
         onKeyDown={({ key, currentTarget }) => { if (key === "Escape") currentTarget.open = false; }}>
-        <summary aria-label={t("power.more")} title={t("power.more")} className={`${toolbarButtonClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}><Ellipsis aria-hidden="true" className="size-4" /></summary>
+        <summary aria-label={t("power.more")} title={t("power.more")} className={`${cellClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}><Ellipsis aria-hidden="true" className="size-4" /></summary>
         {/* Focusable, because Safari does not focus a clicked button and the menu would close before the click. */}
-        <div tabIndex={-1} className="absolute top-full right-0 z-30 mt-2 w-max rounded-md border border-white/15 bg-surface-raised p-1 shadow-xl outline-none">
-            <button type="button" disabled={!isReady(view.state)} onClick={update} className="flex min-h-10 w-full items-center gap-2 rounded px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40"><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
+        <div tabIndex={-1} className="absolute top-full right-0 z-30 mt-px w-max border border-white/15 bg-surface-raised p-1 shadow-xl outline-none">
+            <button type="button" disabled={!isReady(view.state)} onClick={update} className="flex min-h-10 w-full items-center gap-2 px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40"><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
         </div>
     </details>;
 }
@@ -118,13 +114,13 @@ function SpeedControls({ view }: { view: ServerView }) {
         if (outcome !== "DONE") setProblem(outcome === "FAILED" ? output : t(`command.${outcome}`, { command }));
     }
 
-    return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div role="group" aria-label={t("speed.label")} className={segmentedGroupClass}>{SPEEDS.map(({ speed, name, label, icon: Icon }) =>
-            <button key={speed} type="button" disabled={!enabled} aria-label={label ? `${label} ${t(`speed.${name}`)}` : undefined} aria-pressed={status?.speed === speed} onClick={() => set(speed, t(`speed.${name}`))} className={segmentedButtonClass}>
+    return <div className="flex flex-wrap items-center gap-x-4">
+        <div role="group" aria-label={t("speed.label")} className="flex w-full divide-x divide-white/15 md:w-auto md:border-r md:border-white/15">{SPEEDS.map(({ speed, name, label, icon: Icon }) =>
+            <button key={speed} type="button" disabled={!enabled} aria-label={label ? `${label} ${t(`speed.${name}`)}` : undefined} aria-pressed={status?.speed === speed} onClick={() => set(speed, t(`speed.${name}`))} className={`${cellClass} flex-1 md:flex-none`}>
                 <Icon aria-hidden="true" className={`size-3.5 ${sending === speed ? "animate-pulse motion-reduce:animate-none" : ""}`} />{label ?? t(`speed.${name}`)}</button>)}
         </div>
-        {status?.players === 0 && <p className="text-xs leading-5 text-foreground-muted">{t("speed.nobody")}</p>}
-        {problem && <p role="alert" className="text-xs leading-5 text-red-300">{problem}</p>}
+        {status?.players === 0 && <p className="px-4 pb-2 text-xs leading-5 text-foreground-muted md:px-0 md:py-2">{t("speed.nobody")}</p>}
+        {problem && <p role="alert" className="px-4 pb-2 text-xs leading-5 text-red-300 md:px-0 md:py-2">{problem}</p>}
     </div>;
 }
 
@@ -132,59 +128,9 @@ function SpeedControls({ view }: { view: ServerView }) {
 function ResourceUsage() {
     const { t } = useTranslations("server-v2");
     const meters = [{ label: t("resources.cpu"), icon: Cpu }, { label: t("resources.memory"), icon: MemoryStick }, { label: t("resources.disk"), icon: HardDrive }];
-    return <NotAvailableYet compact className="min-w-0 flex-1 basis-72 sm:ml-auto sm:max-w-xl">
-        <section aria-label={t("resources.label")} className="grid w-full grid-cols-2 gap-2 opacity-50 sm:grid-cols-[repeat(3,minmax(max-content,1fr))]">
-            {meters.map(({ label, icon: Icon }) => <div key={label} className="flex min-h-10 items-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-3 py-2"><Icon aria-hidden="true" className="size-4 shrink-0 text-gold" /><span className="truncate text-xs font-medium">{label}</span><span className="ml-auto text-sm">—</span></div>)}
+    return <NotAvailableYet compact className="border-t border-white/15 md:border-t-0 md:border-l">
+        <section aria-label={t("resources.label")} className="grid w-full grid-cols-3 divide-x divide-white/30 opacity-50">
+            {meters.map(({ label, icon: Icon }) => <div key={label} className="flex min-h-12 items-center gap-2 px-3 sm:px-4"><Icon aria-hidden="true" className="hidden size-4 shrink-0 text-gold lg:block" /><span className="min-w-0 truncate font-label text-xs font-semibold tracking-[0.08em] uppercase">{label}</span><span className="ml-auto pl-2 text-sm">—</span></div>)}
         </section>
     </NotAvailableYet>;
-}
-
-/** The command field: Up and Down recall sent commands, Tab accepts the suggested name. While `disabled` it still takes text, so a short reconnect interrupts nobody. */
-function CommandField({ ref, draft, disabled, sending, onDraft, onSend }: {
-    ref: React.Ref<HTMLInputElement>; draft: string; disabled: boolean; sending: boolean; onDraft: (draft: string) => void; onSend: (command: string) => void;
-}) {
-    const { t } = useTranslations("server-v2");
-    const id = useId();
-    const [history, setHistory] = useState<string[]>([]);
-    const [cursor, setCursor] = useState(NEW_COMMAND);
-    const [focused, setFocused] = useState(false);
-    const completion = !disabled && focused ? completeCommand(draft) : "";
-
-    /** Sends the typed command and remembers it. */
-    function submit(event: FormEvent) {
-        event.preventDefault();
-        const command = draft.trim();
-        if (disabled || sending || !command) return;
-        setHistory((entries) => remember(entries, command));
-        setCursor(NEW_COMMAND);
-        onDraft("");
-        onSend(command);
-    }
-
-    /** Handles the field's shortcuts and leaves every other key alone. */
-    function handleKey(event: KeyboardEvent<HTMLInputElement>) {
-        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return;
-        if (event.key === "Tab" && completion) {
-            event.preventDefault();
-            onDraft(draft + completion);
-        }
-        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-        const recalled = step(history, cursor, draft, event.key === "ArrowUp" ? "older" : "newer");
-        if (recalled === null) return;
-        event.preventDefault();
-        setCursor(recalled.cursor);
-        onDraft(recalled.command);
-    }
-
-    return <form onSubmit={submit} className="flex min-w-0 flex-1 gap-2 sm:gap-3">
-        <label htmlFor={id} className="sr-only">{t("command.label")}</label>
-        <div className="relative min-w-0 flex-1">
-            <input ref={ref} id={id} value={draft} maxLength={MAXIMUM_COMMAND_CHARACTERS} autoComplete="off" spellCheck={false} placeholder="coop.…"
-                onChange={(event) => { onDraft(event.target.value); setCursor(NEW_COMMAND); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={handleKey}
-                className="min-h-11 w-full rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm outline-none focus:border-gold focus:ring-1 focus:ring-gold" />
-            {completion && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-2.5 font-mono text-sm whitespace-pre"><span className="invisible">{draft}</span><span className="text-foreground-muted">{completion}</span></div>}
-        </div>
-        <button type="submit" disabled={disabled || sending || !draft.trim()} className={`${saveButtonClass} shrink-0 sm:px-5`}>
-            {sending && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{t(sending ? "command.sending" : "command.send")}</button>
-    </form>;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, TriangleAlert } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { buttonClass, dangerButtonClass, inputClass } from "./styles";
@@ -25,7 +25,7 @@ export function DeleteServer({ view }: { view: ServerView }) {
         void view.operate("delete", "delete");
     }
 
-    return <Card headingId="delete-heading" icon={TriangleAlert} danger title={t("delete.title")}>
+    return <Card headingId="delete-heading" danger title={t("delete.title")}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm leading-6 text-foreground-muted">{t("delete.description")}</p>
             <button type="button" disabled={status === null || status.kind === "BUSY"} onClick={() => setOpen(true)} className={`${dangerButtonClass} min-h-11 shrink-0`}><Trash2 aria-hidden="true" className="size-4" />{t("delete.open")}</button>

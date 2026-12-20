@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe2, KeyRound, LockKeyhole, Search, Settings2, Users } from "lucide-react";
+import { Globe2, LockKeyhole, Search } from "lucide-react";
 import { useState } from "react";
 import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
@@ -70,7 +70,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         {
             id: "visibility", label: t("visibility.label"), text: `${t("visibility.private")} ${t("visibility.public")}`,
             control: <div role="radiogroup" aria-label={t("visibility.label")} className="grid gap-2 sm:grid-cols-2">{VISIBILITIES.map(({ value, icon: Icon }) =>
-                <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 hover:border-gold/40 ${chosen === value ? "border-gold/50 bg-gold/5" : "border-white/15"}`}>
+                <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-2.5 hover:border-gold/40 ${chosen === value ? "border-gold/50 bg-gold/5" : "border-white/15"}`}>
                     <input type="radio" name="visibility" disabled={saving} checked={chosen === value} onChange={() => setVisibility(value)} className="mt-1 accent-gold" />
                     <span><span className="flex items-center gap-2 text-sm font-medium"><Icon className={`size-4 ${chosen === value ? "text-gold" : "text-foreground-muted"}`} aria-hidden="true" />{t(`visibility.${value}`)}</span><span className="mt-0.5 block text-xs leading-5 text-foreground-muted">{t(`visibility.${value}Help`)}</span></span>
                 </label>)}</div>,
@@ -86,13 +86,13 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     const term = search.trim().toLocaleLowerCase();
     const shown = rows.filter((row) => `${row.label} ${row.text}`.toLocaleLowerCase().includes(term));
 
-    return <Card headingId="settings-heading" icon={Settings2} flush title={t("settings.title")} actions={<div className="relative w-full sm:w-64">
+    return <Card headingId="settings-heading" flush title={t("settings.title")} actions={<div className="relative w-full">
         <Search aria-hidden="true" className="pointer-events-none absolute top-3 left-3 size-4 text-foreground-muted" />
         <input type="search" aria-label={t("settings.search")} placeholder={t("settings.search")} value={search} onChange={(event) => setSearch(event.target.value)} className={`${inputClass} pl-9`} />
     </div>}>
         <div className="divide-y divide-white/10">
             {shown.map(({ id, label, control }) => <div key={id} className="grid gap-2 px-5 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6"><div className="text-sm font-medium sm:pt-2.5">{label}</div><div className="max-w-xl min-w-0">{control}</div></div>)}
-            {shown.length === 0 && <p role="status" className="px-5 py-6 text-center text-sm text-foreground-muted">{t("settings.noMatch")}</p>}
+            {shown.length === 0 && <p role="status" className="px-5 py-6 text-sm text-foreground-muted">{t("settings.noMatch")}</p>}
         </div>
         <SaveBar dirty={newVisibility !== null || newChannel !== null} saving={saving} disabled={newChannel !== null && !ready} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
             <ActionNotice view={view} place="settings" className="mt-2" />
@@ -103,7 +103,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
 /** The people who may manage the server. */
 function ManagersCard() {
     const { t } = useTranslations("server-v2");
-    return <Card headingId="managers-heading" icon={Users} title={t("managers.title")}>
+    return <Card headingId="managers-heading" title={t("managers.title")}>
         <NotAvailableYet className="max-w-xl">
             <h3 className="text-sm font-medium">{t("managers.current")}</h3>
             <label htmlFor="manager-email" className="mt-5 block text-sm font-medium">{t("managers.email")}</label>
@@ -115,7 +115,7 @@ function ManagersCard() {
 /** The password players need to join. */
 function PasswordCard() {
     const { t } = useTranslations("server-v2");
-    return <Card headingId="password-heading" icon={KeyRound} title={t("password.title")}>
+    return <Card headingId="password-heading" title={t("password.title")}>
         <NotAvailableYet className="max-w-xl">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end"><label className="min-w-0 flex-1 text-sm font-medium">{t("password.new")}<input type="password" autoComplete="new-password" className={`${inputClass} mt-2`} /></label><button type="button" className={`${primaryButtonClass} shrink-0`}>{t("password.set")}</button></div>
         </NotAvailableYet>

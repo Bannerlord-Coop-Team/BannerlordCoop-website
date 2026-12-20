@@ -1,13 +1,13 @@
 "use client";
 
 import { strToU8, zipSync } from "fflate";
-import { Download, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
+import { Download, RefreshCw, Upload } from "lucide-react";
 import { useState } from "react";
 import { V2_CONFIG_FILES } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { GameSettingsForm } from "./GameSettingsForm";
-import { buttonClass, inputClass, primaryButtonClass, segmentedButtonClass, segmentedGroupClass } from "./styles";
+import { buttonClass, inputClass, primaryButtonClass, cellClass, segmentedGroupClass } from "./styles";
 import { ActionNotice, Card, Modal, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
@@ -108,15 +108,15 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         setTimeout(() => URL.revokeObjectURL(url), 1_000);
     }
 
-    return <Card headingId="config-heading" icon={SlidersHorizontal} flush title={t("config.title")} description={t("config.description")} actions={<>
+    return <Card headingId="config-heading" flush title={t("config.title")} description={t("config.description")} actions={<>
         <button type="button" disabled={!ready || working} onClick={() => setImporting(true)} className={buttonClass}><Upload className="size-4" aria-hidden="true" />{t("config.import")}</button>
         <button type="button" disabled={!ready || working} onClick={exportFiles} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("config.export")}</button>
     </>}>
         <div className="p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div role="group" aria-label={t("config.mode")} className={segmentedGroupClass}>
-                    <button type="button" aria-pressed={mode === "form"} onClick={() => setMode("form")} className={segmentedButtonClass}>{t("config.form")}</button>
-                    <button type="button" aria-pressed={mode === "json"} onClick={showJson} className={segmentedButtonClass}>JSON</button>
+                    <button type="button" aria-pressed={mode === "form"} onClick={() => setMode("form")} className={`${cellClass} !min-h-10`}>{t("config.form")}</button>
+                    <button type="button" aria-pressed={mode === "json"} onClick={showJson} className={`${cellClass} !min-h-10`}>JSON</button>
                 </div>
                 <button type="button" disabled={!ready || working || mode === "form"} onClick={() => { if (changed.length === 0 || window.confirm(t("config.reloadConfirm"))) void load(); }} className={buttonClass}><RefreshCw aria-hidden="true" className="size-4" />{t("config.reload")}</button>
             </div>
@@ -124,7 +124,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
             <ActionNotice view={view} place="config" className="mb-4" />
             {mode === "form" && <NotAvailableYet><GameSettingsForm /></NotAvailableYet>}
             {mode === "json" && draft !== null && V2_CONFIG_FILES.map((file) => <label key={file} className="mb-4 block text-xs text-foreground-muted">{file}
-                <textarea value={draft[file]} disabled={!ready || working} spellCheck={false} onChange={(event) => setDraft({ ...draft, [file]: event.target.value })} className="mt-2 min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50" /></label>)}
+                <textarea value={draft[file]} disabled={!ready || working} spellCheck={false} onChange={(event) => setDraft({ ...draft, [file]: event.target.value })} className="mt-2 min-h-64 w-full resize-y rounded-sm border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50" /></label>)}
         </div>
         <SaveBar buttonsAlways dirty={changed.length > 0} saving={working} disabled={!ready} hint={changed.join(", ")} saveLabel={t("config.save")} onDiscard={() => setDraft(saved)} onSave={save} />
         {importing && <ImportConfigDialog onClose={() => setImporting(false)} onImport={importFile} />}
