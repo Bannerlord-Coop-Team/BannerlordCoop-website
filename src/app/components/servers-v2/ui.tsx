@@ -44,13 +44,9 @@ export function NotAvailableYet({ children, compact = false, className = "" }: {
 
 /** The result of the last action taken in one place, until the next action or until its cause is gone. */
 export function ActionNotice({ view, place, className = "" }: { view: ServerView; place: NoticePlace; className?: string }) {
-    const { notice } = view.state;
-    return notice?.place === place && <ResultText result={notice} className={className} />;
-}
-
-/** One sentence on how something went, in red when it failed. */
-export function ResultText({ result, className = "" }: { result: { error: boolean; text: string }; className?: string }) {
-    return <p role={result.error ? "alert" : "status"} className={`max-w-xl text-sm leading-6 ${result.error ? "text-red-300" : "text-foreground-muted"} ${className}`}>{result.text}</p>;
+    const notice = view.state.notices[place];
+    if (!notice) return null;
+    return <p role={notice.error ? "alert" : "status"} className={`max-w-xl text-sm leading-6 ${notice.error ? "text-red-300" : "text-foreground-muted"} ${className}`}>{notice.text}</p>;
 }
 
 /** Shows whether a form has unsaved changes and pins itself to the bottom of the screen while it has. */

@@ -1,9 +1,8 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { V2DisplayStatus, V2LastOperation } from "@/app/lib/control-plane-v2/contract";
-import { BackupsPanel } from "./BackupsPanel";
 import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
-import { useServer } from "./use-server";
+import { ServerPage } from "./ServerPage";
 
 afterEach(() => { vi.unstubAllGlobals(); FakeSocket.opened = []; });
 
@@ -14,8 +13,7 @@ const restored = (failure: V2LastOperation["failure"], finishedAt = new Date()):
 async function openBackups(...told: object[]) {
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.endsWith("/backups") ? [] : server)));
-    function Page() { return <BackupsPanel view={useServer({ server, status: null })} />; }
-    const { container, unmount } = await render(<Page />);
+    const { container, unmount } = await render(<ServerPage server={server} status={null} isOwner initialTab="backups" />);
     const shown: string[] = [];
     for (const message of told) {
         await act(async () => FakeSocket.opened[0].say(message));

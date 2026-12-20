@@ -46,15 +46,17 @@ test("another site's page cannot open the console with the visitor's sign-in", a
     }
 });
 
-test("a visitor is relayed to the API both ways and the console token stays on the server", async () => {
-    const { admission, asked, connected, api } = visit("https://site.example", () => Response.json({ endpoint: "https://v2.example/console", token: "secret" }));
+test("a visitor is relayed to the API both ways, the console token stays on the server, and a refreshed sign-in reaches the browser", async () => {
+    const { admission, asked, connected, api } = visit("https://site.example", () => Response.json({ endpoint: "https://v2.example/console", token: "secret" }, { headers: { "set-cookie": "sb-session=2; Path=/" } }));
     const browser = new FakeSocket();
-    relayConsole(asSocket(browser), (await admission)!);
+    const admitted = (await admission)!;
+    relayConsole(asSocket(browser), admitted);
     api.say("output");
     browser.say("command");
     assert.equal(asked[0].headers.get("cookie"), "sb-session=1");
     assert.deepEqual(connected, [["https://v2.example/console", { "X-BannerlordCoop-Console-Token": "secret" }]]);
     assert.deepEqual([browser.sent, api.sent], [["output"], ["command"]]);
+    assert.deepEqual(admitted.cookies, ["sb-session=2; Path=/"]);
     browser.leave(1001);
 });
 

@@ -2,12 +2,8 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { V2DisplayStatus } from "@/app/lib/control-plane-v2/contract";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
-import { ServerBanners } from "./Notices";
 import { displayStatus, render, server } from "./page.test-utils";
-import { PowerControls } from "./PowerControls";
-import { SleepingConsole } from "./SleepingConsole";
-import { ActionNotice } from "./ui";
-import { useServer } from "./use-server";
+import { ServerPage } from "./ServerPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,13 +16,7 @@ async function renderPower(kind: V2DisplayStatus["kind"], refusal?: object) {
     }));
     // The live connection stays silent here; live.component.test.tsx covers it.
     vi.stubGlobal("WebSocket", class { close() {} });
-    /** Connects the page's own state to the parts under test. */
-    function Power() {
-        const view = useServer({ server, status });
-        if (kind === "OFFLOADED") return <SleepingConsole view={view} onStarted={() => {}} />;
-        return <><ServerBanners view={view} /><PowerControls view={view} onStarted={() => {}} /><ActionNotice view={view} place="power" /></>;
-    }
-    const { container, unmount } = await render(<Power />);
+    const { container, unmount } = await render(<ServerPage server={server} status={status} isOwner initialTab="console" />);
     const buttons = [...container.querySelectorAll("button")];
     return { container, buttons, unmount };
 }
@@ -42,9 +32,10 @@ it("names the missing world when the API refuses to start a server whose config 
 });
 
 it("explains a machine taken out of service and offers no power action on it", async () => {
-    const { container, buttons, unmount } = await renderPower("HOST_OUT_OF_SERVICE");
+    const { container, unmount } = await renderPower("HOST_OUT_OF_SERVICE");
     expect(container.textContent).toContain("You don't need to do anything, and your world is safe.");
-    expect(buttons.every((button) => button.disabled)).toBe(true);
+    const power = [...container.querySelectorAll<HTMLButtonElement>(`[aria-label="${messages["power.label"]}"] button`)];
+    expect(power.map(({ disabled }) => disabled)).toEqual([true, true]);
     await unmount();
 });
 

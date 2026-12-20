@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowDown, BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, LoaderCircle, MemoryStick, Pause, Play, Save, Terminal } from "lucide-react";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, LoaderCircle, MemoryStick, Pause, Play, Save, Terminal } from "lucide-react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { CommandBrowser, completeCommand } from "./CommandBrowser";
 import { NEW_COMMAND, remember, step } from "./command-history";
-import type { TranscriptEntry } from "./transcript";
+import { ConsoleOutput } from "./ConsoleOutput";
 import { OperationNotice } from "./Notices";
 import { PowerControls } from "./PowerControls";
 import { SleepingConsole } from "./SleepingConsole";
@@ -15,10 +15,6 @@ import { ActionNotice, Card, NotAvailableYet } from "./ui";
 import { canStart, isAsleep, isReady, isRunning, type ServerView } from "./use-server";
 
 const MAXIMUM_COMMAND_CHARACTERS = 4_096;
-/** Scroll distance from the end that still counts as reading the newest line. */
-const END_TOLERANCE_PIXELS = 24;
-/** A time at the start of a log line; splitting on it puts every time at an odd index. */
-const LINE_TIME = /^(\[\d{1,2}:\d{2}[\d:.]*\])/mu;
 
 /** The console tab: power, live output, the command field and the in-game controls. */
 export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
@@ -63,7 +59,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <OperationNotice view={view} operations={["install", "update", "wake"]} />
             <ActionNotice view={view} place="power" />
         </div>
-        <Output entries={live.entries} message={consoleMessage()} busy={connecting} />
+        <ConsoleOutput entries={live.entries} message={consoleMessage()} busy={connecting} />
         <div className="border-t border-white/10 px-5 py-4">
             <div className="flex gap-2 sm:gap-3">
                 <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
@@ -141,48 +137,6 @@ function ResourceUsage() {
             {meters.map(({ label, icon: Icon }) => <div key={label} className="flex min-h-10 items-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-3 py-2"><Icon aria-hidden="true" className="size-4 shrink-0 text-gold" /><span className="truncate text-xs font-medium">{label}</span><span className="ml-auto text-sm">—</span></div>)}
         </section>
     </NotAvailableYet>;
-}
-
-/** The live output, following the newest line unless the reader has scrolled back. */
-function Output({ entries, message, busy }: { entries: readonly TranscriptEntry[]; message: string; /** The connection is being made. */ busy: boolean }) {
-    const { t } = useTranslations("server-v2");
-    const output = useRef<HTMLDivElement>(null);
-    const [following, setFollowing] = useState(true);
-    const answered = entries.findLast((entry) => entry.kind === "command");
-    useLayoutEffect(() => {
-        if (following && output.current) output.current.scrollTop = output.current.scrollHeight;
-    }, [entries, following, message]);
-    return <div className="relative">
-        <div ref={output} role="region" tabIndex={0} aria-label={t("console.output")} onScroll={({ currentTarget: box }) => setFollowing(box.scrollHeight - box.scrollTop - box.clientHeight <= END_TOLERANCE_PIXELS)}
-            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">
-            {entries.map((entry) => entry.kind === "command" ? <Answer key={entry.key} entry={entry} /> : <PlainOutput key={entry.key} text={entry.text} />)}
-            <span role="status" className={entries.length > 0 ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></div>
-        {/* A screen reader does not read the output by itself, so it is told the newest answer here. */}
-        <div aria-live="polite" className="sr-only">{answered && <p key={answered.key}>{answered.command}: <AnswerText entry={answered} /></p>}</div>
-        {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
-    </div>;
-}
-
-/** What the game printed, with the times at the start of its lines in gold. */
-function PlainOutput({ text }: { text: string }) {
-    const parts = useMemo(() => text.split(LINE_TIME).map((part, index) => index % 2 === 1 ? <span key={index} className="text-gold">{part}</span> : part), [text]);
-    return <div>{parts}</div>;
-}
-
-type CommandEntry = Extract<TranscriptEntry, { kind: "command" }>;
-
-/** What the game answered, or that it did not. */
-function AnswerText({ entry }: { entry: CommandEntry }) {
-    const { t } = useTranslations("server-v2");
-    return entry.outcome === "UNKNOWN" ? t("command.noAnswer") : entry.text;
-}
-
-/** A typed command and the game's answer, boxed so that no other output can come between them. */
-function Answer({ entry }: { entry: CommandEntry }) {
-    return <div className="my-2 rounded-md border border-l-4 border-gold/30 border-l-gold bg-gold/[0.07] px-3 py-1.5">
-        <p className="font-semibold text-gold">&gt; {entry.command}</p>
-        <p className={entry.outcome === "DONE" ? "" : "text-red-200"}><AnswerText entry={entry} /></p>
-    </div>;
 }
 
 /** The command field: Up and Down recall sent commands, Tab accepts the suggested name. While `disabled` it still takes text, so a short reconnect interrupts nobody. */

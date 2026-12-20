@@ -250,3 +250,23 @@ it("takes commands while a running server is backed up", async () => {
     expect(FakeSocket.opened[0].requests).toEqual([expect.objectContaining({ type: "command", text: "coop.a" })]);
     await page.unmount();
 });
+
+it("says in the box of a command that the game did not answer it", async () => {
+    const page = await openPage();
+    await page.say(result("another-viewer", "UNKNOWN", "coop.b", ""));
+    expect(page.console()).toContain(`> coop.b${messages["command.noAnswer"]}`);
+    await page.unmount();
+});
+
+it("takes a refusal for a passing reason away once that is over", async () => {
+    const page = await openPage((path, method) => method === "POST" ? Response.json({ error_code: "BUSY" }, { status: 409 }) : answers({ "": server, status: running })(path));
+    vi.stubGlobal("confirm", () => true);
+    await page.click("Restart");
+    await page.pass(5_000);
+    await page.say(attached());
+    expect(page.alert()).toBe(messages["error.BUSY"]);
+    await page.pass(6_000);
+    await page.say(attached());
+    expect(page.alert()).toBeUndefined();
+    await page.unmount();
+});

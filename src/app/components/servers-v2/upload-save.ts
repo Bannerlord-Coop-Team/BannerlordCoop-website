@@ -8,8 +8,9 @@ const BUSY_SECONDS = 20;
 /** Failures that can pass by themselves; every other one is the API's final answer. */
 const PASSING: readonly V2ErrorCode[] = ["UNAVAILABLE", "HOST_UNREACHABLE", "INTERNAL", "RUNTIME_FAILURE", "UPLOAD_BROKEN"];
 
-/** Uploads one save in pieces. It replaces a save of that name, and only once all of it has arrived; `onArrived` gets the size of each piece that did. */
-export async function uploadSave(serverGuid: string, file: File, onArrived: (bytes: number) => void): Promise<V2Result<null>> {
+/** Uploads one save in pieces. It replaces a save of that name, and only once all of it has arrived; `onArrived` gets the size of each piece that did.
+ * Once `left` is aborted no more is sent, and the server deletes the rest. */
+export async function uploadSave(serverGuid: string, file: File, left: AbortSignal, onArrived: (bytes: number) => void): Promise<V2Result<null>> {
     const path = `uploads/${crypto.randomUUID()}`;
     let offset = 0;
     do {
@@ -18,7 +19,7 @@ export async function uploadSave(serverGuid: string, file: File, onArrived: (byt
         if (bytes === null) return { ok: false, code: "UPLOAD_BROKEN" };
         const piece = new Blob([bytes]);
         const place = new URLSearchParams({ area: "saves", file_name: file.name, size: `${file.size}`, offset: `${offset}`, sha256: await sha256(bytes) });
-        const result = await sendPiece(serverGuid, `${path}?${place}`, piece);
+        const result = await sendPiece(serverGuid, `${path}?${place}`, piece, left);
         if (!result.ok) return result;
         onArrived(piece.size);
         offset += piece.size;
@@ -27,9 +28,10 @@ export async function uploadSave(serverGuid: string, file: File, onArrived: (byt
 }
 
 /** Sends one piece, again and again while its failure can pass. */
-async function sendPiece(serverGuid: string, path: string, piece: Blob): Promise<V2Result<null>> {
+async function sendPiece(serverGuid: string, path: string, piece: Blob, left: AbortSignal): Promise<V2Result<null>> {
     let failures = 0;
     while (true) {
+        if (left.aborted) return { ok: false, code: "UNAVAILABLE" };
         const result = await requestV2<null>(serverGuid, path, "PUT", piece);
         if (result.ok) return result;
         if (result.code === "BUSY") {

@@ -43,7 +43,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     /** Loads the files into the editor, dropping unsaved edits. */
     async function load() {
         setWorking(true);
-        view.clearNotice();
+        view.clearNotice("config");
         const texts = await read();
         setWorking(false);
         if (texts === null) return;
@@ -69,7 +69,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     async function save() {
         if (draft === null) return;
         setWorking(true);
-        view.clearNotice();
+        view.clearNotice("config");
         let current = saved!;
         for (const file of changed) {
             if (!await write(file, draft[file])) break;
@@ -84,7 +84,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     async function importFile(file: ConfigFile, upload: File) {
         setImporting(false);
         setWorking(true);
-        view.clearNotice();
+        view.clearNotice("config");
         const written = await write(file, await upload.text());
         setWorking(false);
         if (!written) return;
@@ -95,7 +95,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     /** Downloads both files as one ZIP. */
     async function exportFiles() {
         setWorking(true);
-        view.clearNotice();
+        view.clearNotice("config");
         const texts = await read();
         setWorking(false);
         if (texts === null) return;

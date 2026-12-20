@@ -16,7 +16,8 @@ export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settin
 /** What came of an action: the API's refusal, or the page's own words. */
 type ActionResult = { code: V2ErrorCode; saveName?: string } | { text: string; error?: boolean };
 /** `code` is null for the page's own words. */
-type Notice = { place: NoticePlace; error: boolean; text: string; code: V2ErrorCode | null; at: number };
+type Notice = { error: boolean; text: string; code: V2ErrorCode | null; at: number };
+type Notices = Partial<Record<NoticePlace, Notice>>;
 
 export type ServerState = {
     server: V2ServerView;
@@ -28,7 +29,8 @@ export type ServerState = {
     problem: V2ErrorCode | null;
     /** The start, stop or restart the API is still carrying out. */
     pending: PowerAction | null;
-    notice: Notice | null;
+    /** How the last action in each part of the page went. */
+    notices: Notices;
 };
 
 /** Whether the server itself changed, not only how far its operation is. */
@@ -36,20 +38,18 @@ function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boole
     return before?.kind !== now.kind || before.active_operation !== now.active_operation || before.last_operation?.finished_at !== now.last_operation?.finished_at;
 }
 
-/** The notice, unless its time is over: the server changed, or the condition was a passing one. */
-function remainingNotice(notice: Notice | null, changed: boolean): Notice | null {
-    if (notice === null) return null;
+/** Whether a notice's time is over: the server changed, or the condition was a passing one. */
+function isOver(place: string, { code, at }: Notice, changed: boolean): boolean {
     // A saved or refused file stays so whatever the server does; only a power result is about its state.
-    const isAboutFile = notice.code === null && notice.place !== "power";
-    if (isAboutFile) return notice;
-    const passed = TRANSIENT_CODES.has(notice.code) && Date.now() - notice.at > TRANSIENT_ERROR_MILLISECONDS;
-    return changed || passed ? null : notice;
+    const isAboutFile = code === null && place !== "power";
+    if (isAboutFile) return false;
+    return changed || (TRANSIENT_CODES.has(code) && Date.now() - at > TRANSIENT_ERROR_MILLISECONDS);
 }
 
 /** Keeps one server's state current and carries out the viewer's actions on it. */
 export function useServer(initial: { server: V2ServerView; status: V2DisplayStatus | null }) {
     const { t } = useTranslations("server-v2");
-    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null });
+    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notices: {} });
     const latest = useRef(state);
     /** The newest load of the server view and backups, and the status it was for; null when they must be loaded again. */
     const load = useRef<{ status: V2DisplayStatus; at: number } | null>(null);
@@ -60,13 +60,8 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         setState(latest.current);
     }, []);
 
-    /** Applies the server's new status; a real change, and every minute, also loads what the status leaves out: the server view and its backups. */
-    const follow = useCallback(async (status: V2DisplayStatus) => {
-        const before = latest.current;
-        apply({ status, notice: remainingNotice(before.notice, hasChanged(before.status, status)) });
-        const isFresh = load.current !== null && !hasChanged(load.current.status, status) && Date.now() - load.current.at < RELOAD_MILLISECONDS;
-        if (isFresh) return apply({ problem: null });
-
+    /** Loads what a status leaves out: the server view and its backups. */
+    const reload = useCallback(async (status: V2DisplayStatus) => {
         const current = { status, at: Date.now() };
         load.current = current;
         const [server, loaded] = await Promise.all([requestV2<V2ServerView>(serverGuid, ""), requestV2<V2Backup[]>(serverGuid, "backups")]);
@@ -77,6 +72,15 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         if (loaded.ok) apply({ backups: loaded.data });
         apply(server.ok ? { server: server.data, problem: null } : { problem: server.code });
     }, [apply, serverGuid]);
+
+    /** Applies the server's new status; after a real change, and every minute, the rest is loaded again too. */
+    const follow = useCallback(async (status: V2DisplayStatus) => {
+        const before = latest.current;
+        const changed = hasChanged(before.status, status);
+        apply({ status, notices: Object.fromEntries(Object.entries(before.notices).filter(([place, notice]) => !isOver(place, notice, changed))) });
+        const isFresh = load.current !== null && !hasChanged(load.current.status, status) && Date.now() - load.current.at < RELOAD_MILLISECONDS;
+        return isFresh ? apply({ problem: null }) : reload(status);
+    }, [apply, reload]);
 
     /** Asks for the status once; `refusal` is why the live connection was refused for good, if it was, and explains a failure best. */
     const refresh = useCallback(async (refusal: V2ErrorCode | null = null) => {
@@ -95,18 +99,25 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         const notice = "code" in result
             ? { error: true, code: result.code, text: t(`error.${result.code}`, { name: result.saveName ?? "" }) }
             : { error: result.error ?? false, code: null, text: result.text };
-        apply({ notice: { place, ...notice, at: Date.now() } });
+        apply({ notices: { ...latest.current.notices, [place]: { ...notice, at: Date.now() } } });
     }, [apply, t]);
+
+    /** Takes away how the last action in one part of the page went. */
+    const clearNotice = useCallback((place: NoticePlace) => {
+        const notices = { ...latest.current.notices };
+        delete notices[place];
+        apply({ notices });
+    }, [apply]);
 
     /** Applies a server the API just returned, dropping any older answer still under way. */
     const setServer = useCallback((server: V2ServerView) => {
         load.current = null;
-        apply({ server, notice: null });
+        apply({ server });
     }, [apply]);
 
     /** Opens an operation; false when it was refused. */
     const operate = useCallback(async (place: NoticePlace, operation: V2Operation, body?: object): Promise<boolean> => {
-        apply({ notice: null });
+        clearNotice(place);
         const result = operation === "delete"
             ? await requestV2(serverGuid, "", "DELETE")
             : await requestV2(serverGuid, operation, "POST", body);
@@ -114,19 +125,20 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         await refresh();
         if (!result.ok) report(place, result);
         return result.ok;
-    }, [apply, refresh, report, serverGuid]);
+    }, [clearNotice, refresh, report, serverGuid]);
 
     /** Starts, stops or restarts the game, which answers only once the host has done it; false when it was refused. */
     const power = useCallback(async (action: PowerAction): Promise<boolean> => {
-        apply({ pending: action, notice: null });
+        clearNotice("power");
+        apply({ pending: action });
         const result = await requestV2(serverGuid, action, "POST");
         await refresh();
         apply({ pending: null });
         report("power", result.ok ? { text: t(`power.${action}Done`) } : result);
         return result.ok;
-    }, [apply, refresh, report, serverGuid, t]);
+    }, [apply, clearNotice, refresh, report, serverGuid, t]);
 
-    return { state, live, report, setServer, operate, power, clearNotice: useCallback(() => apply({ notice: null }), [apply]) };
+    return { state, live, report, setServer, operate, power, clearNotice };
 }
 
 export type ServerView = ReturnType<typeof useServer>;

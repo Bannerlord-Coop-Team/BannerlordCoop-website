@@ -22,6 +22,7 @@ function fakeApi(answer: Answer, saved: string[]) {
     const uploads: Record<string, Buffer> = {};
     vi.stubGlobal("fetch", vi.fn(async (address: string, init?: { body: Blob }) => {
         const url = new URL(address, "https://site.example");
+        if (url.pathname.endsWith("/status")) return Response.json(displayStatus("RUNNING"));
         if (url.pathname.endsWith("/saves")) return Response.json(saved.map((file_name) => ({ file_name, size_bytes: 1 })));
         if (!url.pathname.includes("/uploads/")) return Response.json(url.pathname.endsWith("/backups") ? [] : server);
         const offset = Number(url.searchParams.get("offset"));
@@ -47,10 +48,14 @@ type Import = {
     onChosen?: () => void;
     /** What the live connection says long after the import. */
     later?: V2DisplayStatus;
+    /** Whether the viewer leaves the page while the first piece is under way. */
+    leaves?: boolean;
+    /** What the viewer does after the import. */
+    afterwards?: (click: (name: string) => Promise<void>) => Promise<void>;
 };
 
 /** Imports a save on the Campaigns tab of a server page and returns what the page says in the end. */
-async function importSave(answer: Answer, { status = displayStatus("STOPPED"), files = [new File([bytes], "Big World.sav")], saved = [], agrees = false, onChosen = () => {}, later = status }: Import = {}) {
+async function importSave(answer: Answer, { status = displayStatus("STOPPED"), files = [new File([bytes], "Big World.sav")], saved = [], agrees = false, onChosen = () => {}, later = status, leaves = false, afterwards }: Import = {}) {
     const bars = new Set<number>();
     const { sent, uploads } = fakeApi(answer, saved);
     // jsdom's own files cannot be read.
@@ -62,13 +67,14 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
     const say = (told: V2DisplayStatus) => act(async () => FakeSocket.opened.at(-1)!.say({ type: "status", console_attached: false, server: told }));
     await say(status);
 
-    const button = () => [...container.querySelectorAll("button")].filter((each) => each.textContent === "Import save").at(-1)!;
-    await act(async () => button().click());
+    const button = (name = "Import save") => [...container.querySelectorAll("button")].filter((each) => each.textContent === name).at(-1)!;
+    const click = (name: string) => act(async () => button(name).click());
+    await click("Import save");
     const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
     Object.defineProperty(input, "files", { value: files });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     onChosen();
-    await act(async () => button().click());
+    await click("Import save");
     /** Lets 20 seconds pass, after which the API repeats the status; reading and hashing a piece takes real time meanwhile. */
     const pass = async (told: V2DisplayStatus) => {
         await act(async () => { await vi.advanceTimersByTimeAsync(20_000); await new Promise((resolve) => setImmediate(resolve)); });
@@ -76,8 +82,11 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
         const bar = container.querySelector("progress");
         if (bar) bars.add(bar.value);
     };
-    while (button().disabled) await pass(status);
+    while (leaves && sent.length === 0) await pass(status);
+    if (leaves) await unmount();
+    while (button()?.disabled) await pass(status);
     await pass(later);
+    await afterwards?.(click);
     const said = container.textContent!;
     await unmount();
     return { sent, bars, uploads, said };
@@ -135,4 +144,15 @@ it("ends the import when the file changes on disk while it is read", async () =>
     const { sent, said } = await importSave(() => null, { files: [file] });
     expect(sent).toEqual([]);
     expect(said).toContain("Big World.sav: Part of the file was lost on the way. Upload it again.");
+});
+
+it("still names the file that failed after the server was started from another tab of the page", async () => {
+    const { said } = await importSave(() => "QUOTA_EXCEEDED", { afterwards: async (click) => { await click("Console"); await click("Start"); } });
+    expect(said).toContain(messages["power.startDone"]);
+    expect(said).toContain(`Big World.sav: ${messages["error.QUOTA_EXCEEDED"]}`);
+});
+
+it("sends no more once the viewer left the page, so no forgotten upload replaces a newer one", async () => {
+    const { sent } = await importSave(() => "BUSY", { leaves: true });
+    expect(sent).toEqual([0]);
 });

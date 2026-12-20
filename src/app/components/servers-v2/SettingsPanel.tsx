@@ -49,7 +49,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     async function save() {
         if (newVisibility === "public" && !window.confirm(t("visibility.publicConfirm"))) return;
         setSaving(true);
-        view.clearNotice();
+        view.clearNotice("settings");
         if (newVisibility !== null) {
             const result = await requestV2<V2ServerView>(server.server_guid, "visibility", "PUT", { visibility: newVisibility });
             if (!result.ok) {

@@ -11,7 +11,7 @@ import type { ServerView } from "./use-server";
 /** The console tab of a sleeping server: one Start button, then the progress of waking up. */
 export function SleepingConsole({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
     const { t } = useTranslations("server-v2");
-    const { status, notice } = view.state;
+    const { status, notices } = view.state;
     const [starting, setStarting] = useState(false);
 
     /** Wakes the server, which also starts its game. */
@@ -35,7 +35,7 @@ export function SleepingConsole({ view, onStarted }: { view: ServerView; onStart
                     <Play aria-hidden="true" className={`size-4 fill-current ${starting ? "animate-pulse motion-reduce:animate-none" : ""}`} />{t("power.start")}</button>
             </>}
             <OperationNotice view={view} operations={["wake"]} />
-            {notice?.error && <ActionNotice view={view} place="power" />}
+            {notices.power?.error && <ActionNotice view={view} place="power" />}
         </div>
     </Card>;
 }
