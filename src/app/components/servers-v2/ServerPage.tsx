@@ -9,7 +9,7 @@ import { CampaignsCard } from "./CampaignsCard";
 import { ConfigCard } from "./ConfigCard";
 import { ConsolePanel } from "./ConsolePanel";
 import { ModsPanel } from "./ModsPanel";
-import { ServerBanners, ServerProblem, isFinalProblem } from "./Notices";
+import { OperationNotice, ServerBanners, ServerProblem, isFinalProblem } from "./Notices";
 import { SettingsPanel } from "./SettingsPanel";
 import type { Tab } from "./tabs";
 import { isAsleep, useServer, type ServerView } from "./use-server";
@@ -30,7 +30,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     const [addressShown, setAddressShown] = useState(false);
     if (isFinalProblem(problem)) return <ServerProblem code={problem} tab={tab} />;
 
-    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} banner={<ServerBanners view={view} />} tab="console" locked><p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p></WorkspaceShell>;
+    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>} tab="console" locked><p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p></WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */
     function openTab(next: Tab) {

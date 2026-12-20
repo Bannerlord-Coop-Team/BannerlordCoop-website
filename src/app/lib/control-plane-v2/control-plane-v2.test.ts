@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { joinAddress, operationOutcome, parseServerGuid, type V2ServerView } from "./contract";
+import { joinAddress, parseServerGuid, type V2ServerView } from "./contract";
 import { groupWorlds } from "@/app/components/servers-v2/CampaignsCard";
 import { ControlPlaneV2OriginError, controlPlaneV2Origin } from "./origin";
 
@@ -28,17 +28,6 @@ test("only a server GUID reaches the API path", () => {
 test("the join address is copied in full, shown short, and absent while the server has no port", () => {
     assert.deepEqual(joinAddress(server), { full: `${GUID}.bannerlordcoop.com:7210`, short: "3f2a9c1e…bannerlordcoop.com:7210" });
     assert.equal(joinAddress({ ...server, external_port: null }), null);
-});
-
-test("an operation that left no trace of success is reported as failed, or as unknown when nothing can prove it", () => {
-    const before = { server, newestBackupId: "old" };
-    assert.equal(operationOutcome("backup", before, { server, newestBackupId: "new" }), "done");
-    assert.equal(operationOutcome("backup", before, before), "failed");
-    assert.equal(operationOutcome("move", before, before), "failed");
-    assert.equal(operationOutcome("move", before, { ...before, server: { ...server, slot_id: "slot-2" } }), "done");
-    assert.equal(operationOutcome("wake", { ...before, server: { ...server, slot_id: null } }, before), "done");
-    assert.equal(operationOutcome("update", before, before), "unknown");
-    assert.equal(operationOutcome("restore", before, before), "unknown");
 });
 
 test("a campaign's two files are listed and deleted as one", () => {

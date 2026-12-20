@@ -24,6 +24,13 @@ export type V2ServerView = {
     crash_notices: { occurred_at: string; exit_code: number; exit_reason: string }[];
 };
 
+export type V2LastOperation = {
+    kind: V2Operation;
+    finished_at: string;
+    failure: "GAME_DID_NOT_START" | "NO_VERSION_STARTED" | "GAME_DID_NOT_SAVE" | "WORLD_NOT_FOUND" | "VERSION_NOT_FOUND" | "STORAGE_FAILED"
+        | "BACKUP_DAMAGED" | "NO_SPACE" | "MACHINE_FAILED" | "SERVER_STILL_RUNS" | "INTERNAL" | null;
+};
+
 export type V2DisplayStatus = {
     kind: V2DisplayKind;
     active_operation: V2Operation | null;
@@ -33,6 +40,8 @@ export type V2DisplayStatus = {
     /** Who plays and how fast the campaign runs; null unless players can join. */
     players: number | null;
     speed: V2GameSpeed | null;
+    /** How the newest finished operation ended: it worked, or `failure` says why not. */
+    last_operation: V2LastOperation | null;
 };
 
 /** A message of the live connection (`ConsoleContract`): the server's whole state, a piece of console output, or what became of a command. */
@@ -95,24 +104,4 @@ export function joinAddress(server: Pick<V2ServerView, "server_guid" | "external
     if (server.external_port === null) return null;
     const host = `${SERVER_ZONE}:${server.external_port}`;
     return { full: `${server.server_guid}.${host}`, short: `${server.server_guid.slice(0, 8)}…${host}` };
-}
-
-/** How an operation ended, judged from what it should have changed, because the API does not report failures.
- * `unknown` means its result leaves no trace in the server view. */
-export function operationOutcome(
-    operation: V2Operation,
-    before: { server: V2ServerView; newestBackupId: string | undefined },
-    after: { server: V2ServerView; newestBackupId: string | undefined },
-): "done" | "failed" | "unknown" {
-    const changed = (done: boolean) => done ? "done" : "failed";
-    switch (operation) {
-        case "backup": return changed(after.newestBackupId !== before.newestBackupId);
-        case "wake": return changed(after.server.slot_id !== null);
-        case "move":
-        case "recover": return changed(after.server.slot_id !== before.server.slot_id);
-        case "update":
-            return after.server.image_digest !== before.server.image_digest || after.server.release_channel !== before.server.release_channel
-                ? "done" : "unknown";
-        default: return "unknown";
-    }
 }

@@ -13,7 +13,7 @@ import { WorkspaceShell } from "./WorkspaceShell";
 /** How long the API keeps a server whose membership ended (requirement 3.3). */
 const GRACE_MILLISECONDS = 3 * 24 * 60 * 60_000;
 /** Steps worth naming on top of their operation. */
-const NAMED_STEPS = new Set(["pre_update_backup", "swap_image", "export", "stage"]);
+const NAMED_STEPS = new Set(["pre_update_backup", "swap_image", "export", "stage", "loading_world"]);
 /** Codes that end the visit, because asking again gives the same answer. */
 const FINAL_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["NOT_FOUND", "FORBIDDEN", "GONE"]);
 
@@ -54,10 +54,11 @@ export function ServerBanners({ view }: { view: ServerView }) {
     </>;
 }
 
-/** Follows the listed operations: their progress while one runs, then what can be said about how it ended. */
+/** Follows the listed operations: their progress while one runs, then whether it worked and, if not, why and what became of the server. */
 export function OperationNotice({ view, operations }: { view: ServerView; operations: readonly V2Operation[] }) {
     const { t, number } = useTranslations("server-v2");
-    const { status, finished } = view.state;
+    const when = useDateTime();
+    const { status, ended } = view.state;
     const running = status?.active_operation;
     if (status && running && operations.includes(running)) {
         const { current_step: step, progress_percent: percent } = status;
@@ -68,10 +69,14 @@ export function OperationNotice({ view, operations }: { view: ServerView; operat
             <p className="mt-3 leading-6 text-foreground-muted">{t("operation.leave")}</p>
         </div>;
     }
-    if (status?.kind === "BUSY" || finished === null || !operations.includes(finished.operation)) return null;
-    const failed = finished.outcome === "failed";
-    return <p role={failed ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failed ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
-        {t(`finished.${finished.outcome}`, { operation: t(`operation.${finished.operation}`) })}</p>;
+    if (status?.kind === "BUSY" || ended === null || !operations.includes(ended.kind)) return null;
+    const { kind, failure } = ended;
+    return <p role={failure ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
+        <span className="font-medium">{t(failure ? "finished.failed" : "finished.worked", { operation: t(`operation.${kind}`) })}</span>
+        {failure && ` ${t(`failure.${failure}`)}`}
+        {/* This one reason already says what became of the server. */}
+        {failure && failure !== "NO_VERSION_STARTED" && ` ${t(`after.${kind}`)}`}
+        <span className="text-foreground-muted"> · {when(ended.finished_at)}</span></p>;
 }
 
 /** The page when the server cannot be shown: what happened, what to do, and the closed tabs. */

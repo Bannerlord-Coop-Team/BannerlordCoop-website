@@ -1,25 +1,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FakeSocket } from "./FakeSocket.test-utils";
 import { useLive, type RequestResult } from "./use-live";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-/** The browser's WebSocket, driven by the test. */
-class FakeSocket {
-    static readonly OPEN = 1;
-    static opened: FakeSocket[] = [];
-    readyState = 1;
-    sent: string[] = [];
-    onmessage: ((event: { data: string }) => void) | null = null;
-    onclose: ((event: { reason: string }) => void) | null = null;
-    constructor(readonly url: string) { FakeSocket.opened.push(this); }
-    send(data: string) { this.sent.push(data); }
-    close() { this.readyState = 3; }
-    say(message: object) { this.onmessage?.({ data: JSON.stringify(message) }); }
-    get requests() { return this.sent.map((data) => JSON.parse(data)).filter(({ type }) => type !== "received"); }
-    drop(reason = "") { this.readyState = 3; this.onclose?.({ reason }); }
-}
 
 beforeEach(() => { FakeSocket.opened = []; vi.clearAllMocks(); vi.stubGlobal("WebSocket", FakeSocket); vi.useFakeTimers(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });

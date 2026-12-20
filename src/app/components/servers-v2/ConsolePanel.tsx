@@ -60,7 +60,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
         <MoreMenu view={view} />
     </>}>
         <div className="flex flex-col items-start gap-2 border-b border-white/10 px-5 py-3 empty:hidden">
-            <OperationNotice view={view} operations={["update"]} />
+            <OperationNotice view={view} operations={["install", "update", "wake"]} />
             <ActionNotice view={view} place="power" />
         </div>
         <Output entries={live.entries} message={consoleMessage()} busy={connecting} />

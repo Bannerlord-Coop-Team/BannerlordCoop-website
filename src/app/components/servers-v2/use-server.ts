@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { operationOutcome, type V2Backup, type V2DisplayStatus, type V2ErrorCode, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { type V2Backup, type V2DisplayStatus, type V2ErrorCode, type V2LastOperation, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useLive } from "./use-live";
@@ -8,8 +8,8 @@ import { useLive } from "./use-live";
 const POLL_MILLISECONDS = 15_000;
 /** How long an error about a passing condition stays once the API answers normally again. */
 const TRANSIENT_ERROR_MILLISECONDS = 10_000;
-/** Crashes older than this are history rather than news. */
-const RECENT_CRASH_MILLISECONDS = 24 * 60 * 60_000;
+/** Crashes and results older than this are history rather than news. */
+const NEWS_MILLISECONDS = 24 * 60 * 60_000;
 const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["UNAVAILABLE", "HOST_UNREACHABLE", "BUSY", "PLACEMENT_CONFLICT", "RATE_LIMITED", "FUNDING_UNKNOWN", "INTERNAL"]);
 
 /** A status about which only its kind is known yet. */
@@ -31,16 +31,26 @@ export type ServerState = {
     /** The start, stop or restart the API is still carrying out. */
     pending: PowerAction | null;
     notice: Notice | null;
-    /** The operation that ended most recently while this page was open. */
-    finished: { operation: V2Operation; outcome: "done" | "failed" | "unknown" } | null;
+    /** The operation that ended most recently, if that was recent. */
+    ended: V2LastOperation | null;
     /** When the game last stopped unexpectedly, if that was recent. */
     crashedAt: string | null;
 };
 
+/** Whether something that happened at `time` is still news. */
+function isNews(time: string | undefined): boolean {
+    return time !== undefined && Date.now() - Date.parse(time) < NEWS_MILLISECONDS;
+}
+
 /** The newest crash that is still news. */
 function recentCrash(server: V2ServerView): string | null {
     const crashedAt = server.crash_notices.at(-1)?.occurred_at;
-    return crashedAt !== undefined && Date.now() - Date.parse(crashedAt) < RECENT_CRASH_MILLISECONDS ? crashedAt : null;
+    return crashedAt !== undefined && isNews(crashedAt) ? crashedAt : null;
+}
+
+/** Whether the server itself changed, not only how far its operation is. */
+function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boolean {
+    return before?.kind !== now.kind || before.active_operation !== now.active_operation || before.last_operation?.finished_at !== now.last_operation?.finished_at;
 }
 
 /** The notice, unless it is an error whose cause is gone: the server changed, or the condition was a passing one. */
@@ -53,7 +63,7 @@ function remainingNotice(notice: Notice | null, changed: boolean): Notice | null
 /** Keeps one server's state current and carries out the viewer's actions on it. */
 export function useServer(initial: { server: V2ServerView; status: V2DisplayStatus | null }) {
     const { t } = useTranslations("server-v2");
-    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null, finished: null, crashedAt: null });
+    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null, ended: null, crashedAt: null });
     const latest = useRef(state);
     const run = useRef(0);
     const serverGuid = initial.server.server_guid;
@@ -66,8 +76,9 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     /** Applies the server's new status; a real change also loads what the status leaves out: the server view and its backups. */
     const follow = useCallback(async (status: V2DisplayStatus) => {
         const before = latest.current;
-        const changed = before.status?.kind !== status.kind || before.status.active_operation !== status.active_operation;
-        apply({ status, problem: null, notice: remainingNotice(before.notice, changed) });
+        const changed = hasChanged(before.status, status);
+        const ended = isNews(status.last_operation?.finished_at) ? status.last_operation : null;
+        apply({ status, ended, problem: null, notice: remainingNotice(before.notice, changed) });
         if (!changed && before.backups !== null) return;
 
         const current = ++run.current;
@@ -75,18 +86,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         if (current !== run.current) return;
         if (!server.ok) return apply({ problem: server.code });
 
-        let { finished } = latest.current;
-        const backups = loaded.ok ? loaded.data : before.backups;
-        const ended = changed && before.status?.kind === "BUSY" ? before.status.active_operation : null;
-        // The host skips an automatic hibernation while someone plays, so one that changed nothing is no news.
-        if (ended !== null && ended !== "hibernate") {
-            finished = {
-                operation: ended,
-                outcome: operationOutcome(ended, { server: before.server, newestBackupId: before.backups?.[0]?.backup_id },
-                    { server: server.data, newestBackupId: backups?.[0]?.backup_id }),
-            };
-        }
-        apply({ server: server.data, backups, finished, crashedAt: recentCrash(server.data) });
+        apply({ server: server.data, backups: loaded.ok ? loaded.data : before.backups, crashedAt: recentCrash(server.data) });
     }, [apply, serverGuid]);
 
     /** Asks for the status once. */
@@ -117,7 +117,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
 
     /** Opens an operation, showing it at once so its end is noticed even when it is quick; false when it was refused. */
     const operate = useCallback(async (place: NoticePlace, operation: V2Operation, body?: object): Promise<boolean> => {
-        apply({ notice: null, finished: null });
+        apply({ notice: null });
         const result = operation === "delete"
             ? await requestV2(serverGuid, "", "DELETE")
             : await requestV2(serverGuid, operation, "POST", body);
@@ -127,14 +127,14 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
             return false;
         }
         run.current += 1;
-        apply({ status: { ...NO_DETAILS, kind: "BUSY", active_operation: operation } });
+        apply({ status: { ...NO_DETAILS, last_operation: latest.current.status?.last_operation ?? null, kind: "BUSY", active_operation: operation } });
         return true;
     }, [apply, refresh, report, serverGuid]);
 
     /** Starts, stops or restarts the game, which answers only once the host has done it; false when it was refused. */
     const power = useCallback(async (action: PowerAction): Promise<boolean> => {
         run.current += 1;
-        apply({ pending: action, notice: null, finished: null });
+        apply({ pending: action, notice: null });
         const result = await requestV2<V2DisplayStatus>(serverGuid, action, "POST");
         run.current += 1;
         apply({ pending: null });
@@ -143,7 +143,8 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
             void refresh();
             return false;
         }
-        apply({ status: result.data });
+        // This answer is about the container only; the results of operations stay what they were.
+        apply({ status: { ...result.data, last_operation: latest.current.status?.last_operation ?? null } });
         report("power", { text: t(`power.${action}Done`) });
         return true;
     }, [apply, refresh, report, serverGuid, t]);

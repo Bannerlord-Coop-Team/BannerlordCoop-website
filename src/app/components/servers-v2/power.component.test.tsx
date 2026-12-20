@@ -17,7 +17,7 @@ const server = { server_guid: "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10", name: "Iro
 
 /** Renders the power buttons with everything they report, against an API in the given state. */
 async function renderPower(kind: V2DisplayStatus["kind"], refusal?: object) {
-    const status: V2DisplayStatus = { kind, active_operation: null, current_step: null, progress_percent: null, exit_code: null, players: null, speed: null };
+    const status: V2DisplayStatus = { kind, active_operation: null, current_step: null, progress_percent: null, exit_code: null, players: null, speed: null, last_operation: null };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
         if (init?.method === "POST") return Response.json(refusal, { status: 409 });
         return Response.json(url.endsWith("/status") ? status : url.endsWith("/backups") ? [] : server);
