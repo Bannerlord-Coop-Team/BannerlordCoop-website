@@ -3,7 +3,7 @@
 import { Play, RotateCw, Square } from "lucide-react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { saveButtonClass, toolbarButtonClass } from "./styles";
-import { canStart, isRunning, type PowerAction, type ServerView } from "./use-server";
+import { canStart, isReady, type PowerAction, type ServerView } from "./use-server";
 
 const ACTIONS: Record<PowerAction, { icon: typeof Play; button: string; tone: string }> = {
     start: { icon: Play, button: saveButtonClass, tone: "fill-current" },
@@ -17,7 +17,7 @@ export function PowerControls({ view, onStarted }: { view: ServerView; onStarted
     const { server, pending } = view.state;
     const startable = canStart(view.state);
     const shown: readonly PowerAction[] = startable ? ["start"] : ["restart", "stop"];
-    const enabled = pending === null && (startable || isRunning(view.state));
+    const enabled = isReady(view.state);
 
     /** Confirms what disconnects players, then runs the action. */
     async function run(action: PowerAction) {

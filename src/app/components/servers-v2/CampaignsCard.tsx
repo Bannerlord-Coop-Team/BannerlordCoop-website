@@ -66,7 +66,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         if (replaced.length === 0) return true;
         if (stopped) return window.confirm(t("campaigns.replaceConfirm", { names: replaced.join(", ") }));
         // A running game saves its world when it stops, and would overwrite the import.
-        report("campaigns", { code: "INVALID_REQUEST", text: t("campaigns.stopFirst") });
+        report("campaigns", { error: true, text: t("campaigns.stopFirst") });
         return false;
     }
 
@@ -83,7 +83,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     async function uploadAll(chosen: File[]) {
         for (const file of chosen) {
             const result = await uploadSave(serverGuid, file, (bytes) => setUploading((before) => before && { ...before, arrived: before.arrived + bytes }));
-            if (!result.ok) return { code: result.code, text: `${file.name}: ${t(`error.${result.code}`)}` };
+            if (!result.ok) return { error: true, text: `${file.name}: ${t(`error.${result.code}`)}` };
         }
         return null;
     }

@@ -111,7 +111,7 @@
   "campaigns.delete": "Eliminar {name}",
   "campaigns.deleteConfirm": "¿Eliminar la campaña «{name}» del servidor? Solo una copia de seguridad puede recuperarla.",
   "campaigns.stopFirst": "Detén el servidor antes de eliminar o reemplazar una campaña.",
-  "campaigns.replaceConfirm": "Estos archivos ya existen en el servidor y se sustituirán: {names}. ¿Continuar?",
+  "campaigns.replaceConfirm": "Estos archivos ya existen en el servidor y se sustituirán: {names}. Mantén el servidor detenido hasta que termine la subida. ¿Continuar?",
   "campaigns.importing": "Importando tu partida… Mantén esta página abierta.",
   "campaigns.imported": "Subida completada.",
   "campaigns.importTitle": "Importar partida guardada de campaña",

@@ -111,7 +111,7 @@
   "campaigns.delete": "{name} löschen",
   "campaigns.deleteConfirm": "Die Kampagne „{name}“ vom Server löschen? Nur ein Backup kann sie zurückbringen.",
   "campaigns.stopFirst": "Stoppe den Server, bevor du eine Kampagne löschst oder ersetzt.",
-  "campaigns.replaceConfirm": "Diese Dateien gibt es auf dem Server schon, sie werden ersetzt: {names}. Fortfahren?",
+  "campaigns.replaceConfirm": "Diese Dateien gibt es auf dem Server schon, sie werden ersetzt: {names}. Lass den Server gestoppt, bis der Upload fertig ist. Fortfahren?",
   "campaigns.importing": "Dein Speicherstand wird importiert … Lass diese Seite geöffnet.",
   "campaigns.imported": "Hochladen abgeschlossen.",
   "campaigns.importTitle": "Kampagnen-Spielstand importieren",

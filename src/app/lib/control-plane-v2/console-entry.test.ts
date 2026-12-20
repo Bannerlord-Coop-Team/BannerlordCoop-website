@@ -10,9 +10,9 @@ class FakeSocket extends EventTarget {
     sent: unknown[] = [];
     closed: [number, string] | null = null;
     send(data: unknown) { this.sent.push(data); }
-    close(code: number, reason: string) { this.readyState = 3; this.closed = [code, reason]; }
+    close(code: number, reason: string) { this.closed = [code, reason]; this.leave(code, reason); }
     say(data: string) { this.dispatchEvent(Object.assign(new Event("message"), { data })); }
-    leave(code: number, reason = "") { this.dispatchEvent(Object.assign(new Event("close"), { code, reason })); }
+    leave(code: number, reason = "") { this.readyState = 3; this.dispatchEvent(Object.assign(new Event("close"), { code, reason })); }
 }
 const asSocket = (socket: FakeSocket) => socket as unknown as RelaySocket;
 
@@ -55,6 +55,7 @@ test("a visitor is relayed to the API both ways and the console token stays on t
     assert.equal(asked[0].headers.get("cookie"), "sb-session=1");
     assert.deepEqual(connected, [["https://v2.example/console", { "X-BannerlordCoop-Console-Token": "secret" }]]);
     assert.deepEqual([browser.sent, api.sent], [["output"], ["command"]]);
+    browser.leave(1001);
 });
 
 test("either side ending ends the other, with the reason when there is one", async () => {
@@ -67,6 +68,17 @@ test("either side ending ends the other, with the reason when there is one", asy
         left.leave(code, reason);
         assert.deepEqual(other.closed, [passed, reason]);
     }
+});
+
+test("a console ends after an hour, so a page whose visitor signed out meanwhile cannot go on using it", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const { admission, api } = visit("https://site.example", () => Response.json({ endpoint: "https://v2.example/console", token: "secret" }));
+    const browser = new FakeSocket();
+    relayConsole(asSocket(browser), (await admission)!);
+    context.mock.timers.tick(59 * 60_000);
+    assert.deepEqual([browser.closed, api.closed], [null, null]);
+    context.mock.timers.tick(60_000);
+    assert.deepEqual([browser.closed, api.closed], [[1000, ""], [1000, ""]]);
 });
 
 test("a refused visitor is told why, and a sign-in refreshed on the way still reaches the browser", async () => {

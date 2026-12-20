@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { isFinalCode, type V2CommandOutcome, type V2DisplayStatus, type V2ErrorCode, type V2GameRequest, type V2ServerMessage, type V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
-import { addAnswer, addOutput, type ConsoleEntry } from "./console-entries";
+import { addAnswer, addOutput, type TranscriptEntry } from "./transcript";
 
 const RECONNECT_MILLISECONDS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /** A connection open this long was healthy, so its end starts a fresh backoff. */
@@ -56,11 +56,13 @@ function openSocket(serverGuid: string, onMessage: (message: V2ServerMessage) =>
 }
 
 /** Keeps the server's live connection open, reconnecting with a growing delay unless the API refuses access.
- * `onEnd` gets that refusal, or null for any other end. Both callbacks must stay the same function between renders. */
+ * `onEnd` gets that refusal, or null for any other end. */
 export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) => void, onEnd: (refusal: V2ErrorCode | null) => void) {
     const [state, setState] = useState<LiveState>("connecting");
     const [consoleAttached, setConsoleAttached] = useState(false);
-    const [entries, setEntries] = useState<readonly ConsoleEntry[]>([]);
+    const [entries, setEntries] = useState<readonly TranscriptEntry[]>([]);
+    const tellStatus = useEffectEvent(onStatus);
+    const tellEnd = useEffectEvent(onEnd);
     const connection = useRef<ReturnType<typeof openSocket> | null>(null);
 
     useEffect(() => {
@@ -70,14 +72,10 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
         /** Shows what one message says. */
         function receive(message: V2ServerMessage) {
             if (message.type === "output") return setEntries((existing) => addOutput(existing, message.text));
-            if (message.type === "command_result") {
-                // The answer to a button has no command and is nobody else's business.
-                if (message.command !== null) setEntries((existing) => addAnswer(existing, message));
-                return;
-            }
+            if (message.type === "command_result") return setEntries((existing) => addAnswer(existing, message));
             setState("open");
             setConsoleAttached(message.console_attached);
-            onStatus(message.server);
+            tellStatus(message.server);
         }
 
         /** Follows one connection to its end, then schedules the next or stops at a final refusal. */
@@ -86,11 +84,12 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
             connection.current = openSocket(serverGuid, receive, (reason) => {
                 setConsoleAttached(false);
                 const refusal = isFinalCode(reason) ? reason : null;
-                onEnd(refusal);
+                tellEnd(refusal);
                 if (refusal !== null) return setState("refused");
                 setState("reconnecting");
                 if (Date.now() - openedAt >= STABLE_MILLISECONDS) failures = 0;
-                const delay = RECONNECT_MILLISECONDS[Math.min(failures++, RECONNECT_MILLISECONDS.length - 1)];
+                const delay = RECONNECT_MILLISECONDS[Math.min(failures, RECONNECT_MILLISECONDS.length - 1)];
+                failures += 1;
                 // Spreads the viewers of one outage, so they do not all come back at once.
                 timer = setTimeout(connect, delay * (0.75 + Math.random() / 2));
             });
@@ -101,7 +100,7 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
             clearTimeout(timer);
             connection.current?.stop();
         };
-    }, [onEnd, onStatus, serverGuid]);
+    }, [serverGuid]);
 
     /** Asks something of the game over the connection of the moment. */
     const send = useCallback((request: V2GameRequest) => connection.current!.ask(request), []);

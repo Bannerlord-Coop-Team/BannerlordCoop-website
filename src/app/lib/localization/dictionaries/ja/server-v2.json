@@ -111,7 +111,7 @@
   "campaigns.delete": "{name} を削除",
   "campaigns.deleteConfirm": "キャンペーン「{name}」をサーバーから削除しますか？取り戻せるのはバックアップからだけです。",
   "campaigns.stopFirst": "キャンペーンを削除または置き換える前にサーバーを停止してください。",
-  "campaigns.replaceConfirm": "次のファイルはすでにサーバーにあり、置き換えられます：{names}。続けますか？",
+  "campaigns.replaceConfirm": "次のファイルはすでにサーバーにあり、置き換えられます：{names}。アップロードが終わるまでサーバーを停止したままにしてください。続けますか？",
   "campaigns.importing": "セーブをインポート中… このページを開いたままにしてください。",
   "campaigns.imported": "アップロードが完了しました。",
   "campaigns.importTitle": "キャンペーンのセーブデータをインポート",

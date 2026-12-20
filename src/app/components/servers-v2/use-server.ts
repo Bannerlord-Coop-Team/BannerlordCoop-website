@@ -4,6 +4,8 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useLive } from "./use-live";
 
+/** How long the server view and backups may lag behind what no status tells, such as a renewed membership. */
+const RELOAD_MILLISECONDS = 60_000;
 /** How long an error about a passing condition stays once the API answers normally again. */
 const TRANSIENT_ERROR_MILLISECONDS = 10_000;
 const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["UNAVAILABLE", "HOST_UNREACHABLE", "BUSY", "PLACEMENT_CONFLICT", "RATE_LIMITED", "FUNDING_UNKNOWN", "INTERNAL"]);
@@ -11,7 +13,9 @@ const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["
 export type PowerAction = "start" | "stop" | "restart";
 /** The part of the page an action's result appears in. */
 export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "delete";
-/** `code` is null for an error in words of its own, which is about something that is over, such as one file's upload. */
+/** What came of an action: the API's refusal, or the page's own words. */
+type ActionResult = { code: V2ErrorCode; saveName?: string } | { text: string; error?: boolean };
+/** `code` is null for the page's own words, which stay until the next action. */
 type Notice = { place: NoticePlace; error: boolean; text: string; code: V2ErrorCode | null; at: number };
 
 export type ServerState = {
@@ -44,8 +48,8 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     const { t } = useTranslations("server-v2");
     const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null });
     const latest = useRef(state);
-    /** The status the server view and backups were last loaded for; null when they must be loaded again. */
-    const loadedFor = useRef<V2DisplayStatus | null>(null);
+    /** The newest load of the server view and backups, and the status it was for; null when they must be loaded again. */
+    const load = useRef<{ status: V2DisplayStatus; at: number } | null>(null);
     const serverGuid = initial.server.server_guid;
 
     const apply = useCallback((change: Partial<ServerState>) => {
@@ -53,18 +57,18 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         setState(latest.current);
     }, []);
 
-    /** Applies the server's new status; a real change also loads what the status leaves out: the server view and its backups. */
+    /** Applies the server's new status; a real change, and every minute, also loads what the status leaves out: the server view and its backups. */
     const follow = useCallback(async (status: V2DisplayStatus) => {
         const before = latest.current;
         apply({ status, notice: remainingNotice(before.notice, hasChanged(before.status, status)) });
-        if (loadedFor.current !== null && !hasChanged(loadedFor.current, status)) return apply({ problem: null });
+        if (load.current !== null && !hasChanged(load.current.status, status) && Date.now() - load.current.at < RELOAD_MILLISECONDS) return apply({ problem: null });
 
-        loadedFor.current = status;
+        const current = load.current = { status, at: Date.now() };
         const [server, loaded] = await Promise.all([requestV2<V2ServerView>(serverGuid, ""), requestV2<V2Backup[]>(serverGuid, "backups")]);
         // Something newer took over meanwhile.
-        if (loadedFor.current !== status) return;
+        if (load.current !== current) return;
         // The next status then loads both again.
-        if (!server.ok || !loaded.ok) loadedFor.current = null;
+        if (!server.ok || !loaded.ok) load.current = null;
         if (loaded.ok) apply({ backups: loaded.data });
         apply(server.ok ? { server: server.data, problem: null } : { problem: server.code });
     }, [apply, serverGuid]);
@@ -77,15 +81,17 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
 
     const live = useLive(serverGuid, follow, refresh);
 
-    /** Shows what came of an action; `text` replaces the usual wording of an error code, and then stays until the next action. */
-    const report = useCallback((place: NoticePlace, result: { code?: V2ErrorCode; saveName?: string; text?: string }) => {
-        const { code = null, saveName = "", text } = result;
-        apply({ notice: { place, error: code !== null, text: text ?? t(`error.${code}`, { name: saveName }), code: text === undefined ? code : null, at: Date.now() } });
+    /** Shows what came of an action. */
+    const report = useCallback((place: NoticePlace, result: ActionResult) => {
+        const notice = "code" in result
+            ? { error: true, code: result.code, text: t(`error.${result.code}`, { name: result.saveName ?? "" }) }
+            : { error: result.error ?? false, code: null, text: result.text };
+        apply({ notice: { place, ...notice, at: Date.now() } });
     }, [apply, t]);
 
     /** Applies a server the API just returned, dropping any older answer still under way. */
     const setServer = useCallback((server: V2ServerView) => {
-        loadedFor.current = null;
+        load.current = null;
         apply({ server, notice: null });
     }, [apply]);
 
@@ -126,8 +132,8 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
 export type ServerView = ReturnType<typeof useServer>;
 
 /** Whether the API accepts files and operations now: the server has a reachable host and nothing else runs. */
-export function isReady({ status, pending }: ServerState): boolean {
-    return pending === null && status !== null && ["LOADING", "RUNNING", "STOPPED", "EXITED"].includes(status.kind);
+export function isReady(state: ServerState): boolean {
+    return state.pending === null && (isRunning(state) || canStart(state));
 }
 
 /** Whether the game runs, even if players cannot join yet. */

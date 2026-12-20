@@ -5,7 +5,7 @@ export type V2DisplayKind = "DELETED" | "BUSY" | "OFFLOADED" | "HOST_OUT_OF_SERV
 export type V2Operation = "install" | "update" | "backup" | "restore" | "hibernate" | "wake" | "move" | "recover" | "delete";
 
 export type V2GameSpeed = "PAUSE" | "PLAY_1X" | "PLAY_2X";
-/** What became of a command: the game did it or failed, got one it never answers, never got it, or nobody knows. */
+/** What became of a command. `SENT`: delivered, but the game never answers this one. `REFUSED`: it never reached the game. `UNKNOWN`: nobody knows. */
 export type V2CommandOutcome = "DONE" | "FAILED" | "SENT" | "REFUSED" | "UNKNOWN";
 
 export type V2ServerView = {

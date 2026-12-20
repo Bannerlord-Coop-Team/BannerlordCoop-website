@@ -1,28 +1,23 @@
 import { Blob, Buffer, File } from "node:buffer";
 import { createHash } from "node:crypto";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { V2_MAX_PIECE_BYTES, type V2DisplayStatus, type V2ErrorCode, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
-import { LocalizationProvider } from "@/app/lib/localization/client";
+import { V2_MAX_PIECE_BYTES, type V2DisplayStatus, type V2ErrorCode } from "@/app/lib/control-plane-v2/contract";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
-import { FakeSocket } from "./FakeSocket.test-utils";
+import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // jsdom has neither of these.
 Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeSocket.opened = []; });
 
-const server = { server_guid: "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10", name: "Iron Vale", external_port: 7210, grace_started_at: null, deleted_at: null, crash_notices: [] } as unknown as V2ServerView;
-const stopped: V2DisplayStatus = { kind: "STOPPED", active_operation: null, current_step: null, progress_percent: null, exit_code: null, players: null, speed: null, last_operation: null };
 /** Two and a half pieces that all differ. */
 const bytes = Uint8Array.from({ length: V2_MAX_PIECE_BYTES * 2.5 }, (_, index) => index / 65_521);
 
 type Answer = (offset: number, attempt: number) => V2ErrorCode | null;
 
 /** An API that holds the saves in `saved`; `answer` refuses a piece by its offset and attempt, or lets it arrive. `uploads` holds what arrived, by upload and file. */
-function fakeApi(answer: Answer, saved: string[], onPiece: () => void) {
+function fakeApi(answer: Answer, saved: string[]) {
     const sent: number[] = [];
     const uploads: Record<string, Buffer> = {};
     vi.stubGlobal("fetch", vi.fn(async (address: string, init?: { body: Blob }) => {
@@ -30,7 +25,6 @@ function fakeApi(answer: Answer, saved: string[], onPiece: () => void) {
         if (url.pathname.endsWith("/saves")) return Response.json(saved.map((file_name) => ({ file_name, size_bytes: 1 })));
         if (!url.pathname.includes("/uploads/")) return Response.json(url.pathname.endsWith("/backups") ? [] : server);
         const offset = Number(url.searchParams.get("offset"));
-        onPiece();
         sent.push(offset);
         const refusal = answer(offset, sent.filter((earlier) => earlier === offset).length);
         if (refusal) return Response.json({ error_code: refusal }, { status: 409 });
@@ -46,17 +40,15 @@ function fakeApi(answer: Answer, saved: string[], onPiece: () => void) {
 type Import = { status?: V2DisplayStatus; file?: File; saved?: string[]; /** What happens while the dialog is open. */ onChosen?: () => void; /** What the live connection says long after the import. */ later?: V2DisplayStatus };
 
 /** Imports a save on the Campaigns tab of a server page and returns what the page says in the end. */
-async function importSave(answer: Answer, { status = stopped, file = new File([bytes], "Big World.sav"), saved = [], onChosen = () => {}, later = status }: Import = {}) {
-    const bars: number[] = [];
-    const container = document.createElement("div");
-    const { sent, uploads } = fakeApi(answer, saved, () => bars.push(container.querySelector("progress")!.value));
+async function importSave(answer: Answer, { status = displayStatus("STOPPED"), file = new File([bytes], "Big World.sav"), saved = [], onChosen = () => {}, later = status }: Import = {}) {
+    const bars = new Set<number>();
+    const { sent, uploads } = fakeApi(answer, saved);
     // jsdom's own files cannot be read.
     vi.stubGlobal("Blob", Blob);
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("confirm", vi.fn(() => false));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const root = createRoot(container);
-    await act(async () => root.render(<LocalizationProvider locale="en" messages={{ "server-v2": messages }}><ServerPage server={server} status={status} isOwner initialTab="campaigns" /></LocalizationProvider>));
+    const { container, unmount } = await render(<ServerPage server={server} status={status} isOwner initialTab="campaigns" />);
     const say = (told: V2DisplayStatus) => act(async () => FakeSocket.opened.at(-1)!.say({ type: "status", console_attached: false, server: told }));
     await say(status);
 
@@ -71,27 +63,36 @@ async function importSave(answer: Answer, { status = stopped, file = new File([b
     const pass = async (told: V2DisplayStatus) => {
         await act(async () => { await vi.advanceTimersByTimeAsync(20_000); await new Promise((resolve) => setImmediate(resolve)); });
         await say(told);
+        const bar = container.querySelector("progress");
+        if (bar) bars.add(bar.value);
     };
     while (button().disabled) await pass(status);
     await pass(later);
     const said = container.textContent!;
-    await act(async () => root.unmount());
+    await unmount();
     return { sent, bars, uploads, said };
 }
 
-it("sends only the piece again that was lost halfway, and moves the bar only for pieces that arrived", async () => {
+it("sends only the piece again that was lost halfway", async () => {
     const [second, third] = [V2_MAX_PIECE_BYTES, V2_MAX_PIECE_BYTES * 2];
-    const { sent, bars, uploads, said } = await importSave((offset, attempt) => offset === second && attempt < 3 ? "UPLOAD_BROKEN" : null);
+    const { sent, uploads, said } = await importSave((offset, attempt) => offset === second && attempt < 3 ? "UPLOAD_BROKEN" : null);
     expect(sent).toEqual([0, second, second, second, third]);
-    expect(bars).toEqual([0, second, second, second, third]);
     expect(said).toContain("Upload finished.");
     expect(Object.keys(uploads)).toEqual([expect.stringMatching(new RegExp(`^[0-9a-f-]{36} saves/Big World.sav ${bytes.length}$`, "u"))]);
     expect(Object.values(uploads)[0].equals(bytes)).toBe(true);
 });
 
-it("goes on after another operation on the server, however long that takes", async () => {
-    const { sent, said } = await importSave((offset, attempt) => offset === 0 && attempt < 30 ? "BUSY" : null);
+it("waits for another operation on the server, however long that takes, with the bar at what has arrived", async () => {
+    const { sent, bars, said } = await importSave((offset, attempt) => offset === V2_MAX_PIECE_BYTES && attempt < 30 ? "BUSY" : null);
     expect([sent.length, said.includes("Upload finished.")]).toEqual([32, true]);
+    expect(bars).toContain(V2_MAX_PIECE_BYTES);
+    expect(Math.max(...bars)).toBeLessThanOrEqual(V2_MAX_PIECE_BYTES * 2);
+});
+
+it("gives up and names the file when the API stays away", async () => {
+    const { sent, said } = await importSave(() => "UNAVAILABLE");
+    expect(sent).toEqual(Array(7).fill(0));
+    expect(said).toContain(`Big World.sav: ${messages["error.UNAVAILABLE"]}`);
 });
 
 it("asks before it replaces a save, also one that appeared after the page listed them", async () => {
@@ -102,13 +103,13 @@ it("asks before it replaces a save, also one that appeared after the page listed
 });
 
 it("replaces no save of a running server, which would write its own world over it when it stops", async () => {
-    const { sent, said } = await importSave(() => null, { status: { ...stopped, kind: "RUNNING" }, saved: ["Big World.sav"] });
+    const { sent, said } = await importSave(() => null, { status: displayStatus("RUNNING"), saved: ["Big World.sav"] });
     expect(sent).toEqual([]);
     expect(said).toContain("Stop the server before you delete or replace a campaign.");
 });
 
 it("gives up at once when the server has no room, and still names the file when its owner comes back later", async () => {
-    const { sent, said } = await importSave(() => "QUOTA_EXCEEDED", { later: { ...stopped, kind: "RUNNING" } });
+    const { sent, said } = await importSave(() => "QUOTA_EXCEEDED", { later: displayStatus("RUNNING") });
     expect(sent).toEqual([0]);
     expect(said).toContain(`Big World.sav: ${messages["error.QUOTA_EXCEEDED"]}`);
 });

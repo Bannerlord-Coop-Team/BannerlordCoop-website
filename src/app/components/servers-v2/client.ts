@@ -12,27 +12,11 @@ export async function requestV2<T>(serverGuid: string, path: string, method = "G
             ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
         });
         const text = await response.text();
-        if (!response.ok) return { ok: false, code: parseError(text), saveName: parseSaveName(text) };
-        return { ok: true, data: (text ? JSON.parse(text) : null) as T };
+        const reply: unknown = text ? JSON.parse(text) : null;
+        if (response.ok) return { ok: true, data: reply as T };
+        return { ok: false, code: readErrorCode(reply), saveName: (reply as { save_name?: string } | null)?.save_name };
     } catch {
+        // A lost connection, or a reply that is no JSON because a proxy gave it.
         return { ok: false, code: "UNAVAILABLE" };
-    }
-}
-
-/** The error code inside a failed reply, which may not be JSON when a proxy answered. */
-function parseError(text: string): V2ErrorCode {
-    try {
-        return readErrorCode(JSON.parse(text));
-    } catch {
-        return "UNAVAILABLE";
-    }
-}
-
-/** The world a failed reply names, if any. */
-function parseSaveName(text: string): string | undefined {
-    try {
-        return (JSON.parse(text) as { save_name?: string } | null)?.save_name;
-    } catch {
-        return undefined;
     }
 }

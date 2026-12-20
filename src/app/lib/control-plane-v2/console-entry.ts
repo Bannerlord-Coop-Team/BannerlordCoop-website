@@ -3,8 +3,11 @@
 
 const CONSOLE_PATH = /^\/api\/v2\/servers\/[^/]+\/console$/u;
 const KEY_HEADER = "x-console-entry-key";
+const NORMAL = 1000;
 const POLICY_VIOLATION = 1008;
 const INTERNAL_ERROR = 1011;
+/** How long a relay lives before the page must open another, which checks the sign-in again: as long as an access token. */
+const LIFETIME_MILLISECONDS = 60 * 60_000;
 
 /** The part of a WebSocket the relay needs, the same on Cloudflare and in the `ws` package. */
 export type RelaySocket = Pick<WebSocket, "addEventListener" | "close" | "readyState" | "send">;
@@ -20,7 +23,8 @@ export type ConsoleHost = {
     connect: (endpoint: string, headers: Record<string, string>) => Promise<RelaySocket>;
 };
 
-/** A browser the entry lets in, with any refreshed sign-in cookies: to the API's socket, or only to be told the error code its own is closed with. */
+/** A browser the entry lets in. `cookies` are refreshed sign-in cookies to set, `api` is the API's open socket,
+ * and without one `refusal` is the error code that closes the browser's. */
 export type ConsoleAdmission = { cookies: string[] } & ({ api: RelaySocket } | { api: null; refusal: string });
 
 /** Whether the request opens the live console of a V2 server; everything else belongs to Next.js. */
@@ -51,11 +55,14 @@ export async function admitConsole(request: Request, host: ConsoleHost): Promise
     }
 }
 
-/** Connects both sockets until either ends; a refused browser is told why in the close reason. */
+/** Connects both sockets until either ends or their time is up; a refused browser is told why in the close reason. */
 export function relayConsole(browser: RelaySocket, admission: ConsoleAdmission): void {
-    if (admission.api === null) return browser.close(POLICY_VIOLATION, admission.refusal);
-    forward(browser, admission.api);
-    forward(admission.api, browser);
+    const { api } = admission;
+    if (api === null) return browser.close(POLICY_VIOLATION, admission.refusal);
+    forward(browser, api);
+    forward(api, browser);
+    const expiry = setTimeout(() => [browser, api].forEach((socket) => end(socket, NORMAL, "")), LIFETIME_MILLISECONDS);
+    browser.addEventListener("close", () => clearTimeout(expiry));
 }
 
 /** Passes every message, all of them text, and the end of one socket on to the other. */

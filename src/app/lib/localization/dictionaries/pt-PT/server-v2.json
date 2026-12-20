@@ -111,7 +111,7 @@
   "campaigns.delete": "Eliminar {name}",
   "campaigns.deleteConfirm": "Eliminar a campanha \"{name}\" do servidor? Só uma cópia de segurança a pode recuperar.",
   "campaigns.stopFirst": "Pare o servidor antes de eliminar ou substituir uma campanha.",
-  "campaigns.replaceConfirm": "Estes ficheiros já existem no servidor e serão substituídos: {names}. Continuar?",
+  "campaigns.replaceConfirm": "Estes ficheiros já existem no servidor e serão substituídos: {names}. Deixe o servidor parado até o envio terminar. Continuar?",
   "campaigns.importing": "A importar o seu jogo guardado… Mantenha esta página aberta.",
   "campaigns.imported": "Envio concluído.",
   "campaigns.importTitle": "Importar jogo guardado da campanha",
