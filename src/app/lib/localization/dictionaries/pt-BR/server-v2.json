@@ -73,6 +73,8 @@
   "command.send": "Enviar",
   "command.sending": "Enviando…",
   "command.sent": "Comando {command} enviado. A saída aparece acima.",
+  "command.refused": "O comando não foi entregue porque o console não está conectado ao jogo. Aguarde um momento e envie de novo.",
+  "command.unknown": "A conexão caiu enquanto {command} era enviado. Não sabemos se funcionou. Confira a saída antes de enviar de novo.",
   "browser.label": "Comandos do console",
   "browser.open": "Ver comandos",
   "browser.search": "Pesquisar comandos do console",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "Nenhuma máquina tem espaço para este servidor agora. Tente mais tarde ou escolha outra região.",
   "error.SAVE_NOT_FOUND": "O mundo \"{name}\" indicado na configuração não está entre os saves deste servidor. Nada foi iniciado nem parado. Corrija saveName no server-config.json em \"Configuração\" ou importe esse mundo em \"Campanhas\".",
   "error.QUOTA_EXCEEDED": "O servidor não tem mais espaço em disco para isto. Exclua saves antigos e tente novamente.",
-  "error.UNAVAILABLE": "Não é possível acessar o serviço de hospedagem agora. Tente novamente em alguns minutos.",
-  "error.COMMAND_REJECTED": "O comando não foi entregue porque o console não está conectado ao jogo. Aguarde um momento e envie de novo."
+  "error.UNAVAILABLE": "Não é possível acessar o serviço de hospedagem agora. Tente novamente em alguns minutos."
 }

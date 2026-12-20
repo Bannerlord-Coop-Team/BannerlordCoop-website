@@ -8,7 +8,7 @@
     // secret NIGHTLY_WEBSITE_KEY is a Worker secret: `npx wrangler secret put NIGHTLY_WEBSITE_KEY`.
     "NIGHTLY_FUNCTION_URL": "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway"
   },
-  "main": ".open-next/worker.js",
+  "main": "cloudflare-worker.mjs",
   "compatibility_date": "2026-08-31",
   "compatibility_flags": [
     "nodejs_compat",

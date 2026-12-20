@@ -41,11 +41,11 @@ export type V2Backup = {
 
 export type V2File = { file_name: string; size_bytes: number };
 
-/** API error codes a server page can meet, each with its own message. The last two are the website's own. */
+/** API error codes a server page can meet, each with its own message. The last one is the website's own. */
 export const V2_ERROR_CODES = [
     "INVALID_REQUEST", "UNAUTHENTICATED", "FUNDING_DENIED", "FORBIDDEN", "NOT_FOUND", "BUSY", "PLACEMENT_CONFLICT", "GONE",
     "NO_RESTORE_POINT", "RATE_LIMITED", "INTERNAL", "RUNTIME_FAILURE", "FUNDING_UNKNOWN", "HOST_UNREACHABLE", "HOST_OUT_OF_SERVICE", "NO_CAPACITY", "SAVE_NOT_FOUND",
-    "QUOTA_EXCEEDED", "UNAVAILABLE", "COMMAND_REJECTED",
+    "QUOTA_EXCEEDED", "UNAVAILABLE",
 ] as const;
 export type V2ErrorCode = (typeof V2_ERROR_CODES)[number];
 

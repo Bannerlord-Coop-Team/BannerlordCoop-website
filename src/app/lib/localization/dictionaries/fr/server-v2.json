@@ -73,6 +73,8 @@
   "command.send": "Envoyer",
   "command.sending": "Envoi…",
   "command.sent": "Commande {command} envoyée. La sortie s’affiche ci-dessus.",
+  "command.refused": "La commande n’a pas été transmise, car la console n’est pas connectée au jeu. Attendez un instant et renvoyez-la.",
+  "command.unknown": "La connexion a été coupée pendant l’envoi de {command}. Nous ne savons pas si cela a fonctionné. Vérifiez la sortie avant de l’envoyer à nouveau.",
   "browser.label": "Commandes de console",
   "browser.open": "Parcourir les commandes",
   "browser.search": "Rechercher des commandes de console",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "Aucune machine n’a de place pour ce serveur pour l’instant. Réessayez plus tard ou choisissez une autre région.",
   "error.SAVE_NOT_FOUND": "Le monde « {name} » indiqué dans la configuration ne figure pas parmi les sauvegardes de ce serveur. Rien n’a été démarré ni arrêté. Corrigez saveName dans server-config.json sous « Configuration » ou importez ce monde sous « Campagnes ».",
   "error.QUOTA_EXCEEDED": "Le serveur n’a plus assez d’espace disque. Supprimez d’anciennes parties, puis réessayez.",
-  "error.UNAVAILABLE": "Le service d’hébergement est injoignable pour l’instant. Réessayez dans quelques minutes.",
-  "error.COMMAND_REJECTED": "La commande n’a pas été transmise, car la console n’est pas connectée au jeu. Attendez un instant et renvoyez-la."
+  "error.UNAVAILABLE": "Le service d’hébergement est injoignable pour l’instant. Réessayez dans quelques minutes."
 }

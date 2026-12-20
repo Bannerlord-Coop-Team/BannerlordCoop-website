@@ -3,22 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ value: { access_token: "user-jwt" } as { access_token: string } | null }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: async () => ({ session: session.value }) }));
+import { admitConsole } from "@/app/lib/control-plane-v2/console-entry";
 import { GET, POST } from "./[[...path]]/route";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
 const SITE = "https://site.example";
 const api = vi.fn<typeof fetch>();
-
-/** A socket as Cloudflare Workers return it from an upgrade. */
-class FakeSocket extends EventTarget {
-    binaryType = "blob";
-    sent: string[] = [];
-    closed = false;
-    accept() {}
-    send(command: string) { this.sent.push(command); }
-    close() { this.closed = true; }
-    receive(data: string | ArrayBuffer) { this.dispatchEvent(Object.assign(new Event("message"), { data })); }
-}
 
 /** A browser request to one of the routes. */
 function browserRequest(path: string, init: RequestInit & { duplex?: "half" } = {}) {
@@ -26,20 +16,12 @@ function browserRequest(path: string, init: RequestInit & { duplex?: "half" } = 
 }
 const context = (...path: string[]) => ({ params: Promise.resolve({ serverGuid: GUID, path }) });
 
-/** Answers the token mint, then the upgrade with `socket`. */
-function answerConsole(socket: FakeSocket) {
-    vi.stubGlobal("WebSocketPair", class {});
-    api.mockImplementation(async (url) => String(url).endsWith("/console/token")
-        ? Response.json({ token: "console-secret", expires_at: "2026-12-18T00:00:00Z" })
-        : Object.assign(new Response(null), { webSocket: socket }));
-}
-
 beforeEach(() => {
     vi.stubEnv("CONTROL_PLANE_V2_ORIGIN", "https://v2.example");
     vi.stubGlobal("fetch", api);
     session.value = { access_token: "user-jwt" };
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); api.mockReset(); });
 
 it("calls nothing while the V2 origin is unset", async () => {
     vi.stubEnv("CONTROL_PLANE_V2_ORIGIN", "");
@@ -74,44 +56,17 @@ it("turns an uploaded save into the API's base64 body without changing a byte", 
     expect(JSON.parse(received)).toEqual({ file_name: 'My "World".sav', content_base64: Buffer.from([0, 255, 7, 8, 9, 10, 11]).toString("base64") });
 });
 
-it("streams console output with the console token kept on the server", async () => {
-    const socket = new FakeSocket();
-    answerConsole(socket);
-    const response = await GET(browserRequest("console"), context("console"));
-    socket.receive('{"status":"ATTACHED"}');
-    const umlaut = new TextEncoder().encode("ü\n");
-    socket.receive(umlaut.slice(0, 1).buffer);
-    socket.receive(umlaut.slice(1).buffer);
-    socket.dispatchEvent(new Event("close"));
-    const text = await response.text();
-    const frames = text.trim().split("\n").map((line) => JSON.parse(line));
-    expect(frames[0]).toEqual({ status: "ATTACHED" });
-    expect(frames.slice(1).map((frame) => frame.output).join("")).toBe("ü\n");
-    expect(text).not.toContain("console-secret");
-    expect(api.mock.calls[1][1]?.headers).toMatchObject({ "X-BannerlordCoop-Console-Token": "console-secret", Upgrade: "websocket" });
-});
+it("gives a console ticket to the site's own console entry and to nobody else", async () => {
+    api.mockResolvedValue(Response.json({ token: "console-secret" }));
+    const asked = await GET(browserRequest("console", { headers: { "x-console-entry-key": "undefined" } }), context("console"));
+    expect([asked.status, await asked.json()]).toEqual([404, { error_code: "NOT_FOUND" }]);
+    expect(api).not.toHaveBeenCalled();
 
-it("closes the console socket when the browser leaves", async () => {
-    const socket = new FakeSocket();
-    answerConsole(socket);
-    const response = await GET(browserRequest("console"), context("console"));
-    await response.body!.cancel();
-    expect(socket.closed).toBe(true);
-});
-
-it("sends a command once the console is attached and reports a refusal", async () => {
-    for (const [refusal, status] of [[null, 204], ['{"status":"STDIN_REJECTED"}', 409]] as const) {
-        vi.useFakeTimers();
-        const socket = new FakeSocket();
-        answerConsole(socket);
-        const pending = POST(browserRequest("console", { method: "POST", body: "save" }), context("console"));
-        await vi.advanceTimersByTimeAsync(10);
-        expect(socket.sent).toEqual([]);
-        socket.receive('{"status":"ATTACHED"}');
-        expect(socket.sent).toEqual(["save"]);
-        if (refusal) socket.receive(refusal);
-        await vi.advanceTimersByTimeAsync(2_000);
-        expect((await pending).status).toBe(status);
-        expect(socket.closed).toBe(true);
-    }
+    let ticket: unknown;
+    const opened = await admitConsole(browserRequest("console", { headers: { origin: SITE } }), {
+        askSite: async (inner) => { const reply = await GET(inner, context("console")); ticket = await reply.clone().json(); return reply; },
+        connect: async () => new EventTarget() as unknown as WebSocket,
+    });
+    expect(ticket).toEqual({ endpoint: `https://v2.example/v2/servers/${GUID}/console`, token: "console-secret" });
+    expect(opened?.api).not.toBeNull();
 });

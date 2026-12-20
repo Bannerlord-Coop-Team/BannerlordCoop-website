@@ -5,7 +5,6 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type
 import { useTranslations } from "@/app/lib/localization/client";
 import { CommandBrowser, completeCommand } from "./CommandBrowser";
 import { NEW_COMMAND, remember, step } from "./command-history";
-import { requestV2 } from "./client";
 import { OperationNotice } from "./Notices";
 import { PowerControls } from "./PowerControls";
 import { SleepingConsole } from "./SleepingConsole";
@@ -25,7 +24,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     const { t } = useTranslations("server-v2");
     const { server } = view.state;
     const open = hasConsole(view.state);
-    const { state, text } = useConsole(server.server_guid, open);
+    const { state, text, send: sendCommand } = useConsole(server.server_guid, open);
     const input = useRef<HTMLInputElement>(null);
     const [draft, setDraft] = useState("");
     const [browsing, setBrowsing] = useState(false);
@@ -39,15 +38,14 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
         return state === "attached" && text ? "" : t(`console.${state}`);
     }
 
-    /** Sends one command; a refused one comes back into the field. */
+    /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
     async function send(command: string) {
         setResult(null);
         setSending(true);
-        const reply = await requestV2(server.server_guid, "console", "POST", command);
+        const outcome = await sendCommand(command);
         setSending(false);
-        if (reply.ok) return setResult({ error: false, text: t("command.sent", { command }) });
-        setResult({ error: true, text: `${command}: ${t(`error.${reply.code}`)}` });
-        setDraft((current) => current || command);
+        setResult({ error: outcome !== "sent", text: t(`command.${outcome}`, { command }) });
+        if (outcome === "refused") setDraft((current) => current || command);
     }
 
     if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
@@ -61,7 +59,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <OperationNotice view={view} operations={["update"]} />
             <ActionNotice view={view} place="power" />
         </div>
-        <Output text={text} message={consoleMessage()} />
+        <Output text={text} message={consoleMessage()} busy={open && (state === "connecting" || state === "reconnecting")} />
         <div className="border-t border-white/10 px-5 py-4">
             <div className="flex gap-2 sm:gap-3">
                 <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
@@ -121,7 +119,7 @@ function ResourceUsage() {
 }
 
 /** The live output, following the newest line unless the reader has scrolled back. */
-function Output({ text, message }: { text: string; message: string }) {
+function Output({ text, message, busy }: { text: string; message: string; /** The connection is being made. */ busy: boolean }) {
     const { t } = useTranslations("server-v2");
     const output = useRef<HTMLPreElement>(null);
     const [following, setFollowing] = useState(true);
@@ -131,7 +129,7 @@ function Output({ text, message }: { text: string; message: string }) {
     }, [following, message, text]);
     return <div className="relative">
         <pre ref={output} tabIndex={0} aria-label={t("console.output")} onScroll={({ currentTarget: pre }) => setFollowing(pre.scrollHeight - pre.scrollTop - pre.clientHeight <= END_TOLERANCE_PIXELS)}
-            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">{lines}<span role="status" className={text ? "text-foreground-muted" : ""}>{message}</span></pre>
+            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">{lines}<span role="status" className={text ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></pre>
         {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
     </div>;
 }

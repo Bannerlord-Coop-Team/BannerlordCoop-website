@@ -73,6 +73,8 @@
   "command.send": "Senden",
   "command.sending": "Wird gesendet …",
   "command.sent": "Befehl {command} gesendet. Die Ausgabe erscheint oben.",
+  "command.refused": "Der Befehl wurde nicht zugestellt, weil die Konsole nicht mit dem Spiel verbunden ist. Warte kurz und sende ihn erneut.",
+  "command.unknown": "Die Verbindung brach ab, während {command} gesendet wurde. Wir wissen nicht, ob es geklappt hat. Prüfe die Ausgabe, bevor du es erneut sendest.",
   "browser.label": "Konsolenbefehle",
   "browser.open": "Befehle durchsuchen",
   "browser.search": "Konsolenbefehle suchen",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "Keine Maschine hat gerade Platz für diesen Server. Versuche es später erneut oder wähle eine andere Region.",
   "error.SAVE_NOT_FOUND": "Die in der Serverkonfiguration genannte Welt „{name}“ ist nicht unter den Speicherständen dieses Servers. Es wurde nichts gestartet oder gestoppt. Korrigiere saveName in server-config.json unter „Konfiguration“ oder importiere diese Welt unter „Kampagnen“.",
   "error.QUOTA_EXCEEDED": "Der Server hat dafür keinen Speicherplatz mehr. Lösche alte Speicherstände und versuche es dann erneut.",
-  "error.UNAVAILABLE": "Der Hosting-Dienst ist gerade nicht erreichbar. Versuche es in einigen Minuten erneut.",
-  "error.COMMAND_REJECTED": "Der Befehl wurde nicht zugestellt, weil die Konsole nicht mit dem Spiel verbunden ist. Warte kurz und sende ihn erneut."
+  "error.UNAVAILABLE": "Der Hosting-Dienst ist gerade nicht erreichbar. Versuche es in einigen Minuten erneut."
 }

@@ -73,6 +73,8 @@
   "command.send": "Gönder",
   "command.sending": "Gönderiliyor…",
   "command.sent": "{command} gönderildi. Çıktı yukarıda görünür.",
+  "command.refused": "Konsol oyuna bağlı olmadığı için komut iletilmedi. Biraz bekleyip yeniden gönder.",
+  "command.unknown": "{command} gönderilirken bağlantı koptu. İşe yarayıp yaramadığını bilmiyoruz. Yeniden göndermeden önce çıktıyı kontrol et.",
   "browser.label": "Konsol komutları",
   "browser.open": "Komutlara göz at",
   "browser.search": "Konsol komutlarında ara",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "Şu anda hiçbir makinede bu sunucu için yer yok. Daha sonra tekrar dene veya başka bir bölge seç.",
   "error.SAVE_NOT_FOUND": "Sunucu yapılandırmasında adı geçen \"{name}\" dünyası bu sunucunun kayıtları arasında yok. Hiçbir şey başlatılmadı veya durdurulmadı. \"Yapılandırma\" bölümündeki server-config.json içinde saveName değerini düzelt veya o dünyayı \"Seferler\" bölümünde içe aktar.",
   "error.QUOTA_EXCEEDED": "Sunucuda bunun için disk alanı kalmadı. Eski kayıtları silip tekrar dene.",
-  "error.UNAVAILABLE": "Barındırma hizmetine şu anda ulaşılamıyor. Birkaç dakika sonra tekrar dene.",
-  "error.COMMAND_REJECTED": "Konsol oyuna bağlı olmadığı için komut iletilmedi. Biraz bekleyip yeniden gönder."
+  "error.UNAVAILABLE": "Barındırma hizmetine şu anda ulaşılamıyor. Birkaç dakika sonra tekrar dene."
 }

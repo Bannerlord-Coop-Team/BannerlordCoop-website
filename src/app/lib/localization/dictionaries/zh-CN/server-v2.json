@@ -73,6 +73,8 @@
   "command.send": "发送",
   "command.sending": "正在发送…",
   "command.sent": "已发送 {command}。输出显示在上方。",
+  "command.refused": "控制台未连接到游戏，因此命令没有送达。请稍等后重新发送。",
+  "command.unknown": "发送 {command} 时连接中断。我们不知道它是否生效。再次发送前请先查看输出。",
   "browser.label": "控制台命令",
   "browser.open": "浏览命令",
   "browser.search": "搜索控制台命令",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "目前没有机器能容纳此服务器。请稍后再试或选择其他地区。",
   "error.SAVE_NOT_FOUND": "服务器配置中指定的世界“{name}”不在此服务器的存档中。没有启动或停止任何内容。请在“配置”的 server-config.json 中更正 saveName，或在“战役”中导入该世界。",
   "error.QUOTA_EXCEEDED": "服务器的磁盘空间不足。请删除旧存档后重试。",
-  "error.UNAVAILABLE": "目前无法连接托管服务。请几分钟后重试。",
-  "error.COMMAND_REJECTED": "控制台未连接到游戏，因此命令没有送达。请稍等后重新发送。"
+  "error.UNAVAILABLE": "目前无法连接托管服务。请几分钟后重试。"
 }

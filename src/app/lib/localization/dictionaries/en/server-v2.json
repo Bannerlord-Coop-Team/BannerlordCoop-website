@@ -73,6 +73,8 @@
   "command.send": "Send",
   "command.sending": "Sending…",
   "command.sent": "Sent {command}. Output appears above.",
+  "command.refused": "The command was not delivered because the console is not connected to the game. Wait a moment and send it again.",
+  "command.unknown": "The connection dropped while {command} was being sent. We don't know whether it worked. Check the output before you send it again.",
   "browser.label": "Console commands",
   "browser.open": "Browse commands",
   "browser.search": "Search console commands",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "No machine has room for this server right now. Try again later or choose another Region.",
   "error.SAVE_NOT_FOUND": "The world “{name}” named in the server config is not among this server's saves. Nothing was started or stopped. Correct saveName in server-config.json under Config, or import that world under Campaigns.",
   "error.QUOTA_EXCEEDED": "The server has no disk space left for this. Delete old saves, then try again.",
-  "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes.",
-  "error.COMMAND_REJECTED": "The command was not delivered because the console is not connected to the game. Wait a moment and send it again."
+  "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes."
 }

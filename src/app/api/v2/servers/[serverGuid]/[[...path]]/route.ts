@@ -1,5 +1,6 @@
 import { callV2, readV2Caller, v2Error } from "@/app/lib/control-plane-v2/api";
-import { sendConsoleCommand, streamConsole } from "@/app/lib/control-plane-v2/console-relay";
+import { isFromEntry } from "@/app/lib/control-plane-v2/console-entry";
+import { issueConsoleTicket } from "@/app/lib/control-plane-v2/console-ticket";
 import { V2_CONFIG_FILES, V2_MAX_FILE_BYTES } from "@/app/lib/control-plane-v2/contract";
 
 export const dynamic = "force-dynamic";
@@ -9,20 +10,21 @@ const CONFIG = `config/(?:${V2_CONFIG_FILES.join("|").replaceAll(".", "\\.")})`;
 const ALLOWED: Readonly<Record<string, RegExp>> = {
     GET: new RegExp(`^(?:status|console|saves|backups|backups/[0-9a-f-]{36}/download|${CONFIG})?$`, "u"),
     PUT: new RegExp(`^(?:visibility|saves|${CONFIG})$`, "u"),
-    POST: /^(?:start|stop|restart|update|backup|restore|hibernate|wake|move|recover|saves|console)$/u,
+    POST: /^(?:start|stop|restart|update|backup|restore|hibernate|wake|move|recover|saves)$/u,
     DELETE: /^(?:saves)?$/u,
 };
 
 type Context = { params: Promise<{ serverGuid: string; path?: string[] }> };
 
-/** Forwards one allowed call as the signed-in user and returns the API's answer unchanged; the console has its own relay. */
+/** Forwards one allowed call as the signed-in user and returns the API's answer unchanged; the console entry gets a ticket instead. */
 async function relay(request: Request, context: Context): Promise<Response> {
     const { serverGuid, path: segments = [] } = await context.params;
     const path = segments.join("/");
     if (!ALLOWED[request.method].test(path)) return v2Error(404, "NOT_FOUND");
+    if (path === "console" && !isFromEntry(request)) return v2Error(404, "NOT_FOUND");
     const caller = await readV2Caller(request, serverGuid);
     if (caller instanceof Response) return caller;
-    if (path === "console") return request.method === "GET" ? streamConsole(caller, request.signal) : sendConsoleCommand(caller, (await request.text()).trim());
+    if (path === "console") return issueConsoleTicket(caller);
 
     const upload = path === "saves" && (request.method === "POST" || request.method === "PUT");
     if (upload && Number(request.headers.get("content-length")) > V2_MAX_FILE_BYTES) return v2Error(400, "INVALID_REQUEST");

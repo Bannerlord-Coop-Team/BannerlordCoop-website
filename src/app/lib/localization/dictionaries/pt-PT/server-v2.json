@@ -73,6 +73,8 @@
   "command.send": "Enviar",
   "command.sending": "A enviar…",
   "command.sent": "Comando {command} enviado. A saída aparece acima.",
+  "command.refused": "O comando não foi entregue porque a consola não está ligada ao jogo. Aguarde um momento e envie de novo.",
+  "command.unknown": "A ligação caiu enquanto {command} era enviado. Não sabemos se funcionou. Verifique a saída antes de enviar de novo.",
   "browser.label": "Comandos da consola",
   "browser.open": "Consultar comandos",
   "browser.search": "Pesquisar comandos da consola",
@@ -256,6 +258,5 @@
   "error.NO_CAPACITY": "Nenhuma máquina tem espaço para este servidor agora. Tente mais tarde ou escolha outra região.",
   "error.SAVE_NOT_FOUND": "O mundo \"{name}\" indicado na configuração não está entre os jogos guardados deste servidor. Nada foi iniciado nem parado. Corrija saveName no server-config.json em \"Configuração\" ou importe esse mundo em \"Campanhas\".",
   "error.QUOTA_EXCEEDED": "O servidor já não tem espaço em disco para isto. Elimine jogos antigos e tente novamente.",
-  "error.UNAVAILABLE": "Não é possível contactar o serviço de alojamento agora. Tente novamente dentro de alguns minutos.",
-  "error.COMMAND_REJECTED": "O comando não foi entregue porque a consola não está ligada ao jogo. Aguarde um momento e envie de novo."
+  "error.UNAVAILABLE": "Não é possível contactar o serviço de alojamento agora. Tente novamente dentro de alguns minutos."
 }
