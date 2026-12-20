@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const session = vi.hoisted(() => ({ value: { access_token: "user-jwt" } as { access_token: string } | null }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: async () => ({ session: session.value }) }));
 import { admitConsole } from "@/app/lib/control-plane-v2/console-entry";
-import { GET, POST } from "./[[...path]]/route";
+import { GET, POST, PUT } from "./[[...path]]/route";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
 const SITE = "https://site.example";
@@ -47,13 +47,14 @@ it("forwards the viewer's token and returns the API's refusal unchanged", async 
     expect(api.mock.calls[0][1]?.headers).toEqual({ authorization: "Bearer user-jwt" });
 });
 
-it("turns an uploaded save into the API's base64 body without changing a byte", async () => {
-    let received = "";
-    api.mockImplementation(async (_url, init) => { received = await new Response(init?.body).text(); return new Response(); });
-    const chunks = [new Uint8Array([0, 255, 7, 8]), new Uint8Array([9]), new Uint8Array([10, 11])];
-    const body = new ReadableStream({ start(stream) { chunks.forEach((chunk) => stream.enqueue(chunk)); stream.close(); } });
-    await POST(browserRequest(`saves?file_name=${encodeURIComponent('My "World".sav')}`, { method: "POST", body, duplex: "half" }), context("saves"));
-    expect(JSON.parse(received)).toEqual({ file_name: 'My "World".sav', content_base64: Buffer.from([0, 255, 7, 8, 9, 10, 11]).toString("base64") });
+it("passes a piece of an upload on unchanged, with the address that says where it belongs", async () => {
+    let received = new Uint8Array();
+    api.mockImplementation(async (_url, init) => { received = new Uint8Array(await new Response(init?.body).arrayBuffer()); return new Response(); });
+    const piece = new Uint8Array([0, 255, 7, 8]);
+    const place = "area=saves&file_name=My+%22World%22.sav&size=9&offset=5&sha256=ab";
+    await PUT(browserRequest(`uploads/${GUID}?${place}`, { method: "PUT", body: piece, duplex: "half" }), context("uploads", GUID));
+    expect(api.mock.calls[0][0]).toBe(`https://v2.example/v2/servers/${GUID}/uploads/${GUID}?${place}`);
+    expect(received).toEqual(piece);
 });
 
 it("gives a console ticket to the site's own console entry and to nobody else", async () => {

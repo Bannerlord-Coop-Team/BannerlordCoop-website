@@ -115,10 +115,9 @@
   "campaigns.importing": "Importing your save…",
   "campaigns.imported": "Upload finished.",
   "campaigns.importTitle": "Import campaign save",
-  "campaigns.importHelp": "Choose a .sav file and its matching .json file, up to 32 MB each. To play the campaign, set saveName to its name in server-config.json (Config, JSON), then restart.",
+  "campaigns.importHelp": "Choose a .sav file and its matching .json file. To play the campaign, set saveName to its name in server-config.json (Config, JSON), then restart.",
   "campaigns.name": "Campaign name",
   "campaigns.files": "Save and companion files",
-  "campaigns.tooLarge": "A save file can be at most 32 MB.",
   "files.sleeping": "Wake the server to see and change its saves and config.",
   "files.unreachable": "The machine that holds these files does not answer. Try again later.",
   "files.busy": "Saves and config are available again when the current operation ends.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "Our team took the machine that runs this server out of service. You don't need to do anything, and your world is safe.",
   "error.NO_CAPACITY": "No machine has room for this server right now. Try again later or choose another Region.",
   "error.SAVE_NOT_FOUND": "The world “{name}” named in the server config is not among this server's saves. Nothing was started or stopped. Correct saveName in server-config.json under Config, or import that world under Campaigns.",
+  "error.UPLOAD_BROKEN": "Part of the file was lost on the way. Upload it again.",
   "error.QUOTA_EXCEEDED": "The server has no disk space left for this. Delete old saves, then try again.",
   "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes."
 }

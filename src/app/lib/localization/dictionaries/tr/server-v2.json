@@ -115,10 +115,9 @@
   "campaigns.importing": "Kaydın içe aktarılıyor…",
   "campaigns.imported": "Yükleme tamamlandı.",
   "campaigns.importTitle": "Sefer kayıt dosyasını içe aktar",
-  "campaigns.importHelp": "Bir .sav dosyası ve eşleşen .json dosyasını seç, her biri en fazla 32 MB. Seferi oynamak için server-config.json içinde saveName değerini adı yap (Yapılandırma, JSON) ve yeniden başlat.",
+  "campaigns.importHelp": "Bir .sav dosyası ve eşleşen .json dosyasını seç. Seferi oynamak için server-config.json içinde saveName değerini adı yap (Yapılandırma, JSON) ve yeniden başlat.",
   "campaigns.name": "Sefer adı",
   "campaigns.files": "Kayıt dosyası ve eşlik eden dosyalar",
-  "campaigns.tooLarge": "Bir kayıt dosyası en fazla 32 MB olabilir.",
   "files.sleeping": "Kayıtları ve yapılandırmayı görmek ve değiştirmek için sunucuyu uyandır.",
   "files.unreachable": "Bu dosyaların bulunduğu makine yanıt vermiyor. Daha sonra tekrar dene.",
   "files.busy": "Kayıtlar ve yapılandırma, geçerli işlem bitince yeniden kullanılabilir.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "Ekibimiz bu sunucuyu çalıştıran makineyi hizmet dışı bıraktı. Bir şey yapman gerekmiyor ve dünyan güvende.",
   "error.NO_CAPACITY": "Şu anda hiçbir makinede bu sunucu için yer yok. Daha sonra tekrar dene veya başka bir bölge seç.",
   "error.SAVE_NOT_FOUND": "Sunucu yapılandırmasında adı geçen \"{name}\" dünyası bu sunucunun kayıtları arasında yok. Hiçbir şey başlatılmadı veya durdurulmadı. \"Yapılandırma\" bölümündeki server-config.json içinde saveName değerini düzelt veya o dünyayı \"Seferler\" bölümünde içe aktar.",
+  "error.UPLOAD_BROKEN": "Dosyanın bir kısmı yolda kayboldu. Dosyayı tekrar yükle.",
   "error.QUOTA_EXCEEDED": "Sunucuda bunun için disk alanı kalmadı. Eski kayıtları silip tekrar dene.",
   "error.UNAVAILABLE": "Barındırma hizmetine şu anda ulaşılamıyor. Birkaç dakika sonra tekrar dene."
 }

@@ -115,10 +115,9 @@
   "campaigns.importing": "A importar o seu jogo guardado…",
   "campaigns.imported": "Envio concluído.",
   "campaigns.importTitle": "Importar jogo guardado da campanha",
-  "campaigns.importHelp": "Escolha um ficheiro .sav e o ficheiro .json correspondente, até 32 MB cada. Para jogar a campanha, coloque o nome em saveName no server-config.json (Configuração, JSON) e reinicie.",
+  "campaigns.importHelp": "Escolha um ficheiro .sav e o ficheiro .json correspondente. Para jogar a campanha, coloque o nome em saveName no server-config.json (Configuração, JSON) e reinicie.",
   "campaigns.name": "Nome da campanha",
   "campaigns.files": "Ficheiros do jogo guardado e complementares",
-  "campaigns.tooLarge": "Um ficheiro de jogo pode ter no máximo 32 MB.",
   "files.sleeping": "Acorde o servidor para ver e alterar os jogos guardados e a configuração.",
   "files.unreachable": "A máquina que guarda estes ficheiros não responde. Tente mais tarde.",
   "files.busy": "Os jogos guardados e a configuração voltam a estar disponíveis quando a operação atual terminar.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "A nossa equipa retirou de serviço a máquina que executa este servidor. Não precisa de fazer nada e o seu mundo está seguro.",
   "error.NO_CAPACITY": "Nenhuma máquina tem espaço para este servidor agora. Tente mais tarde ou escolha outra região.",
   "error.SAVE_NOT_FOUND": "O mundo \"{name}\" indicado na configuração não está entre os jogos guardados deste servidor. Nada foi iniciado nem parado. Corrija saveName no server-config.json em \"Configuração\" ou importe esse mundo em \"Campanhas\".",
+  "error.UPLOAD_BROKEN": "Parte do ficheiro perdeu-se pelo caminho. Envie-o novamente.",
   "error.QUOTA_EXCEEDED": "O servidor já não tem espaço em disco para isto. Elimine jogos antigos e tente novamente.",
   "error.UNAVAILABLE": "Não é possível contactar o serviço de alojamento agora. Tente novamente dentro de alguns minutos."
 }

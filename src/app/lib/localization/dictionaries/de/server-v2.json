@@ -115,10 +115,9 @@
   "campaigns.importing": "Dein Speicherstand wird importiert …",
   "campaigns.imported": "Hochladen abgeschlossen.",
   "campaigns.importTitle": "Kampagnen-Spielstand importieren",
-  "campaigns.importHelp": "Wähle eine .sav-Datei und die passende .json-Datei, je bis zu 32 MB. Um die Kampagne zu spielen, trage ihren Namen in server-config.json als saveName ein (Konfiguration, JSON) und starte neu.",
+  "campaigns.importHelp": "Wähle eine .sav-Datei und die passende .json-Datei. Um die Kampagne zu spielen, trage ihren Namen in server-config.json als saveName ein (Konfiguration, JSON) und starte neu.",
   "campaigns.name": "Kampagnenname",
   "campaigns.files": "Spielstand- und Begleitdateien",
-  "campaigns.tooLarge": "Eine Speicherdatei darf höchstens 32 MB groß sein.",
   "files.sleeping": "Wecke den Server, um seine Speicherstände und Konfiguration zu sehen und zu ändern.",
   "files.unreachable": "Die Maschine mit diesen Dateien antwortet nicht. Versuche es später erneut.",
   "files.busy": "Speicherstände und Konfiguration sind wieder verfügbar, wenn der laufende Vorgang endet.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "Unser Team hat die Maschine, auf der dieser Server läuft, außer Betrieb genommen. Du musst nichts tun, und deine Welt ist sicher.",
   "error.NO_CAPACITY": "Keine Maschine hat gerade Platz für diesen Server. Versuche es später erneut oder wähle eine andere Region.",
   "error.SAVE_NOT_FOUND": "Die in der Serverkonfiguration genannte Welt „{name}“ ist nicht unter den Speicherständen dieses Servers. Es wurde nichts gestartet oder gestoppt. Korrigiere saveName in server-config.json unter „Konfiguration“ oder importiere diese Welt unter „Kampagnen“.",
+  "error.UPLOAD_BROKEN": "Ein Teil der Datei ist unterwegs verloren gegangen. Lade sie noch einmal hoch.",
   "error.QUOTA_EXCEEDED": "Der Server hat dafür keinen Speicherplatz mehr. Lösche alte Speicherstände und versuche es dann erneut.",
   "error.UNAVAILABLE": "Der Hosting-Dienst ist gerade nicht erreichbar. Versuche es in einigen Minuten erneut."
 }

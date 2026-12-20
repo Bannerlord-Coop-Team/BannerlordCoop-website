@@ -115,10 +115,9 @@
   "campaigns.importing": "正在导入存档…",
   "campaigns.imported": "上传完成。",
   "campaigns.importTitle": "导入战役存档",
-  "campaigns.importHelp": "请选择 .sav 文件及对应的 .json 文件，每个最大 32 MB。要游玩该战役，请在 server-config.json（配置，JSON）中将 saveName 设为其名称，然后重启。",
+  "campaigns.importHelp": "请选择 .sav 文件及对应的 .json 文件。要游玩该战役，请在 server-config.json（配置，JSON）中将 saveName 设为其名称，然后重启。",
   "campaigns.name": "战役名称",
   "campaigns.files": "存档及配套文件",
-  "campaigns.tooLarge": "存档文件最大为 32 MB。",
   "files.sleeping": "唤醒服务器后才能查看和修改存档与配置。",
   "files.unreachable": "存放这些文件的机器没有响应。请稍后再试。",
   "files.busy": "当前操作结束后，存档和配置将再次可用。",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "我们的团队已将运行此服务器的机器停用。你无需进行任何操作，你的世界是安全的。",
   "error.NO_CAPACITY": "目前没有机器能容纳此服务器。请稍后再试或选择其他地区。",
   "error.SAVE_NOT_FOUND": "服务器配置中指定的世界“{name}”不在此服务器的存档中。没有启动或停止任何内容。请在“配置”的 server-config.json 中更正 saveName，或在“战役”中导入该世界。",
+  "error.UPLOAD_BROKEN": "文件的一部分在传输中丢失。请重新上传。",
   "error.QUOTA_EXCEEDED": "服务器的磁盘空间不足。请删除旧存档后重试。",
   "error.UNAVAILABLE": "目前无法连接托管服务。请几分钟后重试。"
 }

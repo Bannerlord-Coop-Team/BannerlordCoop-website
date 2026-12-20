@@ -73,15 +73,15 @@ export type V2File = { file_name: string; size_bytes: number };
 export const V2_ERROR_CODES = [
     "INVALID_REQUEST", "UNAUTHENTICATED", "FUNDING_DENIED", "FORBIDDEN", "NOT_FOUND", "BUSY", "PLACEMENT_CONFLICT", "GONE",
     "NO_RESTORE_POINT", "RATE_LIMITED", "INTERNAL", "RUNTIME_FAILURE", "FUNDING_UNKNOWN", "HOST_UNREACHABLE", "HOST_OUT_OF_SERVICE", "NO_CAPACITY", "SAVE_NOT_FOUND",
-    "QUOTA_EXCEEDED", "UNAVAILABLE",
+    "UPLOAD_BROKEN", "QUOTA_EXCEEDED", "UNAVAILABLE",
 ] as const;
 export type V2ErrorCode = (typeof V2_ERROR_CODES)[number];
 
 /** The config files of the dedicated server an owner edits; the API reads a file only by name and cannot list them. */
 export const V2_CONFIG_FILES = ["server-config.json", "mod-config.json"] as const;
 
-/** Largest save or config file the API accepts (`SlotFileLimits.MaxFileBytes`). */
-export const V2_MAX_FILE_BYTES = 32 * 1024 * 1024;
+/** Largest piece of an upload the API accepts (`UploadContract.MaxPieceBytes`). */
+export const V2_MAX_PIECE_BYTES = 4 * 1024 * 1024;
 
 /** The zone of every server's DNS name (`<server_guid>.bannerlordcoop.com`); the API documents it but does not return it. */
 const SERVER_ZONE = "bannerlordcoop.com";

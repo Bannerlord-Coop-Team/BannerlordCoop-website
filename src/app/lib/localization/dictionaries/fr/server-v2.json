@@ -115,10 +115,9 @@
   "campaigns.importing": "Importation de votre partie…",
   "campaigns.imported": "Importation terminée.",
   "campaigns.importTitle": "Importer la sauvegarde d’une campagne",
-  "campaigns.importHelp": "Choisissez un fichier .sav et le fichier .json correspondant, 32 Mo maximum chacun. Pour jouer la campagne, indiquez son nom dans saveName de server-config.json (Configuration, JSON), puis redémarrez.",
+  "campaigns.importHelp": "Choisissez un fichier .sav et le fichier .json correspondant. Pour jouer la campagne, indiquez son nom dans saveName de server-config.json (Configuration, JSON), puis redémarrez.",
   "campaigns.name": "Nom de la campagne",
   "campaigns.files": "Fichiers de sauvegarde et fichier associé",
-  "campaigns.tooLarge": "Un fichier de partie ne peut pas dépasser 32 Mo.",
   "files.sleeping": "Réveillez le serveur pour voir et modifier ses parties et sa configuration.",
   "files.unreachable": "La machine qui contient ces fichiers ne répond pas. Réessayez plus tard.",
   "files.busy": "Les parties et la configuration seront à nouveau disponibles à la fin de l’opération en cours.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "Notre équipe a mis hors service la machine qui exécute ce serveur. Vous n’avez rien à faire et votre monde est en sécurité.",
   "error.NO_CAPACITY": "Aucune machine n’a de place pour ce serveur pour l’instant. Réessayez plus tard ou choisissez une autre région.",
   "error.SAVE_NOT_FOUND": "Le monde « {name} » indiqué dans la configuration ne figure pas parmi les sauvegardes de ce serveur. Rien n’a été démarré ni arrêté. Corrigez saveName dans server-config.json sous « Configuration » ou importez ce monde sous « Campagnes ».",
+  "error.UPLOAD_BROKEN": "Une partie du fichier s’est perdue en chemin. Importez-le de nouveau.",
   "error.QUOTA_EXCEEDED": "Le serveur n’a plus assez d’espace disque. Supprimez d’anciennes parties, puis réessayez.",
   "error.UNAVAILABLE": "Le service d’hébergement est injoignable pour l’instant. Réessayez dans quelques minutes."
 }

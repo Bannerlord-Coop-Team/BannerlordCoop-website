@@ -2,12 +2,13 @@
 
 import { Download, RefreshCw, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { V2_MAX_FILE_BYTES, type V2File } from "@/app/lib/control-plane-v2/contract";
+import type { V2File } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useFileSize } from "./format";
 import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, Modal, NotAvailableYet } from "./ui";
+import { uploadSave } from "./upload-save";
 import { isReady, isRunning, type ServerView } from "./use-server";
 
 type World = { name: string; files: V2File[] };
@@ -30,6 +31,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const [files, setFiles] = useState<V2File[] | null>(null);
     const [importing, setImporting] = useState(false);
     const [working, setWorking] = useState(false);
+    const [uploading, setUploading] = useState<{ arrived: number; total: number } | null>(null);
     const ready = isReady(view.state);
     const stopped = ready && !isRunning(view.state);
     const { report } = view;
@@ -45,21 +47,26 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         return () => clearTimeout(timer);
     }, [load, ready]);
 
-    /** Uploads the chosen files one after another, stopping at the first refusal. */
-    async function upload(chosen: File[]) {
+    /** Uploads the files one after another; the first refusal stops it and says which file it was. */
+    async function uploadAll(chosen: File[]) {
+        for (const file of chosen) {
+            const result = await uploadSave(serverGuid, file, (bytes) => setUploading((before) => before && { ...before, arrived: before.arrived + bytes }));
+            if (!result.ok) return { code: result.code, text: `${file.name}: ${t(`error.${result.code}`)}` };
+        }
+        return null;
+    }
+
+    /** Imports the chosen files, after a question if some replace others, and says how it went. */
+    async function importFiles(chosen: File[]) {
         const exists = (file: File) => files?.some((saved) => saved.file_name === file.name);
         if (chosen.some(exists) && !window.confirm(t("campaigns.replaceConfirm", { names: chosen.filter(exists).map((file) => file.name).join(", ") }))) return;
         setImporting(false);
         setWorking(true);
-        report("campaigns", { text: t("campaigns.importing") });
-        for (const file of chosen) {
-            const result = await requestV2(serverGuid, `saves?${new URLSearchParams({ file_name: file.name })}`, exists(file) ? "PUT" : "POST", file);
-            if (result.ok) continue;
-            report("campaigns", { code: result.code, text: `${file.name}: ${t(`error.${result.code}`)}` });
-            setWorking(false);
-            return load();
-        }
-        report("campaigns", { text: t("campaigns.imported") });
+        view.clearNotice();
+        setUploading({ arrived: 0, total: chosen.reduce((bytes, file) => bytes + file.size, 0) });
+        const refused = await uploadAll(chosen);
+        report("campaigns", refused ?? { text: t("campaigns.imported") });
+        setUploading(null);
         setWorking(false);
         return load();
     }
@@ -84,6 +91,10 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
+        {uploading && <div className="mb-3 text-sm leading-6 text-foreground-muted">
+            <p className="flex flex-wrap justify-between gap-x-3"><span role="status">{t("campaigns.importing")}</span><span className="tabular-nums">{size(uploading.arrived)} / {size(uploading.total)}</span></p>
+            <progress className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-white/10 [&::-moz-progress-bar]:bg-gold [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:bg-gold" value={uploading.arrived} max={uploading.total || 1} aria-label={t("campaigns.importing")} />
+        </div>}
         {worlds?.length === 0 && <p className={emptyClass}>{t("campaigns.empty")}</p>}
         {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0"><p className="text-sm font-medium break-words">{world.name}</p><p className="mt-1 text-sm text-foreground-muted">{size(world.files.reduce((bytes, file) => bytes + file.size_bytes, 0))}</p></div>
@@ -99,25 +110,23 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
                 <NotAvailableYet compact><button type="button" className={buttonClass}><Sparkles aria-hidden="true" className="size-4" />{t("campaigns.new")}</button></NotAvailableYet>
             </div>
         </div>
-        {importing && <ImportSaveDialog onClose={() => setImporting(false)} onImport={upload} />}
+        {importing && <ImportSaveDialog onClose={() => setImporting(false)} onImport={importFiles} />}
     </Card>;
 }
 
-/** Picks the files of one world and checks them before they are sent. */
+/** Picks the files of one world. */
 function ImportSaveDialog({ onClose, onImport }: { onClose: () => void; onImport: (files: File[]) => void }) {
     const { t } = useTranslations("server-v2");
     const [files, setFiles] = useState<File[]>([]);
-    const tooLarge = files.some((file) => file.size > V2_MAX_FILE_BYTES);
     return <Modal title={t("campaigns.importTitle")} onClose={onClose}>
         <div className="mt-5 space-y-4">
             <p className="text-sm leading-6 text-foreground-muted">{t("campaigns.importHelp")}</p>
             <NotAvailableYet><label className="block text-sm">{t("campaigns.name")}<input className={`${inputClass} mt-2`} /></label></NotAvailableYet>
             <label className="block text-sm">{t("campaigns.files")}<input type="file" multiple accept=".sav,.json" onChange={(event) => setFiles([...event.target.files ?? []])} className={`${inputClass} mt-2 file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} /></label>
-            {tooLarge && <p role="alert" className="text-sm text-red-200">{t("campaigns.tooLarge")}</p>}
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
             <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
-            <button type="button" disabled={files.length === 0 || tooLarge} onClick={() => onImport(files)} className={primaryButtonClass}>{t("campaigns.import")}</button>
+            <button type="button" disabled={files.length === 0} onClick={() => onImport(files)} className={primaryButtonClass}>{t("campaigns.import")}</button>
         </div>
     </Modal>;
 }

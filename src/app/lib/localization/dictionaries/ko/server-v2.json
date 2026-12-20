@@ -115,10 +115,9 @@
   "campaigns.importing": "저장 파일을 가져오는 중…",
   "campaigns.imported": "업로드가 끝났습니다.",
   "campaigns.importTitle": "캠페인 저장 파일 가져오기",
-  "campaigns.importHelp": ".sav 파일과 짝이 맞는 .json 파일을 고르세요(각각 최대 32MB). 캠페인을 플레이하려면 server-config.json(구성, JSON)의 saveName을 그 이름으로 바꾸고 다시 시작하세요.",
+  "campaigns.importHelp": ".sav 파일과 짝이 맞는 .json 파일을 고르세요. 캠페인을 플레이하려면 server-config.json(구성, JSON)의 saveName을 그 이름으로 바꾸고 다시 시작하세요.",
   "campaigns.name": "캠페인 이름",
   "campaigns.files": "저장 파일 및 보조 파일",
-  "campaigns.tooLarge": "저장 파일은 최대 32MB입니다.",
   "files.sleeping": "저장 파일과 구성을 보고 바꾸려면 서버를 깨우세요.",
   "files.unreachable": "이 파일이 있는 머신이 응답하지 않습니다. 나중에 다시 시도하세요.",
   "files.busy": "현재 작업이 끝나면 저장 파일과 구성을 다시 사용할 수 있습니다.",
@@ -280,6 +279,7 @@
   "error.HOST_OUT_OF_SERVICE": "저희 팀이 이 서버를 실행하는 머신을 사용 중단했습니다. 아무것도 하지 않아도 되며 월드는 안전합니다.",
   "error.NO_CAPACITY": "지금은 이 서버를 둘 머신이 없습니다. 나중에 다시 시도하거나 다른 지역을 고르세요.",
   "error.SAVE_NOT_FOUND": "서버 구성에 지정된 월드 \"{name}\"이(가) 이 서버의 저장 파일에 없습니다. 아무것도 시작되거나 중지되지 않았습니다. \"구성\"의 server-config.json에서 saveName을 고치거나 \"캠페인\"에서 해당 월드를 가져오세요.",
+  "error.UPLOAD_BROKEN": "파일 일부가 전송 중에 사라졌습니다. 다시 업로드하세요.",
   "error.QUOTA_EXCEEDED": "서버의 디스크 공간이 부족합니다. 오래된 저장 파일을 지우고 다시 시도하세요.",
   "error.UNAVAILABLE": "지금은 호스팅 서비스에 연결할 수 없습니다. 몇 분 뒤에 다시 시도하세요."
 }
