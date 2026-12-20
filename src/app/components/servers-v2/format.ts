@@ -18,8 +18,3 @@ export function useFileSize() {
         ? number(Math.ceil(bytes / 1_024), { style: "unit", unit: "kilobyte" })
         : number(bytes / 1_048_576, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
 }
-
-/** Readable text for an API code without a translation, such as `us-east`. */
-export function readableCode(code: string): string {
-    return code.split("-").map((part) => part.length <= 2 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
-}

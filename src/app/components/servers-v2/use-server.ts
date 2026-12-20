@@ -14,7 +14,7 @@ const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["
 
 export type PowerAction = "start" | "stop" | "restart";
 /** The part of the page an action's result appears in. */
-export type NoticePlace = "power" | "visibility" | "backups" | "campaigns" | "config" | "update" | "settings" | "delete";
+export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "delete";
 type Notice = { place: NoticePlace; error: boolean; text: string; code: V2ErrorCode | null; at: number };
 
 export type ServerState = {
@@ -148,6 +148,16 @@ export type ServerView = ReturnType<typeof useServer>;
 /** Whether the API accepts files and operations now: the server has a reachable host and nothing else runs. */
 export function isReady({ status, pending }: ServerState): boolean {
     return pending === null && status !== null && ["RUNNING", "STOPPED", "EXITED"].includes(status.kind);
+}
+
+/** Whether the server has a machine but its game is not running. */
+export function canStart({ status }: ServerState): boolean {
+    return status?.kind === "STOPPED" || status?.kind === "EXITED";
+}
+
+/** Whether the server sleeps or is only now waking up, so it has no game and no address yet. */
+export function isAsleep({ status }: ServerState): boolean {
+    return status?.kind === "OFFLOADED" || status?.active_operation === "wake";
 }
 
 /** Whether the server has a game whose console can be opened now; while it wakes or moves in there is none yet. */

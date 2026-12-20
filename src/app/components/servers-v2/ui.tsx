@@ -15,7 +15,7 @@ type CardProps = Omit<ComponentPropsWithoutRef<"section">, "title"> & {
 /** The card every tab uses: a titled header with its actions above the body. */
 export function Card({ headingId, title, icon: Icon, description, actions, danger = false, flush = false, children, ...section }: CardProps) {
     return <section aria-labelledby={headingId} className={`min-w-0 rounded-lg border bg-surface ${danger ? "border-red-400/25" : "border-white/10"}`} {...section}>
-        <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${danger ? "border-red-400/20" : "border-white/10"}`}>
+        <div className={`relative flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 ${danger ? "border-red-400/20" : "border-white/10"}`}>
             <div className="min-w-0">
                 <h2 id={headingId} className={`flex items-center gap-2 text-base font-semibold ${danger ? "text-red-200" : "text-foreground"}`}>
                     {Icon && <Icon aria-hidden="true" className={`size-4 shrink-0 ${danger ? "text-red-300" : "text-gold"}`} />}{title}</h2>

@@ -1,5 +1,5 @@
 // Read by the server page and the client tabs, so it stays free of client-only code.
-const TABS = ["console", "backups", "save-config", "mods", "settings"] as const;
+const TABS = ["console", "backups", "campaigns", "config", "mods", "settings"] as const;
 export type Tab = (typeof TABS)[number];
 
 /** The tab a `?tab=` value names, or the console. */

@@ -39,9 +39,9 @@ export default async function ServerRoute({ params, searchParams }: ServerRouteP
 
     const server = await serverReply.json() as V2ServerView;
     const status = statusReply.ok ? await statusReply.json() as V2DisplayStatus : null;
-    // The API does not return the viewer's role, so this repeats its rule; it only labels the page and hides what belongs to the owner.
-    const role = server.user_id === user.id ? "owner" : user.app_metadata.role === "Admin" ? "admin" : "manager";
+    // The API does not return the viewer's role, so this repeats its rule; it only hides what belongs to the owner.
+    const isOwner = server.user_id === user.id;
     return <LocalizationProvider locale={locale} messages={messages}>
-        <ServerPage server={server} status={status} role={role} initialTab={parseTab(tab)} />
+        <ServerPage server={server} status={status} isOwner={isOwner} initialTab={parseTab(tab)} />
     </LocalizationProvider>;
 }

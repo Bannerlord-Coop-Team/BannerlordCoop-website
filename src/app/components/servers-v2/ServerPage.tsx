@@ -7,22 +7,20 @@ import { BackupsPanel } from "./BackupsPanel";
 import { CampaignsCard } from "./CampaignsCard";
 import { ConfigCard } from "./ConfigCard";
 import { ConsolePanel } from "./ConsolePanel";
-import { readableCode } from "./format";
 import { ModsPanel } from "./ModsPanel";
 import { ServerBanners, ServerProblem, isFinalProblem } from "./Notices";
-import { SettingsPanel, useChannelLabel } from "./SettingsPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import type { Tab } from "./tabs";
-import { useServer, type ServerState, type ServerView } from "./use-server";
-import { VisibilityPicker } from "./VisibilityPicker";
+import { isAsleep, useServer, type ServerView } from "./use-server";
 import { JoinAddress, WorkspaceShell } from "./WorkspaceShell";
 
 /** Why files are out of reach, by status; any other state without them is a running operation. */
 const BLOCKED: Partial<Record<string, string>> = { OFFLOADED: "files.sleeping", HOST_UNREACHABLE: "files.unreachable", HOST_OUT_OF_SERVICE: "error.HOST_OUT_OF_SERVICE", BUSY: "files.busy" };
 
-type ServerPageProps = { server: V2ServerView; status: V2DisplayStatus | null; role: "owner" | "admin" | "manager"; initialTab: Tab };
+type ServerPageProps = { server: V2ServerView; status: V2DisplayStatus | null; isOwner: boolean; initialTab: Tab };
 
 /** The whole server page for a viewer the API let in. */
-export function ServerPage({ server: initialServer, status: initialStatus, role, initialTab }: ServerPageProps) {
+export function ServerPage({ server: initialServer, status: initialStatus, isOwner, initialTab }: ServerPageProps) {
     const { t } = useTranslations("server-v2");
     const view = useServer({ server: initialServer, status: initialStatus });
     const { server, status, problem } = view.state;
@@ -31,8 +29,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, role,
     const [addressShown, setAddressShown] = useState(false);
     if (isFinalProblem(problem)) return <ServerProblem code={problem} tab={tab} />;
 
-    const summary = `${readableCode(server.region_code)} · ${t(`role.${role}`)}`;
-    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} summary={summary} banner={<ServerBanners view={view} />} tab="console" locked><p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p></WorkspaceShell>;
+    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} banner={<ServerBanners view={view} />} tab="console" locked><p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p></WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */
     function openTab(next: Tab) {
@@ -49,38 +46,33 @@ export function ServerPage({ server: initialServer, status: initialStatus, role,
     const panels: Record<Tab, ReactNode> = {
         console: <ConsolePanel view={view} onStarted={() => setAddressShown(true)} />,
         backups: <BackupsPanel view={view} />,
-        "save-config": <><CampaignsCard view={view} blocked={blocked} /><ConfigCard view={view} blocked={blocked} /></>,
+        campaigns: <CampaignsCard view={view} blocked={blocked} />,
+        config: <ConfigCard view={view} blocked={blocked} />,
         mods: <ModsPanel />,
-        settings: <SettingsPanel view={view} isOwner={role === "owner"} />,
+        settings: <SettingsPanel view={view} isOwner={isOwner} />,
     };
-    return <WorkspaceShell name={server.name} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
-        summary={<>{summary}<VisibilityPicker view={view} /></>} details={<StatusList view={view} />}
-        address={<JoinAddress server={server} shown={addressShown} onToggle={() => setAddressShown(!addressShown)} />}>
+    return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
+        address={!isAsleep(view.state) && <JoinAddress server={server} shown={addressShown} onToggle={() => setAddressShown(!addressShown)} />}>
         {/* Panels stay mounted once opened, so the console keeps streaming and drafts survive a tab change. */}
         {opened.map((id) => <div key={id} hidden={current !== id} className="space-y-5">{panels[id]}</div>)}
     </WorkspaceShell>;
 }
 
-/** Lifecycle names of the states in which the game itself says nothing. */
-const LIFECYCLES: Partial<Record<string, string>> = { OFFLOADED: "sleeping", HOST_UNREACHABLE: "unreachable", HOST_OUT_OF_SERVICE: "outOfService" };
+/** The name and tone of each state; a running operation is named instead. */
+const STATES: Record<V2DisplayStatus["kind"], { name: string; tone: "good" | "bad" | "quiet" }> = {
+    RUNNING: { name: "running", tone: "good" }, STOPPED: { name: "stopped", tone: "quiet" }, OFFLOADED: { name: "sleeping", tone: "quiet" },
+    EXITED: { name: "crashed", tone: "bad" }, HOST_UNREACHABLE: { name: "unreachable", tone: "bad" }, HOST_OUT_OF_SERVICE: { name: "outOfService", tone: "bad" },
+    BUSY: { name: "unknown", tone: "quiet" }, DELETED: { name: "unknown", tone: "quiet" },
+};
+const TONES = { good: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200", bad: "border-red-400/40 bg-red-400/10 text-red-200", busy: "border-gold/40 bg-gold/10 text-gold", quiet: "border-white/20 bg-white/5 text-foreground-muted" };
 
-/** What the game does as far as the API tells; during an operation it does not. */
-function gameState({ status, pending }: ServerState): string {
-    if (pending !== null) return pending === "stop" ? "stopping" : "starting";
-    if (status?.kind === "RUNNING") return "running";
-    if (status?.kind === "EXITED") return "crashed";
-    if (status?.kind === "STOPPED" || status?.kind === "OFFLOADED") return "stopped";
-    return status?.active_operation === "wake" ? "starting" : "unknown";
-}
-
-/** The status line under the server's name. */
-function StatusList({ view }: { view: ServerView }) {
+/** The pill beside the server's name that says what it is doing. */
+function StatePill({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
-    const channelLabel = useChannelLabel();
-    const { server, status } = view.state;
-    const game = gameState(view.state);
-    const lifecycle = status?.active_operation ? t(`operation.${status.active_operation}`) : t(`state.${LIFECYCLES[status?.kind ?? ""] ?? game}`);
-    const entries = [[t("details.game"), t(`state.${game}`)], [t("details.lifecycle"), lifecycle], [t("details.channel"), channelLabel(server.release_channel)]];
-    return <dl aria-label={t("details.label")} className="flex flex-wrap gap-x-6 gap-y-2 text-xs">{entries.map(([label, value]) =>
-        <div key={label} className="flex max-w-full min-w-0 items-center gap-2"><dt className="shrink-0 text-foreground-muted">{label}</dt><dd title={value} className="max-w-64 min-w-0 truncate font-medium text-foreground">{value}</dd></div>)}</dl>;
+    const { status, pending } = view.state;
+    const operation = status?.active_operation;
+    const { name, tone } = status === null ? { name: "unknown", tone: "quiet" as const } : STATES[status.kind];
+    const busy = pending !== null || status?.kind === "BUSY";
+    const label = pending !== null ? t(`state.${pending === "stop" ? "stopping" : "starting"}`) : t(operation ? `operation.${operation}` : `state.${name}`);
+    return <span role="status" className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${TONES[busy ? "busy" : tone]}`}><span aria-hidden="true" className={`size-1.5 rounded-full bg-current ${busy ? "animate-pulse motion-reduce:animate-none" : ""}`} />{label}</span>;
 }

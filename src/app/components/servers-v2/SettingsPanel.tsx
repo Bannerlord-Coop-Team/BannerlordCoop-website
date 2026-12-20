@@ -1,13 +1,13 @@
 "use client";
 
-import { CloudDownload, Download, Globe2, KeyRound, LockKeyhole, ScrollText, Search, Settings2, Users, Wrench, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Globe2, KeyRound, LockKeyhole, Search, Settings2, Users } from "lucide-react";
+import { useState } from "react";
 import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { DeleteServer } from "./DeleteServer";
 import { OperationNotice } from "./Notices";
-import { buttonClass, inputClass, listClass, noticeClass, primaryButtonClass } from "./styles";
+import { inputClass, noticeClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
@@ -16,7 +16,7 @@ const CHANNELS = ["stable", "nightly"];
 const VISIBILITIES = [{ value: "private", icon: LockKeyhole }, { value: "public", icon: Globe2 }] as const;
 
 /** Names a release channel; a tag without a name is shown as it is. */
-export function useChannelLabel() {
+function useChannelLabel() {
     const { t } = useTranslations("server-v2");
     return (channel: string) => CHANNELS.includes(channel) ? t(`channel.${channel}`) : channel;
 }
@@ -24,45 +24,10 @@ export function useChannelLabel() {
 /** The settings tab; only the owner sees managers, password and deletion. */
 export function SettingsPanel({ view, isOwner }: { view: ServerView; isOwner: boolean }) {
     return <>
-        <MaintenanceCard view={view} />
+        <OperationNotice view={view} operations={["update"]} />
         <ServerSettingsCard view={view} />
         {isOwner && <><ManagersCard /><PasswordCard /><DeleteServer view={view} /></>}
     </>;
-}
-
-/** The rare housekeeping actions: update now and the log download. */
-function MaintenanceCard({ view }: { view: ServerView }) {
-    const { t } = useTranslations("server-v2");
-    const channelLabel = useChannelLabel();
-    const { server } = view.state;
-
-    /** Confirms the interruption, then installs the newest version of the current channel. */
-    function update() {
-        if (window.confirm(t("update.confirm", { name: server.name }))) void view.operate("update", "update", { target_image_ref: server.release_channel });
-    }
-
-    return <Card headingId="maintenance-heading" icon={Wrench} title={t("maintenance.title")}>
-        <ul className={listClass}>
-            <MaintenanceRow icon={CloudDownload} title={t("update.title")} description={t("update.description", { channel: channelLabel(server.release_channel) })}>
-                <button type="button" disabled={!isReady(view.state)} onClick={update} className={buttonClass}><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
-            </MaintenanceRow>
-            <MaintenanceRow icon={ScrollText} title={t("log.title")} description={t("log.description")}>
-                <NotAvailableYet compact><button type="button" className={buttonClass}><Download aria-hidden="true" className="size-4" />{t("log.download")}</button></NotAvailableYet>
-            </MaintenanceRow>
-        </ul>
-        <div className="mt-4 space-y-3 empty:hidden"><OperationNotice view={view} operations={["update"]} /><ActionNotice view={view} place="update" /></div>
-    </Card>;
-}
-
-/** One maintenance action: what it is on the left, its button on the right. */
-function MaintenanceRow({ icon: Icon, title, description, children }: { icon: LucideIcon; title: string; description: string; children: ReactNode }) {
-    return <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-        <div className="flex min-w-0 items-start gap-3">
-            <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-gold/25 bg-gold/10 text-gold"><Icon className="size-4" /></span>
-            <div className="min-w-0"><p className="text-sm font-medium">{title}</p><p className="mt-0.5 text-sm leading-6 text-foreground-muted [overflow-wrap:anywhere]">{description}</p></div>
-        </div>
-        <div className="shrink-0 pl-12 sm:pl-0">{children}</div>
-    </li>;
 }
 
 /** The searchable settings form with its save bar. */
@@ -117,7 +82,6 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
                 {newChannel !== null && <p className={`mt-3 ${noticeClass}`}>{t("settings.channelHelp")}</p>}
             </>,
         },
-        { id: "window", label: t("settings.window"), text: "", control: <NotAvailableYet><select aria-label={t("settings.window")} className={inputClass} /></NotAvailableYet> },
     ];
     const term = search.trim().toLocaleLowerCase();
     const shown = rows.filter((row) => `${row.label} ${row.text}`.toLocaleLowerCase().includes(term));

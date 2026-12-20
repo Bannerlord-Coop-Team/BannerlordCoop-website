@@ -6,6 +6,7 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
 import { ServerBanners } from "./Notices";
 import { PowerControls } from "./PowerControls";
+import { SleepingConsole } from "./SleepingConsole";
 import { ActionNotice } from "./ui";
 import { useServer } from "./use-server";
 
@@ -24,6 +25,7 @@ async function renderPower(kind: V2DisplayStatus["kind"], refusal?: object) {
     /** Connects the page's own state to the parts under test. */
     function Power() {
         const view = useServer({ server, status });
+        if (kind === "OFFLOADED") return <SleepingConsole view={view} onStarted={() => {}} />;
         return <><ServerBanners view={view} /><PowerControls view={view} onStarted={() => {}} /><ActionNotice view={view} place="power" /></>;
     }
     const container = document.createElement("div");
@@ -47,5 +49,13 @@ it("explains a machine taken out of service and offers no power action on it", a
     const { container, buttons, unmount } = await renderPower("HOST_OUT_OF_SERVICE");
     expect(container.textContent).toContain("You don't need to do anything, and your world is safe.");
     expect(buttons.every((button) => button.disabled)).toBe(true);
+    await unmount();
+});
+
+it("wakes a sleeping server from its Start button and says why when that is refused", async () => {
+    const { container, buttons, unmount } = await renderPower("OFFLOADED", { error_code: "NO_CAPACITY" });
+    await act(async () => buttons.find((button) => button.textContent === "Start")!.click());
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST").map(([url]) => url)).toEqual([expect.stringMatching(/\/wake$/)]);
+    expect(container.querySelector("[role=alert]")!.textContent).toBe(messages["error.NO_CAPACITY"]);
     await unmount();
 });
