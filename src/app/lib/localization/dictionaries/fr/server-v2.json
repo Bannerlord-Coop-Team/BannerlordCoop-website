@@ -110,7 +110,7 @@
   "campaigns.refresh": "Actualiser la liste",
   "campaigns.delete": "Supprimer {name}",
   "campaigns.deleteConfirm": "Supprimer la campagne « {name} » du serveur ? Seule une sauvegarde peut la rétablir.",
-  "campaigns.stopFirst": "Arrêtez le serveur avant de supprimer une campagne.",
+  "campaigns.stopFirst": "Arrêtez le serveur avant de supprimer ou de remplacer une campagne.",
   "campaigns.replaceConfirm": "Ces fichiers existent déjà sur le serveur et seront remplacés : {names}. Continuer ?",
   "campaigns.importing": "Importation de votre partie… Gardez cette page ouverte.",
   "campaigns.imported": "Importation terminée.",

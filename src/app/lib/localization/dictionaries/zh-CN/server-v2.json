@@ -110,7 +110,7 @@
   "campaigns.refresh": "刷新列表",
   "campaigns.delete": "删除 {name}",
   "campaigns.deleteConfirm": "从服务器删除战役“{name}”？只有备份才能找回它。",
-  "campaigns.stopFirst": "删除战役前请先停止服务器。",
+  "campaigns.stopFirst": "删除或替换战役前请先停止服务器。",
   "campaigns.replaceConfirm": "这些文件已存在于服务器上，将被替换：{names}。继续吗？",
   "campaigns.importing": "正在导入存档… 请保持此页面打开。",
   "campaigns.imported": "上传完成。",

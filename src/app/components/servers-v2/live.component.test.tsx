@@ -139,3 +139,29 @@ it("loads the server again when that failed right after a change", async () => {
     expect(page.text()).toContain("Moved server");
     await page.unmount();
 });
+
+it("tells a manager that the server was deleted, although the API only refuses a manager from then on", async () => {
+    const page = await openPage(() => Response.json({ error_code: "FORBIDDEN" }, { status: 403 }));
+    await page.drop("GONE");
+    expect(page.text()).toContain("This server was deleted");
+    await page.unmount();
+});
+
+it("tells the owner why an installation failed, although the server is gone", async () => {
+    const gone = { ...running, kind: "DELETED", last_operation: { kind: "install", finished_at: new Date().toISOString(), failure: "NO_SPACE" } };
+    const page = await openPage((path) => Response.json(path === "status" ? gone : path === "" ? { ...server, deleted_at: new Date().toISOString() } : []));
+    await page.say(attached({ kind: "BUSY", active_operation: "install" }));
+    await page.drop("GONE");
+    expect(page.text()).toContain("Installation: failed. There is not enough disk space for it.");
+    await page.unmount();
+});
+
+it("stops saying that a failed update left the server stopped once it runs again", async () => {
+    const page = await openPage();
+    const last_operation = { kind: "update", finished_at: new Date().toISOString(), failure: "NO_VERSION_STARTED" } as const;
+    await page.say(attached({ kind: "STOPPED", last_operation }));
+    expect(page.text()).toContain("so the server is stopped");
+    await page.say(attached({ last_operation }));
+    expect(page.text()).not.toContain("so the server is stopped");
+    await page.unmount();
+});

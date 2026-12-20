@@ -110,7 +110,7 @@
   "campaigns.refresh": "Atualizar lista",
   "campaigns.delete": "Excluir {name}",
   "campaigns.deleteConfirm": "Excluir a campanha \"{name}\" do servidor? Só um backup pode trazê-la de volta.",
-  "campaigns.stopFirst": "Pare o servidor antes de excluir uma campanha.",
+  "campaigns.stopFirst": "Pare o servidor antes de excluir ou substituir uma campanha.",
   "campaigns.replaceConfirm": "Estes arquivos já existem no servidor e serão substituídos: {names}. Continuar?",
   "campaigns.importing": "Importando seu save… Mantenha esta página aberta.",
   "campaigns.imported": "Envio concluído.",

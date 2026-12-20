@@ -20,8 +20,8 @@ export type ConsoleHost = {
     connect: (endpoint: string, headers: Record<string, string>) => Promise<RelaySocket>;
 };
 
-/** A browser the entry lets in, with any refreshed sign-in cookies; `refusal` is the error code it is closed with, and counts only while `api` is null. */
-export type ConsoleAdmission = { api: RelaySocket | null; refusal: string; cookies: string[] };
+/** A browser the entry lets in, with any refreshed sign-in cookies: to the API's socket, or only to be told the error code its own is closed with. */
+export type ConsoleAdmission = { cookies: string[] } & ({ api: RelaySocket } | { api: null; refusal: string });
 
 /** Whether the request opens the live console of a V2 server; everything else belongs to Next.js. */
 export function isConsoleUpgrade(request: Request): boolean {
@@ -43,18 +43,19 @@ export async function admitConsole(request: Request, host: ConsoleHost): Promise
     const cookies = reply.headers.getSetCookie();
     if (!reply.ok) return { api: null, refusal: await errorCode(reply), cookies };
     const { endpoint, token } = await reply.json() as ConsoleTicket;
-    const api = await host.connect(endpoint, { "X-BannerlordCoop-Console-Token": token }).catch((error: unknown) => {
+    try {
+        return { api: await host.connect(endpoint, { "X-BannerlordCoop-Console-Token": token }), cookies };
+    } catch (error) {
         console.error("The console of Control Plane V2 could not be reached", error);
-        return null;
-    });
-    return { api, refusal: "UNAVAILABLE", cookies };
+        return { api: null, refusal: "UNAVAILABLE", cookies };
+    }
 }
 
 /** Connects both sockets until either ends; a refused browser is told why in the close reason. */
-export function relayConsole(browser: RelaySocket, { api, refusal }: ConsoleAdmission): void {
-    if (api === null) return browser.close(POLICY_VIOLATION, refusal);
-    forward(browser, api);
-    forward(api, browser);
+export function relayConsole(browser: RelaySocket, admission: ConsoleAdmission): void {
+    if (admission.api === null) return browser.close(POLICY_VIOLATION, admission.refusal);
+    forward(browser, admission.api);
+    forward(admission.api, browser);
 }
 
 /** Passes every message, all of them text, and the end of one socket on to the other. */

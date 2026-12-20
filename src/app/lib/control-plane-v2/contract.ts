@@ -54,7 +54,7 @@ export type V2ServerMessage =
 /** Something the viewer asks of the game: a typed command, or a press on a speed button. */
 export type V2GameRequest = { type: "command"; text: string } | { type: "set_speed"; speed: V2GameSpeed };
 
-/** What the page sends: a request with an id of its own, or that it has the oldest message it was sent. */
+/** What the page sends: a request with an id of its own, or `received`, which acknowledges one message, oldest first, so the API can tell a slow page. */
 export type V2ViewerMessage = (V2GameRequest & { id: string }) | { type: "received" };
 
 export type V2Backup = {

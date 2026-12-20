@@ -110,7 +110,7 @@
   "campaigns.refresh": "목록 새로 고침",
   "campaigns.delete": "{name} 삭제",
   "campaigns.deleteConfirm": "서버에서 캠페인 \"{name}\"을(를) 삭제할까요? 백업으로만 되살릴 수 있습니다.",
-  "campaigns.stopFirst": "캠페인을 삭제하기 전에 서버를 중지하세요.",
+  "campaigns.stopFirst": "캠페인을 삭제하거나 교체하기 전에 서버를 중지하세요.",
   "campaigns.replaceConfirm": "이 파일들은 이미 서버에 있으며 바뀝니다: {names}. 계속할까요?",
   "campaigns.importing": "저장 파일을 가져오는 중… 이 페이지를 열어 두세요.",
   "campaigns.imported": "업로드가 끝났습니다.",

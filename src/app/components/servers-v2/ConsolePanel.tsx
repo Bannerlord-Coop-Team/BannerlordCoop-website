@@ -29,8 +29,8 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     const [browsing, setBrowsing] = useState(false);
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<{ error: boolean; text: string } | null>(null);
-    const [answer, setAnswer] = useState("");
     const ready = live.consoleAttached;
+    const answered = live.entries.findLast((entry) => entry.kind === "command");
     const connecting = live.state === "connecting" || live.state === "reconnecting" || (live.state === "open" && !ready && isRunning(view.state));
 
     /** Says why there is no output right now; empty while there is. */
@@ -43,13 +43,13 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
 
     /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
     async function send(command: string) {
+        if (sending) return;
         setResult(null);
-        setAnswer("");
         setSending(true);
-        const { outcome, output } = await live.send({ type: "command", text: command });
+        const { outcome } = await live.send({ type: "command", text: command });
         setSending(false);
-        // The box in the output already shows what the game answered, so only a screen reader still has to be told.
-        if (outcome === "DONE" || outcome === "FAILED") return setAnswer(output);
+        // The box in the output already shows what the game answered.
+        if (outcome === "DONE" || outcome === "FAILED") return;
         setResult({ error: outcome !== "SENT", text: t(`command.${outcome}`, { command }) });
         if (outcome === "REFUSED") setDraft((current) => current || command);
     }
@@ -57,7 +57,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
 
     return <Card headingId="console-heading" icon={Terminal} title={t("console.title")} flush actions={<>
-        {!canStart(view.state) && <button type="button" disabled={!ready || sending} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
+        {!canStart(view.state) && <button type="button" disabled={!ready} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
         <PowerControls view={view} onStarted={onStarted} />
         <MoreMenu view={view} />
     </>}>
@@ -72,7 +72,8 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
                 <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
             </div>
             <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
-            <p role="status" className="sr-only">{answer}</p>
+            {/* A screen reader does not read the output by itself, so it is told the newest answer here. */}
+            <div aria-live="polite" className="sr-only">{answered && <p key={answered.key}>{answered.command}: {answered.text}</p>}</div>
             {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>

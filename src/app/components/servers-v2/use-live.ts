@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isFinalCode, type V2CommandOutcome, type V2DisplayStatus, type V2GameRequest, type V2ServerMessage, type V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
+import { isFinalCode, type V2CommandOutcome, type V2DisplayStatus, type V2ErrorCode, type V2GameRequest, type V2ServerMessage, type V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
 import { addAnswer, addOutput, type ConsoleEntry } from "./console-entries";
 
 const RECONNECT_MILLISECONDS = [1_000, 2_000, 5_000, 10_000, 30_000];
@@ -56,8 +56,8 @@ function openSocket(serverGuid: string, onMessage: (message: V2ServerMessage) =>
 }
 
 /** Keeps the server's live connection open, reconnecting with a growing delay unless the API refuses access.
- * `onStatus` and `onRefused` must stay the same function between renders. */
-export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) => void, onRefused: () => void) {
+ * `onEnd` gets that refusal, or null for any other end. Both callbacks must stay the same function between renders. */
+export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) => void, onEnd: (refusal: V2ErrorCode | null) => void) {
     const [state, setState] = useState<LiveState>("connecting");
     const [consoleAttached, setConsoleAttached] = useState(false);
     const [entries, setEntries] = useState<readonly ConsoleEntry[]>([]);
@@ -85,10 +85,9 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
             const openedAt = Date.now();
             connection.current = openSocket(serverGuid, receive, (reason) => {
                 setConsoleAttached(false);
-                if (isFinalCode(reason)) {
-                    setState("refused");
-                    return onRefused();
-                }
+                const refusal = isFinalCode(reason) ? reason : null;
+                onEnd(refusal);
+                if (refusal !== null) return setState("refused");
                 setState("reconnecting");
                 if (Date.now() - openedAt >= STABLE_MILLISECONDS) failures = 0;
                 const delay = RECONNECT_MILLISECONDS[Math.min(failures++, RECONNECT_MILLISECONDS.length - 1)];
@@ -102,7 +101,7 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
             clearTimeout(timer);
             connection.current?.stop();
         };
-    }, [onRefused, onStatus, serverGuid]);
+    }, [onEnd, onStatus, serverGuid]);
 
     /** Asks something of the game over the connection of the moment. */
     const send = useCallback((request: V2GameRequest) => connection.current!.ask(request), []);

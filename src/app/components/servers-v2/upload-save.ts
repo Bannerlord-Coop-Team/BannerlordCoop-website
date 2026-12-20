@@ -13,10 +13,11 @@ export async function uploadSave(serverGuid: string, file: File, onArrived: (byt
     const path = `uploads/${crypto.randomUUID()}`;
     let offset = 0;
     do {
-        const piece = file.slice(offset, offset + V2_MAX_PIECE_BYTES);
-        const checksum = await sha256(piece);
-        if (checksum === null) return { ok: false, code: "UPLOAD_BROKEN" };
-        const place = new URLSearchParams({ area: "saves", file_name: file.name, size: `${file.size}`, offset: `${offset}`, sha256: checksum });
+        // Null when the file changed on disk since it was chosen, as a running game's autosave does.
+        const bytes = await file.slice(offset, offset + V2_MAX_PIECE_BYTES).arrayBuffer().catch(() => null);
+        if (bytes === null) return { ok: false, code: "UPLOAD_BROKEN" };
+        const piece = new Blob([bytes]);
+        const place = new URLSearchParams({ area: "saves", file_name: file.name, size: `${file.size}`, offset: `${offset}`, sha256: await sha256(bytes) });
         const result = await sendPiece(serverGuid, `${path}?${place}`, piece);
         if (!result.ok) return result;
         onArrived(piece.size);
@@ -27,19 +28,27 @@ export async function uploadSave(serverGuid: string, file: File, onArrived: (byt
 
 /** Sends one piece, again and again while its failure can pass. */
 async function sendPiece(serverGuid: string, path: string, piece: Blob): Promise<V2Result<null>> {
-    for (let failures = 0; ;) {
+    let failures = 0;
+    while (true) {
         const result = await requestV2<null>(serverGuid, path, "PUT", piece);
-        const isBusy = !result.ok && result.code === "BUSY";
-        if (result.ok || !(isBusy || PASSING.includes(result.code)) || failures === RETRY_AFTER_SECONDS.length) return result;
-        const seconds = isBusy ? BUSY_SECONDS : RETRY_AFTER_SECONDS[failures++];
-        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        if (result.ok) return result;
+        if (result.code === "BUSY") {
+            await wait(BUSY_SECONDS);
+            continue;
+        }
+        if (!PASSING.includes(result.code) || failures === RETRY_AFTER_SECONDS.length) return result;
+        await wait(RETRY_AFTER_SECONDS[failures]);
+        failures += 1;
     }
 }
 
-/** The checksum by which the server recognises a damaged piece; null when the file changed on disk since it was chosen, as a running game's autosave does. */
-async function sha256(piece: Blob): Promise<string | null> {
-    const bytes = await piece.arrayBuffer().catch(() => null);
-    if (bytes === null) return null;
+/** Resolves after a number of seconds. */
+function wait(seconds: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, seconds * 1_000));
+}
+
+/** The checksum by which the server recognises a damaged piece. */
+async function sha256(bytes: ArrayBuffer): Promise<string> {
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

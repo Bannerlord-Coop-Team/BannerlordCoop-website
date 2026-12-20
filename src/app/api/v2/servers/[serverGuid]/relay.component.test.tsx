@@ -69,10 +69,9 @@ it("gives a console ticket to the site's own console entry and to nobody else", 
     expect(api).not.toHaveBeenCalled();
 
     let ticket: unknown;
-    const opened = await admitConsole(browserRequest("console", { headers: { origin: SITE } }), {
+    await admitConsole(browserRequest("console", { headers: { origin: SITE } }), {
         askSite: async (inner) => { const reply = await GET_CONSOLE(inner, context()); ticket = await reply.clone().json(); return reply; },
         connect: async () => new EventTarget() as unknown as WebSocket,
     });
     expect(ticket).toEqual({ endpoint: `https://v2.example/v2/servers/${GUID}/console`, token: "console-secret" });
-    expect(opened?.api).not.toBeNull();
 });

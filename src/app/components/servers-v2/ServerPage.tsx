@@ -67,7 +67,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
 const STATES: Record<V2DisplayStatus["kind"], { name: string; tone: keyof typeof TONES }> = {
     LOADING: { name: "loading", tone: "busy" }, RUNNING: { name: "running", tone: "good" }, STOPPED: { name: "stopped", tone: "quiet" }, OFFLOADED: { name: "sleeping", tone: "quiet" },
     EXITED: { name: "crashed", tone: "bad" }, HOST_UNREACHABLE: { name: "unreachable", tone: "bad" }, HOST_OUT_OF_SERVICE: { name: "outOfService", tone: "bad" },
-    BUSY: { name: "unknown", tone: "quiet" }, DELETED: { name: "unknown", tone: "quiet" },
+    BUSY: { name: "unknown", tone: "busy" }, DELETED: { name: "unknown", tone: "quiet" },
 };
 const TONES = { good: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200", bad: "border-red-400/40 bg-red-400/10 text-red-200", busy: "border-gold/40 bg-gold/10 text-gold", quiet: "border-white/20 bg-white/5 text-foreground-muted" };
 
@@ -77,7 +77,7 @@ function StatePill({ view }: { view: ServerView }) {
     const { status, pending } = view.state;
     const reconnecting = view.live.state === "reconnecting";
     const { name, tone } = status === null ? { name: "unknown", tone: "quiet" as const } : STATES[status.kind];
-    const busy = reconnecting || pending !== null || status?.kind === "BUSY" || status?.kind === "LOADING";
+    const busy = reconnecting || pending !== null || tone === "busy";
 
     /** The most urgent thing to say. */
     function label() {

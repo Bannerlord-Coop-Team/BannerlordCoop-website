@@ -110,7 +110,7 @@
   "campaigns.refresh": "Liste aktualisieren",
   "campaigns.delete": "{name} löschen",
   "campaigns.deleteConfirm": "Die Kampagne „{name}“ vom Server löschen? Nur ein Backup kann sie zurückbringen.",
-  "campaigns.stopFirst": "Stoppe den Server, bevor du eine Kampagne löschst.",
+  "campaigns.stopFirst": "Stoppe den Server, bevor du eine Kampagne löschst oder ersetzt.",
   "campaigns.replaceConfirm": "Diese Dateien gibt es auf dem Server schon, sie werden ersetzt: {names}. Fortfahren?",
   "campaigns.importing": "Dein Speicherstand wird importiert … Lass diese Seite geöffnet.",
   "campaigns.imported": "Hochladen abgeschlossen.",

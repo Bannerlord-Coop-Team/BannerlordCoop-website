@@ -2,18 +2,36 @@
 
 import { Info, LoaderCircle, RotateCw, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { isFinalCode, type V2ErrorCode, type V2Operation } from "@/app/lib/control-plane-v2/contract";
+import { isFinalCode, type V2DisplayStatus, type V2ErrorCode, type V2LastOperation, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { useDateTime } from "./format";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
-import { recentCrash, recentOperation, type ServerView } from "./use-server";
+import { isRunning, type ServerView } from "./use-server";
 import { WorkspaceShell } from "./WorkspaceShell";
 
 /** How long the API keeps a server whose membership ended (requirement 3.3). */
 const GRACE_MILLISECONDS = 3 * 24 * 60 * 60_000;
+/** Crashes and results older than this are history rather than news. */
+const NEWS_MILLISECONDS = 24 * 60 * 60_000;
 /** Steps worth naming on top of their operation. */
 const NAMED_STEPS = new Set(["pre_update_backup", "swap_image", "export", "stage", "loading_world"]);
+
+/** Whether something that happened at `time` is still news. */
+function isNews(time: string): boolean {
+    return Date.now() - Date.parse(time) < NEWS_MILLISECONDS;
+}
+
+/** The operation that ended most recently, if that is still news. */
+function recentOperation(status: V2DisplayStatus | null): V2LastOperation | null {
+    return status?.last_operation && isNews(status.last_operation.finished_at) ? status.last_operation : null;
+}
+
+/** When the game last stopped unexpectedly, if that is still news. */
+function recentCrash(server: V2ServerView): string | null {
+    const crashedAt = server.crash_notices.at(-1)?.occurred_at;
+    return crashedAt !== undefined && isNews(crashedAt) ? crashedAt : null;
+}
 
 /** One highlighted message above the page: amber when something needs care, gold otherwise. */
 function Banner({ warning = false, title, children, onDismiss }: { warning?: boolean; title?: string; children: ReactNode; onDismiss?: () => void }) {
@@ -66,6 +84,8 @@ export function OperationNotice({ view, operations }: { view: ServerView; operat
     }
     if (status?.kind === "BUSY" || ended === null || !operations.includes(ended.kind)) return null;
     const { kind, failure } = ended;
+    // It says that the server is stopped, which ends with a later start.
+    if (failure === "NO_VERSION_STARTED" && isRunning(view.state)) return null;
     return <p role={failure ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
         <span className="font-medium">{t(failure ? "finished.failed" : "finished.worked", { operation: t(`operation.${kind}`) })}</span>
         {failure && ` ${t(`failure.${failure}`)}`}

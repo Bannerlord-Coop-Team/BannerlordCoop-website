@@ -110,7 +110,7 @@
   "campaigns.refresh": "Обновить список",
   "campaigns.delete": "Удалить {name}",
   "campaigns.deleteConfirm": "Удалить кампанию «{name}» с сервера? Вернуть её можно только из резервной копии.",
-  "campaigns.stopFirst": "Остановите сервер, прежде чем удалять кампанию.",
+  "campaigns.stopFirst": "Остановите сервер, прежде чем удалять или заменять кампанию.",
   "campaigns.replaceConfirm": "Эти файлы уже есть на сервере и будут заменены: {names}. Продолжить?",
   "campaigns.importing": "Импорт сохранения… Не закрывайте эту страницу.",
   "campaigns.imported": "Загрузка завершена.",

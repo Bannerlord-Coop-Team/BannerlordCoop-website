@@ -49,15 +49,6 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         return () => clearTimeout(timer);
     }, [load, ready]);
 
-    /** Uploads the files one after another; the first refusal stops it and says which file it was. */
-    async function uploadAll(chosen: File[]) {
-        for (const file of chosen) {
-            const result = await uploadSave(serverGuid, file, (bytes) => setUploading((before) => before && { ...before, arrived: before.arrived + bytes }));
-            if (!result.ok) return { code: result.code, text: `${file.name}: ${t(`error.${result.code}`)}` };
-        }
-        return null;
-    }
-
     /** Imports the chosen files, after a question if some replace others. */
     async function importFiles(chosen: File[]) {
         setImporting(false);
@@ -67,20 +58,34 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         setWorking(false);
     }
 
-    /** Whether nothing stands in the way: the server's current saves are known, and the viewer agreed to replace those of the same name. */
+    /** Whether the files may go to the server: its current saves are known, and those of the same name may be replaced. */
     async function mayImport(chosen: File[]) {
         const saved = await load();
-        const replaced = saved?.filter(({ file_name }) => chosen.some((file) => file.name === file_name)).map(({ file_name }) => file_name);
-        return replaced !== undefined && (replaced.length === 0 || window.confirm(t("campaigns.replaceConfirm", { names: replaced.join(", ") })));
+        if (saved === null) return false;
+        const replaced = saved.map(({ file_name }) => file_name).filter((name) => chosen.some((file) => file.name === name));
+        if (replaced.length === 0) return true;
+        if (stopped) return window.confirm(t("campaigns.replaceConfirm", { names: replaced.join(", ") }));
+        // A running game saves its world when it stops, and would overwrite the import.
+        report("campaigns", { code: "INVALID_REQUEST", text: t("campaigns.stopFirst") });
+        return false;
     }
 
     /** Uploads the files with a progress bar and says how it went. */
     async function upload(chosen: File[]) {
         setUploading({ arrived: 0, total: chosen.reduce((bytes, file) => bytes + file.size, 0) });
         const refused = await uploadAll(chosen);
-        report("campaigns", refused ?? { text: t("campaigns.imported") });
         setUploading(null);
         await load();
+        report("campaigns", refused ?? { text: t("campaigns.imported") });
+    }
+
+    /** Uploads the files one after another; the first refusal stops it and says which file it was. */
+    async function uploadAll(chosen: File[]) {
+        for (const file of chosen) {
+            const result = await uploadSave(serverGuid, file, (bytes) => setUploading((before) => before && { ...before, arrived: before.arrived + bytes }));
+            if (!result.ok) return { code: result.code, text: `${file.name}: ${t(`error.${result.code}`)}` };
+        }
+        return null;
     }
 
     /** Deletes every file of one confirmed world. */

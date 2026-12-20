@@ -110,7 +110,7 @@
   "campaigns.refresh": "Refresh list",
   "campaigns.delete": "Delete {name}",
   "campaigns.deleteConfirm": "Delete the campaign \"{name}\" from the server? Only a backup can bring it back.",
-  "campaigns.stopFirst": "Stop the server before deleting a campaign.",
+  "campaigns.stopFirst": "Stop the server before you delete or replace a campaign.",
   "campaigns.replaceConfirm": "These files already exist on the server and will be replaced: {names}. Continue?",
   "campaigns.importing": "Importing your save… Keep this page open.",
   "campaigns.imported": "Upload finished.",
