@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { V2DisplayStatus, V2ServerMessage, V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
+import type { V2CommandOutcome, V2DisplayStatus, V2GameRequest, V2ServerMessage, V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
+import { addAnswer, addOutput, type ConsoleEntry } from "./console-entries";
 
-const MAXIMUM_TEXT_CHARACTERS = 128 * 1_024;
 const RECONNECT_MILLISECONDS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /** A connection open this long was healthy, so its end starts a fresh backoff. */
 const STABLE_MILLISECONDS = 60_000;
@@ -11,16 +11,8 @@ const SILENCE_MILLISECONDS = 45_000;
 const FINAL_REASONS: ReadonlySet<string> = new Set(["FORBIDDEN", "NOT_FOUND", "GONE", "UNAUTHENTICATED"]);
 
 export type LiveState = "connecting" | "open" | "reconnecting" | "refused";
-/** What became of a command; `unknown` means the connection dropped before anyone could tell. */
-export type CommandOutcome = "sent" | "refused" | "unknown";
-
-/** Appends output, dropping the oldest lines past the limit. */
-function appendOutput(text: string, output: string): string {
-    const combined = text + output;
-    if (combined.length <= MAXIMUM_TEXT_CHARACTERS) return combined;
-    const tail = combined.slice(-MAXIMUM_TEXT_CHARACTERS);
-    return tail.slice(tail.indexOf("\n") + 1);
-}
+/** What became of a request, with the game's own words if it gave any. */
+export type RequestResult = { outcome: V2CommandOutcome; output: string };
 
 /** Opens one WebSocket and reports its messages and its end, which a long silence counts as. */
 function openSocket(serverGuid: string, onMessage: (message: V2ServerMessage) => void, onEnd: (reason: string) => void) {
@@ -55,27 +47,29 @@ function openSocket(serverGuid: string, onMessage: (message: V2ServerMessage) =>
 export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) => void, onRefused: () => void) {
     const [state, setState] = useState<LiveState>("connecting");
     const [consoleAttached, setConsoleAttached] = useState(false);
-    const [text, setText] = useState("");
+    const [entries, setEntries] = useState<readonly ConsoleEntry[]>([]);
     const connection = useRef<ReturnType<typeof openSocket> | null>(null);
-    const pending = useRef(new Map<string, (outcome: CommandOutcome) => void>());
+    const pending = useRef(new Map<string, (result: RequestResult) => void>());
 
     useEffect(() => {
-        const commands = pending.current;
+        const requests = pending.current;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let failures = 0;
 
-        /** Reports every command still under way as lost. */
-        function abandonCommands() {
-            commands.forEach((settle) => settle("unknown"));
-            commands.clear();
+        /** Reports every request still under way as lost: it may or may not have reached the game. */
+        function abandonRequests() {
+            requests.forEach((settle) => settle({ outcome: "UNKNOWN", output: "" }));
+            requests.clear();
         }
 
         /** Takes one message apart. */
         function receive(message: V2ServerMessage) {
-            if (message.type === "output") return setText((existing) => appendOutput(existing, message.text));
+            if (message.type === "output") return setEntries((existing) => addOutput(existing, message.text));
             if (message.type === "command_result") {
-                commands.get(message.id)?.(message.outcome.toLowerCase() as CommandOutcome);
-                commands.delete(message.id);
+                if (message.command !== null) setEntries((existing) => addAnswer(existing, message));
+                if (message.continues) return;
+                requests.get(message.id)?.({ outcome: message.outcome, output: message.output ?? "" });
+                requests.delete(message.id);
                 return;
             }
             setState("open");
@@ -87,7 +81,7 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
         function connect() {
             const openedAt = Date.now();
             connection.current = openSocket(serverGuid, receive, (reason) => {
-                abandonCommands();
+                abandonRequests();
                 setConsoleAttached(false);
                 if (FINAL_REASONS.has(reason)) {
                     setState("refused");
@@ -105,17 +99,17 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
         return () => {
             clearTimeout(timer);
             connection.current?.stop();
-            abandonCommands();
+            abandonRequests();
         };
     }, [onRefused, onStatus, serverGuid]);
 
-    /** Sends one command; it is never sent twice, whatever happens to the connection. */
-    const send = useCallback((command: string) => new Promise<CommandOutcome>((resolve) => {
-        if (!connection.current?.isOpen()) return resolve("refused");
+    /** Asks something of the game; it is never sent twice, whatever happens to the connection. */
+    const send = useCallback((request: V2GameRequest) => new Promise<RequestResult>((resolve) => {
+        if (!connection.current?.isOpen()) return resolve({ outcome: "REFUSED", output: "" });
         const id = crypto.randomUUID();
         pending.current.set(id, resolve);
-        connection.current.send({ type: "command", id, text: command });
+        connection.current.send({ ...request, id });
     }), []);
 
-    return { state, consoleAttached, text, send };
+    return { state, consoleAttached, entries, send };
 }

@@ -12,6 +12,9 @@ const TRANSIENT_ERROR_MILLISECONDS = 10_000;
 const RECENT_CRASH_MILLISECONDS = 24 * 60 * 60_000;
 const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["UNAVAILABLE", "HOST_UNREACHABLE", "BUSY", "PLACEMENT_CONFLICT", "RATE_LIMITED", "FUNDING_UNKNOWN", "INTERNAL"]);
 
+/** A status about which only its kind is known yet. */
+const NO_DETAILS = { active_operation: null, current_step: null, progress_percent: null, exit_code: null, players: null, speed: null } satisfies Partial<V2DisplayStatus>;
+
 export type PowerAction = "start" | "stop" | "restart";
 /** The part of the page an action's result appears in. */
 export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "delete";
@@ -124,7 +127,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
             return false;
         }
         run.current += 1;
-        apply({ status: { kind: "BUSY", active_operation: operation, current_step: null, progress_percent: null, exit_code: null } });
+        apply({ status: { ...NO_DETAILS, kind: "BUSY", active_operation: operation } });
         return true;
     }, [apply, refresh, report, serverGuid]);
 

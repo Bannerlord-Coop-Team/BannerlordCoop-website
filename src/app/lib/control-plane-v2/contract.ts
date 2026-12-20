@@ -4,6 +4,10 @@ export type V2Visibility = "public" | "private";
 export type V2DisplayKind = "DELETED" | "BUSY" | "OFFLOADED" | "HOST_OUT_OF_SERVICE" | "HOST_UNREACHABLE" | "LOADING" | "RUNNING" | "STOPPED" | "EXITED";
 export type V2Operation = "install" | "update" | "backup" | "restore" | "hibernate" | "wake" | "move" | "recover" | "delete";
 
+export type V2GameSpeed = "PAUSE" | "PLAY_1X" | "PLAY_2X";
+/** What became of a command: the game did it or failed, got one it never answers, never got it, or nobody knows. */
+export type V2CommandOutcome = "DONE" | "FAILED" | "SENT" | "REFUSED" | "UNKNOWN";
+
 export type V2ServerView = {
     server_guid: string;
     user_id: string;
@@ -26,16 +30,23 @@ export type V2DisplayStatus = {
     current_step: string | null;
     progress_percent: number | null;
     exit_code: number | null;
+    /** Who plays and how fast the campaign runs; null unless players can join. */
+    players: number | null;
+    speed: V2GameSpeed | null;
 };
 
 /** A message of the live connection (`ConsoleContract`): the server's whole state, a piece of console output, or what became of a command. */
 export type V2ServerMessage =
     | { type: "status"; console_attached: boolean; server: V2DisplayStatus }
     | { type: "output"; text: string }
-    | { type: "command_result"; id: string; outcome: "SENT" | "REFUSED" | "UNKNOWN" };
+    /** `command` is set for typed ones, which every viewer sees; `continues` says that more of the same answer follows. */
+    | { type: "command_result"; id: string; outcome: V2CommandOutcome; command: string | null; output: string | null; continues: boolean };
 
-/** What the page sends: a typed command, or that it has the oldest message it was sent. */
-export type V2ViewerMessage = { type: "command"; id: string; text: string } | { type: "received" };
+/** Something the viewer asks of the game: a typed command, or a press on a speed button. */
+export type V2GameRequest = { type: "command"; text: string } | { type: "set_speed"; speed: V2GameSpeed };
+
+/** What the page sends: a request with an id of its own, or that it has the oldest message it was sent. */
+export type V2ViewerMessage = (V2GameRequest & { id: string }) | { type: "received" };
 
 export type V2Backup = {
     backup_id: string;

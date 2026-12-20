@@ -2,9 +2,11 @@
 
 import { ArrowDown, BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, LoaderCircle, MemoryStick, Pause, Play, Save, Terminal } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { CommandBrowser, completeCommand } from "./CommandBrowser";
 import { NEW_COMMAND, remember, step } from "./command-history";
+import type { ConsoleEntry } from "./console-entries";
 import { OperationNotice } from "./Notices";
 import { PowerControls } from "./PowerControls";
 import { SleepingConsole } from "./SleepingConsole";
@@ -34,7 +36,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     function consoleMessage() {
         if (live.state === "reconnecting" || live.state === "refused") return t(`console.${live.state}`);
         if (connecting) return t("console.connecting");
-        if (ready) return live.text ? "" : t("console.attached");
+        if (ready) return live.entries.length > 0 ? "" : t("console.attached");
         return t(canStart(view.state) ? "console.stopped" : "console.unavailable");
     }
 
@@ -42,10 +44,12 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     async function send(command: string) {
         setResult(null);
         setSending(true);
-        const outcome = await live.send(command);
+        const { outcome } = await live.send({ type: "command", text: command });
         setSending(false);
-        setResult({ error: outcome !== "sent", text: t(`command.${outcome}`, { command }) });
-        if (outcome === "refused") setDraft((current) => current || command);
+        // The box in the output already shows what the game answered.
+        if (outcome === "DONE" || outcome === "FAILED") return;
+        setResult({ error: outcome !== "SENT", text: t(`command.${outcome}`, { command }) });
+        if (outcome === "REFUSED") setDraft((current) => current || command);
     }
 
     if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
@@ -59,7 +63,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <OperationNotice view={view} operations={["update"]} />
             <ActionNotice view={view} place="power" />
         </div>
-        <Output text={live.text} message={consoleMessage()} busy={connecting} />
+        <Output entries={live.entries} message={consoleMessage()} busy={connecting} />
         <div className="border-t border-white/10 px-5 py-4">
             <div className="flex gap-2 sm:gap-3">
                 <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
@@ -68,7 +72,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
             {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls /><ResourceUsage /></div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>
     </Card>;
 }
 
@@ -95,16 +99,35 @@ function MoreMenu({ view }: { view: ServerView }) {
     </details>;
 }
 
-/** The campaign speed buttons. */
-function SpeedControls() {
+const SPEEDS: readonly { speed: V2GameSpeed; name: string; label?: string; icon: typeof Pause }[] = [
+    { speed: "PAUSE", name: "pause", icon: Pause }, { speed: "PLAY_1X", name: "normal", label: "1×", icon: Play }, { speed: "PLAY_2X", name: "double", label: "2×", icon: FastForward },
+];
+
+/** The campaign speed buttons: the pressed one is the speed the game runs at, whoever set it. */
+function SpeedControls({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
-    return <NotAvailableYet compact>
-        <div role="group" aria-label={t("speed.label")} className={segmentedGroupClass}>
-            <button type="button" aria-label={t("speed.pause")} className={segmentedButtonClass}><Pause aria-hidden="true" className="size-3.5" />{t("speed.pause")}</button>
-            <button type="button" aria-label={t("speed.normal")} className={segmentedButtonClass}><Play aria-hidden="true" className="size-3.5" />1×</button>
-            <button type="button" aria-label={t("speed.double")} className={segmentedButtonClass}><FastForward aria-hidden="true" className="size-3.5" />2×</button>
+    const { status } = view.state;
+    const [sending, setSending] = useState<V2GameSpeed | null>(null);
+    const [problem, setProblem] = useState("");
+    const enabled = status?.kind === "RUNNING" && view.live.consoleAttached && sending === null;
+
+    /** Asks for one speed; only a failure needs words, because a change shows on the buttons. */
+    async function set(speed: V2GameSpeed, command: string) {
+        setSending(speed);
+        setProblem("");
+        const { outcome, output } = await view.live.send({ type: "set_speed", speed });
+        setSending(null);
+        if (outcome !== "DONE") setProblem(outcome === "FAILED" ? output : t(`command.${outcome}`, { command }));
+    }
+
+    return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div role="group" aria-label={t("speed.label")} className={segmentedGroupClass}>{SPEEDS.map(({ speed, name, label, icon: Icon }) =>
+            <button key={speed} type="button" disabled={!enabled} aria-label={t(`speed.${name}`)} aria-pressed={status?.speed === speed} onClick={() => set(speed, t(`speed.${name}`))} className={segmentedButtonClass}>
+                <Icon aria-hidden="true" className={`size-3.5 ${sending === speed ? "animate-pulse motion-reduce:animate-none" : ""}`} />{label ?? t(`speed.${name}`)}</button>)}
         </div>
-    </NotAvailableYet>;
+        {status?.players === 0 && <p className="text-xs leading-5 text-foreground-muted">{t("speed.nobody")}</p>}
+        {problem && <p role="alert" className="text-xs leading-5 text-red-300">{problem}</p>}
+    </div>;
 }
 
 /** The processor, memory and disk meters. */
@@ -119,18 +142,34 @@ function ResourceUsage() {
 }
 
 /** The live output, following the newest line unless the reader has scrolled back. */
-function Output({ text, message, busy }: { text: string; message: string; /** The connection is being made. */ busy: boolean }) {
+function Output({ entries, message, busy }: { entries: readonly ConsoleEntry[]; message: string; /** The connection is being made. */ busy: boolean }) {
     const { t } = useTranslations("server-v2");
-    const output = useRef<HTMLPreElement>(null);
+    const output = useRef<HTMLDivElement>(null);
     const [following, setFollowing] = useState(true);
-    const lines = useMemo(() => text.split(LINE_TIME).map((part, index) => index % 2 === 1 ? <span key={index} className="text-gold">{part}</span> : part), [text]);
     useLayoutEffect(() => {
         if (following && output.current) output.current.scrollTop = output.current.scrollHeight;
-    }, [following, message, text]);
+    }, [entries, following, message]);
     return <div className="relative">
-        <pre ref={output} tabIndex={0} aria-label={t("console.output")} onScroll={({ currentTarget: pre }) => setFollowing(pre.scrollHeight - pre.scrollTop - pre.clientHeight <= END_TOLERANCE_PIXELS)}
-            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">{lines}<span role="status" className={text ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></pre>
+        <div ref={output} role="region" tabIndex={0} aria-label={t("console.output")} onScroll={({ currentTarget: box }) => setFollowing(box.scrollHeight - box.scrollTop - box.clientHeight <= END_TOLERANCE_PIXELS)}
+            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">
+            {entries.map((entry) => entry.kind === "command" ? <Answer key={entry.key} entry={entry} /> : <PlainOutput key={entry.key} text={entry.text} />)}
+            <span role="status" className={entries.length > 0 ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></div>
         {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
+    </div>;
+}
+
+/** What the game printed, with the times at the start of its lines in gold. */
+function PlainOutput({ text }: { text: string }) {
+    const parts = useMemo(() => text.split(LINE_TIME).map((part, index) => index % 2 === 1 ? <span key={index} className="text-gold">{part}</span> : part), [text]);
+    return <div>{parts}</div>;
+}
+
+/** A typed command and the game's answer, boxed so that no other output can come between them. */
+function Answer({ entry }: { entry: Extract<ConsoleEntry, { kind: "command" }> }) {
+    const { t } = useTranslations("server-v2");
+    return <div className="my-2 rounded-md border border-l-4 border-gold/30 border-l-gold bg-gold/[0.07] px-3 py-1.5">
+        <p className="font-semibold text-gold">&gt; {entry.command}</p>
+        <p className={entry.outcome === "DONE" ? "" : "text-red-200"}>{entry.outcome === "UNKNOWN" ? t("command.noAnswer") : entry.text}</p>
     </div>;
 }
 
