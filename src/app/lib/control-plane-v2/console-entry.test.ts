@@ -58,12 +58,14 @@ test("a visitor is relayed to the API both ways and the console token stays on t
 });
 
 test("either side ending ends the other, with the reason when there is one", async () => {
-    for (const [code, reason, passed] of [[1008, "FORBIDDEN", 1008], [1006, "", 1011]] as const) {
+    // A page that calls close() leaves with 1005, which says nothing.
+    for (const [leaving, code, reason, passed] of [["api", 1008, "FORBIDDEN", 1008], ["api", 1006, "", 1011], ["browser", 1005, "", 1011], ["browser", 1001, "", 1001]] as const) {
         const { admission, api } = visit("https://site.example", () => Response.json({ endpoint: "https://v2.example/console", token: "secret" }));
         const browser = new FakeSocket();
         relayConsole(asSocket(browser), (await admission)!);
-        api.leave(code, reason);
-        assert.deepEqual(browser.closed, [passed, reason]);
+        const [left, other] = leaving === "api" ? [api, browser] : [browser, api];
+        left.leave(code, reason);
+        assert.deepEqual(other.closed, [passed, reason]);
     }
 });
 

@@ -20,7 +20,7 @@ export type ConsoleHost = {
     connect: (endpoint: string, headers: Record<string, string>) => Promise<RelaySocket>;
 };
 
-/** A browser the entry lets in: the API's socket, or the error code its socket is closed with, and any refreshed sign-in cookies. */
+/** A browser the entry lets in, with any refreshed sign-in cookies; `refusal` is the error code it is closed with, and counts only while `api` is null. */
 export type ConsoleAdmission = { api: RelaySocket | null; refusal: string; cookies: string[] };
 
 /** Whether the request opens the live console of a V2 server; everything else belongs to Next.js. */

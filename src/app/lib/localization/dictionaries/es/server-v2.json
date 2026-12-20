@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "¿Eliminar la campaña «{name}» del servidor? Solo una copia de seguridad puede recuperarla.",
   "campaigns.stopFirst": "Detén el servidor antes de eliminar una campaña.",
   "campaigns.replaceConfirm": "Estos archivos ya existen en el servidor y se sustituirán: {names}. ¿Continuar?",
-  "campaigns.importing": "Importando tu partida…",
+  "campaigns.importing": "Importando tu partida… Mantén esta página abierta.",
   "campaigns.imported": "Subida completada.",
   "campaigns.importTitle": "Importar partida guardada de campaña",
   "campaigns.importHelp": "Elige un archivo .sav y su archivo .json. Para jugar la campaña, pon su nombre en saveName en server-config.json (Configuración, JSON) y reinicia.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "Ninguna máquina tiene sitio para este servidor ahora. Inténtalo más tarde o elige otra región.",
   "error.SAVE_NOT_FOUND": "El mundo «{name}» indicado en la configuración no está entre las partidas de este servidor. No se ha iniciado ni detenido nada. Corrige saveName en server-config.json, en «Configuración», o importa ese mundo en «Campañas».",
   "error.UPLOAD_BROKEN": "Una parte del archivo se perdió por el camino. Súbelo de nuevo.",
-  "error.QUOTA_EXCEEDED": "Al servidor no le queda espacio para esto. Elimina partidas antiguas e inténtalo de nuevo.",
+  "error.QUOTA_EXCEEDED": "Al servidor no le queda espacio para esto. Elimina partidas antiguas e inténtalo de nuevo. Si una subida acaba de interrumpirse, su espacio se libera al cabo de una hora.",
   "error.UNAVAILABLE": "No se puede contactar con el servicio de alojamiento ahora. Inténtalo en unos minutos."
 }

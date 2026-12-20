@@ -29,6 +29,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     const [browsing, setBrowsing] = useState(false);
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<{ error: boolean; text: string } | null>(null);
+    const [answer, setAnswer] = useState("");
     const ready = live.consoleAttached;
     const connecting = live.state === "connecting" || live.state === "reconnecting" || (live.state === "open" && !ready && isRunning(view.state));
 
@@ -43,11 +44,12 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
     async function send(command: string) {
         setResult(null);
+        setAnswer("");
         setSending(true);
-        const { outcome } = await live.send({ type: "command", text: command });
+        const { outcome, output } = await live.send({ type: "command", text: command });
         setSending(false);
-        // The box in the output already shows what the game answered.
-        if (outcome === "DONE" || outcome === "FAILED") return;
+        // The box in the output already shows what the game answered, so only a screen reader still has to be told.
+        if (outcome === "DONE" || outcome === "FAILED") return setAnswer(output);
         setResult({ error: outcome !== "SENT", text: t(`command.${outcome}`, { command }) });
         if (outcome === "REFUSED") setDraft((current) => current || command);
     }
@@ -70,6 +72,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
                 <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
             </div>
             <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
+            <p role="status" className="sr-only">{answer}</p>
             {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>
@@ -109,10 +112,12 @@ function SpeedControls({ view }: { view: ServerView }) {
     const { status } = view.state;
     const [sending, setSending] = useState<V2GameSpeed | null>(null);
     const [problem, setProblem] = useState("");
-    const enabled = status?.kind === "RUNNING" && view.live.consoleAttached && sending === null;
+    const enabled = status?.kind === "RUNNING" && view.live.consoleAttached;
 
     /** Asks for one speed; only a failure needs words, because a change shows on the buttons. */
     async function set(speed: V2GameSpeed, command: string) {
+        // Disabling the buttons meanwhile would take the keyboard focus away.
+        if (sending !== null) return;
         setSending(speed);
         setProblem("");
         const { outcome, output } = await view.live.send({ type: "set_speed", speed });
@@ -173,7 +178,7 @@ function Answer({ entry }: { entry: Extract<ConsoleEntry, { kind: "command" }> }
     </div>;
 }
 
-/** The command field: Up and Down recall sent commands, Tab accepts the suggested name. */
+/** The command field: Up and Down recall sent commands, Tab accepts the suggested name. While `disabled` it still takes text, so a short reconnect interrupts nobody. */
 function CommandField({ ref, draft, disabled, sending, onDraft, onSend }: {
     ref: React.Ref<HTMLInputElement>; draft: string; disabled: boolean; sending: boolean; onDraft: (draft: string) => void; onSend: (command: string) => void;
 }) {
@@ -213,9 +218,9 @@ function CommandField({ ref, draft, disabled, sending, onDraft, onSend }: {
     return <form onSubmit={submit} className="flex min-w-0 flex-1 gap-2 sm:gap-3">
         <label htmlFor={id} className="sr-only">{t("command.label")}</label>
         <div className="relative min-w-0 flex-1">
-            <input ref={ref} id={id} value={draft} disabled={disabled} maxLength={MAXIMUM_COMMAND_CHARACTERS} autoComplete="off" spellCheck={false} placeholder="coop.…"
+            <input ref={ref} id={id} value={draft} maxLength={MAXIMUM_COMMAND_CHARACTERS} autoComplete="off" spellCheck={false} placeholder="coop.…"
                 onChange={(event) => { onDraft(event.target.value); setCursor(NEW_COMMAND); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={handleKey}
-                className="min-h-11 w-full rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm outline-none focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-40" />
+                className="min-h-11 w-full rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm outline-none focus:border-gold focus:ring-1 focus:ring-gold" />
             {completion && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-2.5 font-mono text-sm whitespace-pre"><span className="invisible">{draft}</span><span className="text-foreground-muted">{completion}</span></div>}
         </div>
         <button type="submit" disabled={disabled || sending || !draft.trim()} className={`${saveButtonClass} shrink-0 sm:px-5`}>

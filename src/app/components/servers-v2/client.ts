@@ -20,7 +20,7 @@ export async function requestV2<T>(serverGuid: string, path: string, method = "G
 }
 
 /** The error code inside a failed reply, which may not be JSON when a proxy answered. */
-export function parseError(text: string): V2ErrorCode {
+function parseError(text: string): V2ErrorCode {
     try {
         return readErrorCode(JSON.parse(text));
     } catch {

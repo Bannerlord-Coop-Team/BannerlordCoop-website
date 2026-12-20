@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "从服务器删除战役“{name}”？只有备份才能找回它。",
   "campaigns.stopFirst": "删除战役前请先停止服务器。",
   "campaigns.replaceConfirm": "这些文件已存在于服务器上，将被替换：{names}。继续吗？",
-  "campaigns.importing": "正在导入存档…",
+  "campaigns.importing": "正在导入存档… 请保持此页面打开。",
   "campaigns.imported": "上传完成。",
   "campaigns.importTitle": "导入战役存档",
   "campaigns.importHelp": "请选择 .sav 文件及对应的 .json 文件。要游玩该战役，请在 server-config.json（配置，JSON）中将 saveName 设为其名称，然后重启。",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "目前没有机器能容纳此服务器。请稍后再试或选择其他地区。",
   "error.SAVE_NOT_FOUND": "服务器配置中指定的世界“{name}”不在此服务器的存档中。没有启动或停止任何内容。请在“配置”的 server-config.json 中更正 saveName，或在“战役”中导入该世界。",
   "error.UPLOAD_BROKEN": "文件的一部分在传输中丢失。请重新上传。",
-  "error.QUOTA_EXCEEDED": "服务器的磁盘空间不足。请删除旧存档后重试。",
+  "error.QUOTA_EXCEEDED": "服务器的磁盘空间不足。请删除旧存档后重试。如果刚才有上传中断，其占用的空间会在一小时后释放。",
   "error.UNAVAILABLE": "目前无法连接托管服务。请几分钟后重试。"
 }

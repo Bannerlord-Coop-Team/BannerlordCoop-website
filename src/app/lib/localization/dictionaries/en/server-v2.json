@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "Delete the campaign \"{name}\" from the server? Only a backup can bring it back.",
   "campaigns.stopFirst": "Stop the server before deleting a campaign.",
   "campaigns.replaceConfirm": "These files already exist on the server and will be replaced: {names}. Continue?",
-  "campaigns.importing": "Importing your save…",
+  "campaigns.importing": "Importing your save… Keep this page open.",
   "campaigns.imported": "Upload finished.",
   "campaigns.importTitle": "Import campaign save",
   "campaigns.importHelp": "Choose a .sav file and its matching .json file. To play the campaign, set saveName to its name in server-config.json (Config, JSON), then restart.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "No machine has room for this server right now. Try again later or choose another Region.",
   "error.SAVE_NOT_FOUND": "The world “{name}” named in the server config is not among this server's saves. Nothing was started or stopped. Correct saveName in server-config.json under Config, or import that world under Campaigns.",
   "error.UPLOAD_BROKEN": "Part of the file was lost on the way. Upload it again.",
-  "error.QUOTA_EXCEEDED": "The server has no disk space left for this. Delete old saves, then try again.",
+  "error.QUOTA_EXCEEDED": "The server has no disk space left for this. Delete old saves, then try again. If an upload just broke off, its space is free again after an hour.",
   "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes."
 }

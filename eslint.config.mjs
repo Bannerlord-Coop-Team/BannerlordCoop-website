@@ -18,11 +18,11 @@ const eslintConfig = defineConfig([
   },
   {
     // V2 pages talk only to Control Plane V2, so they share nothing with the V1 server pages and their libraries.
-    files: ["src/app/v2/**", "src/app/api/v2/**", "src/app/components/servers-v2/**", "src/app/lib/control-plane-v2/**"],
+    files: ["src/app/v2/**", "src/app/api/v2/**", "src/app/components/servers-v2/**", "src/app/lib/control-plane-v2/**", "cloudflare-worker.mjs", "scripts/dev-server.mjs"],
     rules: {
       "no-restricted-imports": ["error", {
         patterns: [{
-          regex: "(^|/)(components/servers|app/servers|lib/hosting|lib/control-plane|supabase/functions)(/|$)|^(\\.\\./)+(servers|hosting|control-plane)(/|$)",
+          regex: "(^|/)(components/servers|app/servers|app/admin|lib/hosting|lib/control-plane|lib/console|lib/vps-manager|supabase/functions)(/|$)|^(\\.\\./)+(servers|admin|hosting|control-plane|console|vps-manager)(/|$)",
           message: "V2 code must not import V1 server code.",
         }],
       }],

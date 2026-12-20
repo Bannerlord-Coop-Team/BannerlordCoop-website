@@ -2,14 +2,14 @@
 
 import { LoaderCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { V2DisplayStatus, V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { isFinalCode, type V2DisplayStatus, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { BackupsPanel } from "./BackupsPanel";
 import { CampaignsCard } from "./CampaignsCard";
 import { ConfigCard } from "./ConfigCard";
 import { ConsolePanel } from "./ConsolePanel";
 import { ModsPanel } from "./ModsPanel";
-import { OperationNotice, ServerBanners, ServerProblem, isFinalProblem } from "./Notices";
+import { OperationNotice, ServerBanners, ServerProblem } from "./Notices";
 import { SettingsPanel } from "./SettingsPanel";
 import type { Tab } from "./tabs";
 import { isAsleep, useServer, type ServerView } from "./use-server";
@@ -28,9 +28,13 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     const [tab, setTab] = useState(initialTab);
     const [opened, setOpened] = useState<readonly Tab[]>([initialTab]);
     const [addressShown, setAddressShown] = useState(false);
-    if (isFinalProblem(problem)) return <ServerProblem code={problem} tab={tab} />;
+    if (isFinalCode(problem)) return <ServerProblem code={problem} tab={tab} />;
 
-    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>} tab="console" locked><p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p></WorkspaceShell>;
+    // A server whose installation failed is deleted, so this is where its owner reads why.
+    if (server.deleted_at !== null) return <WorkspaceShell name={server.name} tab="console" locked
+        banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>}>
+        <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
+    </WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */
     function openTab(next: Tab) {
@@ -72,6 +76,7 @@ function StatePill({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
     const { status, pending } = view.state;
     const reconnecting = view.live.state === "reconnecting";
+    const { name, tone } = status === null ? { name: "unknown", tone: "quiet" as const } : STATES[status.kind];
     const busy = reconnecting || pending !== null || status?.kind === "BUSY" || status?.kind === "LOADING";
 
     /** The most urgent thing to say. */
@@ -79,9 +84,9 @@ function StatePill({ view }: { view: ServerView }) {
         if (reconnecting) return t("state.reconnecting");
         if (pending !== null) return t(`state.${pending === "stop" ? "stopping" : "starting"}`);
         if (status?.active_operation) return t(`operation.${status.active_operation}`);
-        return t(`state.${STATES[status?.kind ?? "BUSY"].name}`);
+        return t(`state.${name}`);
     }
 
-    return <span role="status" className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${TONES[busy ? "busy" : STATES[status?.kind ?? "BUSY"].tone]}`}>
+    return <span role="status" className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${TONES[busy ? "busy" : tone]}`}>
         {reconnecting ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" /> : <span aria-hidden="true" className={`size-1.5 rounded-full bg-current ${busy ? "animate-pulse motion-reduce:animate-none" : ""}`} />}{label()}</span>;
 }

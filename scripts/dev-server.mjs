@@ -14,8 +14,11 @@ const sockets = new WebSocketServer({ noServer: true });
 
 /** Upgrades the browser's request and relays it to the API. */
 async function acceptConsole(request, webRequest, socket, head) {
+    // A page that is reloaded meanwhile resets its connection, which would otherwise end this process.
+    socket.on("error", () => socket.destroy());
     const admission = await admitConsole(webRequest, { askSite: (inner) => fetch(inner), connect });
     if (admission === null) return socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+    if (socket.destroyed) return admission.api?.close();
     sockets.once("headers", (headers) => headers.push(...admission.cookies.map((cookie) => `Set-Cookie: ${cookie}`)));
     sockets.handleUpgrade(request, socket, head, (browser) => relayConsole(browser, admission));
 }

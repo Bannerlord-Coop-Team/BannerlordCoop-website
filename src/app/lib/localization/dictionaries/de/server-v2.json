@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "Die Kampagne „{name}“ vom Server löschen? Nur ein Backup kann sie zurückbringen.",
   "campaigns.stopFirst": "Stoppe den Server, bevor du eine Kampagne löschst.",
   "campaigns.replaceConfirm": "Diese Dateien gibt es auf dem Server schon, sie werden ersetzt: {names}. Fortfahren?",
-  "campaigns.importing": "Dein Speicherstand wird importiert …",
+  "campaigns.importing": "Dein Speicherstand wird importiert … Lass diese Seite geöffnet.",
   "campaigns.imported": "Hochladen abgeschlossen.",
   "campaigns.importTitle": "Kampagnen-Spielstand importieren",
   "campaigns.importHelp": "Wähle eine .sav-Datei und die passende .json-Datei. Um die Kampagne zu spielen, trage ihren Namen in server-config.json als saveName ein (Konfiguration, JSON) und starte neu.",
@@ -209,7 +209,7 @@
   "failure.SERVER_STILL_RUNS": "Die Maschine ist wieder da, und dein Server läuft noch darauf.",
   "failure.INTERNAL": "Auf unserer Seite ist etwas schiefgelaufen.",
   "after.backup": "Es wurde kein Backup erstellt. Sonst hat sich nichts geändert.",
-  "after.restore": "Die vorherige Welt, Konfiguration und Mods werden zurückgesetzt.",
+  "after.restore": "Die vorherige Welt, Konfiguration und Mods werden wiederhergestellt.",
   "after.update": "Die vorherige Version wird wieder eingesetzt.",
   "after.hibernate": "Der Server bleibt auf seiner Maschine.",
   "after.wake": "Der Server schläft weiter, und seine Welt ist sicher.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "Keine Maschine hat gerade Platz für diesen Server. Versuche es später erneut oder wähle eine andere Region.",
   "error.SAVE_NOT_FOUND": "Die in der Serverkonfiguration genannte Welt „{name}“ ist nicht unter den Speicherständen dieses Servers. Es wurde nichts gestartet oder gestoppt. Korrigiere saveName in server-config.json unter „Konfiguration“ oder importiere diese Welt unter „Kampagnen“.",
   "error.UPLOAD_BROKEN": "Ein Teil der Datei ist unterwegs verloren gegangen. Lade sie noch einmal hoch.",
-  "error.QUOTA_EXCEEDED": "Der Server hat dafür keinen Speicherplatz mehr. Lösche alte Speicherstände und versuche es dann erneut.",
+  "error.QUOTA_EXCEEDED": "Der Server hat dafür keinen Speicherplatz mehr. Lösche alte Speicherstände und versuche es dann erneut. Wurde gerade ein Upload abgebrochen, ist sein Platz nach einer Stunde wieder frei.",
   "error.UNAVAILABLE": "Der Hosting-Dienst ist gerade nicht erreichbar. Versuche es in einigen Minuten erneut."
 }

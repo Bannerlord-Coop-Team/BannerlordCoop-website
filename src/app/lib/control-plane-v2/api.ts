@@ -1,4 +1,5 @@
 import "server-only";
+import { isAuthApiError } from "@supabase/supabase-js";
 import { sameOriginRequest, sameOriginSubmission } from "@/app/lib/auth/same-origin";
 import { getSupabaseServerReadSession } from "@/app/lib/supabase/server";
 import { parseServerGuid, type V2ErrorCode } from "./contract";
@@ -42,6 +43,16 @@ export async function readV2Caller(request: Request, rawServerGuid: string): Pro
     const serverGuid = parseServerGuid(rawServerGuid);
     const sameOrigin = request.method === "GET" ? sameOriginRequest(request) : sameOriginSubmission(request.headers);
     if (controlPlaneV2Origin() === null || serverGuid === null || !sameOrigin) return v2Error(404, "NOT_FOUND");
-    const { session } = await getSupabaseServerReadSession();
+    const session = await readSession();
     return session ? { serverGuid, accessToken: session.access_token } : v2Error(401, "UNAUTHENTICATED");
+}
+
+/** The visitor's sign-in; null without one, or when it ended elsewhere, as signing out on every device does. */
+async function readSession() {
+    try {
+        return (await getSupabaseServerReadSession()).session;
+    } catch (error) {
+        if (isAuthApiError(error)) return null;
+        throw error;
+    }
 }

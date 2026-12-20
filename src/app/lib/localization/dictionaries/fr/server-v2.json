@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "Supprimer la campagne « {name} » du serveur ? Seule une sauvegarde peut la rétablir.",
   "campaigns.stopFirst": "Arrêtez le serveur avant de supprimer une campagne.",
   "campaigns.replaceConfirm": "Ces fichiers existent déjà sur le serveur et seront remplacés : {names}. Continuer ?",
-  "campaigns.importing": "Importation de votre partie…",
+  "campaigns.importing": "Importation de votre partie… Gardez cette page ouverte.",
   "campaigns.imported": "Importation terminée.",
   "campaigns.importTitle": "Importer la sauvegarde d’une campagne",
   "campaigns.importHelp": "Choisissez un fichier .sav et le fichier .json correspondant. Pour jouer la campagne, indiquez son nom dans saveName de server-config.json (Configuration, JSON), puis redémarrez.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "Aucune machine n’a de place pour ce serveur pour l’instant. Réessayez plus tard ou choisissez une autre région.",
   "error.SAVE_NOT_FOUND": "Le monde « {name} » indiqué dans la configuration ne figure pas parmi les sauvegardes de ce serveur. Rien n’a été démarré ni arrêté. Corrigez saveName dans server-config.json sous « Configuration » ou importez ce monde sous « Campagnes ».",
   "error.UPLOAD_BROKEN": "Une partie du fichier s’est perdue en chemin. Importez-le de nouveau.",
-  "error.QUOTA_EXCEEDED": "Le serveur n’a plus assez d’espace disque. Supprimez d’anciennes parties, puis réessayez.",
+  "error.QUOTA_EXCEEDED": "Le serveur n’a plus assez d’espace disque. Supprimez d’anciennes parties, puis réessayez. Si un envoi vient d’être interrompu, sa place se libère au bout d’une heure.",
   "error.UNAVAILABLE": "Le service d’hébergement est injoignable pour l’instant. Réessayez dans quelques minutes."
 }

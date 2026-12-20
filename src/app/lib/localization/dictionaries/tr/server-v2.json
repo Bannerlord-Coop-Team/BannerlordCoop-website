@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "\"{name}\" seferi sunucudan silinsin mi? Yalnızca bir yedek onu geri getirebilir.",
   "campaigns.stopFirst": "Bir seferi silmeden önce sunucuyu durdur.",
   "campaigns.replaceConfirm": "Bu dosyalar sunucuda zaten var ve değiştirilecek: {names}. Devam edilsin mi?",
-  "campaigns.importing": "Kaydın içe aktarılıyor…",
+  "campaigns.importing": "Kaydın içe aktarılıyor… Bu sayfayı açık tut.",
   "campaigns.imported": "Yükleme tamamlandı.",
   "campaigns.importTitle": "Sefer kayıt dosyasını içe aktar",
   "campaigns.importHelp": "Bir .sav dosyası ve eşleşen .json dosyasını seç. Seferi oynamak için server-config.json içinde saveName değerini adı yap (Yapılandırma, JSON) ve yeniden başlat.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "Şu anda hiçbir makinede bu sunucu için yer yok. Daha sonra tekrar dene veya başka bir bölge seç.",
   "error.SAVE_NOT_FOUND": "Sunucu yapılandırmasında adı geçen \"{name}\" dünyası bu sunucunun kayıtları arasında yok. Hiçbir şey başlatılmadı veya durdurulmadı. \"Yapılandırma\" bölümündeki server-config.json içinde saveName değerini düzelt veya o dünyayı \"Seferler\" bölümünde içe aktar.",
   "error.UPLOAD_BROKEN": "Dosyanın bir kısmı yolda kayboldu. Dosyayı tekrar yükle.",
-  "error.QUOTA_EXCEEDED": "Sunucuda bunun için disk alanı kalmadı. Eski kayıtları silip tekrar dene.",
+  "error.QUOTA_EXCEEDED": "Sunucuda bunun için disk alanı kalmadı. Eski kayıtları silip tekrar dene. Bir yükleme az önce yarıda kaldıysa, kapladığı yer bir saat sonra boşalır.",
   "error.UNAVAILABLE": "Barındırma hizmetine şu anda ulaşılamıyor. Birkaç dakika sonra tekrar dene."
 }

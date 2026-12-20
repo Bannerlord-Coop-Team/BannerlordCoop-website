@@ -3,8 +3,10 @@ import { requestV2, type V2Result } from "./client";
 
 /** Waits before a failed piece is sent again; after the last one the upload has failed. */
 const RETRY_AFTER_SECONDS = [1, 2, 5, 10, 20, 20];
+/** Wait while another operation runs on the server, which can take many minutes; the upload goes on after it. */
+const BUSY_SECONDS = 20;
 /** Failures that can pass by themselves; every other one is the API's final answer. */
-const PASSING: readonly V2ErrorCode[] = ["UNAVAILABLE", "HOST_UNREACHABLE", "BUSY", "INTERNAL", "RUNTIME_FAILURE", "UPLOAD_BROKEN"];
+const PASSING: readonly V2ErrorCode[] = ["UNAVAILABLE", "HOST_UNREACHABLE", "INTERNAL", "RUNTIME_FAILURE", "UPLOAD_BROKEN"];
 
 /** Uploads one save in pieces. It replaces a save of that name, and only once all of it has arrived; `onArrived` gets the size of each piece that did. */
 export async function uploadSave(serverGuid: string, file: File, onArrived: (bytes: number) => void): Promise<V2Result<null>> {
@@ -25,13 +27,13 @@ export async function uploadSave(serverGuid: string, file: File, onArrived: (byt
 
 /** Sends one piece, again and again while its failure can pass. */
 async function sendPiece(serverGuid: string, path: string, piece: Blob): Promise<V2Result<null>> {
-    let result = await requestV2<null>(serverGuid, path, "PUT", piece);
-    for (const seconds of RETRY_AFTER_SECONDS) {
-        if (result.ok || !PASSING.includes(result.code)) break;
+    for (let failures = 0; ;) {
+        const result = await requestV2<null>(serverGuid, path, "PUT", piece);
+        const isBusy = !result.ok && result.code === "BUSY";
+        if (result.ok || !(isBusy || PASSING.includes(result.code)) || failures === RETRY_AFTER_SECONDS.length) return result;
+        const seconds = isBusy ? BUSY_SECONDS : RETRY_AFTER_SECONDS[failures++];
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        result = await requestV2<null>(serverGuid, path, "PUT", piece);
     }
-    return result;
 }
 
 /** The checksum by which the server recognises a damaged piece; null when the file changed on disk since it was chosen, as a running game's autosave does. */

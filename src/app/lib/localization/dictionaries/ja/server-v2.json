@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "キャンペーン「{name}」をサーバーから削除しますか？取り戻せるのはバックアップからだけです。",
   "campaigns.stopFirst": "キャンペーンを削除する前にサーバーを停止してください。",
   "campaigns.replaceConfirm": "次のファイルはすでにサーバーにあり、置き換えられます：{names}。続けますか？",
-  "campaigns.importing": "セーブをインポート中…",
+  "campaigns.importing": "セーブをインポート中… このページを開いたままにしてください。",
   "campaigns.imported": "アップロードが完了しました。",
   "campaigns.importTitle": "キャンペーンのセーブデータをインポート",
   "campaigns.importHelp": ".sav ファイルと対応する .json ファイルを選んでください。プレイするには、server-config.json（構成、JSON）の saveName にその名前を設定して再起動します。",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "現在、このサーバーを置けるマシンがありません。後で試すか、別のリージョンを選んでください。",
   "error.SAVE_NOT_FOUND": "サーバー設定に指定されたワールド「{name}」は、このサーバーのセーブにありません。起動も停止も行われていません。「構成」の server-config.json で saveName を修正するか、「キャンペーン」でそのワールドをインポートしてください。",
   "error.UPLOAD_BROKEN": "ファイルの一部が途中で失われました。もう一度アップロードしてください。",
-  "error.QUOTA_EXCEEDED": "サーバーのディスク容量が足りません。古いセーブを削除してもう一度お試しください。",
+  "error.QUOTA_EXCEEDED": "サーバーのディスク容量が足りません。古いセーブを削除してもう一度お試しください。アップロードが途中で切れた場合、その分の容量は1時間後に空きます。",
   "error.UNAVAILABLE": "現在ホスティングサービスに接続できません。数分後にもう一度お試しください。"
 }

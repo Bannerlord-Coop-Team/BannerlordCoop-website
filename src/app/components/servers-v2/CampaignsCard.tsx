@@ -36,10 +36,12 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const stopped = ready && !isRunning(view.state);
     const { report } = view;
 
+    /** Shows the saves the server has now and returns them, or reports why it cannot and returns null. */
     const load = useCallback(async () => {
         const result = await requestV2<V2File[]>(serverGuid, "saves");
         if (result.ok) setFiles(result.data);
         else report("campaigns", result);
+        return result.ok ? result.data : null;
     }, [report, serverGuid]);
     useEffect(() => {
         if (!ready) return;
@@ -56,19 +58,29 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         return null;
     }
 
-    /** Imports the chosen files, after a question if some replace others, and says how it went. */
+    /** Imports the chosen files, after a question if some replace others. */
     async function importFiles(chosen: File[]) {
-        const exists = (file: File) => files?.some((saved) => saved.file_name === file.name);
-        if (chosen.some(exists) && !window.confirm(t("campaigns.replaceConfirm", { names: chosen.filter(exists).map((file) => file.name).join(", ") }))) return;
         setImporting(false);
-        setWorking(true);
         view.clearNotice();
+        setWorking(true);
+        if (await mayImport(chosen)) await upload(chosen);
+        setWorking(false);
+    }
+
+    /** Whether nothing stands in the way: the server's current saves are known, and the viewer agreed to replace those of the same name. */
+    async function mayImport(chosen: File[]) {
+        const saved = await load();
+        const replaced = saved?.filter(({ file_name }) => chosen.some((file) => file.name === file_name)).map(({ file_name }) => file_name);
+        return replaced !== undefined && (replaced.length === 0 || window.confirm(t("campaigns.replaceConfirm", { names: replaced.join(", ") })));
+    }
+
+    /** Uploads the files with a progress bar and says how it went. */
+    async function upload(chosen: File[]) {
         setUploading({ arrived: 0, total: chosen.reduce((bytes, file) => bytes + file.size, 0) });
         const refused = await uploadAll(chosen);
         report("campaigns", refused ?? { text: t("campaigns.imported") });
         setUploading(null);
-        setWorking(false);
-        return load();
+        await load();
     }
 
     /** Deletes every file of one confirmed world. */

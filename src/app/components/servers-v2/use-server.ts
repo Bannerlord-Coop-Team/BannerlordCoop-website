@@ -31,19 +31,20 @@ export type ServerState = {
     /** The start, stop or restart the API is still carrying out. */
     pending: PowerAction | null;
     notice: Notice | null;
-    /** The operation that ended most recently, if that was recent. */
-    ended: V2LastOperation | null;
-    /** When the game last stopped unexpectedly, if that was recent. */
-    crashedAt: string | null;
 };
 
 /** Whether something that happened at `time` is still news. */
-function isNews(time: string | undefined): boolean {
-    return time !== undefined && Date.now() - Date.parse(time) < NEWS_MILLISECONDS;
+function isNews(time: string): boolean {
+    return Date.now() - Date.parse(time) < NEWS_MILLISECONDS;
 }
 
-/** The newest crash that is still news. */
-function recentCrash(server: V2ServerView): string | null {
+/** The operation that ended most recently, if that is still news. */
+export function recentOperation(status: V2DisplayStatus | null): V2LastOperation | null {
+    return status?.last_operation && isNews(status.last_operation.finished_at) ? status.last_operation : null;
+}
+
+/** When the game last stopped unexpectedly, if that is still news. */
+export function recentCrash(server: V2ServerView): string | null {
     const crashedAt = server.crash_notices.at(-1)?.occurred_at;
     return crashedAt !== undefined && isNews(crashedAt) ? crashedAt : null;
 }
@@ -63,9 +64,10 @@ function remainingNotice(notice: Notice | null, changed: boolean): Notice | null
 /** Keeps one server's state current and carries out the viewer's actions on it. */
 export function useServer(initial: { server: V2ServerView; status: V2DisplayStatus | null }) {
     const { t } = useTranslations("server-v2");
-    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null, ended: null, crashedAt: null });
+    const [state, setState] = useState<ServerState>({ ...initial, backups: null, problem: null, pending: null, notice: null });
     const latest = useRef(state);
-    const run = useRef(0);
+    /** The status the server view and backups were last loaded for; null when they must be loaded again. */
+    const loadedFor = useRef<V2DisplayStatus | null>(null);
     const serverGuid = initial.server.server_guid;
 
     const apply = useCallback((change: Partial<ServerState>) => {
@@ -76,17 +78,15 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     /** Applies the server's new status; a real change also loads what the status leaves out: the server view and its backups. */
     const follow = useCallback(async (status: V2DisplayStatus) => {
         const before = latest.current;
-        const changed = hasChanged(before.status, status);
-        const ended = isNews(status.last_operation?.finished_at) ? status.last_operation : null;
-        apply({ status, ended, problem: null, notice: remainingNotice(before.notice, changed) });
-        if (!changed && before.backups !== null) return;
+        apply({ status, problem: null, notice: remainingNotice(before.notice, hasChanged(before.status, status)) });
+        if (loadedFor.current !== null && !hasChanged(loadedFor.current, status)) return;
 
-        const current = ++run.current;
+        loadedFor.current = status;
         const [server, loaded] = await Promise.all([requestV2<V2ServerView>(serverGuid, ""), requestV2<V2Backup[]>(serverGuid, "backups")]);
-        if (current !== run.current) return;
-        if (!server.ok) return apply({ problem: server.code });
-
-        apply({ server: server.data, backups: loaded.ok ? loaded.data : before.backups, crashedAt: recentCrash(server.data) });
+        // Something newer took over meanwhile.
+        if (loadedFor.current !== status) return;
+        if (!server.ok || !loaded.ok) loadedFor.current = null;
+        apply({ ...(server.ok ? { server: server.data } : { problem: server.code }), ...(loaded.ok && { backups: loaded.data }) });
     }, [apply, serverGuid]);
 
     /** Asks for the status once. */
@@ -111,7 +111,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
 
     /** Applies a server the API just returned, dropping any older answer still under way. */
     const setServer = useCallback((server: V2ServerView) => {
-        run.current += 1;
+        loadedFor.current = null;
         apply({ server, notice: null });
     }, [apply]);
 
@@ -126,17 +126,14 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
             void refresh();
             return false;
         }
-        run.current += 1;
         apply({ status: { ...NO_DETAILS, last_operation: latest.current.status?.last_operation ?? null, kind: "BUSY", active_operation: operation } });
         return true;
     }, [apply, refresh, report, serverGuid]);
 
     /** Starts, stops or restarts the game, which answers only once the host has done it; false when it was refused. */
     const power = useCallback(async (action: PowerAction): Promise<boolean> => {
-        run.current += 1;
         apply({ pending: action, notice: null });
         const result = await requestV2<V2DisplayStatus>(serverGuid, action, "POST");
-        run.current += 1;
         apply({ pending: null });
         if (!result.ok) {
             report("power", result);

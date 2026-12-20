@@ -77,6 +77,13 @@ export const V2_ERROR_CODES = [
 ] as const;
 export type V2ErrorCode = (typeof V2_ERROR_CODES)[number];
 
+const FINAL_CODES = ["NOT_FOUND", "FORBIDDEN", "GONE"] as const;
+
+/** Whether a code ends the visit, because asking again gives the same answer until the viewer's access changes. */
+export function isFinalCode(code: string | null): code is (typeof FINAL_CODES)[number] {
+    return FINAL_CODES.some((final) => final === code);
+}
+
 /** The config files of the dedicated server an owner edits; the API reads a file only by name and cannot list them. */
 export const V2_CONFIG_FILES = ["server-config.json", "mod-config.json"] as const;
 

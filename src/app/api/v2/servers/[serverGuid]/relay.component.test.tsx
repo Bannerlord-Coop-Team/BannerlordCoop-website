@@ -1,10 +1,12 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const session = vi.hoisted(() => ({ value: { access_token: "user-jwt" } as { access_token: string } | null }));
-vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: async () => ({ session: session.value }) }));
+const session = vi.hoisted(() => ({ read: (): { access_token: string } | null => null }));
+vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerReadSession: async () => ({ session: session.read() }) }));
+import { AuthApiError } from "@supabase/supabase-js";
 import { admitConsole } from "@/app/lib/control-plane-v2/console-entry";
 import { GET, POST, PUT } from "./[[...path]]/route";
+import { GET as GET_CONSOLE } from "./console/route";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
 const SITE = "https://site.example";
@@ -19,14 +21,14 @@ const context = (...path: string[]) => ({ params: Promise.resolve({ serverGuid: 
 beforeEach(() => {
     vi.stubEnv("CONTROL_PLANE_V2_ORIGIN", "https://v2.example");
     vi.stubGlobal("fetch", api);
-    session.value = { access_token: "user-jwt" };
+    session.read = () => ({ access_token: "user-jwt" });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); api.mockReset(); });
 
 it("calls nothing while the V2 origin is unset", async () => {
     vi.stubEnv("CONTROL_PLANE_V2_ORIGIN", "");
     expect((await GET(browserRequest("status"), context("status"))).status).toBe(404);
-    expect((await GET(browserRequest("console"), context("console"))).status).toBe(404);
+    expect((await GET_CONSOLE(browserRequest("console"), context())).status).toBe(404);
     expect(api).not.toHaveBeenCalled();
 });
 
@@ -34,8 +36,11 @@ it("refuses signed-out viewers, other sites and paths the page does not use", as
     expect((await POST(browserRequest("stop", { method: "POST", headers: { "sec-fetch-site": "cross-site" } }), context("stop"))).status).toBe(404);
     expect((await POST(browserRequest("managers/verify", { method: "POST" }), context("managers", "verify"))).status).toBe(404);
     expect((await GET(browserRequest("config/x"), context("config", "..", "..", "admin"))).status).toBe(404);
-    session.value = null;
-    expect((await GET(browserRequest("status"), context("status"))).status).toBe(401);
+    // Signed out here, and signed out on every device from another one.
+    for (const read of [() => null, () => { throw new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"); }]) {
+        session.read = read;
+        expect((await GET(browserRequest("status"), context("status"))).status).toBe(401);
+    }
     expect(api).not.toHaveBeenCalled();
 });
 
@@ -59,13 +64,13 @@ it("passes a piece of an upload on unchanged, with the address that says where i
 
 it("gives a console ticket to the site's own console entry and to nobody else", async () => {
     api.mockResolvedValue(Response.json({ token: "console-secret" }));
-    const asked = await GET(browserRequest("console", { headers: { "x-console-entry-key": "undefined" } }), context("console"));
+    const asked = await GET_CONSOLE(browserRequest("console", { headers: { "x-console-entry-key": "undefined" } }), context());
     expect([asked.status, await asked.json()]).toEqual([404, { error_code: "NOT_FOUND" }]);
     expect(api).not.toHaveBeenCalled();
 
     let ticket: unknown;
     const opened = await admitConsole(browserRequest("console", { headers: { origin: SITE } }), {
-        askSite: async (inner) => { const reply = await GET(inner, context("console")); ticket = await reply.clone().json(); return reply; },
+        askSite: async (inner) => { const reply = await GET_CONSOLE(inner, context()); ticket = await reply.clone().json(); return reply; },
         connect: async () => new EventTarget() as unknown as WebSocket,
     });
     expect(ticket).toEqual({ endpoint: `https://v2.example/v2/servers/${GUID}/console`, token: "console-secret" });

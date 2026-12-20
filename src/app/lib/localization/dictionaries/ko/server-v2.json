@@ -112,7 +112,7 @@
   "campaigns.deleteConfirm": "서버에서 캠페인 \"{name}\"을(를) 삭제할까요? 백업으로만 되살릴 수 있습니다.",
   "campaigns.stopFirst": "캠페인을 삭제하기 전에 서버를 중지하세요.",
   "campaigns.replaceConfirm": "이 파일들은 이미 서버에 있으며 바뀝니다: {names}. 계속할까요?",
-  "campaigns.importing": "저장 파일을 가져오는 중…",
+  "campaigns.importing": "저장 파일을 가져오는 중… 이 페이지를 열어 두세요.",
   "campaigns.imported": "업로드가 끝났습니다.",
   "campaigns.importTitle": "캠페인 저장 파일 가져오기",
   "campaigns.importHelp": ".sav 파일과 짝이 맞는 .json 파일을 고르세요. 캠페인을 플레이하려면 server-config.json(구성, JSON)의 saveName을 그 이름으로 바꾸고 다시 시작하세요.",
@@ -280,6 +280,6 @@
   "error.NO_CAPACITY": "지금은 이 서버를 둘 머신이 없습니다. 나중에 다시 시도하거나 다른 지역을 고르세요.",
   "error.SAVE_NOT_FOUND": "서버 구성에 지정된 월드 \"{name}\"이(가) 이 서버의 저장 파일에 없습니다. 아무것도 시작되거나 중지되지 않았습니다. \"구성\"의 server-config.json에서 saveName을 고치거나 \"캠페인\"에서 해당 월드를 가져오세요.",
   "error.UPLOAD_BROKEN": "파일 일부가 전송 중에 사라졌습니다. 다시 업로드하세요.",
-  "error.QUOTA_EXCEEDED": "서버의 디스크 공간이 부족합니다. 오래된 저장 파일을 지우고 다시 시도하세요.",
+  "error.QUOTA_EXCEEDED": "서버의 디스크 공간이 부족합니다. 오래된 저장 파일을 지우고 다시 시도하세요. 방금 업로드가 중단되었다면 그 공간은 한 시간 뒤에 다시 비워집니다.",
   "error.UNAVAILABLE": "지금은 호스팅 서비스에 연결할 수 없습니다. 몇 분 뒤에 다시 시도하세요."
 }
