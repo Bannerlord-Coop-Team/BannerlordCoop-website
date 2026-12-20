@@ -232,3 +232,21 @@ it("stops saying that the server was stopped once someone starts it", async () =
     expect(page.text()).not.toContain(messages["power.stopDone"]);
     await page.unmount();
 });
+
+it("keeps what the newest load said when an older one answers after it", async () => {
+    let answerFirst: (reply: Response) => void = () => {};
+    const replies = [new Promise<Response>((resolve) => { answerFirst = resolve; }), Promise.resolve(Response.json({ ...server, name: "New name" }))];
+    const page = await openPage((path) => path === "" ? replies.shift()! : Response.json([]));
+    await page.say(attached({ kind: "STOPPED" }));
+    await act(async () => answerFirst(Response.json({ ...server, name: "Old name" })));
+    expect(page.text()).toContain("New name");
+    await page.unmount();
+});
+
+it("takes commands while a running server is backed up", async () => {
+    const page = await openPage();
+    await page.say(attached({ kind: "BUSY", active_operation: "backup", players: null, speed: null }));
+    await page.type("coop.a");
+    expect(FakeSocket.opened[0].requests).toEqual([expect.objectContaining({ type: "command", text: "coop.a" })]);
+    await page.unmount();
+});

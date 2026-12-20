@@ -42,7 +42,6 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
 
     /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
     async function send(command: string) {
-        if (sending) return;
         setResult(null);
         setSending(true);
         const { outcome } = await live.send({ type: "command", text: command });
@@ -56,7 +55,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
     if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
 
     return <Card headingId="console-heading" icon={Terminal} title={t("console.title")} flush actions={<>
-        {!canStart(view.state) && <button type="button" disabled={!ready} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
+        {!canStart(view.state) && <button type="button" disabled={!ready || sending} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
         <PowerControls view={view} onStarted={onStarted} />
         <MoreMenu view={view} />
     </>}>

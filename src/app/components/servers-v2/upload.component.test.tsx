@@ -37,7 +37,17 @@ function fakeApi(answer: Answer, saved: string[]) {
     return { sent, uploads };
 }
 
-type Import = { status?: V2DisplayStatus; files?: File[]; saved?: string[]; /** Whether the viewer agrees to replace saves. */ agrees?: boolean; /** What happens while the dialog is open. */ onChosen?: () => void; /** What the live connection says long after the import. */ later?: V2DisplayStatus };
+type Import = {
+    status?: V2DisplayStatus;
+    files?: File[];
+    saved?: string[];
+    /** Whether the viewer agrees to replace saves. */
+    agrees?: boolean;
+    /** What happens while the dialog is open. */
+    onChosen?: () => void;
+    /** What the live connection says long after the import. */
+    later?: V2DisplayStatus;
+};
 
 /** Imports a save on the Campaigns tab of a server page and returns what the page says in the end. */
 async function importSave(answer: Answer, { status = displayStatus("STOPPED"), files = [new File([bytes], "Big World.sav")], saved = [], agrees = false, onChosen = () => {}, later = status }: Import = {}) {
@@ -91,7 +101,7 @@ it("waits for another operation on the server, however long that takes, with the
 
 it("gives up and names the file when the API stays away", async () => {
     const { sent, said } = await importSave(() => "UNAVAILABLE");
-    expect(sent).toEqual(Array(7).fill(0));
+    expect(sent).toEqual(Array(11).fill(0));
     expect(said).toContain(`Big World.sav: ${messages["error.UNAVAILABLE"]}`);
 });
 
@@ -105,7 +115,8 @@ it("asks before it replaces a save, also one that appeared after the page listed
     expect([agreed.sent.length, agreed.said.includes("Upload finished.")]).toEqual([3, true]);
 });
 
-it("replaces no save of a running server, which would write its own world over it when it stops", async () => {
+it("lets a running server take a new save but replaces none, because it writes its own world over it when it stops", async () => {
+    expect((await importSave(() => null, { status: displayStatus("RUNNING"), saved: ["Other.sav"] })).sent.length).toBe(3);
     const { sent, said } = await importSave(() => null, { status: displayStatus("RUNNING"), saved: ["Big World.sav"] });
     expect(sent).toEqual([]);
     expect(said).toContain("Stop the server before you delete or replace a campaign.");

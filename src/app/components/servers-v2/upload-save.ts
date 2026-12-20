@@ -1,8 +1,8 @@
 import { V2_MAX_PIECE_BYTES, type V2ErrorCode } from "@/app/lib/control-plane-v2/contract";
 import { requestV2, type V2Result } from "./client";
 
-/** Waits before a failed piece is sent again; after the last one the upload has failed. */
-const RETRY_AFTER_SECONDS = [1, 2, 5, 10, 20, 20];
+/** Waits before a failed piece is sent again, about five minutes in all, so a router may restart; after the last one the upload has failed. */
+const RETRY_AFTER_SECONDS = [1, 2, 5, 10, 20, 30, 60, 60, 60, 60];
 /** Wait while another operation runs on the server, which can take many minutes; the upload goes on after it. */
 const BUSY_SECONDS = 20;
 /** Failures that can pass by themselves; every other one is the API's final answer. */

@@ -66,32 +66,41 @@ export function ServerBanners({ view }: { view: ServerView }) {
     </>;
 }
 
-/** Follows the listed operations: their progress while one runs, then whether it worked and, if not, why and what became of the server. */
+/** Follows the listed operations: how far one is while it runs, then how it ended. */
 export function OperationNotice({ view, operations }: { view: ServerView; operations: readonly V2Operation[] }) {
-    const { t, number } = useTranslations("server-v2");
-    const when = useDateTime();
     const { status } = view.state;
     const running = status?.active_operation;
-    if (status && running && operations.includes(running)) {
-        const { current_step: step, progress_percent: percent } = status;
-        return <div className="w-full max-w-xl rounded-lg border border-gold/25 bg-gold/[0.04] p-4 text-sm">
-            <p role="status" className="flex items-center gap-2 font-medium text-foreground"><LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-gold motion-reduce:animate-none" />{t(`operation.${running}`)}{percent !== null && <span className="ml-auto tabular-nums">{number(percent / 100, { style: "percent" })}</span>}</p>
-            {step !== null && NAMED_STEPS.has(step) && <p className="mt-2 text-foreground">{t(`step.${step}`)}</p>}
-            {percent !== null && <div aria-hidden="true" className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gold transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} /></div>}
-            <p className="mt-3 leading-6 text-foreground-muted">{t("operation.leave")}</p>
-        </div>;
-    }
+    if (status && running && operations.includes(running)) return <OperationProgress operation={running} status={status} />;
+
     const ended = recentOperation(status);
     if (status?.kind === "BUSY" || ended === null || !operations.includes(ended.kind)) return null;
-    const { kind, failure } = ended;
     // Its text says that the server is stopped, which is no longer true once it runs again.
-    if (failure === "NO_VERSION_STARTED" && isRunning(view.state)) return null;
+    if (ended.failure === "NO_VERSION_STARTED" && isRunning(view.state)) return null;
+    return <OperationResult ended={ended} />;
+}
+
+/** How far a running operation is. */
+function OperationProgress({ operation, status }: { operation: V2Operation; status: V2DisplayStatus }) {
+    const { t, number } = useTranslations("server-v2");
+    const { current_step: step, progress_percent: percent } = status;
+    return <div className="w-full max-w-xl rounded-lg border border-gold/25 bg-gold/[0.04] p-4 text-sm">
+        <p role="status" className="flex items-center gap-2 font-medium text-foreground"><LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-gold motion-reduce:animate-none" />{t(`operation.${operation}`)}{percent !== null && <span className="ml-auto tabular-nums">{number(percent / 100, { style: "percent" })}</span>}</p>
+        {step !== null && NAMED_STEPS.has(step) && <p className="mt-2 text-foreground">{t(`step.${step}`)}</p>}
+        {percent !== null && <div aria-hidden="true" className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gold transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} /></div>}
+        <p className="mt-3 leading-6 text-foreground-muted">{t("operation.leave")}</p>
+    </div>;
+}
+
+/** Whether a finished operation worked and, if not, why and what became of the server. */
+function OperationResult({ ended: { kind, failure, finished_at } }: { ended: V2LastOperation }) {
+    const { t } = useTranslations("server-v2");
+    const when = useDateTime();
     return <p role={failure ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
         <span className="font-medium">{t(failure ? "finished.failed" : "finished.worked", { operation: t(`operation.${kind}`) })}</span>
         {failure && ` ${t(`failure.${failure}`)}`}
         {/* This one reason already says what became of the server. */}
         {failure && failure !== "NO_VERSION_STARTED" && ` ${t(`after.${kind}`)}`}
-        <span className="text-foreground-muted"> · {when(ended.finished_at)}</span></p>;
+        <span className="text-foreground-muted"> · {when(finished_at)}</span></p>;
 }
 
 /** The page when the server cannot be shown: what happened, what to do, and the closed tabs. */

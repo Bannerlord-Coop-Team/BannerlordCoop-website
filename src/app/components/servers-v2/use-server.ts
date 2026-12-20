@@ -36,9 +36,12 @@ function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boole
     return before?.kind !== now.kind || before.active_operation !== now.active_operation || before.last_operation?.finished_at !== now.last_operation?.finished_at;
 }
 
-/** The notice, unless its time is over: the server changed, or the condition was a passing one. Own words about anything but power stay. */
+/** The notice, unless its time is over: the server changed, or the condition was a passing one. */
 function remainingNotice(notice: Notice | null, changed: boolean): Notice | null {
-    if (notice === null || (notice.code === null && notice.place !== "power")) return notice;
+    if (notice === null) return null;
+    // A saved or refused file stays so whatever the server does; only a power result is about its state.
+    const isAboutFile = notice.code === null && notice.place !== "power";
+    if (isAboutFile) return notice;
     const passed = TRANSIENT_CODES.has(notice.code) && Date.now() - notice.at > TRANSIENT_ERROR_MILLISECONDS;
     return changed || passed ? null : notice;
 }
@@ -81,7 +84,8 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         const status = await requestV2<V2DisplayStatus>(serverGuid, "status");
         // The live connection was faster, and this answer may be older.
         if (latest.current.status !== before) return;
-        return status.ok ? follow(status.data) : apply({ problem: refusal ?? status.code });
+        if (!status.ok) return apply({ problem: refusal ?? status.code });
+        return follow(status.data);
     }, [apply, follow, serverGuid]);
 
     const live = useLive(serverGuid, follow, refresh);

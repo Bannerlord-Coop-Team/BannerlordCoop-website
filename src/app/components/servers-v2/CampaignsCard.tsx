@@ -7,7 +7,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useFileSize } from "./format";
 import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, Modal, NotAvailableYet } from "./ui";
+import { ActionNotice, Card, Modal, NotAvailableYet, ResultText } from "./ui";
 import { uploadSave } from "./upload-save";
 import { isReady, isRunning, type ServerView } from "./use-server";
 
@@ -32,6 +32,8 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const [importing, setImporting] = useState(false);
     const [working, setWorking] = useState(false);
     const [uploading, setUploading] = useState<{ arrived: number; total: number } | null>(null);
+    /** How the last import ended; kept here, because an upload outlasts actions elsewhere on the page that replace the shared notice. */
+    const [imported, setImported] = useState<{ error: boolean; text: string } | null>(null);
     const ready = isReady(view.state);
     const stopped = ready && !isRunning(view.state);
     const { report } = view;
@@ -52,10 +54,16 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         return () => clearTimeout(timer);
     }, [load, ready]);
 
+    /** Takes away how earlier actions on this card went. */
+    function clearResults() {
+        view.clearNotice();
+        setImported(null);
+    }
+
     /** Imports the chosen files, after a question if some replace others. */
     async function importFiles(chosen: File[]) {
         setImporting(false);
-        view.clearNotice();
+        clearResults();
         setWorking(true);
         if (await mayImport(chosen)) await upload(chosen);
         setWorking(false);
@@ -69,7 +77,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         if (replaced.length === 0) return true;
         if (stopped) return window.confirm(t("campaigns.replaceConfirm", { names: replaced.join(", ") }));
         // A running game saves its world when it stops, and would overwrite the import.
-        report("campaigns", { error: true, text: t("campaigns.stopFirst") });
+        setImported({ error: true, text: t("campaigns.stopFirst") });
         return false;
     }
 
@@ -78,8 +86,8 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         setUploading({ arrived: 0, total: chosen.reduce((bytes, file) => bytes + file.size, 0) });
         const refused = await uploadAll(chosen);
         setUploading(null);
+        setImported(refused ?? { error: false, text: t("campaigns.imported") });
         await load();
-        report("campaigns", refused ?? { text: t("campaigns.imported") });
     }
 
     /** Uploads the files one after another; the first refusal stops it and says which file it was. */
@@ -95,7 +103,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     async function remove(world: World) {
         if (!window.confirm(t("campaigns.deleteConfirm", { name: world.name }))) return;
         setWorking(true);
-        view.clearNotice();
+        clearResults();
         for (const file of world.files) {
             const result = await requestV2(serverGuid, "saves", "DELETE", { file_name: file.file_name });
             if (!result.ok) report("campaigns", result);
@@ -110,6 +118,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         <NotAvailableYet compact><button type="button" className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button></NotAvailableYet>
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
+        {imported && <ResultText result={imported} className="mb-3" />}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
         {uploading && <div className="mb-3 text-sm leading-6 text-foreground-muted">
             <p className="flex flex-wrap justify-between gap-x-3"><span role="status">{t("campaigns.importing")}</span><span className="tabular-nums">{size(uploading.arrived)} / {size(uploading.total)}</span></p>
@@ -126,7 +135,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             {ready && !stopped && <p className="text-xs leading-5 text-foreground-muted">{t("campaigns.stopFirst")}</p>}
             <div className="ml-auto flex flex-wrap gap-2">
-                <button type="button" disabled={!ready || working} onClick={() => { view.clearNotice(); void load(); }} className={buttonClass}><RefreshCw aria-hidden="true" className="size-4" />{t("campaigns.refresh")}</button>
+                <button type="button" disabled={!ready || working} onClick={() => { clearResults(); void load(); }} className={buttonClass}><RefreshCw aria-hidden="true" className="size-4" />{t("campaigns.refresh")}</button>
                 <NotAvailableYet compact><button type="button" className={buttonClass}><Sparkles aria-hidden="true" className="size-4" />{t("campaigns.new")}</button></NotAvailableYet>
             </div>
         </div>
