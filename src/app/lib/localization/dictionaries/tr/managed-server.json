@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Yüklemeye devam et",
   "mods.uploadPaused": "Yükleme duraklatıldı. İlerlemeniz bu tarayıcıda kaydedildi.",
   "mods.uploadAmount": "{sent} / {total} yüklendi",
+  "mods.uploadPart": "Bölüm {part} / {parts} gönderiliyor. Her bölüm birkaç dakika sürebilir ve yüzde yalnızca bir bölüm tamamlandığında ilerler. Bu sayfayı açık tutun.",
   "mods.error.hostStorageLow": "Bu makinenin depolama alanı az; mod yüklemeleri duraklatıldı",
   "mods.error.browserStorage": "Tarayıcınız yüklemeye devam etmek için verileri kaydedemedi. Boş alanı ve tarayıcı depolama ayarlarını kontrol edip tekrar deneyin."
 }

@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Upload fortsetzen",
   "mods.uploadPaused": "Upload pausiert. Dein Fortschritt ist in diesem Browser gespeichert.",
   "mods.uploadAmount": "{sent} von {total}",
+  "mods.uploadPart": "Teil {part} von {parts} wird gesendet. Jeder Teil kann einige Minuten dauern, und die Prozentanzeige steigt erst, wenn ein Teil fertig ist. Lass diese Seite geöffnet.",
   "mods.error.hostStorageLow": "Dieser Host hat zu wenig Speicherplatz; Mod-Uploads sind pausiert",
   "mods.error.browserStorage": "Dein Browser konnte diesen Upload nicht zum Fortsetzen speichern. Prüfe den freien Speicherplatz und die Speichereinstellungen des Browsers und versuche es erneut."
 }

@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Retomar envio",
   "mods.uploadPaused": "Envio pausado. O progresso está guardado neste navegador.",
   "mods.uploadAmount": "{sent} de {total}",
+  "mods.uploadPart": "A enviar a parte {part} de {parts}. Cada parte pode demorar alguns minutos e a percentagem só avança quando uma parte termina. Mantenha esta página aberta.",
   "mods.error.hostStorageLow": "Este anfitrião tem pouco espaço; os envios de mods estão pausados",
   "mods.error.browserStorage": "O navegador não conseguiu guardar este envio para o retomar. Verifique o espaço livre e as definições de armazenamento do navegador e tente novamente."
 }

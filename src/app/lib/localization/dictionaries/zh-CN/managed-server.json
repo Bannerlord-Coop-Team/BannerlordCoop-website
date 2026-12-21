@@ -1056,6 +1056,7 @@
   "mods.resumeUpload": "继续上传",
   "mods.uploadPaused": "上传已暂停。进度已保存在此浏览器中。",
   "mods.uploadAmount": "已上传 {sent}，共 {total}",
+  "mods.uploadPart": "正在发送第 {part} 部分，共 {parts} 部分。每个部分可能需要几分钟，百分比只会在一个部分完成后更新。请保持此页面打开。",
   "mods.error.hostStorageLow": "此主机存储空间不足；模组上传已暂停",
   "mods.error.browserStorage": "浏览器无法保存此上传以供继续。请检查可用空间和浏览器存储设置，然后重试。"
 }

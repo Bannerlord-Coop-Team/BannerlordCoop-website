@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Resume upload",
   "mods.uploadPaused": "Upload paused. Your progress is saved in this browser.",
   "mods.uploadAmount": "{sent} of {total}",
+  "mods.uploadPart": "Sending part {part} of {parts}. Each part can take a few minutes, and the percentage moves only when a part is finished. Keep this page open.",
   "mods.error.hostStorageLow": "This host is low on storage; mod uploads are paused",
   "mods.error.browserStorage": "Your browser could not save this upload for resume. Check free storage and browser storage settings, then try again."
 }

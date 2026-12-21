@@ -9,6 +9,7 @@ import {
     changedServerModRunsOn, moveServerMod, sameServerModOrder, serverModLoadOrder, ServerModsError, setServerModRunsOn, toggleServerMod, type PendingServerModUpload, type ServerMod, type ServerModCatalog,
 } from "@/app/lib/hosting/server-mods";
 import { createMockServerModCatalog, sampleOwnerMod, sampleServerMods, type MockServerModCatalog } from "./ServerModsPanel.test-utils";
+import { MOD_UPLOAD_CHUNK_BYTES } from "../../../../supabase/functions/_shared/server-mods-contract";
 
 const SERVER_ID = "22222222-2222-4222-8222-222222222222";
 let container: HTMLDivElement;
@@ -28,13 +29,18 @@ function mods() {
     ]);
 }
 
-it("keeps inline progress and Pause beside the list, restores Resume after interruption, and resumes without choosing a folder", async () => {
-    const catalog = createMockServerModCatalog(mods());
-    let pending: PendingServerModUpload | null = { serverId: SERVER_ID, expectedRevision: catalog.state.revision,
+/** A 3 GB upload paused after 1 GB, whose cached archive the panel must never read itself. */
+function pausedLargeUpload(expectedRevision: string): PendingServerModUpload {
+    return { serverId: SERVER_ID, expectedRevision,
         createRequestId: "00000000-0000-4000-8000-000000000001", completeRequestId: "00000000-0000-4000-8000-000000000002", sentBytes: 1_000_000_000,
         archive: { manifest: { id: "LargeMod", name: "Large Mod", version: "v1" }, fileCount: 2, uncompressedBytes: 3_000_000_000, bytes: new Uint8Array(0),
             source: { id: "00000000-0000-4000-8000-000000000003", sizeBytes: 3_000_000_000, sha256: "a".repeat(64),
                 read: async () => { throw new Error("component must not read archive bytes"); } } } };
+}
+
+it("keeps inline progress and Pause beside the list, restores Resume after interruption, and resumes without choosing a folder", async () => {
+    const catalog = createMockServerModCatalog(mods());
+    let pending: PendingServerModUpload | null = pausedLargeUpload(catalog.state.revision);
     catalog.pendingServerModUpload = async () => pending;
     const resume = vi.fn<NonNullable<ServerModCatalog["resumeServerModUpload"]>>((id, report, options) => {
         expect(id).toBe(SERVER_ID);
@@ -57,6 +63,24 @@ it("keeps inline progress and Pause beside the list, restores Resume after inter
     expect(resume).toHaveBeenCalledTimes(2);
     expect(button("Resume upload")).toBeUndefined();
     expect(button("Upload mod folder")?.disabled).toBe(false);
+});
+
+it("names the part being sent and keeps the bar moving while the percentage is still 0", async () => {
+    const catalog = createMockServerModCatalog(mods());
+    catalog.pendingServerModUpload = async () => pausedLargeUpload(catalog.state.revision);
+    let sent: (sentBytes: number) => void = () => undefined;
+    catalog.resumeServerModUpload = (_id, report) => {
+        sent = sentBytes => report?.({ phase: "uploading", sentBytes, totalBytes: 2 * MOD_UPLOAD_CHUNK_BYTES + 1 });
+        sent(0);
+        return new Promise(() => undefined);
+    };
+    await render(catalog);
+    await click(button("Resume upload")!);
+    expect(container.textContent).toContain("Sending part 1 of 3.");
+    expect(container.querySelector('progress[aria-label="Uploading… 0%"]')?.hasAttribute("value")).toBe(false);
+    await act(async () => sent(MOD_UPLOAD_CHUNK_BYTES));
+    expect(container.textContent).toContain("Sending part 2 of 3.");
+    expect(container.querySelector('progress[aria-label="Uploading… 49%"]')?.getAttribute("value")).toBe("49");
 });
 
 it("shows the measured host refusal and the 5 GB current-set storage meter", async () => {

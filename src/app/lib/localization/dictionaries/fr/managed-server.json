@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Reprendre l’envoi",
   "mods.uploadPaused": "Envoi en pause. Votre progression est enregistrée dans ce navigateur.",
   "mods.uploadAmount": "{sent} sur {total}",
+  "mods.uploadPart": "Envoi de la partie {part} sur {parts}. Chaque partie peut prendre quelques minutes, et le pourcentage n’avance qu’une fois une partie terminée. Gardez cette page ouverte.",
   "mods.error.hostStorageLow": "Cet hôte manque d’espace ; les envois de mods sont en pause",
   "mods.error.browserStorage": "Votre navigateur n’a pas pu enregistrer cet envoi pour le reprendre. Vérifiez l’espace libre et les paramètres de stockage du navigateur, puis réessayez."
 }
