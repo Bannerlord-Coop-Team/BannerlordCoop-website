@@ -4,7 +4,9 @@ import { CircleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { buttonClass, primaryButtonClass, saveButtonClass } from "./styles";
+import { useFileSize } from "./format";
 import type { NoticePlace, ServerView } from "./use-server";
+import type { UploadProgress } from "./use-upload";
 
 type CardProps = Omit<ComponentPropsWithoutRef<"section">, "title"> & {
     headingId: string; title: ReactNode; icon?: LucideIcon; description?: ReactNode; actions?: ReactNode; danger?: boolean;
@@ -47,6 +49,15 @@ export function ActionNotice({ view, place, className = "" }: { view: ServerView
     const notice = view.state.notices[place];
     if (!notice) return null;
     return <p role={notice.error ? "alert" : "status"} className={`max-w-xl text-sm leading-6 ${notice.error ? "text-red-300" : "text-foreground-muted"} ${className}`}>{notice.text}</p>;
+}
+
+/** How much of an upload has arrived. */
+export function UploadBar({ label, progress }: { label: string; progress: UploadProgress }) {
+    const size = useFileSize();
+    return <div className="mb-3 text-sm leading-6 text-foreground-muted">
+        <p className="flex flex-wrap justify-between gap-x-3"><span role="status">{label}</span><span className="tabular-nums">{size(progress.arrived)} / {size(progress.total)}</span></p>
+        <progress className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-white/10 [&::-moz-progress-bar]:bg-gold [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:bg-gold" value={progress.arrived} max={progress.total || 1} aria-label={label} />
+    </div>;
 }
 
 /** Shows whether a form has unsaved changes and pins itself to the bottom of the screen while it has. */

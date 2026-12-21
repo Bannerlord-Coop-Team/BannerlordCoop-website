@@ -1,19 +1,18 @@
 "use client";
 
 import { Download, Play, RefreshCw, Save, Sparkles, Trash2, Upload } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { V2File } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useFileSize } from "./format";
 import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, Modal, NotAvailableYet } from "./ui";
-import { uploadSave } from "./upload-save";
+import { ActionNotice, Card, Modal, NotAvailableYet, UploadBar } from "./ui";
+import type { NamedFile } from "./upload";
 import { isReady, isRunning, type ServerView } from "./use-server";
+import { useUpload } from "./use-upload";
 
 type World = { name: string; files: V2File[] };
-/** A chosen file and the name it gets on the server. */
-type ImportedFile = { name: string; file: File };
 
 /** What no campaign's name may hold: a file name's reserved characters, and dots, which mark a campaign's older copies. */
 const RESERVED = /[<>:"/\\|?*.\p{Cc}]/u;
@@ -37,8 +36,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const [files, setFiles] = useState<V2File[] | null>(null);
     const [dialog, setDialog] = useState<"import" | "new" | null>(null);
     const [working, setWorking] = useState(false);
-    const [uploading, setUploading] = useState<{ arrived: number; total: number } | null>(null);
-    const leave = useRef<AbortController | null>(null);
+    const { progress, upload } = useUpload(serverGuid);
     const ready = isReady(view.state);
     const stopped = ready && !isRunning(view.state);
     const { report, playCampaign } = view;
@@ -58,8 +56,6 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         const timer = setTimeout(load, 0);
         return () => clearTimeout(timer);
     }, [load, ready]);
-    // An upload nobody sees any more could replace a newer one.
-    useEffect(() => () => leave.current?.abort(), []);
 
     /** What the viewer agrees to before the server restarts into another campaign. */
     function interruption() {
@@ -78,16 +74,20 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     }
 
     /** Imports a campaign's files under one name, after a question if some replace others. */
-    async function importFiles(chosen: ImportedFile[]) {
+    async function importFiles(chosen: NamedFile[]) {
         setDialog(null);
         view.clearNotice("campaigns");
         setWorking(true);
-        if (await mayImport(chosen)) await upload(chosen);
+        if (await mayImport(chosen)) {
+            const refused = await upload("saves", chosen);
+            await load();
+            report("campaigns", refused ? { error: true, text: `${refused.name}: ${t(`error.${refused.code}`)}` } : { text: t("campaigns.imported") });
+        }
         setWorking(false);
     }
 
     /** Whether the files may go to the server: its current saves are known, and those of the same name may be replaced. */
-    async function mayImport(chosen: ImportedFile[]) {
+    async function mayImport(chosen: NamedFile[]) {
         const saved = await load();
         if (saved === null) return false;
         const replaced = saved.map(({ file_name }) => file_name).filter((name) => chosen.some((file) => file.name === name));
@@ -96,25 +96,6 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         // A running game saves its world when it stops, and would overwrite the import.
         report("campaigns", { error: true, text: t("campaigns.stopFirst") });
         return false;
-    }
-
-    /** Uploads the files with a progress bar and says how it went. */
-    async function upload(chosen: ImportedFile[]) {
-        setUploading({ arrived: 0, total: chosen.reduce((bytes, { file }) => bytes + file.size, 0) });
-        leave.current = new AbortController();
-        const refused = await uploadAll(chosen, leave.current.signal);
-        setUploading(null);
-        await load();
-        report("campaigns", refused ?? { text: t("campaigns.imported") });
-    }
-
-    /** Uploads the files one after another; the first refusal stops it and says which file it was. */
-    async function uploadAll(chosen: ImportedFile[], left: AbortSignal) {
-        for (const { name, file } of chosen) {
-            const result = await uploadSave(serverGuid, name, file, left, (bytes) => setUploading((before) => before && { ...before, arrived: before.arrived + bytes }));
-            if (!result.ok) return { error: true, text: `${name}: ${t(`error.${result.code}`)}` };
-        }
-        return null;
     }
 
     /** Deletes every file of one confirmed world. */
@@ -137,10 +118,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
-        {uploading && <div className="mb-3 text-sm leading-6 text-foreground-muted">
-            <p className="flex flex-wrap justify-between gap-x-3"><span role="status">{t("campaigns.importing")}</span><span className="tabular-nums">{size(uploading.arrived)} / {size(uploading.total)}</span></p>
-            <progress className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-white/10 [&::-moz-progress-bar]:bg-gold [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:bg-gold" value={uploading.arrived} max={uploading.total || 1} aria-label={t("campaigns.importing")} />
-        </div>}
+        {progress && <UploadBar label={t("campaigns.importing")} progress={progress} />}
         {worlds?.length === 0 && <p className={emptyClass}>{t("campaigns.empty")}</p>}
         {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-medium break-words">{world.name}{isSelected(world) && <span className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold">{t("campaigns.current")}</span>}</p><p className="mt-1 text-sm text-foreground-muted">{size(world.files.reduce((bytes, file) => bytes + file.size_bytes, 0))}</p></div>
@@ -200,7 +178,7 @@ function NewCampaignDialog({ interrupts, onClose, onStart }: { interrupts: boole
 }
 
 /** Picks the files of one campaign, a save and its session if it has one, and names it. */
-function ImportSaveDialog({ onClose, onImport }: { onClose: () => void; onImport: (files: ImportedFile[]) => void }) {
+function ImportSaveDialog({ onClose, onImport }: { onClose: () => void; onImport: (files: NamedFile[]) => void }) {
     const { t } = useTranslations("server-v2");
     const [name, setName] = useState("");
     const [files, setFiles] = useState<File[]>([]);

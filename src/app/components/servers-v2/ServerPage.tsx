@@ -53,7 +53,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
         backups: <BackupsPanel view={view} />,
         campaigns: <CampaignsCard view={view} blocked={blocked} />,
         config: <ConfigCard view={view} blocked={blocked} />,
-        mods: <ModsPanel />,
+        mods: <ModsPanel view={view} blocked={blocked} />,
         settings: <SettingsPanel view={view} blocked={blocked} isOwner={isOwner} />,
     };
     return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}

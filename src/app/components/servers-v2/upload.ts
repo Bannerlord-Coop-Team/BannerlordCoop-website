@@ -1,4 +1,4 @@
-import { V2_MAX_PIECE_BYTES, type V2ErrorCode } from "@/app/lib/control-plane-v2/contract";
+import { V2_MAX_PIECE_BYTES, type V2ErrorCode, type V2UploadArea } from "@/app/lib/control-plane-v2/contract";
 import { requestV2, type V2Result } from "./client";
 
 /** Waits before a failed piece is sent again, about five minutes in all, so a router may restart; after the last one the upload has failed. */
@@ -8,9 +8,12 @@ const BUSY_SECONDS = 20;
 /** Failures that can pass by themselves; every other one is the API's final answer. */
 const PASSING: readonly V2ErrorCode[] = ["UNAVAILABLE", "HOST_UNREACHABLE", "INTERNAL", "RUNTIME_FAILURE", "UPLOAD_BROKEN"];
 
-/** Uploads one save in pieces under `name`. It replaces a save of that name, and only once all of it has arrived; `onArrived` gets the size of each piece that did.
+/** What to upload and the name it gets on the server. */
+export type NamedFile = { name: string; file: Blob };
+
+/** Uploads one file in pieces. It replaces one of its name, and only once all of it has arrived; `onArrived` gets the size of each piece that did.
  * Once `left` is aborted no more is sent, and the server deletes the rest. */
-export async function uploadSave(serverGuid: string, name: string, file: File, left: AbortSignal, onArrived: (bytes: number) => void): Promise<V2Result<null>> {
+export async function uploadFile(serverGuid: string, area: V2UploadArea, { name, file }: NamedFile, left: AbortSignal, onArrived: (bytes: number) => void): Promise<V2Result<null>> {
     const path = `uploads/${crypto.randomUUID()}`;
     let offset = 0;
     do {
@@ -18,7 +21,7 @@ export async function uploadSave(serverGuid: string, name: string, file: File, l
         const bytes = await file.slice(offset, offset + V2_MAX_PIECE_BYTES).arrayBuffer().catch(() => null);
         if (bytes === null) return { ok: false, code: "UPLOAD_BROKEN" };
         const piece = new Blob([bytes]);
-        const place = new URLSearchParams({ area: "saves", file_name: name, size: `${file.size}`, offset: `${offset}`, sha256: await sha256(bytes) });
+        const place = new URLSearchParams({ area, file_name: name, size: `${file.size}`, offset: `${offset}`, sha256: await sha256(bytes) });
         const result = await sendPiece(serverGuid, `${path}?${place}`, piece, left);
         if (!result.ok) return result;
         onArrived(piece.size);

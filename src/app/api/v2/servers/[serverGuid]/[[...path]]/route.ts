@@ -6,10 +6,11 @@ export const dynamic = "force-dynamic";
 const CONFIG = `config/(?:${V2_CONFIG_FILES.join("|").replaceAll(".", "\\.")})`;
 /** The only API calls the server page makes; everything else is not found. */
 const ALLOWED: Readonly<Record<string, RegExp>> = {
-    GET: new RegExp(`^(?:status|saves|backups|backups/[0-9a-f-]{36}/download|${CONFIG})?$`, "u"),
+    GET: new RegExp(`^(?:status|saves|mods|backups|backups/[0-9a-f-]{36}/download|${CONFIG})?$`, "u"),
     PUT: new RegExp(`^(?:visibility|password|uploads/[0-9a-f-]{36}|${CONFIG})$`, "u"),
     POST: /^(?:start|stop|restart|campaign\/(?:select|new)|update|backup|restore|hibernate|wake|move|recover)$/u,
-    DELETE: /^(?:saves)?$/u,
+    PATCH: /^mods$/u,
+    DELETE: /^(?:saves|mods)?$/u,
 };
 
 type Context = { params: Promise<{ serverGuid: string; path?: string[] }> };
@@ -37,4 +38,4 @@ async function relay(request: Request, context: Context): Promise<Response> {
     });
 }
 
-export { relay as DELETE, relay as GET, relay as POST, relay as PUT };
+export { relay as DELETE, relay as GET, relay as PATCH, relay as POST, relay as PUT };
