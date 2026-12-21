@@ -54,7 +54,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
         campaigns: <CampaignsCard view={view} blocked={blocked} />,
         config: <ConfigCard view={view} blocked={blocked} />,
         mods: <ModsPanel />,
-        settings: <SettingsPanel view={view} isOwner={isOwner} />,
+        settings: <SettingsPanel view={view} blocked={blocked} isOwner={isOwner} />,
     };
     return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
         address={!isAsleep(view.state) && <JoinAddress server={server} shown={addressShown} onToggle={() => setAddressShown(!addressShown)} />}>

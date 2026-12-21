@@ -12,7 +12,7 @@ const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["
 
 export type PowerAction = "start" | "stop" | "restart";
 /** The part of the page an action's result appears in. */
-export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "delete";
+export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "settings" | "password" | "delete";
 /** What came of an action: the API's refusal, or the page's own words. */
 type ActionResult = { code: V2ErrorCode; saveName?: string } | { text: string; error?: boolean };
 /** `code` is null for the page's own words. */
@@ -40,7 +40,7 @@ function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boole
 
 /** Whether a notice's time is over: the server changed, or the condition was a passing one. */
 function isOver(place: string, { code, at }: Notice, changed: boolean): boolean {
-    // A saved or refused file stays so whatever the server does; only a power result is about its state.
+    // A saved or refused change stays so whatever the server does; only a power result is about its state.
     const isAboutFile = code === null && place !== "power";
     if (isAboutFile) return false;
     return changed || (TRANSIENT_CODES.has(code) && Date.now() - at > TRANSIENT_ERROR_MILLISECONDS);
@@ -139,7 +139,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     }, [apply, clearNotice, refresh, report, serverGuid]);
 
     /** Starts, stops or restarts the game. */
-    const power = useCallback((action: PowerAction) => act("power", action, action, t(`power.${action}Done`)), [act, t]);
+    const power = useCallback((action: PowerAction, place: NoticePlace = "power") => act(place, action, action, t(`power.${action}Done`)), [act, t]);
 
     /** Restarts the game into another of its campaigns, or into a new one. */
     const playCampaign = useCallback((kind: "select" | "new", name: string) =>

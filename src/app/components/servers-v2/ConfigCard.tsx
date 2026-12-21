@@ -3,7 +3,7 @@
 import { strToU8, zipSync } from "fflate";
 import { Download, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
 import { useState } from "react";
-import { V2_CONFIG_FILES } from "@/app/lib/control-plane-v2/contract";
+import { V2_CONFIG_FILES, type V2ConfigFile } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { GameSettingsForm } from "./GameSettingsForm";
@@ -30,7 +30,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     async function read(): Promise<Texts | null> {
         const texts = {} as Texts;
         for (const file of V2_CONFIG_FILES) {
-            const result = await requestV2<{ content: string }>(serverGuid, `config/${file}`);
+            const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`);
             if (!result.ok && result.code !== "NOT_FOUND") {
                 view.report("config", result);
                 return null;
@@ -123,6 +123,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
             {blocked && <p className="mb-4 text-sm leading-6 text-foreground-muted">{blocked}</p>}
             <ActionNotice view={view} place="config" className="mb-4" />
             {mode === "form" && <NotAvailableYet><GameSettingsForm /></NotAvailableYet>}
+            {mode === "json" && draft !== null && <p className="mb-4 text-xs leading-5 text-foreground-muted">{t("config.passwordHidden")}</p>}
             {mode === "json" && draft !== null && V2_CONFIG_FILES.map((file) => <label key={file} className="mb-4 block text-xs text-foreground-muted">{file}
                 <textarea value={draft[file]} disabled={!ready || working} spellCheck={false} onChange={(event) => setDraft({ ...draft, [file]: event.target.value })} className="mt-2 min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50" /></label>)}
         </div>

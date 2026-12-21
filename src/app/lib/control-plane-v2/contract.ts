@@ -85,6 +85,12 @@ export function isFinalCode(code: string | null): code is (typeof FINAL_CODES)[n
     return FINAL_CODES.some((final) => final === code);
 }
 
+/** Text of a config file. `password_set` comes only with `server-config.json`, whose text leaves the join password out. */
+export type V2ConfigFile = { content: string; password_set?: boolean };
+
+/** Longest join password the game takes (`PasswordRequest.MaxLength`). */
+export const V2_MAX_PASSWORD_LENGTH = 128;
+
 /** The config files of the dedicated server an owner edits; the API reads a file only by name and cannot list them. */
 export const V2_CONFIG_FILES = ["server-config.json", "mod-config.json"] as const;
 

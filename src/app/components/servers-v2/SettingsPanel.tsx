@@ -1,12 +1,13 @@
 "use client";
 
-import { Globe2, KeyRound, LockKeyhole, Search, Settings2, Users } from "lucide-react";
+import { Globe2, LockKeyhole, Search, Settings2, Users } from "lucide-react";
 import { useState } from "react";
 import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { DeleteServer } from "./DeleteServer";
 import { OperationNotice } from "./Notices";
+import { PasswordCard } from "./PasswordCard";
 import { inputClass, noticeClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
@@ -21,12 +22,14 @@ function useChannelLabel() {
     return (channel: string) => CHANNELS.includes(channel) ? t(`channel.${channel}`) : channel;
 }
 
-/** The settings tab; only the owner sees managers, password and deletion. */
-export function SettingsPanel({ view, isOwner }: { view: ServerView; isOwner: boolean }) {
+/** The settings tab; only the owner sees managers and deletion. */
+export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null; isOwner: boolean }) {
     return <>
         <OperationNotice view={view} operations={["update"]} />
         <ServerSettingsCard view={view} />
-        {isOwner && <><ManagersCard /><PasswordCard /><DeleteServer view={view} /></>}
+        {isOwner && <ManagersCard />}
+        <PasswordCard view={view} blocked={blocked} />
+        {isOwner && <DeleteServer view={view} />}
     </>;
 }
 
@@ -108,16 +111,6 @@ function ManagersCard() {
             <h3 className="text-sm font-medium">{t("managers.current")}</h3>
             <label htmlFor="manager-email" className="mt-5 block text-sm font-medium">{t("managers.email")}</label>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="manager-email" type="email" placeholder="friend@example.com" className={inputClass} /><button type="button" className={`${primaryButtonClass} shrink-0`}>{t("managers.add")}</button></div>
-        </NotAvailableYet>
-    </Card>;
-}
-
-/** The password players need to join. */
-function PasswordCard() {
-    const { t } = useTranslations("server-v2");
-    return <Card headingId="password-heading" icon={KeyRound} title={t("password.title")}>
-        <NotAvailableYet className="max-w-xl">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end"><label className="min-w-0 flex-1 text-sm font-medium">{t("password.new")}<input type="password" autoComplete="new-password" className={`${inputClass} mt-2`} /></label><button type="button" className={`${primaryButtonClass} shrink-0`}>{t("password.set")}</button></div>
         </NotAvailableYet>
     </Card>;
 }
