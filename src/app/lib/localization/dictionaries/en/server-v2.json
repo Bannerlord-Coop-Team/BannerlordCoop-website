@@ -180,9 +180,15 @@
   "settings.save": "Save settings",
   "settings.saveHint": "Save settings to apply your changes.",
   "managers.title": "Manager access",
+  "managers.help": "Managers can run the server and change its files. They can't delete it or change who manages it.",
   "managers.current": "Current managers",
+  "managers.none": "Only you manage this server.",
   "managers.email": "Bannerlord Co-op account email",
   "managers.add": "Grant manager access",
+  "managers.added": "{email} can manage this server now.",
+  "managers.remove": "Remove {email}",
+  "managers.removeConfirm": "Take manager access away from {email}? If they have this server open, it closes at once.",
+  "managers.removed": "{email} can no longer manage this server.",
   "password.title": "Game password",
   "password.on": "Players need the password to join.",
   "password.off": "There is no password: anyone with the address can join.",
@@ -312,5 +318,10 @@
   "error.SAVE_NOT_FOUND": "The campaign “{name}” is missing or damaged. Nothing was started, stopped or changed. Select another campaign or start a new one under Campaigns.",
   "error.UPLOAD_BROKEN": "Part of the file was lost on the way. Upload it again.",
   "error.QUOTA_EXCEEDED": "The server has no disk space left for this. Delete old saves, then try again. If an upload just broke off, its space is free again after an hour.",
-  "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes."
+  "error.UNAVAILABLE": "The hosting service cannot be reached right now. Try again in a few minutes.",
+  "error.OWNER_ONLY": "Only the owner of this server can do this.",
+  "error.ACCOUNT_NOT_FOUND": "No Bannerlord Co-op account uses this email. Check the spelling, or ask your friend to sign up first.",
+  "error.OWN_ACCOUNT": "This is your own account. You already own this server.",
+  "error.ALREADY_MANAGER": "This account already manages the server.",
+  "error.TOO_MANY_LOOKUPS": "You tried too many emails. Wait an hour, then try again."
 }

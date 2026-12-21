@@ -1,14 +1,15 @@
 "use client";
 
-import { Globe2, LockKeyhole, Search, Settings2, Users } from "lucide-react";
+import { Globe2, LockKeyhole, Search, Settings2 } from "lucide-react";
 import { useState } from "react";
 import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { DeleteServer } from "./DeleteServer";
+import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
-import { inputClass, noticeClass, primaryButtonClass } from "./styles";
+import { inputClass, noticeClass } from "./styles";
 import { ActionNotice, Card, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
@@ -27,7 +28,7 @@ export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /*
     return <>
         <OperationNotice view={view} operations={["update"]} />
         <ServerSettingsCard view={view} />
-        {isOwner && <ManagersCard />}
+        {isOwner && <ManagersCard view={view} />}
         <PasswordCard view={view} blocked={blocked} />
         {isOwner && <DeleteServer view={view} />}
     </>;
@@ -100,17 +101,5 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         <SaveBar dirty={newVisibility !== null || newChannel !== null} saving={saving} disabled={newChannel !== null && !ready} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
             <ActionNotice view={view} place="settings" className="mt-2" />
         </SaveBar>
-    </Card>;
-}
-
-/** The people who may manage the server. */
-function ManagersCard() {
-    const { t } = useTranslations("server-v2");
-    return <Card headingId="managers-heading" icon={Users} title={t("managers.title")}>
-        <NotAvailableYet className="max-w-xl">
-            <h3 className="text-sm font-medium">{t("managers.current")}</h3>
-            <label htmlFor="manager-email" className="mt-5 block text-sm font-medium">{t("managers.email")}</label>
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="manager-email" type="email" placeholder="friend@example.com" className={inputClass} /><button type="button" className={`${primaryButtonClass} shrink-0`}>{t("managers.add")}</button></div>
-        </NotAvailableYet>
     </Card>;
 }

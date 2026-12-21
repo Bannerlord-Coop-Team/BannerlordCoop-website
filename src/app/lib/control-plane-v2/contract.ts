@@ -73,14 +73,18 @@ export type V2File = { file_name: string; size_bytes: number; selected: boolean 
 /** An uploaded mod by its module id, in load order; `failed` marks the one that last kept the game from running. */
 export type V2Mod = { file_name: string; enabled: boolean; failed: boolean };
 
+/** Someone the owner lets manage the server, as the website lists them. */
+export type V2Manager = { manager_user_id: string; email: string };
+
 /** The kinds of files a server takes. A mod is a gzipped tar of its module folder. */
 export type V2UploadArea = "saves" | "mods";
 
-/** API error codes a server page can meet, each with its own message. The last one is the website's own. */
+/** API error codes a server page can meet, each with its own message. The last line is the website's own. */
 export const V2_ERROR_CODES = [
     "INVALID_REQUEST", "UNAUTHENTICATED", "FUNDING_DENIED", "FORBIDDEN", "NOT_FOUND", "BUSY", "PLACEMENT_CONFLICT", "ALREADY_EXISTS", "GONE",
     "NO_RESTORE_POINT", "RATE_LIMITED", "INTERNAL", "RUNTIME_FAILURE", "FUNDING_UNKNOWN", "HOST_UNREACHABLE", "HOST_OUT_OF_SERVICE", "NO_CAPACITY", "SAVE_NOT_FOUND",
-    "UPLOAD_BROKEN", "QUOTA_EXCEEDED", "UNAVAILABLE",
+    "UPLOAD_BROKEN", "QUOTA_EXCEEDED",
+    "UNAVAILABLE", "OWNER_ONLY", "ACCOUNT_NOT_FOUND", "OWN_ACCOUNT", "ALREADY_MANAGER", "TOO_MANY_LOOKUPS",
 ] as const;
 export type V2ErrorCode = (typeof V2_ERROR_CODES)[number];
 
