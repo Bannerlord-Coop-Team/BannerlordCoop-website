@@ -31,6 +31,6 @@ test("the join address is copied in full, shown short, and absent while the serv
 });
 
 test("a campaign's two files are listed and deleted as one", () => {
-    const files = ["March.sav", "March.json", "saveauto1.backup1.sav"].map((file_name) => ({ file_name, size_bytes: 1 }));
+    const files = ["March.sav", "March.json", "saveauto1.backup1.sav"].map((file_name) => ({ file_name, size_bytes: 1, selected: false }));
     assert.deepEqual(groupWorlds(files).map(({ name, files: own }) => [name, own.length]), [["March", 2], ["saveauto1.backup1", 1]]);
 });

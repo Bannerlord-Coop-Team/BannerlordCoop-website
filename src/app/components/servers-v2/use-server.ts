@@ -127,18 +127,25 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         return result.ok;
     }, [clearNotice, refresh, report, serverGuid]);
 
-    /** Starts, stops or restarts the game, which answers only once the host has done it; false when it was refused. */
-    const power = useCallback(async (action: PowerAction): Promise<boolean> => {
-        clearNotice("power");
-        apply({ pending: action });
-        const result = await requestV2(serverGuid, action, "POST");
+    /** Runs an action the API answers only once the host has done it, and says `done` in its place; false when it was refused. */
+    const act = useCallback(async (place: NoticePlace, pending: PowerAction, path: string, done: string, body?: object): Promise<boolean> => {
+        clearNotice(place);
+        apply({ pending });
+        const result = await requestV2(serverGuid, path, "POST", body);
         await refresh();
         apply({ pending: null });
-        report("power", result.ok ? { text: t(`power.${action}Done`) } : result);
+        report(place, result.ok ? { text: done } : result);
         return result.ok;
-    }, [apply, clearNotice, refresh, report, serverGuid, t]);
+    }, [apply, clearNotice, refresh, report, serverGuid]);
 
-    return { state, live, report, setServer, operate, power, clearNotice };
+    /** Starts, stops or restarts the game. */
+    const power = useCallback((action: PowerAction) => act("power", action, action, t(`power.${action}Done`)), [act, t]);
+
+    /** Restarts the game into another of its campaigns, or into a new one. */
+    const playCampaign = useCallback((kind: "select" | "new", name: string) =>
+        act("campaigns", "restart", `campaign/${kind}`, t("campaigns.plays", { name }), { save_name: name }), [act, t]);
+
+    return { state, live, report, setServer, operate, power, playCampaign, clearNotice };
 }
 
 export type ServerView = ReturnType<typeof useServer>;

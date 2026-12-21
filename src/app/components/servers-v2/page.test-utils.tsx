@@ -25,6 +25,12 @@ export async function render(element: ReactNode) {
     return { container, unmount: () => act(async () => root.unmount()) };
 }
 
+/** Types into a field as a viewer does, so React notices. */
+export async function type(field: HTMLInputElement, text: string) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+    await act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
+}
+
 /** The browser's WebSocket, driven by the test. */
 export class FakeSocket {
     static readonly OPEN = 1;

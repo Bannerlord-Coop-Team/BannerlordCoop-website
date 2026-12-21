@@ -26,8 +26,7 @@ it("names the missing world when the API refuses to start a server whose config 
     await act(async () => buttons.find((button) => button.textContent === "Start")!.click());
     const alert = container.querySelector("[role=alert]")!.textContent;
     expect(alert).toContain("“Nothern <March>”");
-    expect(alert).toContain("Nothing was started or stopped.");
-    expect(alert).toContain("saveName");
+    expect(alert).toContain("Nothing was started, stopped or changed.");
     await unmount();
 });
 

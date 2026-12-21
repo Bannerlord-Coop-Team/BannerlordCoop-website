@@ -61,7 +61,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     async function write(file: ConfigFile, content: string): Promise<boolean> {
         const result = await requestV2(serverGuid, `config/${file}`, "PUT", { content });
         if (result.ok) return true;
-        view.report("config", { error: true, text: `${file}: ${t(result.code === "RUNTIME_FAILURE" ? "config.invalid" : `error.${result.code}`)}` });
+        view.report("config", { error: true, text: `${file}: ${t(result.code === "RUNTIME_FAILURE" ? "config.invalid" : `error.${result.code}`, { name: result.saveName ?? "" })}` });
         return false;
     }
 

@@ -74,9 +74,14 @@ export function OperationNotice({ view, operations }: { view: ServerView; operat
 
     const ended = recentOperation(status);
     if (status?.kind === "BUSY" || ended === null || !operations.includes(ended.kind)) return null;
-    // Its text says that the server is stopped, which is no longer true once it runs again.
-    if (ended.failure === "NO_VERSION_STARTED" && isRunning(view.state)) return null;
+    // These texts say that the server is stopped, which is no longer true once it runs again.
+    if ((ended.failure === "NO_VERSION_STARTED" || isAwakeButStopped(ended)) && isRunning(view.state)) return null;
     return <OperationResult ended={ended} />;
+}
+
+/** Whether an operation brought the server back, but not its game. */
+function isAwakeButStopped({ kind, failure }: V2LastOperation): boolean {
+    return (kind === "wake" || kind === "recover") && (failure === "GAME_DID_NOT_START" || failure === "WORLD_NOT_FOUND");
 }
 
 /** How far a running operation is. */
@@ -92,14 +97,15 @@ function OperationProgress({ operation, status }: { operation: V2Operation; stat
 }
 
 /** Whether a finished operation worked and, if not, why and what became of the server. */
-function OperationResult({ ended: { kind, failure, finished_at } }: { ended: V2LastOperation }) {
+function OperationResult({ ended }: { ended: V2LastOperation }) {
+    const { kind, failure, finished_at } = ended;
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     return <p role={failure ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
         <span className="font-medium">{t(failure ? "finished.failed" : "finished.worked", { operation: t(`operation.${kind}`) })}</span>
         {failure && ` ${t(`failure.${failure}`)}`}
         {/* This one reason already says what became of the server. */}
-        {failure && failure !== "NO_VERSION_STARTED" && ` ${t(`after.${kind}`)}`}
+        {failure && failure !== "NO_VERSION_STARTED" && ` ${t(isAwakeButStopped(ended) ? "after.awake" : `after.${kind}`)}`}
         <span className="text-foreground-muted"> · {when(finished_at)}</span></p>;
 }
 
