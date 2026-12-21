@@ -37,13 +37,13 @@ function recentCrash(server: V2ServerView): string | null {
 function Banner({ warning = false, title, children, onDismiss }: { warning?: boolean; title?: string; children: ReactNode; onDismiss?: () => void }) {
     const { t } = useTranslations("server-v2");
     const Icon = warning ? TriangleAlert : Info;
-    return <div role={warning ? "alert" : "status"} className={`flex items-start gap-3 border px-4 py-3 text-sm ${warning ? "border-amber-400/40 bg-amber-400/[0.08]" : "border-gold/30 bg-gold/[0.06]"}`}>
+    return <div role={warning ? "alert" : "status"} className={`flex items-start gap-3 rounded-md border px-4 py-3 text-sm ${warning ? "border-amber-400/40 bg-amber-400/[0.08]" : "border-gold/30 bg-gold/[0.06]"}`}>
         <Icon aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${warning ? "text-amber-300" : "text-gold"}`} />
         <div className="min-w-0 flex-1">
             {title && <p className="font-medium text-foreground">{title}</p>}
             <div className="leading-6 text-foreground-muted">{children}</div>
         </div>
-        {onDismiss && <button type="button" onClick={onDismiss} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-sm border border-white/15 px-3 text-xs text-foreground-muted hover:border-gold/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-gold"><X aria-hidden="true" className="size-3.5" />{t("notice.dismiss")}</button>}
+        {onDismiss && <button type="button" onClick={onDismiss} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs text-foreground-muted hover:border-gold/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-gold"><X aria-hidden="true" className="size-3.5" />{t("notice.dismiss")}</button>}
     </div>;
 }
 
@@ -83,10 +83,10 @@ export function OperationNotice({ view, operations }: { view: ServerView; operat
 function OperationProgress({ operation, status }: { operation: V2Operation; status: V2DisplayStatus }) {
     const { t, number } = useTranslations("server-v2");
     const { current_step: step, progress_percent: percent } = status;
-    return <div className="w-full max-w-xl border border-gold/25 bg-gold/[0.04] p-4 text-sm">
+    return <div className="w-full max-w-xl rounded-lg border border-gold/25 bg-gold/[0.04] p-4 text-sm">
         <p role="status" className="flex items-center gap-2 font-medium text-foreground"><LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-gold motion-reduce:animate-none" />{t(`operation.${operation}`)}{percent !== null && <span className="ml-auto tabular-nums">{number(percent / 100, { style: "percent" })}</span>}</p>
         {step !== null && NAMED_STEPS.has(step) && <p className="mt-2 text-foreground">{t(`step.${step}`)}</p>}
-        {percent !== null && <div aria-hidden="true" className="mt-3 h-1.5 overflow-hidden bg-white/10"><div className="h-full bg-gold transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} /></div>}
+        {percent !== null && <div aria-hidden="true" className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gold transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} /></div>}
         <p className="mt-3 leading-6 text-foreground-muted">{t("operation.leave")}</p>
     </div>;
 }
@@ -95,7 +95,7 @@ function OperationProgress({ operation, status }: { operation: V2Operation; stat
 function OperationResult({ ended: { kind, failure, finished_at } }: { ended: V2LastOperation }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
-    return <p role={failure ? "alert" : "status"} className={`max-w-xl border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
+    return <p role={failure ? "alert" : "status"} className={`max-w-xl rounded-md border px-3 py-2 text-sm leading-6 ${failure ? "border-crimson/50 bg-crimson/10 text-red-200" : "border-gold/30 bg-gold/[0.06] text-foreground"}`}>
         <span className="font-medium">{t(failure ? "finished.failed" : "finished.worked", { operation: t(`operation.${kind}`) })}</span>
         {failure && ` ${t(`failure.${failure}`)}`}
         {/* This one reason already says what became of the server. */}
@@ -107,10 +107,10 @@ function OperationResult({ ended: { kind, failure, finished_at } }: { ended: V2L
 export function ServerProblem({ code, tab }: { code: V2ErrorCode; tab: Tab }) {
     const { t } = useTranslations("server-v2");
     return <WorkspaceShell name={t(isFinalCode(code) ? `problem.${code}` : "problem.unavailable")} tab={tab} locked
-        banner={<section role="alert" className="border border-gold/25 bg-gold/[0.04] p-4 text-sm leading-6">
+        banner={<section role="alert" className="rounded-lg border border-gold/25 bg-gold/[0.04] p-4 text-sm leading-6">
             <p className="text-foreground-muted">{t(`error.${code}`)}</p>
             {!isFinalCode(code) && <button type="button" onClick={() => window.location.reload()} className={`${buttonClass} mt-3`}><RotateCw aria-hidden="true" className="size-4" />{t("page.checkNow")}</button>}
         </section>}>
-        <p className="border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
+        <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
     </WorkspaceShell>;
 }

@@ -33,7 +33,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     // A server whose installation failed is deleted, so this is where its owner reads why.
     if (server.deleted_at !== null) return <WorkspaceShell name={server.name} tab="console" locked
         banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>}>
-        <p className="border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
+        <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
     </WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */
@@ -56,10 +56,10 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
         mods: <ModsPanel />,
         settings: <SettingsPanel view={view} isOwner={isOwner} />,
     };
-    return <WorkspaceShell name={server.name} state={<StateTag view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
+    return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
         address={!isAsleep(view.state) && <JoinAddress server={server} shown={addressShown} onToggle={() => setAddressShown(!addressShown)} />}>
         {/* Panels stay mounted once opened, so the console keeps streaming and drafts survive a tab change. */}
-        {opened.map((id) => <div key={id} hidden={current !== id} className="space-y-12">{panels[id]}</div>)}
+        {opened.map((id) => <div key={id} hidden={current !== id} className="space-y-5">{panels[id]}</div>)}
     </WorkspaceShell>;
 }
 
@@ -71,8 +71,8 @@ const STATES: Record<V2DisplayStatus["kind"], { name: string; tone: keyof typeof
 };
 const TONES = { good: "border-emerald-400/40 bg-emerald-400/10 text-emerald-200", bad: "border-red-400/40 bg-red-400/10 text-red-200", busy: "border-gold/40 bg-gold/10 text-gold", quiet: "border-white/20 bg-white/5 text-foreground-muted" };
 
-/** The tag beside the server's name that says what it is doing, or that the page has lost touch with it. */
-function StateTag({ view }: { view: ServerView }) {
+/** The pill beside the server's name that says what it is doing, or that the page has lost touch with it. */
+function StatePill({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
     const { status, pending } = view.state;
     const reconnecting = view.live.state === "reconnecting";
@@ -87,6 +87,6 @@ function StateTag({ view }: { view: ServerView }) {
         return t(`state.${name}`);
     }
 
-    return <span role="status" className={`inline-flex items-center gap-2 rounded-sm border px-2.5 py-1 font-label text-xs font-semibold tracking-[0.12em] uppercase ${TONES[busy ? "busy" : tone]}`}>
-        {reconnecting ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" /> : <span aria-hidden="true" className={`size-1.5 bg-current ${busy ? "animate-pulse motion-reduce:animate-none" : ""}`} />}{label()}</span>;
+    return <span role="status" className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${TONES[busy ? "busy" : tone]}`}>
+        {reconnecting ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" /> : <span aria-hidden="true" className={`size-1.5 rounded-full bg-current ${busy ? "animate-pulse motion-reduce:animate-none" : ""}`} />}{label()}</span>;
 }

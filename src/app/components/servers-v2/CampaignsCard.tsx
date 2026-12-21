@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import { Download, RefreshCw, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { V2File } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
@@ -109,7 +109,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     }
 
     const worlds = files && groupWorlds(files);
-    return <Card headingId="campaigns-heading" title={t("campaigns.title")} actions={<>
+    return <Card headingId="campaigns-heading" icon={Save} title={t("campaigns.title")} actions={<>
         <button type="button" disabled={!ready || working} onClick={() => setImporting(true)} className={buttonClass}><Upload className="size-4" aria-hidden="true" />{t("campaigns.import")}</button>
         <NotAvailableYet compact><button type="button" className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button></NotAvailableYet>
     </>}>
@@ -117,10 +117,10 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         <ActionNotice view={view} place="campaigns" className="mb-3" />
         {uploading && <div className="mb-3 text-sm leading-6 text-foreground-muted">
             <p className="flex flex-wrap justify-between gap-x-3"><span role="status">{t("campaigns.importing")}</span><span className="tabular-nums">{size(uploading.arrived)} / {size(uploading.total)}</span></p>
-            <progress className="mt-1 block h-1.5 w-full overflow-hidden bg-white/10 [&::-moz-progress-bar]:bg-gold [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:bg-gold" value={uploading.arrived} max={uploading.total || 1} aria-label={t("campaigns.importing")} />
+            <progress className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-white/10 [&::-moz-progress-bar]:bg-gold [&::-webkit-progress-bar]:bg-white/10 [&::-webkit-progress-value]:bg-gold" value={uploading.arrived} max={uploading.total || 1} aria-label={t("campaigns.importing")} />
         </div>}
         {worlds?.length === 0 && <p className={emptyClass}>{t("campaigns.empty")}</p>}
-        {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 py-3">
+        {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0"><p className="text-sm font-medium break-words">{world.name}</p><p className="mt-1 text-sm text-foreground-muted">{size(world.files.reduce((bytes, file) => bytes + file.size_bytes, 0))}</p></div>
             <div className="flex gap-2">
                 <NotAvailableYet compact><button type="button" className={buttonClass}>{t("campaigns.use")}</button></NotAvailableYet>

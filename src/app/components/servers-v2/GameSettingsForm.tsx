@@ -24,7 +24,7 @@ export function GameSettingsForm() {
     return <div className="space-y-6">{GROUPS.map(({ id, values, switches }) => <fieldset key={id} className="min-w-0">
         <legend className="text-sm font-semibold">{t(`setting.group.${id}`)}</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">{values.map((key) => <label key={key} className="text-sm">{t(`setting.${key}`)}<input className={`${inputClass} mt-2`} /></label>)}</div>
-        <div className="mt-4 grid gap-x-6 gap-y-3 rounded-sm border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{switches.map((key) =>
+        <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{switches.map((key) =>
             <label key={key} className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1 accent-gold" />{t(`setting.${key}`)}</label>)}</div>
     </fieldset>)}</div>;
 }

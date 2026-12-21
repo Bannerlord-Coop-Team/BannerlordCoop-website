@@ -2,13 +2,13 @@
 
 import { Play, RotateCw, Square } from "lucide-react";
 import { useTranslations } from "@/app/lib/localization/client";
-import { actionCellClass, filledCellClass } from "./styles";
+import { saveButtonClass, toolbarButtonClass } from "./styles";
 import { canStart, isReady, type PowerAction, type ServerView } from "./use-server";
 
 const ACTIONS: Record<PowerAction, { icon: typeof Play; button: string; tone: string }> = {
-    start: { icon: Play, button: `${actionCellClass} ${filledCellClass}`, tone: "fill-current" },
-    restart: { icon: RotateCw, button: actionCellClass, tone: "" },
-    stop: { icon: Square, button: actionCellClass, tone: "text-red-400" },
+    start: { icon: Play, button: saveButtonClass, tone: "fill-current" },
+    restart: { icon: RotateCw, button: toolbarButtonClass, tone: "" },
+    stop: { icon: Square, button: toolbarButtonClass, tone: "text-red-400" },
 };
 
 /** Starts a stopped game, or restarts and stops a running one. */
@@ -26,11 +26,11 @@ export function PowerControls({ view, onStarted }: { view: ServerView; onStarted
         if (accepted && action === "start") onStarted();
     }
 
-    return <div role="group" aria-label={t("power.label")} className="flex flex-[2] divide-x divide-white/15 sm:flex-none">
+    return <div role="group" aria-label={t("power.label")} className="flex flex-[2] gap-2 sm:flex-none">
         {shown.map((action) => {
             const { icon: Icon, button, tone } = ACTIONS[action];
             const active = pending === action;
-            return <button key={action} type="button" disabled={!enabled} onClick={() => run(action)} className={button}>
+            return <button key={action} type="button" disabled={!enabled} onClick={() => run(action)} className={`${button} flex-1 sm:flex-none`}>
                 <Icon aria-hidden="true" className={`size-4 shrink-0 ${tone} ${active ? "animate-pulse motion-reduce:animate-none" : ""}`} />{t(`power.${action}`)}{active && "…"}</button>;
         })}
     </div>;

@@ -1,11 +1,11 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Moon, Play, Terminal } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { OperationNotice } from "./Notices";
 import { saveButtonClass } from "./styles";
-import { ActionNotice, ConsoleFrame } from "./ui";
+import { ActionNotice, Card } from "./ui";
 import type { ServerView } from "./use-server";
 
 /** The console tab of a sleeping server: one Start button, then the progress of waking up. */
@@ -23,18 +23,19 @@ export function SleepingConsole({ view, onStarted }: { view: ServerView; onStart
     }
 
     const waking = status?.active_operation === "wake";
-    return <ConsoleFrame>
-        <div className="flex min-h-80 flex-col items-start justify-end gap-6 bg-background px-5 pt-16 pb-8 sm:px-10 sm:pb-12">
+    return <Card headingId="console-heading" icon={Terminal} title={t("console.title")}>
+        <div className="flex min-h-72 flex-col items-center justify-center gap-6 py-6 text-center">
             {!waking && <>
+                <Moon aria-hidden="true" strokeWidth={1.5} className="size-12 text-gold" />
                 <div>
-                    <h3 className="font-display text-3xl leading-tight font-semibold sm:text-5xl">{t("console.sleeping")}</h3>
-                    <p className="mt-3 max-w-md leading-7 text-foreground-muted">{t("console.sleepingHint")}</p>
+                    <h3 className="text-2xl font-semibold">{t("console.sleeping")}</h3>
+                    <p className="mt-2 text-foreground-muted">{t("console.sleepingHint")}</p>
                 </div>
-                <button type="button" disabled={starting} onClick={start} className={`${saveButtonClass} min-h-12 min-w-40`}>
+                <button type="button" disabled={starting} onClick={start} className={`${saveButtonClass} min-h-12 min-w-48 !text-base`}>
                     <Play aria-hidden="true" className={`size-4 fill-current ${starting ? "animate-pulse motion-reduce:animate-none" : ""}`} />{t("power.start")}</button>
             </>}
             <OperationNotice view={view} operations={["wake"]} />
             {notices.power?.error && <ActionNotice view={view} place="power" />}
         </div>
-    </ConsoleFrame>;
+    </Card>;
 }

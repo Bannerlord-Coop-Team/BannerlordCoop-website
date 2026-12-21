@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useTranslations } from "@/app/lib/localization/client";
 import { NEW_COMMAND, remember, step } from "./command-history";
 import { namedCommand, suggestCommands, useCommands, type GameCommand } from "./commands";
-import { cellClass, filledCellClass } from "./styles";
+import { saveButtonClass } from "./styles";
 
 const MAXIMUM_COMMAND_CHARACTERS = 4_096;
 
@@ -76,19 +76,18 @@ export function CommandField({ ref, draft, disabled, sending, onDraft, onSend }:
         onDraft(recalled.command);
     }
 
-    return <form onSubmit={submit} className="flex min-w-0 flex-1">
+    return <form onSubmit={submit} className="flex min-w-0 flex-1 gap-2 sm:gap-3">
         <label htmlFor={id} className="sr-only">{t("command.label")}</label>
         {next && <Suggestions id={`${id}-list`} commands={suggestions} chosen={chosen} onTake={take} />}
-        {helping && !next && named && <div id={`${id}-usage`} className="absolute inset-x-0 bottom-full z-20 border-t border-white/20 bg-surface-raised px-4 py-2.5 text-sm"><CommandSummary command={named} /></div>}
-        <div className="relative min-w-0 flex-1 bg-background focus-within:shadow-[inset_0_-2px_0_var(--color-gold)]">
-            <span aria-hidden="true" className="absolute top-3 left-4 font-mono text-sm leading-6 text-gold">&gt;</span>
+        {helping && !next && named && <div id={`${id}-usage`} className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-md border border-white/15 bg-surface-raised px-4 py-2.5 text-sm shadow-xl"><CommandSummary command={named} /></div>}
+        <div className="relative min-w-0 flex-1">
             <input ref={ref} id={id} value={draft} maxLength={MAXIMUM_COMMAND_CHARACTERS} autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="coop.…"
                 role="combobox" aria-autocomplete="list" aria-expanded={next !== undefined} aria-controls={`${id}-list`} aria-activedescendant={next && chosen !== null ? `${id}-list-${chosen}` : undefined} aria-describedby={`${id}-usage`}
                 onChange={(event) => { onDraft(event.target.value); setCursor(NEW_COMMAND); setTyping(true); setChosen(null); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={handleKey}
-                className="h-12 w-full bg-transparent py-3 pr-3 pl-9 font-mono text-sm leading-6 outline-none" />
-            {completion && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden py-3 pr-3 pl-9 font-mono text-sm leading-6 whitespace-pre"><span className="invisible">{draft}</span><span className="text-foreground-dim">{completion}</span></div>}
+                className="min-h-11 w-full rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm outline-none focus:border-gold focus:ring-1 focus:ring-gold" />
+            {completion && <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-2.5 font-mono text-sm whitespace-pre"><span className="invisible">{draft}</span><span className="text-foreground-muted">{completion}</span></div>}
         </div>
-        <button type="submit" disabled={disabled || sending || !draft.trim()} className={`${cellClass} ${filledCellClass} sm:px-7`}>
+        <button type="submit" disabled={disabled || sending || !draft.trim()} className={`${saveButtonClass} shrink-0 sm:px-5`}>
             {sending && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{t(sending ? "command.sending" : "command.send")}</button>
     </form>;
 }
@@ -104,7 +103,7 @@ function Suggestions({ id, commands, chosen, onTake }: { id: string; commands: r
         if (option.offsetTop < scrollTop) list.current!.scrollTop = option.offsetTop;
         if (option.offsetTop + option.offsetHeight > scrollTop + clientHeight) list.current!.scrollTop = option.offsetTop + option.offsetHeight - clientHeight;
     }, [chosen, commands.length]);
-    return <ul ref={list} id={id} role="listbox" aria-label={t("browser.label")} className="absolute inset-x-0 bottom-full z-20 max-h-60 overflow-y-auto overscroll-contain border-t border-white/20 bg-surface-raised text-sm">
+    return <ul ref={list} id={id} role="listbox" aria-label={t("browser.label")} className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-60 overflow-y-auto overscroll-contain rounded-md border border-white/15 bg-surface-raised text-sm shadow-xl">
         {/* Pressing the mouse would take the focus from the field, which closes the list before the click. */}
         {commands.map((command, index) => <li key={command.name} id={`${id}-${index}`} role="option" aria-selected={index === chosen} onMouseDown={(event) => event.preventDefault()} onClick={() => onTake(command)}
             className="cursor-pointer px-4 py-2 hover:bg-white/5 aria-selected:bg-gold/15"><CommandSummary command={command} /></li>)}

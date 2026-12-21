@@ -21,12 +21,12 @@ export function ConsoleOutput({ entries, message, busy }: { entries: readonly Tr
     }, [entries, following, message]);
     return <div className="relative">
         <div ref={output} role="region" tabIndex={0} aria-label={t("console.output")} onScroll={({ currentTarget: box }) => setFollowing(box.scrollHeight - box.scrollTop - box.clientHeight <= END_TOLERANCE_PIXELS)}
-            className="h-64 overflow-auto bg-background px-4 pt-3 pb-5 font-mono text-[13px] leading-6 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(52vh,34rem)] sm:min-h-64">
+            className="h-64 overflow-auto bg-background p-4 font-mono text-[13px] leading-6 sm:px-5 sm:text-sm sm:leading-7 break-words whitespace-pre-wrap text-foreground outline-gold sm:h-[min(44vh,28rem)] sm:min-h-64">
             {entries.map((entry) => entry.kind === "command" ? <Answer key={entry.key} entry={entry} /> : <PlainOutput key={entry.key} text={entry.text} />)}
             <span role="status" className={entries.length > 0 ? "text-foreground-muted" : ""}>{busy && <LoaderCircle aria-hidden="true" className="mr-2 inline size-4 animate-spin text-gold motion-reduce:animate-none" />}{message}</span></div>
         {/* A screen reader does not read the output by itself, so it is told the newest answer here. */}
         <div aria-live="polite" className="sr-only">{answered && <p key={answered.key}>{answered.command}: <AnswerText entry={answered} /></p>}</div>
-        {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-sm border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
+        {!following && <button type="button" onClick={() => setFollowing(true)} className="absolute right-4 bottom-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-surface/95 px-3 py-1.5 text-xs font-medium text-gold shadow-lg hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold"><ArrowDown className="size-3.5" aria-hidden="true" />{t("console.latest")}</button>}
     </div>;
 }
 
@@ -44,9 +44,9 @@ function AnswerText({ entry }: { entry: CommandEntry }) {
     return entry.outcome === "UNKNOWN" ? t("command.noAnswer") : entry.text;
 }
 
-/** A typed command and the game's answer, shaded together so that no other output can come between them. */
+/** A typed command and the game's answer, boxed so that no other output can come between them. */
 function Answer({ entry }: { entry: CommandEntry }) {
-    return <div className="-mx-4 my-1 bg-gold/[0.08] px-4 py-1">
+    return <div className="my-2 rounded-md border border-l-4 border-gold/30 border-l-gold bg-gold/[0.07] px-3 py-1.5">
         <p className="font-semibold text-gold">&gt; {entry.command}</p>
         <p className={entry.outcome === "DONE" ? "" : "text-red-200"}><AnswerText entry={entry} /></p>
     </div>;
