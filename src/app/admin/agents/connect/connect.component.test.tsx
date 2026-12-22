@@ -38,8 +38,9 @@ function form(decision: "approve" | "deny") {
 }
 
 const renderPage = () => ConnectAgentPage({ searchParams: Promise.resolve(request) });
-/** The address an answer sends the browser to. */
-const redirectOf = async (run: Promise<unknown>) => new URL((await run.then(() => "", (error: Error) => error.message)).replace("REDIRECT ", ""));
+/** The address the page or an answer sends the browser to. */
+const redirectOf = async (run: Promise<unknown>) =>
+    new URL((await run.then(() => "", (error: Error) => error.message)).replace("REDIRECT ", ""), "https://bannerlordcoop.test");
 
 beforeEach(() => {
     mocks.role = "Admin";
@@ -55,7 +56,7 @@ it("does not exist for a signed-in member who is not an administrator", async ()
 
 it("asks a signed-out visitor to sign in and keeps the whole request", async () => {
     mocks.role = null;
-    const login = await redirectOf(renderPage().catch((error: Error) => { throw new Error(error.message.replace("/login", "https://bannerlordcoop.test/login")); }));
+    const login = await redirectOf(renderPage());
     const next = new URL(login.searchParams.get("next")!, "https://bannerlordcoop.test");
     expect(next.pathname).toBe("/admin/agents/connect");
     expect(Object.fromEntries(next.searchParams)).toEqual(request);

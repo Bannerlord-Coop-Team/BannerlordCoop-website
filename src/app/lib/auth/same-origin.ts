@@ -1,3 +1,5 @@
+import { isLoopbackHostname } from "@/app/lib/control-plane/loopback-origin";
+
 /**
  * How much proof of origin a request must carry. `request` (route handlers) also accepts direct navigations
  * (`Sec-Fetch-Site: none`) and Origin-less requests; `submission` (server-action form posts) refuses direct
@@ -7,8 +9,8 @@ type OriginStrictness = "request" | "submission";
 
 /** Whether a browser request comes from this site (or a direct navigation); cross-site requests are refused. */
 export function sameOriginRequest(request: Request): boolean {
-    const servedOrigin = new URL(request.url).origin;
-    return fromThisSite(request.headers, (origin) => origin === servedOrigin, "request");
+    const ownOrigin = new URL(request.url).origin;
+    return fromThisSite(request.headers, (origin) => origin === ownOrigin, "request");
 }
 
 /** Whether a form post came from this site: Fetch Metadata `same-origin`, or an Origin on the host the post was served on. */
@@ -18,11 +20,15 @@ export function sameOriginSubmission(headers: Headers): boolean {
     return fromThisSite(headers, (origin) => hostOf(origin) === host, "submission");
 }
 
-/** The origin a page or server action was served on; only a development server on this computer uses plain HTTP. */
+/**
+ * The origin a page or server action, which has no request URL, was served on; only a local development server uses plain HTTP.
+ * It must equal `new URL(request.url).origin`, which OAuth discovery advertises and clients compare with `iss` and `resource`.
+ */
 export function servedOrigin(headers: Headers): string {
     const host = servedHost(headers);
     if (!host) throw new Error("The request names no host.");
-    return `${/^(?:localhost|127\.0\.0\.1)(?::|$)/u.test(host) ? "http" : "https"}://${host}`;
+    const scheme = isLoopbackHostname(new URL(`http://${host}`).hostname) ? "http" : "https";
+    return `${scheme}://${host}`;
 }
 
 /** The host a request was served on, as the proxy forwarded it (first `X-Forwarded-Host`, else `Host`). */

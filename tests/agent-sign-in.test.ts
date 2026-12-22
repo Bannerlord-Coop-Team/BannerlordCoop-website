@@ -37,9 +37,13 @@ async function setup(t: { after(fn: () => Promise<void>): void }) {
         await createAgentKeyAdmin(rpcClient(db)).connect({ userId, sessionId }, { ...READ_ONLY, ...grant }, { clientId: CLIENT, redirectUri: REDIRECT, codeChallenge: CHALLENGE, codeSha256: agentKeySha256(code)! });
         return code;
     };
-    /** Posts one token request and returns its JSON answer. */
-    const requestToken = async (fields: Record<string, string>) =>
-        (await tokenEndpoint(new Request(`${ORIGIN}/api/oauth/token`, { method: "POST", body: new URLSearchParams({ client_id: CLIENT, resource: ENDPOINT, ...fields }) }))).json();
+    /** Posts one token request and returns its JSON answer, after checking that its status fits and that no cache keeps it. */
+    const requestToken = async (fields: Record<string, string>) => {
+        const response = await tokenEndpoint(new Request(`${ORIGIN}/api/oauth/token`, { method: "POST", body: new URLSearchParams({ client_id: CLIENT, resource: ENDPOINT, ...fields }) }));
+        const body = await response.json();
+        assert.deepEqual([response.status, response.headers.get("cache-control")], ["error" in body ? 400 : 200, "no-store"]);
+        return body;
+    };
     const exchange = (code: string, overrides: Record<string, string> = {}) =>
         requestToken({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: VERIFIER, ...overrides });
     const refresh = (token: string, overrides: Record<string, string> = {}) => requestToken({ grant_type: "refresh_token", refresh_token: token, ...overrides });
@@ -94,7 +98,7 @@ test("a code works only within a minute and only for the client that started the
     for (const [field, wrong] of [["code_verifier", "w".repeat(43)], ["client_id", "https://claude.ai/oauth/other"], ["redirect_uri", "http://localhost:1/callback"]])
         assert.deepEqual(await exchange(code, { [field]: wrong }), { error: "invalid_grant" }, field);
     assert.deepEqual(await exchange(code, { resource: "https://elsewhere.test/mcp" }), { error: "invalid_target" });
-    await db.exec("update public.website_agent_connections set code_expires_at = now() - interval '1 second'");
+    await db.exec("update public.website_agent_connections set code_expires_at = code_expires_at - interval '61 seconds'");
     assert.deepEqual(await exchange(code), { error: "invalid_grant" });
     const { agents } = await createAgentKeyAdmin(rpcClient(db)).overview();
     assert.deepEqual(agents.map(({ status }) => status), ["expired"], "an approval nobody picked up is not listed as a working agent");
@@ -116,10 +120,13 @@ test("a refresh token is replaced on use, survives a lost answer, and disconnect
     assert.deepEqual(await refresh(first.refresh_token, { client_id: "https://claude.ai/oauth/other" }), { error: "invalid_grant" });
     const second = await refresh(first.refresh_token);
     assert.notEqual(second.refresh_token, first.refresh_token);
+    /** Moves the first use of the old refresh token further into the past. */
+    const wait = (seconds: number) => db.exec(`update public.website_agent_tokens set refreshed_at = refreshed_at - interval '${seconds} seconds'`);
+    await wait(20);
     const retried = await refresh(first.refresh_token);
     assert.ok(await isAccepted(second.access_token) && await isAccepted(retried.access_token));
 
-    await db.exec("update public.website_agent_tokens set refreshed_at = refreshed_at - interval '31 seconds'");
+    await wait(11);
     assert.deepEqual(await refresh(first.refresh_token), { error: "invalid_grant" });
     assert.equal(await isAccepted(second.access_token), false);
     assert.deepEqual(await refresh(second.refresh_token), { error: "invalid_grant" });
@@ -132,7 +139,9 @@ test("an access token lasts at most an hour, and the whole connection ends when 
     await db.exec("update public.website_agent_tokens set access_expires_at = now() - interval '1 second'");
     assert.equal(await isAccepted(tokens.access_token), false);
 
+    await db.exec("update public.website_agent_connections set code_expires_at = code_expires_at - interval '61 seconds'");
     const renewed = await refresh(tokens.refresh_token);
+    assert.ok(await isAccepted(renewed.access_token), "the code's own minute does not limit the agent");
     await db.exec(`update auth.users set raw_app_meta_data = '{"role":"User"}' where id = '${ADMIN}'`);
     assert.equal(await isAccepted(renewed.access_token), false);
     assert.deepEqual(await refresh(renewed.refresh_token), { error: "invalid_grant" });
@@ -146,16 +155,20 @@ test("an access token lasts at most an hour, and the whole connection ends when 
 
 test("a code can only be sent to an address a trusted client published", async (t) => {
     t.mock.method(console, "error", () => undefined);
-    const parse = (query: URLSearchParams, document = publishedDocument()) => parseAuthorizationRequest(query, ORIGIN, (id) => loadOAuthClient(id, document));
+    const parse = (query: URLSearchParams, document: typeof fetch = publishedDocument()) => parseAuthorizationRequest(query, ORIGIN, (id) => loadOAuthClient(id, document));
     assert.equal((await parse(authorization())).kind, "valid", "an app on this computer may use any port");
     for (const redirect_uri of ["https://evil.test/callback", "http://localhost:53124/other", "http://localhost@evil.test/callback", "https://localhost/callback", ""])
         assert.equal((await parse(authorization({ redirect_uri }))).kind, "invalid", redirect_uri);
+    const hosted = publishedDocument({ redirect_uris: ["https://claude.ai/callback"] });
+    assert.equal((await parse(authorization({ redirect_uri: "https://claude.ai/callback" }), hosted)).kind, "valid", "a hosted app's exact address");
+    assert.equal((await parse(authorization({ redirect_uri: "https://claude.ai:8443/callback" }), hosted)).kind, "invalid", "another port of a hosted app");
     for (const client_id of ["https://evil.test/oauth/client", "https://claude.ai.evil.test/oauth/client", "https://claude.ai/oauth/../share/client", "http://claude.ai/oauth/client", "claude", ""]) {
         const query = authorization({ client_id });
         assert.equal((await parse(query, async () => assert.fail("an untrusted address was fetched"))).kind, "invalid", client_id);
     }
     assert.equal((await parse(authorization(), publishedDocument({ client_id: `${CLIENT}2` }))).kind, "invalid", "a document naming another client");
-    assert.equal((await parse(authorization(), publishedDocument({}, 302))).kind, "invalid", "a document that moved");
+    const moved: typeof fetch = (_url, init) => publishedDocument({}, init?.redirect === "manual" ? 302 : 200)();
+    assert.equal((await parse(authorization(), moved)).kind, "invalid", "a document that moved");
 });
 
 test("a request without PKCE or for another server is refused back to the client", async () => {

@@ -7,7 +7,8 @@ import { createAgentMcpServer, type AgentVpsManager } from "./vps-tools";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 
-/** Serves MCP over Streamable HTTP to agent keys and tokens only; anyone else learns just where to sign in. It never reads cookies or Supabase sessions, so no other credential works here. */
+/** Serves MCP over Streamable HTTP to agent keys and tokens only; anyone else learns just where to sign in.
+ * It never reads cookies or Supabase sessions, so no other credential works here. */
 export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: AgentVpsManager }): (request: Request) => Promise<Response> {
     const handler = createMcpHandler(({ authInfo }) => {
         if (!authInfo) throw new Error("The request was not authenticated.");
@@ -31,7 +32,7 @@ export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: Ag
     };
 }
 
-/** Resolves a bearer token to its live agent without passing the key on; any other token is refused as invalid. */
+/** Resolves an agent key or access token to its live agent without passing it on; any other token is refused as invalid. */
 async function verifyAgentKey(gate: AgentGate, token: string): Promise<AuthInfo> {
     const keySha256 = agentKeySha256(token);
     if (keySha256 === null) throw invalidKey();
@@ -40,12 +41,12 @@ async function verifyAgentKey(gate: AgentGate, token: string): Promise<AuthInfo>
     return { token: "", clientId: agent.id, scopes: [...agent.scopes], expiresAt: Math.floor(Date.parse(agent.expiresAt) / 1000) };
 }
 
-/** The one refusal for every unusable key, so a caller cannot tell why. */
+/** The one refusal for every unusable key or access token, so a caller cannot tell why. */
 function invalidKey(): OAuthError {
-    return new OAuthError(OAuthErrorCode.InvalidToken, "The agent key is unknown, expired or revoked.");
+    return new OAuthError(OAuthErrorCode.InvalidToken, "The agent key or access token is unknown, expired or revoked.");
 }
 
-/** Logs a failed key check, which the SDK would otherwise answer with a bare 500. */
+/** Logs a check that failed to run, which the SDK would otherwise answer with a bare 500. */
 function logAndRethrow(error: unknown): never {
     console.error("Agent key check failed", error);
     throw error;

@@ -4,6 +4,7 @@ begin;
 -- A connected agent is a `website_agents` row without a key of its own, so its scopes, spend limit, audit and revocation stay the same.
 alter table public.website_agents alter column key_sha256 drop not null;
 -- Revoked without an administrator means SQL revoked it because a spent code or refresh token came back.
+-- `website_agents_check1` is the unnamed check that `revoked_by` and `revoked_at` are set together.
 alter table public.website_agents drop constraint website_agents_check1;
 alter table public.website_agents add constraint website_agents_revoked_check check (revoked_by is null or revoked_at is not null);
 

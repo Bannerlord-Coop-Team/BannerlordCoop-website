@@ -9,14 +9,14 @@ import { formatUsdMicrocents } from "../../../../../supabase/functions/_shared/v
 
 type Agent = AgentOverview["agents"][number];
 
-/** Lists every key, revoked and expired ones included, with its issuer, limits and a revoke button. */
+/** Lists every agent, revoked and expired ones included, with who added it, its limits and a revoke button. */
 export function AgentKeyList({ agents, adminNames }: { agents: readonly Agent[]; adminNames: Readonly<Record<string, string>> }) {
     return (
-        <section aria-labelledby="agent-keys" className="border border-white/10 bg-surface p-5">
-            <h2 id="agent-keys" className="mb-3 font-display text-xl font-semibold text-foreground">Agent keys</h2>
-            {agents.length === 0 && <p className="text-sm text-foreground-muted">No keys issued yet.</p>}
+        <section aria-labelledby="agents" className="border border-white/10 bg-surface p-5">
+            <h2 id="agents" className="mb-3 font-display text-xl font-semibold text-foreground">Agents</h2>
+            {agents.length === 0 && <p className="text-sm text-foreground-muted">No agents yet.</p>}
             {agents.length > 0 && (
-                <CardTable columns={["Agent", "Scopes", "Spent / limit", "Issued by", "Expires", "Status", ""]}>
+                <CardTable columns={["Agent", "Scopes", "Spent / limit", "Added by", "Expires", "Status", ""]}>
                     {agents.map((agent) => (
                         <tr key={agent.id}>
                             <td className={cellClass}>{agent.name}<div className="font-mono text-xs text-foreground-muted">{agent.id}</div></td>
@@ -34,13 +34,13 @@ export function AgentKeyList({ agents, adminNames }: { agents: readonly Agent[];
     );
 }
 
-/** What a key has spent of its limit; a key that cannot order has neither. */
+/** What an agent has spent of its limit; one that cannot order has neither. */
 function spendText({ spentMicrocents, spendLimitMicrocents }: Agent): string {
     if (spendLimitMicrocents === 0) return "—";
     return `${formatUsdMicrocents(spentMicrocents)} / ${formatUsdMicrocents(spendLimitMicrocents)}`;
 }
 
-/** Revokes one key; safe to press without a confirmation, since a replacement key can always be issued. */
+/** Revokes one agent; safe to press without a confirmation, since it can always be added again. */
 function RevokeButton({ agent }: { agent: Agent }) {
     const [state, action, pending] = useActionState(revokeAgentKey, {});
     return (

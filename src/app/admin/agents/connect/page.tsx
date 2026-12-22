@@ -2,7 +2,7 @@ import { ConnectAgentForm } from "@/app/components/admin/agents/ConnectAgentForm
 import { parseAuthorizationRequest } from "@/app/lib/agents/oauth/authorization-request";
 import { isLoopbackRedirect } from "@/app/lib/agents/oauth/client";
 import { hasAdminAccess } from "@/app/lib/auth/access";
-import { getLoginRedirect } from "@/app/lib/auth/redirect";
+import { getLoginRedirect, toSearchParams } from "@/app/lib/auth/redirect";
 import { servedOrigin } from "@/app/lib/auth/same-origin";
 import { getSupabaseServerViewer } from "@/app/lib/supabase/server";
 import type { Metadata } from "next";
@@ -22,7 +22,7 @@ export default async function ConnectAgentPage({ searchParams }: ConnectAgentPag
     if (!user) redirect(getLoginRedirect("/admin/agents/connect", params));
     if (!hasAdminAccess(user)) notFound();
 
-    const query = new URLSearchParams(Object.entries(params).flatMap(([name, value]) => [value ?? []].flat().map((item) => [name, item])));
+    const query = toSearchParams(params);
     const parsed = await parseAuthorizationRequest(query, servedOrigin(await headers()));
     if (parsed.kind === "refused") redirect(parsed.redirectTo);
 

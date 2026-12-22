@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { AGENT_SCOPES, type AgentScope } from "./agent-scopes";
 
-// The ports for agent keys and their audit log, and their implementation over the `website_agent_*` SQL functions,
+// The ports for agents, their tokens and their audit log, and their implementation over the `website_agent_*` SQL functions,
 // which hold every rule: liveness, scopes, rate limit, idempotency and spend limit (docs/agent-access.md).
 
 const principalSchema = z.object({ id: z.uuid(), scopes: z.array(z.enum(AGENT_SCOPES)), expiresAt: z.string() });
@@ -30,7 +30,7 @@ const issuedTokensSchema = z.object({ scopes: z.array(z.enum(AGENT_SCOPES)), exp
 export type AgentPrincipal = z.infer<typeof principalSchema>;
 /** Whether an action may run: started under a new audit event, replayed from a finished one, or denied. */
 export type Admission = z.infer<typeof admissionSchema>;
-/** Every agent key and the newest audit events, as the admin page shows them; never a key or its hash. */
+/** Every agent and the newest audit events, as the admin page shows them; never a key, token or hash. */
 export type AgentOverview = z.infer<typeof overviewSchema>;
 
 /** One action an agent asks for; `spend` is required for any scope but `vps.read`. */
@@ -51,7 +51,7 @@ export type AgentGate = {
     finish(eventId: string, settlement: Settlement): Promise<void>;
 };
 
-/** The administrator session a key change is made from. */
+/** The administrator session an agent is changed from. */
 export type AdminSession = { userId: string; sessionId: string };
 /** What an administrator allows an agent. */
 export type AgentGrant = { name: string; scopes: readonly AgentScope[]; expiresInDays: number; spendLimitMicrocents: number };
@@ -103,7 +103,7 @@ export function createAgentGate(client: Rpc): AgentGate {
     };
 }
 
-/** Implements key administration over a service-role Supabase client; SQL re-checks the administrator's session. */
+/** Implements agent administration over a service-role Supabase client; SQL re-checks the administrator's session. */
 export function createAgentKeyAdmin(client: Rpc): AgentKeyAdmin {
     return {
         create: async ({ userId, sessionId }, { name, scopes, keySha256, expiresInDays, spendLimitMicrocents }) => z.uuid().parse(

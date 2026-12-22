@@ -51,13 +51,13 @@ AI agents do scoped admin work through an MCP server at `POST /api/mcp`. An admi
 | `vps.order` | `order_vps` | Spend limit, price check, idempotency key |
 | None | Cancel, reinstall, reboot, rescue, pay an invoice, roles, keys, Control Plane | Not reachable; see below |
 
-Both scopes: at most 30 actions a minute per key.
+Both scopes: at most 30 actions a minute per agent.
 
 ### Human confirmation
 
 | Action | Confirmation | Why |
 | --- | --- | --- |
-| Order | Given in advance: the administrator sets the key's total spend limit | The manager already allowlists plans. The limit counts first terms only; renewals go on until a human cancels |
+| Order | Given in advance: the administrator sets the agent's total spend limit | The manager already allowlists plans. The limit counts first terms only; renewals go on until a human cancels |
 | Pay, cancel, reinstall, reboot, rescue | Always a human at `/admin/vps` | The website refuses cancel and reinstall on CP-registered VPSs (TRM2) using the CP host list, which only an `Admin` session can read. Without that check an agent must not have them |
 
 ## Keys
@@ -78,7 +78,7 @@ Both scopes: at most 30 actions a minute per key.
 
 - Every action that starts has an audit row, and so has one refused for its scope or spend limit. Calls refused as dead, rate-limited or a repeated key did nothing new and add none.
 - `website_agent_events.id` is the manager's `Idempotency-Key`, and the event stores the manager's `auditEventId`, so the two audit logs join.
-- Manager audit rows show `agent:<website manager key id>` for every website agent; `/admin/agents` shows which one and who issued its key.
+- Manager audit rows show `agent:<website manager key id>` for every website agent; `/admin/agents` shows which one and who added it.
 
 ## Threat model
 
@@ -93,7 +93,7 @@ Both scopes: at most 30 actions a minute per key.
 | Website Worker compromised | The manager key has `read` and `order` only | The Worker already holds `SUPABASE_SECRET_KEY`, so this adds no new power |
 | Lost response or Worker killed mid-order | Row written first; unsettled counts as spent and is never resent | A human must check the vendor |
 | Audit tampering | Triggers refuse deletes and rewrites; no direct grants | A database superuser |
-| Key guessing, request floods | 256-bit keys; malformed keys never reach the database; per-key rate limit | Unknown-key floods cost one indexed read each; add a Cloudflare rate limit rule for `/api/mcp` and `/api/oauth/token` |
+| Key guessing, request floods | 256-bit keys; malformed keys never reach the database; per-agent rate limit | Unknown-key floods cost one indexed read each; add a Cloudflare rate limit rule for `/api/mcp` and `/api/oauth/token` |
 
 ## Rollout
 

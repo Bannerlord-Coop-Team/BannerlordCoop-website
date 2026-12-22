@@ -16,7 +16,7 @@ const grantForm = z.object({
 
 export const INVALID_GRANT_MESSAGE = "Check the name, scopes, expiry and spend limit. An agent that orders needs a spend limit; one that only reads has none.";
 
-/** Reads what an administrator allows an agent from `AgentGrantFields`; null when it breaks a limit. */
+/** Reads what an administrator allows an agent from `AgentGrantForm`; null when it breaks a limit. */
 export function parseAgentGrant(form: FormData): AgentGrant | null {
     const { success, data } = grantForm.safeParse({
         name: form.get("name"), scopes: form.getAll("scopes"), expiresInDays: form.get("expiresInDays"), spendLimitUsd: form.get("spendLimitUsd") ?? 0,

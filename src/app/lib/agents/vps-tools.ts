@@ -7,7 +7,7 @@ import type { OrderResult, VpsManagerReads, VpsManagerWrites } from "@/app/lib/v
 import type { AgentGate } from "./agent-access";
 import { AgentActionError, runAuditedAction } from "./audited-action";
 
-// The MCP tools an agent key reaches. Cancel, reinstall, reboot, rescue and payment have no tool, and the port below cannot send them.
+// The MCP tools an agent reaches. Cancel, reinstall, reboot, rescue and payment have no tool, and the port below cannot send them.
 
 /** The only VPS Manager calls agents may cause. */
 export type AgentVpsManager = Pick<VpsManagerReads, "listProviders" | "listVps" | "listPlans" | "listOrders"> & Pick<VpsManagerWrites, "createOrder">;
@@ -70,13 +70,13 @@ export function createAgentMcpServer({ gate, vps, agentId }: ToolDependencies): 
         (provider) => vps.listOrders(provider, false, neverAborted()),
     );
     server.registerTool("order_vps", {
-        description: "Orders one VPS and spends real money, within the key's spend limit. The VPS renews until a human cancels it. Only the error outcome_unknown can mean this order was placed. Needs scope vps.order.",
+        description: "Orders one VPS and spends real money, within the agent's spend limit. The VPS renews until a human cancels it. Only the error outcome_unknown can mean this order was placed. Needs scope vps.order.",
         inputSchema: orderInput, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     }, (input) => toolResult(() => orderVps(gate, vps, agentId, input)));
     return server;
 }
 
-/** Places one order: reserves its price against the key's spend limit, re-checks the live price, then sends it under the audit event's id. */
+/** Places one order: reserves its price against the agent's spend limit, re-checks the live price, then sends it under the audit event's id. */
 function orderVps(gate: AgentGate, vps: AgentVpsManager, agentId: string, { idempotencyKey, ...order }: OrderInput): Promise<OrderResult> {
     const { providerId: provider, planId, regionId, imageId, name, reason } = order;
     const spend = { idempotencyKey, amountMicrocents: order.expectedPriceMicrocents };

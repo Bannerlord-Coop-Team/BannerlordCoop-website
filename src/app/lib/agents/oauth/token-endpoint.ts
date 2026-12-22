@@ -6,10 +6,17 @@ import { GRANT_TYPES, mcpResource } from "./metadata";
 
 // The second half of the sign-in: a client swaps its code, and later each refresh token, for a new token pair.
 
-const secret = z.string().transform((value, context) => agentKeySha256(value) ?? (context.addIssue("malformed"), z.NEVER));
+/** Reads a code or refresh token as its hash, the only form the rest of the endpoint sees. */
+const secretSha256 = z.string().transform((value, context) => {
+    const sha256 = agentKeySha256(value);
+    if (sha256 !== null) return sha256;
+    context.addIssue("malformed");
+    return z.NEVER;
+});
+
 const tokenRequest = z.discriminatedUnion("grant_type", [
-    z.object({ grant_type: z.literal("authorization_code"), client_id: z.string(), code: secret, redirect_uri: z.string(), code_verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/u) }),
-    z.object({ grant_type: z.literal("refresh_token"), client_id: z.string(), refresh_token: secret }),
+    z.object({ grant_type: z.literal("authorization_code"), client_id: z.string(), code: secretSha256, redirect_uri: z.string(), code_verifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/u) }),
+    z.object({ grant_type: z.literal("refresh_token"), client_id: z.string(), refresh_token: secretSha256 }),
 ]);
 
 /** Serves the OAuth token endpoint to public clients; only the hashes of what it hands out are stored. */

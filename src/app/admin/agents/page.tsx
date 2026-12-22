@@ -10,15 +10,15 @@ import { listAdminNames } from "@/app/lib/supabase/users";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Agent Access", description: "Scoped keys for AI agents." };
+export const metadata: Metadata = { title: "Agent Access", description: "Scoped access for AI agents." };
 export const dynamic = "force-dynamic";
 
-/** Loads the keys and their activity; null when they cannot be read. */
+/** Loads the agents and their activity; null when they cannot be read. */
 async function loadOverview(): Promise<AgentOverview | null> {
     try {
         return await createAgentKeyAdmin(getSupabaseAdminClient()).overview();
     } catch (error) {
-        console.error("Agent keys failed to load", error);
+        console.error("Agents failed to load", error);
         return null;
     }
 }
@@ -28,12 +28,12 @@ async function loadAdminNames(): Promise<Record<string, string>> {
     try {
         return Object.fromEntries((await listAdminNames()).map(({ id, name }) => [id, name]));
     } catch (error) {
-        console.error("Agent key administrator names failed to load", error);
+        console.error("Agent administrator names failed to load", error);
         return {};
     }
 }
 
-/** Lets an administrator issue, review and revoke agent keys (docs/agent-access.md). */
+/** Lets an administrator issue keys and review and revoke agents (docs/agent-access.md). */
 export default async function AgentAccessPage() {
     const { user } = await getSupabaseServerViewer();
     if (!user) redirect(getLoginRedirect("/admin/agents", {}));
@@ -52,7 +52,7 @@ export default async function AgentAccessPage() {
                 </p>
                 <div className="mt-8 grid gap-6">
                     <NewAgentKeyForm />
-                    {overview === null && <p role="alert" className="text-sm text-red-200">Agent keys could not be loaded.</p>}
+                    {overview === null && <p role="alert" className="text-sm text-red-200">Agents could not be loaded.</p>}
                     {overview && <AgentKeyList agents={overview.agents} adminNames={adminNames} />}
                     {overview && <AgentActivity overview={overview} />}
                 </div>

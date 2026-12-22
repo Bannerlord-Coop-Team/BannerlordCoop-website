@@ -1,10 +1,10 @@
+import { isLoopbackHostname } from "@/app/lib/control-plane/loopback-origin";
 import { z } from "zod";
 
 // Clients name themselves by the URL of a metadata document they publish (Client ID Metadata Documents).
 // Only these publishers are trusted, so nobody can pose as one, collect a code elsewhere or make the website fetch another address.
 const TRUSTED_CLIENT_DOCUMENTS = ["https://claude.ai/oauth/", "https://chatgpt.com/oauth/"];
 const DOCUMENT_TIMEOUT_MS = 5_000;
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 const clientDocument = z.object({ client_id: z.string(), client_name: z.string().trim().min(1), redirect_uris: z.array(z.url()).min(1) });
 
@@ -29,15 +29,17 @@ function isTrustedClient(clientId: string): boolean {
 
 /** Whether the client published this redirect address. An app on the administrator's own computer may use any port (RFC 8252). */
 export function isRegisteredRedirect(client: OAuthClient, redirectUri: string): boolean {
-    return client.redirectUris.includes(redirectUri)
-        || (isLoopbackRedirect(redirectUri) && client.redirectUris.some((registered) => isLoopbackRedirect(registered) && withoutPort(registered) === withoutPort(redirectUri)));
+    if (client.redirectUris.includes(redirectUri)) return true;
+    if (!isLoopbackRedirect(redirectUri)) return false;
+    const requested = withoutPort(redirectUri);
+    return client.redirectUris.some((registered) => isLoopbackRedirect(registered) && withoutPort(registered) === requested);
 }
 
 /** Whether a redirect address is a plain HTTP server on the administrator's own computer. */
 export function isLoopbackRedirect(redirectUri: string): boolean {
     if (!URL.canParse(redirectUri)) return false;
     const { protocol, hostname } = new URL(redirectUri);
-    return protocol === "http:" && LOOPBACK_HOSTS.has(hostname);
+    return protocol === "http:" && isLoopbackHostname(hostname);
 }
 
 /** A URL in normal form with its port dropped. */

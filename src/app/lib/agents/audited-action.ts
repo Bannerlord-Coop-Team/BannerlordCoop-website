@@ -13,12 +13,12 @@ export class AgentActionError extends Error {
 }
 
 const DENIAL_MESSAGES = {
-    key_inactive: "This agent key is revoked, expired or no longer backed by an administrator.",
-    rate_limited: "This agent key made too many requests; wait a minute and try again.",
-    scope_missing: "This agent key does not have the scope this tool needs; an administrator must issue a key that does.",
+    key_inactive: "This agent is revoked, expired or no longer backed by an administrator.",
+    rate_limited: "This agent made too many requests; wait a minute and try again.",
+    scope_missing: "This agent does not have the scope this tool needs; an administrator must connect it again or issue a key with that scope.",
     idempotency_key_reused: "This idempotency key was already used for a different request; use a new one for a new intent.",
     outcome_unknown: "An attempt with this idempotency key may have been applied. Check list_vps_orders for the name; do not order again without a human.",
-    spend_limit_exceeded: "This order would exceed the key's spend limit; an administrator must issue a new key.",
+    spend_limit_exceeded: "This order would exceed the agent's spend limit; an administrator must connect it again or issue a new key.",
 } as const;
 
 /** Admits the action, runs `perform` with its audit event id, settles the event and returns the result; a denial or failure throws.
@@ -26,7 +26,7 @@ const DENIAL_MESSAGES = {
 export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, perform: (eventId: string) => Promise<WriteOutcome<T>>): Promise<T> {
     const admission = await admit(gate, action);
     if (admission.status === "denied") throw new AgentActionError(admission.code, DENIAL_MESSAGES[admission.code]);
-    // The key is bound to this exact request, so its stored result has this action's type.
+    // The idempotency key is bound to this exact request, so its stored result has this action's type.
     if (admission.status === "replay") return admission.result as T;
 
     const outcome = await perform(admission.eventId);

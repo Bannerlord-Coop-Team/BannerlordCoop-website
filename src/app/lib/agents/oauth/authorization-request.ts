@@ -37,11 +37,13 @@ export async function parseAuthorizationRequest(query: URLSearchParams, origin: 
 /** The client's address with our answer added: a code or an error, its `state`, and who answered (RFC 9207). */
 export function authorizationAnswer({ redirectUri, state }: Pick<AuthorizationRequest, "redirectUri" | "state">, issuer: string, answer: { code: string } | { error: string }): string {
     const url = new URL(redirectUri);
-    for (const [name, value] of Object.entries({ ...answer, iss: issuer, ...(state === undefined ? {} : { state }) })) url.searchParams.set(name, value);
+    for (const [name, value] of Object.entries(answer)) url.searchParams.set(name, value);
+    url.searchParams.set("iss", issuer);
+    if (state !== undefined) url.searchParams.set("state", state);
     return url.href;
 }
 
-/** Logs a trusted client whose document cannot be read. */
+/** Logs a trusted client whose document cannot be read, and answers `undefined` for it (`null` means untrusted). */
 function logUnreadable(error: unknown): undefined {
     console.error("OAuth client document could not be read", error);
 }
