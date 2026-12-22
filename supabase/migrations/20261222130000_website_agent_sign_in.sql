@@ -48,10 +48,11 @@ $$;
 create function public.website_agent_connect(p_admin_id uuid, p_session_id uuid, p_name text, p_scopes text[], p_expires_in_days integer,
     p_spend_limit_microcents bigint, p_client_id text, p_redirect_uri text, p_code_challenge text, p_code_sha256 text)
 returns void language plpgsql security definer set search_path = '' as $$
+declare new_agent_id uuid := public.website_agent_create(p_admin_id, p_session_id, p_name, p_scopes,
+    p_key_sha256 => null, p_expires_in_days => p_expires_in_days, p_spend_limit_microcents => p_spend_limit_microcents);
 begin
     insert into public.website_agent_connections(agent_id, client_id, redirect_uri, code_challenge, code_sha256)
-        values(public.website_agent_create(p_admin_id, p_session_id, p_name, p_scopes, null, p_expires_in_days, p_spend_limit_microcents),
-            p_client_id, p_redirect_uri, p_code_challenge, p_code_sha256);
+        values(new_agent_id, p_client_id, p_redirect_uri, p_code_challenge, p_code_sha256);
 end;
 $$;
 

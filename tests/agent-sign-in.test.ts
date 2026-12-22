@@ -76,8 +76,10 @@ test("an agent that knows only the endpoint URL can find the sign-in", async (t)
 
 test("a connected agent can do only what the administrator allowed, and its secrets are stored as hashes", async (t) => {
     const { db, endpoint, approve, exchange } = await setup(t);
-    const code = await approve();
+    const code = await approve({ expiresInDays: 7 });
     const tokens = await exchange(code);
+    const { agents } = await createAgentKeyAdmin(rpcClient(db)).overview();
+    assert.equal(Math.round((Date.parse(agents[0].expiresAt) - Date.now()) / 86_400_000), 7, "it ends after the approved days");
     assert.deepEqual([tokens.token_type, tokens.scope], ["Bearer", "vps.read"]);
     assert.deepEqual(await callTool(endpoint, tokens.access_token, "list_vps_providers", {}), { items: [] });
     const order = { providerId: "contabo-vps", planId: "vps-6", regionId: "EU", imageId: "debian-13", name: "coop-1", expectedPriceMicrocents: 1, idempotencyKey: crypto.randomUUID(), reason: "Fleet is full" };
@@ -174,7 +176,13 @@ test("a code can only be sent to an address a trusted client published", async (
 });
 
 test("a request without PKCE or for another server is refused back to the client", async () => {
-    for (const [overrides, error] of [[{ code_challenge_method: "plain" }, "invalid_request"], [{ code_challenge: "" }, "invalid_request"], [{ response_type: "token" }, "unsupported_response_type"], [{ resource: "https://elsewhere.test/mcp" }, "invalid_target"]] as const) {
+    const refusals = [
+        [{ code_challenge_method: "plain" }, "invalid_request"],
+        [{ code_challenge: "" }, "invalid_request"],
+        [{ response_type: "token" }, "unsupported_response_type"],
+        [{ resource: "https://elsewhere.test/mcp" }, "invalid_target"],
+    ] as const;
+    for (const [overrides, error] of refusals) {
         const parsed = await parseAuthorizationRequest(authorization(overrides), ORIGIN, (id) => loadOAuthClient(id, publishedDocument()));
         assert.ok(parsed.kind === "refused");
         assert.equal(parsed.redirectTo, `${REDIRECT}?${new URLSearchParams({ error, iss: ORIGIN, state: "s1" })}`);

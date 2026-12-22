@@ -30,14 +30,13 @@ const request = {
     resource: "https://bannerlordcoop.test/api/mcp",
 };
 
-/** The approval form as the browser posts it. */
-function form(decision: "approve" | "deny") {
-    const data = new FormData();
-    for (const [name, value] of [["query", new URLSearchParams(request).toString()], ["decision", decision], ["name", "Claude Code"], ["scopes", "vps.read"], ["expiresInDays", "30"]]) data.append(name, value);
-    return data;
-}
-
 const renderPage = () => ConnectAgentPage({ searchParams: Promise.resolve(request) });
+/** What the browser posts when the administrator presses a button on the untouched page. */
+async function form(decision: "approve" | "deny") {
+    document.body.innerHTML = renderToStaticMarkup(await renderPage());
+    const button = document.querySelector<HTMLButtonElement>(`button[value="${decision}"]`)!;
+    return new FormData(button.form!, button);
+}
 /** The address the page or an answer sends the browser to. */
 const redirectOf = async (run: Promise<unknown>) =>
     new URL((await run.then(() => "", (error: Error) => error.message)).replace("REDIRECT ", ""), "https://bannerlordcoop.test");
@@ -68,26 +67,29 @@ it("shows an administrator who is asking and where approving leads", async () =>
 });
 
 it("connects nothing for a member who posts the form without being an administrator", async () => {
+    const approval = await form("approve");
     mocks.role = "Developer";
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(await answerConnection({}, form("approve"))).toEqual({ error: expect.stringContaining("administrator session") });
+    expect(await answerConnection({}, approval)).toEqual({ error: expect.stringContaining("administrator session") });
     expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
 it("an approval the database refuses returns an error and sends the client no code", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(await answerConnection({}, form("approve"))).toEqual({ error: expect.stringContaining("not connected") });
+    expect(await answerConnection({}, await form("approve"))).toEqual({ error: expect.stringContaining("not connected") });
 });
 
 it("returns an approved client a code whose hash alone is stored, and a denied one only the refusal", async () => {
-    const approved = await redirectOf(answerConnection({}, form("approve")));
+    const approved = await redirectOf(answerConnection({}, await form("approve")));
     const code = approved.searchParams.get("code")!;
     expect([approved.origin, approved.searchParams.get("state"), approved.searchParams.get("iss")]).toEqual(["http://localhost:53124", "s1", "https://bannerlordcoop.test"]);
-    expect(mocks.rpc).toHaveBeenCalledWith("website_agent_connect", expect.objectContaining({ p_code_sha256: agentKeySha256(code), p_scopes: ["vps.read"], p_redirect_uri: REDIRECT }));
+    expect(mocks.rpc).toHaveBeenCalledWith("website_agent_connect", expect.objectContaining({
+        p_code_sha256: agentKeySha256(code), p_scopes: ["vps.read"], p_client_id: CLIENT, p_redirect_uri: REDIRECT, p_code_challenge: request.code_challenge,
+    }));
     expect(JSON.stringify(mocks.rpc.mock.calls)).not.toContain(code);
 
-    const denied = await redirectOf(answerConnection({}, form("deny")));
+    const denied = await redirectOf(answerConnection({}, await form("deny")));
     expect([denied.searchParams.get("error"), denied.searchParams.get("code")]).toEqual(["access_denied", null]);
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
 });

@@ -36,7 +36,7 @@ export function createAgentTokenEndpoint(tokens: AgentTokens): (request: Request
     };
 }
 
-/** Redeems the code or refresh token a request carries for a new pair; null when it is not usable. */
+/** Redeems the code or refresh token a request carries, already hashed by `tokenRequest`, for a new pair; null when it is not usable. */
 function redeem(tokens: AgentTokens, request: z.infer<typeof tokenRequest>, pair: TokenHashes): Promise<IssuedTokens | null> {
     if (request.grant_type === "refresh_token") return tokens.refresh({ refreshSha256: request.refresh_token, clientId: request.client_id }, pair);
     // PKCE: only the client that started the sign-in knows the verifier behind the stored challenge.
