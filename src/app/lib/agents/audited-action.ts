@@ -1,6 +1,6 @@
 import type { WriteOutcome } from "@/app/lib/vps-manager/manager-write";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
-import type { AgentAction, AgentGate, Settlement } from "./agent-access";
+import type { Admission, AgentAction, AgentGate, Settlement } from "./agent-access";
 
 // Runs one agent action between its audit row's start and its settlement, so nothing an agent does goes unrecorded.
 
@@ -17,14 +17,14 @@ const DENIAL_MESSAGES = {
     rate_limited: "This agent key made too many requests; wait a minute and try again.",
     scope_missing: "This agent key does not have the scope this tool needs; an administrator must issue a key that does.",
     idempotency_key_reused: "This idempotency key was already used for a different request; use a new one for a new intent.",
-    outcome_unknown: "An earlier attempt with this idempotency key may have been applied. Check list_vps_orders for the name; do not order again without a human.",
+    outcome_unknown: "An attempt with this idempotency key may have been applied. Check list_vps_orders for the name; do not order again without a human.",
     spend_limit_exceeded: "This order would exceed the key's spend limit; an administrator must issue a new key.",
 } as const;
 
 /** Admits the action, runs `perform` with its audit event id, settles the event and returns the result; a denial or failure throws.
  * If the action cannot be recorded first, it never runs. An unclear outcome is logged with its cause, since a human must look into it. */
 export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, perform: (eventId: string) => Promise<WriteOutcome<T>>): Promise<T> {
-    const admission = await gate.begin(action);
+    const admission = await admit(gate, action);
     if (admission.status === "denied") throw new AgentActionError(admission.code, DENIAL_MESSAGES[admission.code]);
     // The key is bound to this exact request, so its stored result has this action's type.
     if (admission.status === "replay") return admission.result as T;
@@ -35,6 +35,16 @@ export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, 
     if (outcome.kind === "refused") throw publicError(outcome.error);
     console.error("Agent action outcome is unknown", { eventId: admission.eventId }, outcome.error);
     throw new AgentActionError("outcome_unknown", DENIAL_MESSAGES.outcome_unknown);
+}
+
+/** Asks the gate to admit and record the action; when that fails nothing has run yet, and the agent is told so. */
+async function admit(gate: AgentGate, action: AgentAction): Promise<Admission> {
+    try {
+        return await gate.begin(action);
+    } catch (error) {
+        console.error("Agent action could not be recorded", error);
+        throw new AgentActionError("internal_error", "The request could not be recorded, so nothing was done.");
+    }
 }
 
 /** The audit settlement of an outcome; only a money action keeps its result, for replay. */
@@ -56,6 +66,9 @@ async function settle(gate: AgentGate, eventId: string, settlement: Settlement):
 /** What the agent may see of a failure: closed manager codes and our own refusals, anything else as `internal_error`. */
 function publicError(error: Error): AgentActionError {
     if (error instanceof AgentActionError) return error;
-    if (error instanceof VpsManagerError) return new AgentActionError(error.code, error.message);
-    return new AgentActionError("internal_error", "The action failed.");
+    if (!(error instanceof VpsManagerError)) return new AgentActionError("internal_error", "The action failed.");
+    // These concern the website's own manager key; passed on, they would read as a problem with the agent's key.
+    if (error.code === "unauthenticated" || error.code === "forbidden")
+        return new AgentActionError("manager_access_refused", "The VPS Manager refused the website's own key; an administrator must renew it.");
+    return new AgentActionError(error.code, error.message);
 }

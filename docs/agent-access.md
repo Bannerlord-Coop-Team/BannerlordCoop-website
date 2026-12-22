@@ -76,7 +76,7 @@ Both scopes: at most 30 actions a minute per key.
 ## Rollout
 
 1. Apply `20261222120000_website_agent_access.sql` (new `public` tables and functions only).
-2. Create the website's own VPS Manager agent key as an administrator: `POST https://vps-manager.bannerlordcoop.com/v1/agents` with an `Idempotency-Key` header and `{"name":"website-mcp","scopes":["read","order"],"expiresInDays":365}`. Never give it `lifecycle` or `pay`. Renew it before it expires.
+2. Create the website's own VPS Manager agent key as an administrator: `POST https://vps-manager.bannerlordcoop.com/v1/agents` with an `Idempotency-Key` header and `{"name":"website-mcp","scopes":["read","order"],"expiresInDays":365}`. Never give it `lifecycle` or `pay`. Renew it before it expires; after that every tool fails with `manager_access_refused`.
 3. `npx wrangler secret put VPS_MANAGER_AGENT_KEY`. Until it is set, `/api/mcp` answers 503; deleting it turns agent access off.
 4. Deploy the website, then add a Cloudflare rate limit rule for `/api/mcp`.
 5. Issue a `vps.read` key at `/admin/agents`, connect an agent, check the activity list, then issue an ordering key with a small limit.

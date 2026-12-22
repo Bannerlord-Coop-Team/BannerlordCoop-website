@@ -2,7 +2,7 @@
 
 import { createAgentKeyAdmin, type AdminSession, type NewAgent } from "@/app/lib/agents/agent-access";
 import { agentKeySha256, newAgentKey } from "@/app/lib/agents/agent-key";
-import { AGENT_SCOPES, MAX_AGENT_KEY_DAYS, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
+import { AGENT_SCOPES, MAX_AGENT_KEY_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
 import { requireImpersonationActor } from "@/app/lib/auth/impersonation";
 import { getSupabaseAdminClient } from "@/app/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
@@ -11,7 +11,7 @@ import { z } from "zod";
 import { MICROCENTS_PER_USD } from "../../../../supabase/functions/_shared/vps-manager-money";
 
 const newAgentForm = z.object({
-    name: z.string().trim().min(1).max(100),
+    name: z.string().trim().min(1).max(MAX_AGENT_NAME_LENGTH),
     scopes: z.array(z.enum(AGENT_SCOPES)).min(1),
     expiresInDays: z.coerce.number().int().min(1).max(MAX_AGENT_KEY_DAYS),
     spendLimitUsd: z.coerce.number().int().min(0).max(MAX_AGENT_SPEND_USD),

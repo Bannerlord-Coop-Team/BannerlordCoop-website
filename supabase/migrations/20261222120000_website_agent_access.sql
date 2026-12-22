@@ -78,6 +78,16 @@ create function public.website_agent_is_admin(p_user_id uuid) returns boolean la
         and u.deleted_at is null and (u.banned_until is null or u.banned_until <= clock_timestamp()));
 $$;
 
+-- Whether a key works: only an `active` one authenticates and acts.
+create function public.website_agent_status(p_agent public.website_agents) returns text language sql stable security definer set search_path = '' as $$
+    select case
+        when p_agent.revoked_at is not null then 'revoked'
+        when p_agent.expires_at <= clock_timestamp() then 'expired'
+        when not public.website_agent_is_admin(p_agent.created_by) then 'issuer_not_admin'
+        else 'active'
+    end;
+$$;
+
 -- Requires a live Admin session of the administrator themselves, never an impersonated one.
 create function public.website_agent_require_admin(p_admin_id uuid, p_session_id uuid) returns void
 language plpgsql stable security definer set search_path = '' as $$
@@ -124,9 +134,7 @@ create function public.website_agent_overview() returns jsonb language sql stabl
     select jsonb_build_object(
         'agents', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'scopes', a.scopes,
                 'spendLimitMicrocents', a.spend_limit_microcents, 'spentMicrocents', public.website_agent_spent(a.id),
-                'createdBy', a.created_by, 'expiresAt', a.expires_at,
-                'status', case when a.revoked_at is not null then 'revoked' when a.expires_at <= clock_timestamp() then 'expired'
-                    when not public.website_agent_is_admin(a.created_by) then 'issuer_not_admin' else 'active' end) order by a.created_at desc)
+                'createdBy', a.created_by, 'expiresAt', a.expires_at, 'status', public.website_agent_status(a)) order by a.created_at desc)
             from public.website_agents a), '[]'::jsonb),
         'events', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'agentId', e.agent_id, 'action', e.action, 'request', e.request,
                 'amountMicrocents', e.amount_microcents, 'outcome', e.outcome, 'errorCode', e.error_code, 'startedAt', e.started_at) order by e.started_at desc)
@@ -136,8 +144,7 @@ $$;
 -- The live agent a key hash names, else null: unknown, revoked, expired or issued by someone no longer an Admin.
 create function public.website_agent_authenticate(p_key_sha256 text) returns jsonb language sql stable security definer set search_path = '' as $$
     select jsonb_build_object('id', a.id, 'scopes', a.scopes, 'expiresAt', a.expires_at)
-        from public.website_agents a where a.key_sha256 = p_key_sha256 and a.revoked_at is null
-            and a.expires_at > clock_timestamp() and public.website_agent_is_admin(a.created_by);
+        from public.website_agents a where a.key_sha256 = p_key_sha256 and public.website_agent_status(a) = 'active';
 $$;
 
 -- Admits one action. A started action is recorded before it runs, and so is one refused for its scope or spend limit.
@@ -149,20 +156,22 @@ returns jsonb language plpgsql security definer set search_path = '' as $$
 declare a public.website_agents; previous public.website_agent_events; denial text; event_id uuid;
 begin
     select * into a from public.website_agents where id = p_agent_id for update;
-    if a.id is null or a.revoked_at is not null or a.expires_at <= clock_timestamp() or not public.website_agent_is_admin(a.created_by)
+    if a.id is null or public.website_agent_status(a) <> 'active'
         then return jsonb_build_object('status', 'denied', 'code', 'key_inactive'); end if;
     -- Any scope but a read must reserve its money and be retry-safe.
     if p_scope <> 'vps.read' and (p_idempotency_key is null or p_amount_microcents is null) then raise invalid_parameter_value; end if;
     if (select count(*) from public.website_agent_events where agent_id = a.id and started_at > clock_timestamp() - interval '1 minute') >= 30
         then return jsonb_build_object('status', 'denied', 'code', 'rate_limited'); end if;
 
+    -- A read has no idempotency key or amount, so its NULLs match no earlier event here and never exceed the spend limit below.
     select * into previous from public.website_agent_events
         where agent_id = a.id and idempotency_key = p_idempotency_key and outcome <> 'failed';
-    if previous.id is not null and (previous.action <> p_action or previous.request <> p_request)
-        then return jsonb_build_object('status', 'denied', 'code', 'idempotency_key_reused'); end if;
-    if previous.id is not null and previous.outcome = 'succeeded'
-        then return jsonb_build_object('status', 'replay', 'result', previous.result); end if;
-    if previous.id is not null then return jsonb_build_object('status', 'denied', 'code', 'outcome_unknown'); end if;
+    if previous.id is not null then
+        if previous.action <> p_action or previous.request <> p_request
+            then return jsonb_build_object('status', 'denied', 'code', 'idempotency_key_reused'); end if;
+        if previous.outcome = 'succeeded' then return jsonb_build_object('status', 'replay', 'result', previous.result); end if;
+        return jsonb_build_object('status', 'denied', 'code', 'outcome_unknown');
+    end if;
 
     denial := case when not p_scope = any(a.scopes) then 'scope_missing'
         when public.website_agent_spent(a.id) + p_amount_microcents > a.spend_limit_microcents then 'spend_limit_exceeded' end;
@@ -186,7 +195,7 @@ end;
 $$;
 
 revoke all on function public.website_agent_guard_change(), public.website_agent_is_admin(uuid),
-    public.website_agent_require_admin(uuid, uuid), public.website_agent_spent(uuid),
+    public.website_agent_status(public.website_agents), public.website_agent_require_admin(uuid, uuid), public.website_agent_spent(uuid),
     public.website_agent_create(uuid, uuid, text, text[], text, integer, bigint),
     public.website_agent_revoke(uuid, uuid, uuid), public.website_agent_overview(),
     public.website_agent_authenticate(text), public.website_agent_begin(uuid, text, text, jsonb, uuid, bigint),

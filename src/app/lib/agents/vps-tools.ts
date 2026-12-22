@@ -70,7 +70,7 @@ export function createAgentMcpServer({ gate, vps, agentId }: ToolDependencies): 
         (provider) => vps.listOrders(provider, false, neverAborted()),
     );
     server.registerTool("order_vps", {
-        description: "Orders one VPS and spends real money, within the key's spend limit. The VPS renews until a human cancels it. Needs scope vps.order.",
+        description: "Orders one VPS and spends real money, within the key's spend limit. The VPS renews until a human cancels it. Only the error outcome_unknown can mean this order was placed. Needs scope vps.order.",
         inputSchema: orderInput, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     }, (input) => toolResult(() => orderVps(gate, vps, agentId, input)));
     return server;
@@ -78,13 +78,13 @@ export function createAgentMcpServer({ gate, vps, agentId }: ToolDependencies): 
 
 /** Places one order: reserves its price against the key's spend limit, re-checks the live price, then sends it under the audit event's id. */
 function orderVps(gate: AgentGate, vps: AgentVpsManager, agentId: string, { idempotencyKey, ...order }: OrderInput): Promise<OrderResult> {
-    const { providerId: provider, expectedPriceMicrocents, reason, ...choice } = order;
-    const spend = { idempotencyKey, amountMicrocents: expectedPriceMicrocents };
+    const { providerId: provider, planId, regionId, imageId, name, reason } = order;
+    const spend = { idempotencyKey, amountMicrocents: order.expectedPriceMicrocents };
     return runAuditedAction(gate, { agentId, name: "order_vps", scope: "vps.order", request: order, spend }, async (eventId) => {
         const price = await attemptRead(() => requireCurrentPrice(vps, order));
         if (price.kind !== "applied") return price;
         // Every website agent shares the website's manager key, so the event id keeps their idempotency keys apart and ties the two audit logs.
-        const send = () => vps.createOrder(provider, { ...choice, reason: `[website agent ${agentId}] ${reason}` }, eventId);
+        const send = () => vps.createOrder(provider, { planId, regionId, imageId, name, reason: `[website agent ${agentId}] ${reason}` }, eventId);
         // No log here: `runAuditedAction` logs every unclear outcome with its event id.
         return attemptWrite(send, () => undefined);
     });
@@ -117,15 +117,15 @@ async function attemptRead<T>(read: () => Promise<T>): Promise<WriteOutcome<T>> 
     }
 }
 
-/** Renders an action as an MCP tool result: JSON text, or an error with its closed code; unexpected failures are logged and stay generic. */
+/** Renders an action as an MCP tool result: JSON text, or an error with its closed code.
+ * A failure without one is a bug that may have hit a running action, so it is logged and never reported as harmless. */
 async function toolResult(run: () => Promise<unknown>) {
     try {
         return { content: [{ type: "text" as const, text: JSON.stringify(await run()) }] };
     } catch (error) {
         if (error instanceof AgentActionError) return errorResult(error.code, error.message);
         console.error("Agent tool call failed", error);
-        // Only admission throws anything else, and it runs before the action does.
-        return errorResult("internal_error", "The request could not be recorded, so nothing was done.");
+        return errorResult("outcome_unknown", "The action failed unexpectedly and may have been applied; do not repeat it without a human.");
     }
 }
 

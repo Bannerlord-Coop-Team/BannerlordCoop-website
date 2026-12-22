@@ -2,7 +2,7 @@
 
 import { createAgentKey } from "@/app/admin/agents/actions";
 import { actionButtonClass, fieldClass } from "@/app/components/admin/vps-manager/presentation";
-import { MAX_AGENT_KEY_DAYS, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
+import { MAX_AGENT_KEY_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
 import { useActionState, useState } from "react";
 
 /** Issues a key and shows it once; the key lives only in this component's state. */
@@ -16,7 +16,7 @@ export function NewAgentKeyForm() {
             {/* React resets the form after each submit, so the controlled scope must follow it. */}
             <form action={action} onReset={() => setOrdering(false)} className="mt-4 grid gap-4 text-xs text-foreground-muted md:grid-cols-3">
                 <label>Agent name
-                    <input name="name" required maxLength={100} autoComplete="off" className={fieldClass} />
+                    <input name="name" required maxLength={MAX_AGENT_NAME_LENGTH} autoComplete="off" className={fieldClass} />
                 </label>
                 <label>Expires in days (1–{MAX_AGENT_KEY_DAYS})
                     <input name="expiresInDays" type="number" required min={1} max={MAX_AGENT_KEY_DAYS} defaultValue={30} className={fieldClass} />
