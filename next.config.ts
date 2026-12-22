@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
         serverActions: { bodySizeLimit: "32mb" },
     },
     output: process.env.WORKERS_CI === "1" ? "standalone" : undefined,
+    async headers() {
+        // Another site must not frame an admin page and trick an administrator into pressing its buttons.
+        return [{ source: "/admin/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }];
+    },
     async redirects() {
         return [
             {

@@ -29,7 +29,7 @@ AI agents do scoped admin work through an MCP server at `POST /api/mcp`. An admi
 | --- | --- |
 | 401 points to `/.well-known/oauth-protected-resource/api/mcp`, which names this website as the sign-in server | `mcp-endpoint.ts`, `oauth/metadata.ts` |
 | The client's published document is read. Only `claude.ai/oauth/` and `chatgpt.com/oauth/` are trusted; another publisher is one line in `oauth/client.ts` | `oauth/client.ts` |
-| `/admin/agents/connect`: signed-out visitors sign in first, members who are not `Admin` get a 404, an administrator picks scopes, expiry and spend limit | `src/app/admin/agents/connect` |
+| `/admin/agents/connect`: signed-out visitors sign in first, members who are not `Admin` get the not-found page, an administrator picks scopes, expiry and spend limit | `src/app/admin/agents/connect` |
 | The code goes back to an address the client published; any port on the administrator's own computer | `oauth/authorization-request.ts` |
 | `POST /api/oauth/token` swaps the code (PKCE), and later each refresh token, for a new pair | `oauth/token-endpoint.ts`, `website_agent_exchange_code` and `website_agent_refresh` in `20261222130000_website_agent_sign_in.sql` |
 

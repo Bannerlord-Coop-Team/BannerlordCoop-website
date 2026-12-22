@@ -9,7 +9,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Connect an agent", robots: { index: false } };
+// No title: metadata is sent before the administrator check, so it would tell a member that this page exists.
+export const metadata: Metadata = { robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 type ConnectAgentPageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };

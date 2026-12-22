@@ -159,7 +159,7 @@ test("a code can only be sent to an address a trusted client published", async (
 });
 
 test("a request without PKCE or for another server is refused back to the client", async () => {
-    for (const [overrides, error] of [[{ code_challenge_method: "plain" }, "invalid_request"], [{ code_challenge: "" }, "invalid_request"], [{ resource: "https://elsewhere.test/mcp" }, "invalid_target"]] as const) {
+    for (const [overrides, error] of [[{ code_challenge_method: "plain" }, "invalid_request"], [{ code_challenge: "" }, "invalid_request"], [{ response_type: "token" }, "unsupported_response_type"], [{ resource: "https://elsewhere.test/mcp" }, "invalid_target"]] as const) {
         const parsed = await parseAuthorizationRequest(authorization(overrides), ORIGIN, (id) => loadOAuthClient(id, publishedDocument()));
         assert.ok(parsed.kind === "refused");
         assert.equal(parsed.redirectTo, `${REDIRECT}?${new URLSearchParams({ error, iss: ORIGIN, state: "s1" })}`);

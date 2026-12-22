@@ -13,7 +13,6 @@ export type ParsedAuthorization =
     | { kind: "invalid"; message: string };
 
 const requestRules = z.object({
-    response_type: z.literal("code"),
     code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
     code_challenge_method: z.literal("S256"),
 });
@@ -29,6 +28,7 @@ export async function parseAuthorizationRequest(query: URLSearchParams, origin: 
     const state = query.get("state") ?? undefined;
     const refuse = (error: string): ParsedAuthorization => ({ kind: "refused", redirectTo: authorizationAnswer({ redirectUri, state }, origin, { error }) });
     if (query.get("resource") !== mcpResource(origin)) return refuse("invalid_target");
+    if (query.get("response_type") !== "code") return refuse("unsupported_response_type");
     const rules = requestRules.safeParse(Object.fromEntries(query));
     if (!rules.success) return refuse("invalid_request");
     return { kind: "valid", request: { client, redirectUri, state, codeChallenge: rules.data.code_challenge } };

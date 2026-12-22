@@ -3,6 +3,9 @@ import { AGENT_SCOPES } from "../agent-scopes";
 
 // How an MCP client that knows only the endpoint URL finds the sign-in (docs/agent-access.md).
 
+/** What a client may bring to the token endpoint. */
+export const GRANT_TYPES = ["authorization_code", "refresh_token"];
+
 /** The MCP endpoint's address, which tokens are issued for (RFC 8707); clients must send exactly this. */
 export function mcpResource(origin: string): string {
     return `${origin}/api/mcp`;
@@ -25,7 +28,7 @@ export function agentDiscoveryResponse(request: Request): Response {
             authorization_endpoint: `${origin}/admin/agents/connect`,
             token_endpoint: `${origin}/api/oauth/token`,
             response_types_supported: ["code"],
-            grant_types_supported: ["authorization_code", "refresh_token"],
+            grant_types_supported: GRANT_TYPES,
             code_challenge_methods_supported: ["S256"],
             token_endpoint_auth_methods_supported: ["none"],
             scopes_supported: [...AGENT_SCOPES],

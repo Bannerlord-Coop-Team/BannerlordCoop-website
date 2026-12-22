@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AgentTokens, IssuedTokens, TokenHashes } from "../agent-access";
 import { agentKeySha256, newAgentKey } from "../agent-key";
-import { mcpResource } from "./metadata";
+import { GRANT_TYPES, mcpResource } from "./metadata";
 
 // The second half of the sign-in: a client swaps its code, and later each refresh token, for a new token pair.
 
@@ -18,6 +18,7 @@ export function createAgentTokenEndpoint(tokens: AgentTokens): (request: Request
         const form = new URLSearchParams(await request.text());
         const resource = form.get("resource");
         if (resource !== null && resource !== mcpResource(new URL(request.url).origin)) return refusal("invalid_target");
+        if (!GRANT_TYPES.includes(form.get("grant_type") ?? "")) return refusal("unsupported_grant_type");
         const parsed = tokenRequest.safeParse(Object.fromEntries(form));
         if (!parsed.success) return refusal("invalid_request");
 
@@ -37,7 +38,7 @@ function redeem(tokens: AgentTokens, request: z.infer<typeof tokenRequest>, pair
 }
 
 /** An OAuth error answer; `invalid_grant` makes a client start a new sign-in. */
-function refusal(error: "invalid_request" | "invalid_target" | "invalid_grant"): Response {
+function refusal(error: "invalid_request" | "unsupported_grant_type" | "invalid_target" | "invalid_grant"): Response {
     return answer({ error }, 400);
 }
 
