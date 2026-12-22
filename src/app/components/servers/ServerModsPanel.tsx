@@ -71,6 +71,7 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
     const [notice, setNotice] = useState<Notice | null>(null);
     const [pendingUpload, setPendingUpload] = useState<PendingServerModUpload | null>(null);
     const [uploadName, setUploadName] = useState("");
+    const changeId = useRef(0);
     const uploadController = useRef<AbortController | null>(null);
     useEffect(() => () => uploadController.current?.abort(), []);
 
@@ -137,15 +138,18 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
     useEffect(() => loadOnce(), [active, canEdit]);
 
     /** Runs one upload or delete; refusals that leave the list uncertain or stale reload it so the owner sees the truth. */
-    async function change(kind: Exclude<Busy, null | "loading">, run: () => Promise<ServerModsState>, success: (state: ServerModsState) => string) {
+    async function change(kind: Exclude<Busy, null | "loading">, run: (report: (progress: ServerModUploadProgress) => void) => Promise<ServerModsState>, success: (state: ServerModsState) => string) {
+        const id = ++changeId.current;
         setBusy(kind);
         setNotice(null);
         try {
-            const state = await run();
+            const state = await run(progress => { if (id === changeId.current) setProgress(progress); });
+            if (id !== changeId.current) return;
             apply(state);
             setNotice({ tone: "info", text: success(state) });
             onChanged?.();
         } catch (error) {
+            if (id !== changeId.current) return;
             if (error instanceof ServerModsError && error.code === CANCELLED) return;
             if (error instanceof ServerModsError && error.code === "upload_paused") {
                 setNotice({ tone: "info", text: t("mods.uploadPaused") });
@@ -155,9 +159,14 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
             setNotice({ tone: "error", text: message });
             if (!(error instanceof ModArchiveError)) await reconcile(error);
         } finally {
-            setBusy(null);
-            setProgress(null);
-            setPendingUpload(await catalog.pendingServerModUpload?.(serverId).catch(() => null) ?? null);
+            if (id === changeId.current) {
+                const pending = await catalog.pendingServerModUpload?.(serverId).catch(() => null);
+                if (id === changeId.current) {
+                    setPendingUpload(pending ?? null);
+                    setProgress(null);
+                    setBusy(null);
+                }
+            }
         }
     }
 
@@ -297,7 +306,7 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
         if (files.length === 0 || !loaded) return;
         const revision = loaded.revision;
         const picked: { archive?: ServerModArchive; replaced?: boolean } = {};
-        await change("preparing", async () => {
+        await change("preparing", async report => {
             // Let the browser paint the preparing state between file reads and before compressing.
             const archive = picked.archive = await buildResumableModArchive(files, { yieldToBrowser: () => new Promise(resolve => setTimeout(resolve, 0)) });
             setUploadName(archive.manifest.name);
@@ -309,16 +318,38 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
             }
             setBusy("uploading");
             uploadController.current = new AbortController();
-            return catalog.uploadServerMod(serverId, revision, archive, setProgress, { signal: uploadController.current.signal });
+            return catalog.uploadServerMod(serverId, revision, archive, report, { signal: uploadController.current.signal });
         }, state => installedMessage(state, picked.archive!, picked.replaced === true));
     }
 
-    async function resumeUpload() {
-        if (!pendingUpload || !catalog.resumeServerModUpload) return;
+    async function resumeUpload(upload = pendingUpload) {
+        if (!upload || !catalog.resumeServerModUpload) return;
         uploadController.current = new AbortController();
-        setUploadName(pendingUpload.archive.manifest.name);
-        await change("uploading", () => catalog.resumeServerModUpload!(serverId, setProgress, { signal: uploadController.current!.signal }),
-            state => installedMessage(state, pendingUpload.archive, pendingUpload.session?.replaces === true));
+        setUploadName(upload.archive.manifest.name);
+        await change("uploading", report => catalog.resumeServerModUpload!(serverId, report, { signal: uploadController.current!.signal }),
+            state => installedMessage(state, upload.archive, upload.session?.replaces === true));
+    }
+
+    async function discardUpload() {
+        if (!catalog.discardServerModUpload || pendingUpload?.completionStarted) return;
+        // A late chunk or an aborted retry must not update this panel after a new selection.
+        ++changeId.current;
+        uploadController.current?.abort();
+        setBusy("uploading");
+        setProgress(null);
+        setNotice(null);
+        let verify = false;
+        try {
+            const result = await catalog.discardServerModUpload(serverId, pendingUpload ?? undefined);
+            verify = result === "verify";
+            if (result === "local") setNotice({ tone: "info", text: t("mods.discardLocal") });
+        } catch {
+            setNotice({ tone: "error", text: t("mods.error.browserStorage") });
+        }
+        const pending = await catalog.pendingServerModUpload?.(serverId).catch(() => null) ?? null;
+        setPendingUpload(pending);
+        if (verify && pending) await resumeUpload(pending);
+        else setBusy(null);
     }
 
     /** Names the installed mod, saying when it replaced a version or was left disabled by a dependency or limit rule. */
@@ -348,11 +379,16 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
                 <p className="text-xs text-foreground-muted">{t("mods.limits")}</p>
             </div>}
             {loaded?.restartRequired && <p role="status" className={workspaceNoticeClass}>{t("mods.restartRequired")}</p>}
-            {progress && <UploadProgress progress={progress} name={uploadName} onPause={progress.phase === "uploading" ? () => uploadController.current?.abort() : undefined} />}
-            {!progress && pendingUpload && busy === null && <div className="space-y-2 rounded-lg border border-white/10 p-3">
+            {progress && <UploadProgress progress={progress} name={uploadName}
+                onPause={progress.phase === "uploading" ? () => uploadController.current?.abort() : undefined}
+                onCancel={canEdit && catalog.discardServerModUpload && !pendingUpload?.completionStarted && (progress.phase === "uploading" || progress.phase === "creating") ? () => void discardUpload() : undefined} />}
+            {canEdit && !progress && pendingUpload && busy === null && <div className="space-y-2 rounded-lg border border-white/10 p-3">
                 <p className="text-sm font-medium">{pendingUpload.archive.manifest.name}</p>
-                <p className="text-xs text-foreground-muted">{t("mods.uploadPaused")} {t("mods.uploadAmount", { sent: modStorageSize(pendingUpload.sentBytes ?? 0), total: modStorageSize(serverModArchiveSize(pendingUpload.archive)) })}</p>
-                <button type="button" onClick={() => void resumeUpload()} className={filePrimaryButtonClass}>{t("mods.resumeUpload")}</button>
+                {!pendingUpload.completionStarted && <p className="text-xs text-foreground-muted">{t("mods.uploadPaused")} {t("mods.uploadAmount", { sent: modStorageSize(pendingUpload.sentBytes ?? 0), total: modStorageSize(serverModArchiveSize(pendingUpload.archive)) })}</p>}
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void resumeUpload()} className={filePrimaryButtonClass}>{t(pendingUpload.completionStarted ? "mods.checkUpload" : "mods.resumeUpload")}</button>
+                    {!pendingUpload.completionStarted && catalog.discardServerModUpload && <button type="button" onClick={() => void discardUpload()} className={fileButtonClass}>{t("mods.discardUpload")}</button>}
+                </div>
             </div>}
             {busy === "preparing" && <p role="status" className="text-sm text-foreground-muted">{t("mods.phase.preparing")}</p>}
             {saving && <p role="status" className="text-sm text-foreground-muted">{t("mods.saving")}</p>}
@@ -474,13 +510,17 @@ function modStorageSize(bytes: number): string {
     return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
 }
 
-function UploadProgress({ progress, name, onPause }: { progress: ServerModUploadProgress; name: string; onPause?: () => void }) {
+function UploadProgress({ progress, name, onPause, onCancel }: { progress: ServerModUploadProgress; name: string; onPause?: () => void; onCancel?: () => void }) {
     const { t } = useTranslations("managed-server");
     const percent = progress.totalBytes === 0 ? 0 : Math.floor(progress.sentBytes / progress.totalBytes * 100);
     const label = progress.phase === "uploading" ? t("mods.phase.uploading", { percent }) : t(`mods.phase.${progress.phase}`);
     return <div className="w-full space-y-2 rounded-lg border border-white/10 p-3" role="status">
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{name}</p>
-            {onPause && <button type="button" onClick={onPause} className={fileButtonClass}>{t("mods.pauseUpload")}</button>}</div>
+            <div className="flex flex-wrap gap-2">
+                {onPause && <button type="button" onClick={onPause} className={fileButtonClass}>{t("mods.pauseUpload")}</button>}
+                {onCancel && <button type="button" onClick={onCancel} className={fileButtonClass}>{t("mods.cancelUpload")}</button>}
+            </div>
+        </div>
         <p className="text-sm text-foreground-muted">{label}</p>
         {progress.phase === "uploading" && <progress className="mt-2 h-1.5 w-full accent-gold" max={100} value={percent} aria-label={label} />}
         <p className="text-xs text-foreground-muted">{t("mods.uploadAmount", { sent: modStorageSize(progress.sentBytes), total: modStorageSize(progress.totalBytes) })}</p>

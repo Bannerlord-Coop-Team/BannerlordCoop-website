@@ -27,7 +27,7 @@ export function createServerModsHttpTransport(fetchImplementation: typeof fetch 
                 body: JSON.stringify(request.body),
                 cache: "no-store",
                 credentials: "same-origin",
-                signal: AbortSignal.timeout(JSON_TIMEOUT_MILLISECONDS),
+                signal: AbortSignal.timeout(request.route === "abandon" ? 5_000 : JSON_TIMEOUT_MILLISECONDS),
             }));
             return response.ok === false ? response : readResult(response.value, result => parseModsResult(request.route, result, request));
         },

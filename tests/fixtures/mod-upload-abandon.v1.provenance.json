@@ -1,0 +1,17 @@
+{
+  "fixture": "mod-upload-abandon.v1.json",
+  "sha256": "e6e7cad552ba5504625066618e3ae0b931e299875b2610871a0b1027dc30f2d0",
+  "producer": {
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2377",
+    "testedHead": "fb13061530e48b34c30b3a9fc9695c1a8fbac67c"
+  },
+  "consumer": {
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/554",
+    "testedHead": "bce62ddba6556711141fb4cac694d1f1cfba4b22"
+  },
+  "source": "ControlPlane HostingApiHarness, owner-authenticated HTTP request through IPC with a simulated runner. Synthetic IDs only. Authentication headers omitted.",
+  "validators": [
+    "test/hosting-api/mods-uploads.test.ts",
+    "supabase/functions/my-servers/mods.test.ts"
+  ]
+}

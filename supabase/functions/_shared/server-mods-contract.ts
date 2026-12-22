@@ -47,6 +47,7 @@ export const MOD_JSON_ROUTES = Object.freeze({
     "load-order": "/api/v1/mods/load-order",
     uploads: "/api/v1/mods/uploads",
     complete: "/api/v1/mods/uploads/complete",
+    abandon: "/api/v1/mods/uploads/abandon",
     status: "/api/v1/mods/uploads/status",
     delete: "/api/v1/mods/delete",
 } as const);
@@ -55,7 +56,7 @@ export type ModJsonRoute = keyof typeof MOD_JSON_ROUTES;
 export const MOD_CHUNK_PATH = "/api/v1/mods/uploads/chunk";
 
 /** Routes that carry a caller-generated `requestId` and replay on resend. */
-const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "delete"]);
+const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "abandon", "delete"]);
 
 // Unanchored grammars shared by the field validators and the typed error-message parser. MOD_ID_CHARACTERS
 // bounds only characters and length, so every capture of it must also pass isModId.
@@ -137,6 +138,7 @@ export type ModsRequest =
     | { route: "load-order"; body: { requestId: string; serverId: string; expectedRevision: string; mods: ModOrderEntry[] } }
     | { route: "uploads"; body: { requestId: string; serverId: string; expectedRevision: string; manifest: ModUploadManifest; totalBytes: number; uncompressedBytes?: number; sha256: string } }
     | { route: "complete"; body: { requestId: string; uploadId: string; expectedRevision: string } }
+    | { route: "abandon"; body: { requestId: string; serverId: string; uploadId: string } }
     | { route: "status"; body: { serverId: string; uploadId: string; includeReceivedChunks?: true } }
     | { route: "delete"; body: { requestId: string; serverId: string; expectedRevision: string; modId: string } };
 
@@ -232,6 +234,12 @@ export function parseModsRequest(route: ModJsonRoute, value: unknown): ModsReque
             requireUuid(value.uploadId);
             requireRevision(value.expectedRevision);
             return { route, body: { requestId: value.requestId, uploadId: value.uploadId, expectedRevision: value.expectedRevision } };
+        case "abandon":
+            exact(value, ["requestId", "serverId", "uploadId"]);
+            requireUuid(value.requestId);
+            requireUuid(value.serverId);
+            requireUuid(value.uploadId);
+            return { route, body: { requestId: value.requestId, serverId: value.serverId, uploadId: value.uploadId } };
         case "status":
             exact(value, ["serverId", "uploadId", ...(value.includeReceivedChunks === undefined ? [] : ["includeReceivedChunks"])]);
             if (value.includeReceivedChunks !== undefined && value.includeReceivedChunks !== true) throw new Error("Invalid resume request");
@@ -270,7 +278,8 @@ export function parseModsResult(route: ModJsonRoute, value: unknown, request?: M
         case "uploads":
             return parseModUploadSession(value, request?.route === "uploads" ? request.body.totalBytes : undefined);
         case "complete":
-            return parseModUploadAccepted(value, request?.route === "complete" ? request.body.uploadId : undefined);
+        case "abandon":
+            return parseModUploadAccepted(value, request?.route === route ? request.body.uploadId : undefined);
         case "status":
             return parseModUploadStatus(value, request?.route === "status" ? request.body.uploadId : undefined);
     }
@@ -309,7 +318,7 @@ export function parseModChunkReceipt(value: unknown): ModChunkReceipt {
     return { receivedChunks: value.receivedChunks as number, receivedBytes: value.receivedBytes as number };
 }
 
-/** Validates the `202` result of `complete`; an unknown status is kept so the client can reconcile it. */
+/** Validates the result of `complete` or `abandon`; an unknown status is kept so the client can reconcile it. */
 export function parseModUploadAccepted(value: unknown, uploadId?: string): { uploadId: string; status: string } {
     if (!isRecord(value)) throw new Error("Invalid upload completion");
     exact(value, ["uploadId", "status"]);

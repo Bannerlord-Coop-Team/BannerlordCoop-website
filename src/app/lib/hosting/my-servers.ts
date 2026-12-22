@@ -13,7 +13,7 @@ import type {
     MyServerSaveGenerationList,
     MyServerSavePage,
     MyServerSaveSummary,
-    MyServerSummary,
+    MyServerListItem,
 } from "@/app/lib/control-plane/types";
 
 import { parseOnboardingIntent, parseOnboardingResult, type OnboardingIntent, type OnboardingResult } from "../../../../supabase/functions/_shared/server-onboarding-contract";
@@ -131,8 +131,8 @@ export async function listAllMyServers(
     accessToken: string,
     signal?: AbortSignal,
     readPage = requestMyServers,
-): Promise<MyServerSummary[]> {
-    const servers: MyServerSummary[] = [];
+): Promise<MyServerListItem[]> {
+    const servers: MyServerListItem[] = [];
     const seenIds = new Set<string>();
     let cursor: string | null = null;
 
@@ -587,12 +587,12 @@ export function myServersEndpoint(messages = {
     return { endpoint, publishableKey };
 }
 
-function parseServerPage(value: unknown): HostingPage<MyServerSummary> {
+function parseServerPage(value: unknown): HostingPage<MyServerListItem> {
     if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > 100) throw invalidResponse();
     if (value.nextCursor !== null && (typeof value.nextCursor !== "string"
         || value.nextCursor.length < 1 || value.nextCursor.length > 2_048)) throw invalidResponse();
     return {
-        items: value.items as MyServerSummary[],
+        items: value.items as MyServerListItem[],
         nextCursor: value.nextCursor as string | null,
     };
 }
