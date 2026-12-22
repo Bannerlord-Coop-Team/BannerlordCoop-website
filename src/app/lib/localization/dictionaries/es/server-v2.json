@@ -251,7 +251,7 @@
   "move.help": "Un traslado lleva el servidor, con su mundo, configuración y mods, a otra máquina, también en otra región.",
   "move.button": "Trasladar…",
   "move.title": "Trasladar a otra máquina",
-  "move.warning": "El juego guarda antes la campaña. Todos quedan desconectados unos minutos y la dirección para unirse recibe otro puerto. Si el traslado falla, el servidor sigue donde está.",
+  "move.warning": "Si el juego está en marcha, guarda antes la campaña. Todos quedan desconectados unos minutos y la dirección para unirse recibe otro puerto. Después el juego arranca en la nueva máquina, aunque ahora esté detenido. Si eso falla, el servidor sigue donde está.",
   "move.loading": "Buscando plazas libres…",
   "move.none": "Ninguna otra máquina tiene sitio para este servidor ahora. Inténtalo más tarde.",
   "move.region": "Región",

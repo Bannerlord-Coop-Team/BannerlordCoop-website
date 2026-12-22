@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { joinAddress, parseServerGuid } from "./contract";
-import { groupWorlds } from "@/app/components/servers-v2/worlds";
 import { ControlPlaneV2OriginError, controlPlaneV2Origin } from "./origin";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
@@ -28,11 +27,4 @@ test("only a server GUID reaches the API path", () => {
 test("the join address is copied in full, shown short, and absent while the server has no port", () => {
     assert.deepEqual(joinAddress(server), { full: `${GUID}.bannerlordcoop.com:7210`, short: "3f2a9c1e…bannerlordcoop.com:7210" });
     assert.equal(joinAddress({ ...server, external_port: null }), null);
-});
-
-const save = (file_name: string) => ({ file_name, size_bytes: 1, selected: false, saved_at: null, campaign_day: null });
-
-test("a campaign's two files are listed and deleted as one, together with its autosaves", () => {
-    const files = ["March.sav", "March.json", "March.backup1.sav", "March.backup1.json", "Winter 1.5.sav"].map(save);
-    assert.deepEqual(groupWorlds(files).map(({ name, files: own }) => [name, own.length]), [["March", 4], ["Winter 1.5", 1]]);
 });

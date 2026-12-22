@@ -66,3 +66,12 @@ it("does not import a broken .zip, and says what it takes instead", async () => 
     expect([...container.querySelectorAll("dialog button")].at(-1)!.hasAttribute("disabled")).toBe(true);
     await unmount();
 });
+
+it("lists a campaign with its autosaves as one, and deletes exactly its files", async () => {
+    const march = ["March.sav", "March.json", "March.backup1.sav", "March.backup1.json"];
+    const { container, asked, unmount } = await openPage("campaigns", "STOPPED", { answers: { saves: [...march, "Winter 1.5.sav"].map((name) => save(name)) } });
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    await act(async () => container.querySelector<HTMLButtonElement>("button[aria-label='Delete March']")!.click());
+    expect(asked).toEqual(march.map((file_name) => ["saves", { file_name }]));
+    await unmount();
+});

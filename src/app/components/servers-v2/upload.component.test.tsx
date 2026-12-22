@@ -83,7 +83,8 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
         const bar = container.querySelector("progress");
         if (bar) bars.add(bar.value);
     };
-    while (leaves && sent.length === 0) await pass(status);
+    // The clock stands still until the piece is sent, or its repeat could fall into the same 20 seconds.
+    while (leaves && sent.length === 0) await act(async () => new Promise((resolve) => setImmediate(resolve)));
     if (leaves) await unmount();
     while (button()?.disabled) await pass(status);
     await pass(later);

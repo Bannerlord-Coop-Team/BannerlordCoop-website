@@ -12,7 +12,7 @@ import type { NamedFile } from "./upload";
 import { isReady, isRunning, type ServerView } from "./use-server";
 import { useSaves } from "./use-saves";
 import { useUpload } from "./use-upload";
-import { groupWorlds, isSelected, isWhole, type World } from "./worlds";
+import { groupWorlds, hasSave, isSelected, type World } from "./worlds";
 
 /** What no campaign's name may hold: a file name's reserved characters, and dots, which mark a campaign's older copies. */
 const RESERVED = /[<>:"/\\|?*.\p{Cc}]/u;
@@ -94,7 +94,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const worlds = files && groupWorlds(files);
     return <Card headingId="campaigns-heading" icon={Save} title={t("campaigns.title")} actions={<>
         <button type="button" disabled={locked} onClick={() => setDialog("import")} className={buttonClass}><Upload className="size-4" aria-hidden="true" />{t("campaigns.import")}</button>
-        <button type="button" disabled={locked || !worlds?.some(isWhole)} onClick={() => setDialog("export")} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button>
+        <button type="button" disabled={locked || !worlds?.some(hasSave)} onClick={() => setDialog("export")} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button>
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
@@ -104,7 +104,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-medium break-words">{world.name}{isSelected(world) && <span className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold">{t("campaigns.current")}</span>}</p><p className="mt-1 text-sm text-foreground-muted">{size(world.files.reduce((bytes, file) => bytes + file.size_bytes, 0))}</p></div>
             <div className="flex gap-2">
-                {!isSelected(world) && isWhole(world) && <button type="button" disabled={locked} onClick={() => select(world.name)} className={buttonClass}><Play aria-hidden="true" className="size-4" />{t("campaigns.use")}</button>}
+                {!isSelected(world) && hasSave(world) && <button type="button" disabled={locked} onClick={() => select(world.name)} className={buttonClass}><Play aria-hidden="true" className="size-4" />{t("campaigns.use")}</button>}
                 <button type="button" disabled={!stopped || locked} title={stopped ? undefined : t("campaigns.stopFirst")} aria-label={t("campaigns.delete", { name: world.name })} onClick={() => remove(world)} className={`${iconButtonClass} hover:!text-red-300`}><Trash2 aria-hidden="true" className="size-4" /></button>
             </div>
         </li>)}</ul>}
@@ -116,7 +116,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
             </div>
         </div>
         {dialog === "import" && <ImportSaveDialog onClose={() => setDialog(null)} onImport={importFiles} />}
-        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} savesFirst={view.state.status?.kind === "RUNNING"} onClose={() => setDialog(null)} onExport={exportSave} />}
+        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(hasSave)} savesFirst={view.state.status?.kind === "RUNNING"} onClose={() => setDialog(null)} onExport={exportSave} />}
         {dialog === "new" && <NewCampaignDialog interrupts={isRunning(view.state)} onClose={() => setDialog(null)} onStart={start} />}
     </Card>;
 }
@@ -175,7 +175,7 @@ async function unpack(chosen: File[]): Promise<File[]> {
     const [zip] = chosen;
     if (chosen.length !== 1 || !zip.name.endsWith(".zip")) return chosen;
     try {
-        return Object.entries(unzipSync(new Uint8Array(await zip.arrayBuffer()))).map(([name, content]) => new File([content.slice()], name));
+        return Object.entries(unzipSync(new Uint8Array(await zip.arrayBuffer()))).map(([name, content]) => new File([content], name));
     } catch {
         return [];
     }

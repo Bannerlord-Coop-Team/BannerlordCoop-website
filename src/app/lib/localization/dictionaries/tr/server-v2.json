@@ -251,7 +251,7 @@
   "move.help": "Taşıma, sunucuyu dünyası, yapılandırması ve modlarıyla birlikte başka bir makineye, istenirse başka bir bölgeye götürür.",
   "move.button": "Taşı…",
   "move.title": "Başka bir makineye taşı",
-  "move.warning": "Oyun önce seferi kaydeder. Bağlı olan herkesin bağlantısı birkaç dakika kesilir ve katılma adresinin portu değişir. Taşıma başarısız olursa sunucu olduğu yerde kalır.",
+  "move.warning": "Çalışan oyun önce seferi kaydeder. Bağlı olan herkesin bağlantısı birkaç dakika kesilir ve katılma adresinin portu değişir. Ardından oyun, şu anda durdurulmuş olsa bile yeni makinede başlar. Bu başarısız olursa sunucu olduğu yerde kalır.",
   "move.loading": "Boş yerler aranıyor…",
   "move.none": "Şu anda başka hiçbir makinede bu sunucu için yer yok. Daha sonra tekrar dene.",
   "move.region": "Bölge",

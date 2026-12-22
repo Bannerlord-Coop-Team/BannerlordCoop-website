@@ -251,7 +251,7 @@
   "move.help": "Un déplacement amène le serveur, avec son monde, sa configuration et ses mods, sur une autre machine, aussi dans une autre région.",
   "move.button": "Déplacer…",
   "move.title": "Déplacer vers une autre machine",
-  "move.warning": "Le jeu sauvegarde d’abord la campagne. Toutes les personnes connectées sont déconnectées quelques minutes, et l’adresse de connexion reçoit un autre port. Si le déplacement échoue, le serveur reste où il est.",
+  "move.warning": "Un jeu en cours sauvegarde d’abord la campagne. Toutes les personnes connectées sont déconnectées quelques minutes, et l’adresse de connexion reçoit un autre port. Le jeu démarre ensuite sur la nouvelle machine, même s’il est arrêté maintenant. En cas d’échec, le serveur reste où il est.",
   "move.loading": "Recherche de places libres…",
   "move.none": "Aucune autre machine n’a de place pour ce serveur pour l’instant. Réessayez plus tard.",
   "move.region": "Région",

@@ -251,7 +251,7 @@
   "move.help": "A move takes the server, with its world, config and mods, to another machine, also in another Region.",
   "move.button": "Move…",
   "move.title": "Move to another machine",
-  "move.warning": "The game saves the campaign first. Everyone connected is disconnected for some minutes, and the join address gets another port. If the move fails, the server stays where it is.",
+  "move.warning": "A running game saves the campaign first. Everyone connected is disconnected for some minutes, and the join address gets another port. The game then starts on the new machine, even if it is stopped now. If that fails, the server stays where it is.",
   "move.loading": "Looking for free places…",
   "move.none": "No other machine has room for this server right now. Try again later.",
   "move.region": "Region",

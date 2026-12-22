@@ -25,7 +25,7 @@ export function groupWorlds(files: readonly V2File[]): World[] {
 }
 
 /** Whether the world itself is there, not only autosaves or a session of it. */
-export function isWhole({ name, files }: World): boolean {
+export function hasSave({ name, files }: World): boolean {
     return files.some((file) => file.file_name === name + SAVE_EXTENSION);
 }
 
@@ -37,7 +37,7 @@ export function isSelected({ name, files }: World): boolean {
 /** The autosaves of every world, newest first. */
 export function listAutosaves(files: readonly V2File[]): Autosave[] {
     return files.flatMap(({ file_name, saved_at, campaign_day }) => {
-        // Only a world itself has a time.
+        // Only a .sav has a time, so what follows sees no other file.
         if (saved_at === null) return [];
         const saveName = file_name.slice(0, -SAVE_EXTENSION.length);
         const world = AUTOSAVE.exec(saveName)?.[1];

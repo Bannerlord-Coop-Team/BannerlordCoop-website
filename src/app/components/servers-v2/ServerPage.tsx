@@ -33,9 +33,8 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     // A server whose installation failed is deleted, so this is where its owner reads why.
     if (server.deleted_at !== null) return <WorkspaceShell name={server.name} tab="console" locked
         banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>}>
-        {/* Also while they load or cannot be listed, which the card then says. */}
-        {isOwner && backups?.length !== 0 ? <DeletedServerBackups view={view} />
-            : <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>}
+        {/* Until the backups are known, their card says that they load or why they cannot be listed. */}
+        {!isOwner || backups?.length === 0 ? <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p> : <DeletedServerBackups view={view} />}
     </WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */

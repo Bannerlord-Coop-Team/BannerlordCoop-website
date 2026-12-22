@@ -251,7 +251,7 @@
   "move.help": "Ein Umzug bringt den Server mit Welt, Konfiguration und Mods auf eine andere Maschine, auch in einer anderen Region.",
   "move.button": "Umziehen…",
   "move.title": "Auf eine andere Maschine umziehen",
-  "move.warning": "Das Spiel speichert zuerst die Kampagne. Alle Verbundenen werden für einige Minuten getrennt, und die Beitrittsadresse bekommt einen anderen Port. Gelingt der Umzug nicht, bleibt der Server, wo er ist.",
+  "move.warning": "Ein laufendes Spiel speichert zuerst die Kampagne. Alle Verbundenen werden für einige Minuten getrennt, und die Beitrittsadresse bekommt einen anderen Port. Danach startet das Spiel auf der neuen Maschine, auch wenn es jetzt gestoppt ist. Gelingt das nicht, bleibt der Server, wo er ist.",
   "move.loading": "Freie Plätze werden gesucht …",
   "move.none": "Gerade hat keine andere Maschine Platz für diesen Server. Versuche es später erneut.",
   "move.region": "Region",
