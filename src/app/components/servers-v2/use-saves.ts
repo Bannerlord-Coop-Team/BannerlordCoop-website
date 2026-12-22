@@ -7,13 +7,16 @@ import { isReady, type NoticePlace, type ServerView } from "./use-server";
 export function useSaves(view: ServerView, place: NoticePlace) {
     /** Null until loaded. */
     const [files, setFiles] = useState<V2File[] | null>(null);
+    const [loading, setLoading] = useState(false);
     const serverGuid = view.state.server.server_guid;
     const ready = isReady(view.state);
     const { report } = view;
 
     /** Shows the saves the server has now and returns them, or reports why it cannot and returns null. */
     const load = useCallback(async () => {
+        setLoading(true);
         const result = await requestV2<V2File[]>(serverGuid, "saves");
+        setLoading(false);
         if (!result.ok) {
             report(place, result);
             return null;
@@ -27,5 +30,5 @@ export function useSaves(view: ServerView, place: NoticePlace) {
         return () => clearTimeout(timer);
     }, [load, ready]);
 
-    return { files, load };
+    return { files, loading, load };
 }

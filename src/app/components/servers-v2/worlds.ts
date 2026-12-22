@@ -32,8 +32,10 @@ export function isSelected(world: World): boolean {
 /** The autosaves of every world, newest first. */
 export function listAutosaves(files: readonly V2File[]): Autosave[] {
     return files.flatMap(({ file_name, saved_at, campaign_day }) => {
+        // Only a world itself has a time.
+        if (saved_at === null) return [];
         const saveName = file_name.slice(0, -WORLD.length);
-        const world = file_name.endsWith(WORLD) && AUTOSAVE.exec(saveName)?.[1];
-        return world && saved_at !== null ? [{ saveName, world, savedAt: saved_at, day: campaign_day }] : [];
+        const world = AUTOSAVE.exec(saveName)?.[1];
+        return world ? [{ saveName, world, savedAt: saved_at, day: campaign_day }] : [];
     }).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
 }

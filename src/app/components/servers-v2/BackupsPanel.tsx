@@ -39,22 +39,22 @@ export function DeletedServerBackups({ view, backups }: { view: ServerView; back
     return <Card headingId="retained-heading" icon={Database} title={t("backups.retained")}>
         <div className="space-y-3">
             <ActionNotice view={view} place="backups" />
-            <BackupList view={view} backups={backups} deleted />
+            <BackupList view={view} backups={backups} />
         </div>
     </Card>;
 }
 
 /** Backups to download, and to restore unless the server is gone. */
-function BackupList({ view, backups, deleted = false }: { view: ServerView; backups: readonly V2Backup[]; deleted?: boolean }) {
+function BackupList({ view, backups }: { view: ServerView; backups: readonly V2Backup[] }) {
     const { t } = useTranslations("server-v2");
     return <>
         <p className="text-sm leading-6 text-foreground-muted">{t("backups.downloadHelp")}</p>
-        <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} deleted={deleted} />)}</ul>
+        <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} />)}</ul>
     </>;
 }
 
 /** One backup with its download and restore buttons. */
-function BackupRow({ view, backup, deleted }: { view: ServerView; backup: V2Backup; deleted: boolean }) {
+function BackupRow({ view, backup }: { view: ServerView; backup: V2Backup }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const size = useFileSize();
@@ -68,7 +68,7 @@ function BackupRow({ view, backup, deleted }: { view: ServerView; backup: V2Back
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
             <button type="button" onClick={() => view.download("backups", `backups/${backup.backup_id}/download`)} className={buttonClass}><Download aria-hidden="true" className="size-4" />{t("download.button")}</button>
-            {!deleted && <button type="button" disabled={!isReady(view.state)} onClick={() => setRestoring(true)} className={dangerButtonClass}><RotateCcw aria-hidden="true" className="size-4" />{t("backups.restore")}</button>}
+            {view.state.server.deleted_at === null && <button type="button" disabled={!isReady(view.state)} onClick={() => setRestoring(true)} className={dangerButtonClass}><RotateCcw aria-hidden="true" className="size-4" />{t("backups.restore")}</button>}
         </div>
         {restoring && <RestoreDialog view={view} backup={backup} onClose={() => setRestoring(false)} />}
     </li>;

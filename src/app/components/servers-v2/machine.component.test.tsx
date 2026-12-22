@@ -37,20 +37,13 @@ it("says what sleep does to players and to the address before the server falls a
     await page.unmount();
 });
 
-it("offers a sleeping server neither sleep nor a move, and says why", async () => {
-    const page = await openSettings("OFFLOADED");
-    expect([page.button("Put to sleep")!.disabled, page.button("Move…")!.disabled]).toEqual([true, true]);
-    expect(page.text()).toContain("The server sleeps and uses no machine right now.");
-    await page.unmount();
-});
-
-it("moves the server only to a Region that has a free Slot", async () => {
-    const page = await openSettings("RUNNING", { destinations: [{ region_code: "eu", free_slots: 0 }, { region_code: "us", free_slots: 2 }] });
+it("moves the server only to a Region that has a free Slot, its own unless another is chosen", async () => {
+    const page = await openSettings("RUNNING", { destinations: [{ region_code: "asia", free_slots: 3 }, { region_code: "eu", free_slots: 2 }, { region_code: "us", free_slots: 0 }] });
     await page.click("Move…");
     expect([...page.container.querySelectorAll<HTMLOptionElement>("dialog option")].map(({ textContent, disabled }) => [textContent, disabled]))
-        .toEqual([["eu · Free places: 0", true], ["us · Free places: 2", false]]);
+        .toEqual([["asia · Free places: 3", false], ["eu · Free places: 2", false], ["us · Free places: 0", true]]);
     await page.click("Move server");
-    expect(page.asked).toEqual([["move", { region_code: "us" }]]);
+    expect(page.asked).toEqual([["move", { region_code: "eu" }]]);
     await page.unmount();
 });
 

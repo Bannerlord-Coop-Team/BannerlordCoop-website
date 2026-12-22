@@ -103,7 +103,7 @@
   "autosaves.load": "Charger la sauvegarde",
   "autosaves.confirm": "Charger la sauvegarde automatique de « {name} » du {date} ? Le serveur redémarre avec elle comme nouvelle campagne ; « {name} » reste dans la liste.",
   "autosaves.loaded": "La sauvegarde est maintenant une campagne à part, et le serveur la joue. Les joueurs pourront la rejoindre une fois chargée, généralement en quelques minutes.",
-  "autosaves.gone": "Entre-temps, le jeu a remplacé cette sauvegarde par une plus récente. Choisissez à nouveau dans la liste.",
+  "autosaves.gone": "Cette sauvegarde automatique n’existe plus. Le jeu les remplace à chaque sauvegarde. Choisissez à nouveau dans la liste.",
   "backups.retained": "Sauvegardes conservées",
   "backups.loading": "Chargement…",
   "backups.empty": "Aucune copie de sauvegarde conservée n’est encore disponible.",

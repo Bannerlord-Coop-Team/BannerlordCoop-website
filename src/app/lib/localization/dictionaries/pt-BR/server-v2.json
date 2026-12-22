@@ -103,7 +103,7 @@
   "autosaves.load": "Carregar salvamento",
   "autosaves.confirm": "Carregar o salvamento automático de \"{name}\" de {date}? O servidor reinicia com ele como uma nova campanha; \"{name}\" continua na lista.",
   "autosaves.loaded": "O salvamento agora é uma campanha própria, e o servidor a está usando. Os jogadores poderão entrar quando ela carregar, geralmente em poucos minutos.",
-  "autosaves.gone": "Enquanto isso, o jogo substituiu este salvamento por um mais recente. Escolha de novo na lista.",
+  "autosaves.gone": "Este salvamento automático não existe mais. O jogo os substitui a cada salvamento. Escolha de novo na lista.",
   "backups.retained": "Backups mantidos",
   "backups.loading": "Carregando…",
   "backups.empty": "Ainda não há backups armazenados disponíveis.",

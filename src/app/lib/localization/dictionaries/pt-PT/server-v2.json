@@ -103,7 +103,7 @@
   "autosaves.load": "Carregar gravação",
   "autosaves.confirm": "Carregar a gravação automática de \"{name}\" de {date}? O servidor reinicia com ela como uma nova campanha; \"{name}\" continua na lista.",
   "autosaves.loaded": "A gravação é agora uma campanha própria, e o servidor está a usá-la. Os jogadores poderão entrar quando carregar, normalmente dentro de poucos minutos.",
-  "autosaves.gone": "Entretanto, o jogo substituiu esta gravação por uma mais recente. Escolha novamente na lista.",
+  "autosaves.gone": "Esta gravação automática já não existe. O jogo substitui-as a cada gravação. Escolha novamente na lista.",
   "backups.retained": "Cópias de segurança mantidas",
   "backups.loading": "A carregar…",
   "backups.empty": "Ainda não existem cópias de segurança conservadas disponíveis.",

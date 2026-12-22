@@ -43,14 +43,15 @@ function MachineAction({ help, children }: { help: string; children: ReactNode }
 /** Offers the Regions the server can move to right now and says what a move does. */
 function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }) {
     const { t } = useTranslations("server-v2");
-    const serverGuid = view.state.server.server_guid;
+    const { server_guid: serverGuid, region_code: home } = view.state.server;
     /** Null until loaded. */
     const [found, setFound] = useState<V2Result<V2MoveDestination[]> | null>(null);
-    const [chosen, setChosen] = useState<string | null>(null);
+    const [chosen, setChosen] = useState(home);
     useEffect(() => { void requestV2<V2MoveDestination[]>(serverGuid, "move").then(setFound); }, [serverGuid]);
 
     const regions = found?.ok ? found.data : [];
-    const region = chosen ?? regions.find(({ free_slots }) => free_slots > 0)?.region_code;
+    const free = regions.filter(({ free_slots }) => free_slots > 0);
+    const region = (free.find(({ region_code }) => region_code === chosen) ?? free.at(0))?.region_code;
 
     /** Starts the move, whose progress the page shows above its tabs. */
     function move() {

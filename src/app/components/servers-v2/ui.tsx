@@ -29,18 +29,14 @@ export function Card({ headingId, title, icon: Icon, description, actions, dange
     </section>;
 }
 
-/** Disables controls that Control Plane V2 cannot serve yet and says so: above them, or on hover and focus with `compact`.
+/** Disables controls that Control Plane V2 cannot serve yet and says so above them.
  * Every such control on the page sits inside this component. */
-export function NotAvailableYet({ children, compact = false, className = "" }: { children?: ReactNode; compact?: boolean; className?: string }) {
+export function NotAvailableYet({ children }: { children: ReactNode }) {
     const { t } = useTranslations("server-v2");
     const id = useId();
-    if (!compact) return <div className={className}>
-        <p id={id} className={`text-xs leading-5 text-foreground-muted ${children ? "mb-2" : ""}`}>{t("notAvailable")}</p>
-        {children && <fieldset disabled aria-describedby={id} className="min-w-0">{children}</fieldset>}
-    </div>;
-    return <div tabIndex={0} aria-describedby={id} className={`group relative inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-gold ${className}`}>
-        <fieldset disabled className="contents">{children}</fieldset>
-        <span id={id} role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-max max-w-40 -translate-x-1/2 rounded border border-white/15 bg-background px-3 py-2 text-xs leading-5 text-foreground shadow-xl group-hover:block group-focus:block">{t("notAvailable")}</span>
+    return <div>
+        <p id={id} className="mb-2 text-xs leading-5 text-foreground-muted">{t("notAvailable")}</p>
+        <fieldset disabled aria-describedby={id} className="min-w-0">{children}</fieldset>
     </div>;
 }
 

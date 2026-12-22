@@ -103,7 +103,7 @@
   "autosaves.load": "Spielstand laden",
   "autosaves.confirm": "Den automatischen Spielstand von „{name}“ vom {date} laden? Der Server startet damit neu und macht ihn zu einer eigenen Kampagne; „{name}“ bleibt in der Liste.",
   "autosaves.loaded": "Der Spielstand ist jetzt eine eigene Kampagne, und der Server spielt sie. Spieler können beitreten, sobald sie geladen ist – meist innerhalb weniger Minuten.",
-  "autosaves.gone": "Das Spiel hat diesen Spielstand inzwischen durch einen neueren ersetzt. Wähle noch einmal aus der Liste.",
+  "autosaves.gone": "Diesen Spielstand gibt es nicht mehr. Das Spiel ersetzt sie bei jedem Speichern. Wähle noch einmal aus der Liste.",
   "backups.retained": "Aufbewahrte Backups",
   "backups.loading": "Wird geladen …",
   "backups.empty": "Es sind noch keine aufbewahrten Backups verfügbar.",

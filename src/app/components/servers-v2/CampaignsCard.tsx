@@ -18,7 +18,7 @@ import { groupWorlds, isSelected, isWhole, type World } from "./worlds";
 const RESERVED = /[<>:"/\\|?*.\p{Cc}]/u;
 const MAX_NAME_LENGTH = 64;
 
-/** Lists the worlds saved on the server, and imports and deletes them. */
+/** Lists the worlds saved on the server, and plays, imports, exports and deletes them. */
 export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null }) {
     const { t } = useTranslations("server-v2");
     const size = useFileSize();
@@ -51,9 +51,12 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     /** Downloads one campaign, which the server packs first. */
     async function exportSave(name: string) {
         setDialog(null);
+        // Meanwhile the list would show the copy the server exports.
+        setWorking(true);
         setExporting(true);
         await view.download("campaigns", "saves/export", "POST", { save_name: name });
         setExporting(false);
+        setWorking(false);
     }
 
     /** Imports a campaign's files under one name, after a question if some replace others. */
@@ -97,7 +100,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const worlds = files && groupWorlds(files);
     return <Card headingId="campaigns-heading" icon={Save} title={t("campaigns.title")} actions={<>
         <button type="button" disabled={!ready || working} onClick={() => setDialog("import")} className={buttonClass}><Upload className="size-4" aria-hidden="true" />{t("campaigns.import")}</button>
-        <button type="button" disabled={!ready || working || exporting || !worlds?.some(isWhole)} onClick={() => setDialog("export")} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button>
+        <button type="button" disabled={!ready || working || !worlds?.some(isWhole)} onClick={() => setDialog("export")} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button>
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
@@ -119,7 +122,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
             </div>
         </div>
         {dialog === "import" && <ImportSaveDialog onClose={() => setDialog(null)} onImport={importFiles} />}
-        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} running={isRunning(view.state)} onClose={() => setDialog(null)} onExport={exportSave} />}
+        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} running={view.state.status?.kind === "RUNNING"} onClose={() => setDialog(null)} onExport={exportSave} />}
         {dialog === "new" && <NewCampaignDialog interrupts={isRunning(view.state)} onClose={() => setDialog(null)} onStart={start} />}
     </Card>;
 }

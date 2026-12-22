@@ -103,7 +103,7 @@
   "autosaves.load": "Kaydı yükle",
   "autosaves.confirm": "\"{name}\" seferinin {date} tarihli otomatik kaydı yüklensin mi? Sunucu onunla yeni bir sefer olarak yeniden başlar; \"{name}\" listede kalır.",
   "autosaves.loaded": "Otomatik kayıt artık ayrı bir sefer ve sunucu onu oynuyor. Oyuncular yüklendiğinde katılabilir; bu genellikle birkaç dakika sürer.",
-  "autosaves.gone": "Oyun bu arada bu kaydı daha yenisiyle değiştirdi. Listeden yeniden seç.",
+  "autosaves.gone": "Bu otomatik kayıt artık yok. Oyun her kayıtta bunları değiştirir. Listeden yeniden seç.",
   "backups.retained": "Saklanan yedekler",
   "backups.loading": "Yükleniyor…",
   "backups.empty": "Henüz saklanan yedek yok.",

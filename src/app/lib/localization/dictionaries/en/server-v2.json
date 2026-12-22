@@ -103,7 +103,7 @@
   "autosaves.load": "Load autosave",
   "autosaves.confirm": "Load the autosave of “{name}” from {date}? The server restarts into it as a new campaign; “{name}” stays in the list.",
   "autosaves.loaded": "The autosave is now a campaign of its own, and the server plays it. Players can join once it has loaded, usually within a couple of minutes.",
-  "autosaves.gone": "The game has replaced this autosave with a newer one in the meantime. Choose again from the list.",
+  "autosaves.gone": "This autosave is no longer there. The game replaces them at each save. Choose again from the list.",
   "backups.retained": "Retained backups",
   "backups.loading": "Loading…",
   "backups.empty": "No retained backups are available yet.",

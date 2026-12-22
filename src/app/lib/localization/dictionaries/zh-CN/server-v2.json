@@ -103,7 +103,7 @@
   "autosaves.load": "加载存档",
   "autosaves.confirm": "加载“{name}”在 {date} 的自动存档？服务器会以它作为新战役重新启动；“{name}”仍保留在列表中。",
   "autosaves.loaded": "该自动存档现在是独立的战役，服务器正在运行它。加载完成后玩家即可加入，通常只需几分钟。",
-  "autosaves.gone": "游戏在此期间已用更新的存档替换了它。请从列表中重新选择。",
+  "autosaves.gone": "此自动存档已不存在。游戏每次保存时都会替换它们。请从列表中重新选择。",
   "backups.retained": "保留的备份",
   "backups.loading": "加载中…",
   "backups.empty": "尚无可用的保留备份。",

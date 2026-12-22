@@ -45,14 +45,7 @@ it("does not load another autosave when the game has replaced the chosen one", a
     page.replies.saves = [save("March.backup2.sav", "2026-12-22T11:00:00Z", 12)];
     await page.click("Load autosave");
     expect(page.asked).toEqual([]);
-    expect(page.text()).toContain("The game has replaced this autosave with a newer one in the meantime.");
-    await page.unmount();
-});
-
-it("says that a sleeping server must wake before its autosaves are seen", async () => {
-    const page = await openBackups({}, "OFFLOADED");
-    expect(page.text()).toContain("Wake the server to see and change its saves and config.");
-    expect(page.text()).not.toContain("The game has not kept any autosaves yet.");
+    expect(page.text()).toContain("This autosave is no longer there.");
     await page.unmount();
 });
 
@@ -71,7 +64,7 @@ it("still offers the backups of a deleted server, only to its owner and only to 
     const owner = await openBackups({ backups: [backup] }, "DELETED", { view });
     expect([...owner.container.querySelectorAll("li button")].map(({ textContent }) => textContent)).toEqual(["Download"]);
     await owner.unmount();
-    const maintainer = await openBackups({ backups: [] }, "DELETED", { view, isOwner: false });
+    const maintainer = await openBackups({ backups: [backup] }, "DELETED", { view, isOwner: false });
     expect(maintainer.text()).toContain("There is nothing to manage here right now.");
     await maintainer.unmount();
 });

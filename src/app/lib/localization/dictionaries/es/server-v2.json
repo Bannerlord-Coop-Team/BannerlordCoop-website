@@ -103,7 +103,7 @@
   "autosaves.load": "Cargar guardado",
   "autosaves.confirm": "¿Cargar el guardado automático de «{name}» del {date}? El servidor se reinicia con él como campaña nueva; «{name}» sigue en la lista.",
   "autosaves.loaded": "El guardado es ahora una campaña propia y el servidor la está usando. Los jugadores podrán unirse cuando se cargue, normalmente en un par de minutos.",
-  "autosaves.gone": "Mientras tanto, el juego ha sustituido este guardado por uno más reciente. Vuelve a elegir en la lista.",
+  "autosaves.gone": "Este autoguardado ya no existe. El juego los sustituye cada vez que guarda. Vuelve a elegir en la lista.",
   "backups.retained": "Copias de seguridad conservadas",
   "backups.loading": "Cargando…",
   "backups.empty": "Aún no hay copias de seguridad conservadas disponibles.",
