@@ -78,6 +78,28 @@ test("Patreon qualifies an account with an eligible linked membership only", asy
     assert.deepEqual([await patreon.qualifies(eligible), await patreon.qualifies(ineligible), await patreon.qualifies(none)], [true, false, false]);
 });
 
+test("a new Patreon link the role sync has not read yet is unreadable, for at most 10 minutes", async () => {
+    const patreon = new PatreonAdapter(singleConnectionDatabase(database));
+    // Links a Patreon account so many minutes ago, over a membership the previous link's sync read 11 minutes ago.
+    const linkedAccount = async (patreonUserId: string, minutesAgo: number): Promise<string> => {
+        const id = await account();
+        await database.query("insert into patreon_roles.memberships(member_id, patreon_user_id, eligible, observed_at) values (gen_random_uuid(), $1, true, now() - interval '11 minutes')", [patreonUserId]);
+        await database.query("insert into public.patreon_accounts(user_id, patreon_user_id, linked_at) values ($1, $2, now() - make_interval(mins => $3))", [id, patreonUserId, minutesAgo]);
+        return id;
+    };
+    const relinked = await linkedAccount("7001", 9);
+    await assert.rejects(patreon.qualifies(relinked), /^Error: patreon_evidence_unconfirmed$/u, "relinked, read only before");
+    const newPatron = await account();
+    await database.query("insert into public.patreon_accounts(user_id, patreon_user_id) values ($1, '7002')", [newPatron]);
+    await assert.rejects(patreon.qualifies(newPatron), /^Error: patreon_evidence_unconfirmed$/u, "just linked, no membership row");
+
+    await database.query("update patreon_roles.memberships set observed_at = now(), eligible = false where patreon_user_id = '7001'");
+    assert.equal(await patreon.qualifies(relinked), false, "read since, not eligible");
+    await database.query("update patreon_roles.memberships set website_user_id = $1, eligible = true where patreon_user_id = '7001'", [relinked]);
+    assert.equal(await patreon.qualifies(relinked), true, "read since, eligible");
+    assert.equal(await patreon.qualifies(await linkedAccount("7003", 11)), false, "never read within the window");
+});
+
 test("Boosty qualifies any active paid level, and denies a confirmed loss, an unlinked head and an account without one", async () => {
     const boosty = new BoostyAdapter(singleConnectionDatabase(database));
     assert.equal(await boosty.qualifies(await boostyAccount(await syncedEvidence(ACTIVE))), true, "a qualifying level");

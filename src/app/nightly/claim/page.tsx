@@ -36,7 +36,10 @@ export default async function SponsorClaimPage() {
             <div className={dividerLabelClass}>
                 Have a sponsor?
             </div>
-            <SponsorClaimForm action={claimSponsorSeat} />
+            <SponsorClaimForm
+                action={claimSponsorSeat}
+                help={<>Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is checked again on every install and update.</>}
+            />
             <SupportNote title="Already eligible?">
                 Make sure the correct Discord account has a qualifying {QUALIFYING_ROLES_TEXT} role (supporter roles come from
                 the membership connected to that account), then restart the installer.

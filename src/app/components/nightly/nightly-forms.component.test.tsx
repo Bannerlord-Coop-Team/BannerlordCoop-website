@@ -37,7 +37,7 @@ afterEach(async () => {
 
 it.each(locales)("shows localized inline generic Nightly ticket guidance in %s", async locale => {
     const dictionary = JSON.parse(readFileSync(`src/app/lib/localization/dictionaries/${locale}/common.json`, "utf8")) as typeof common;
-    const view = await mount(<SponsorClaimForm action={async () => ({ error: GENERIC_ERROR_MESSAGE })} />, locale, dictionary);
+    const view = await mount(<SponsorClaimForm action={async () => ({ error: GENERIC_ERROR_MESSAGE })} help="Who can sponsor" />, locale, dictionary);
     view.querySelector<HTMLInputElement>("#sponsor-code")!.value = "AB2C-DEF3-GH45";
     await submit(view.querySelector("form")!);
     const alert = view.querySelector('[role="alert"]');
@@ -55,7 +55,7 @@ it("claim form submits the sponsor code and shows the mapped error inline", asyn
         expect(form.get("sponsor_code")).toBe("AB2C-DEF3-GH45");
         return { error: "That sponsor code is not valid." };
     });
-    const view = await mount(<SponsorClaimForm action={action} />);
+    const view = await mount(<SponsorClaimForm action={action} help="Who can sponsor" />);
     const input = view.querySelector<HTMLInputElement>("#sponsor-code")!;
     expect(input.name).toBe("sponsor_code");
     expect(input.required).toBe(true);

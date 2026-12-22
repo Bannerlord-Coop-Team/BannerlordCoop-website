@@ -1,10 +1,5 @@
 import { getLoginRedirect } from "../auth/redirect";
-import {
-    isAccountId,
-    isDeviceId,
-    normalizeUserCode,
-    USER_CODE_PATTERN,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { isAccountId, isDeviceId, parseUserCode } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { ActionResult, ClaimFormState, CreateCodeState, RemoveSeatState } from "./action-result";
 import { usableSponsorCode } from "./formats";
 import { GENERIC_ERROR_MESSAGE, INVALID_INSTALLER_CODE_MESSAGE } from "./messages";
@@ -43,7 +38,7 @@ export type V2ActionRequest = { sameOrigin: boolean; client: NightlyV2Client | n
 
 /** Picks the activate page's view; a valid code is normalized before it is carried through sign-in. */
 export function activatePageView(params: PageSearchParams, signedIn: boolean): V2ActivatePageView {
-    const userCode = usableUserCode(params.code);
+    const userCode = parseUserCode(params.code);
     if (userCode === null) return { kind: "invalid", message: INVALID_INSTALLER_CODE_MESSAGE };
     if (!signedIn) return { kind: "sign-in", location: getLoginRedirect(V2_ACTIVATE_PATH, { code: userCode }) };
     return { kind: "confirm", userCode };
@@ -57,7 +52,7 @@ export function sponsorSignInPath(): string {
 /** Approves the installer code as the signed-in account; funded or sponsored accounts land on the approved page. */
 export async function approveActionResult(request: V2ActionRequest, submittedCode: unknown): Promise<ActionResult<V2ActivateState>> {
     if (!request.sameOrigin) return { state: { kind: "confirm", error: GENERIC_ERROR_MESSAGE } };
-    const userCode = usableUserCode(submittedCode);
+    const userCode = parseUserCode(submittedCode);
     if (userCode === null) return { state: { kind: "confirm", error: INVALID_INSTALLER_CODE_MESSAGE } };
     if (request.client === null) return { redirect: redirectPlan(getLoginRedirect(V2_ACTIVATE_PATH, { code: userCode })) };
     const result = await request.client.approveDevice(userCode);
@@ -116,11 +111,4 @@ export async function removeV2SeatActionResult(request: V2ActionRequest, account
     const result = await request.client.removeSeat(accountId);
     if (!result.ok) return { state: { error: nightlyV2ErrorMessage("sponsor", result.code) } };
     return { redirect: redirectPlan(V2_SPONSOR_PATH) };
-}
-
-/** Normalizes a query or form installer code; null unless it is a single value in the contract's format. */
-function usableUserCode(value: unknown): string | null {
-    if (typeof value !== "string") return null;
-    const userCode = normalizeUserCode(value);
-    return USER_CODE_PATTERN.test(userCode) ? userCode : null;
 }

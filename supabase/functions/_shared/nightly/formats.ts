@@ -50,9 +50,11 @@ export function isWellFormedOAuthCallback(fields: { code?: unknown; state?: unkn
         && typeof state === "string" && SECRET_TOKEN_PATTERN.test(state);
 }
 
-/** Normalizes a typed installer user code before validation, so case and padding do not matter. */
-export function normalizeUserCode(value: string): string {
-    return value.trim().toUpperCase();
+/** A typed installer user code in its issued form, ignoring case and padding, or null when it is not one. */
+export function parseUserCode(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+    const code = value.trim().toUpperCase();
+    return USER_CODE_PATTERN.test(code) ? code : null;
 }
 
 /** Normalizes a typed sponsor code before validation and hashing, so case and padding do not matter. */

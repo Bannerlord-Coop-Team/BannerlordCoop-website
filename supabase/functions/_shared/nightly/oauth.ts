@@ -9,7 +9,7 @@ import {
 } from "./device.ts";
 import type { DiscordUser } from "./discord.ts";
 import { revokeSponsorIfIneligible } from "./eligibility.ts";
-import { isWellFormedOAuthCallback, normalizeUserCode, USER_CODE_PATTERN } from "./formats.ts";
+import { isWellFormedOAuthCallback, parseUserCode } from "./formats.ts";
 import { storeSupporterGrant } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
 import { OAUTH_STATE_SECONDS, qualifiesForNightly, SPONSOR_SESSION_SECONDS } from "./policy.ts";
@@ -39,8 +39,8 @@ export async function completeOAuth(context: GatewayContext, body: Record<string
 
 /** Binds a fresh OAuth state to a live pending or awaiting-sponsor device session. */
 async function startDeviceOAuth(context: GatewayContext, rawUserCode: unknown): Promise<Response> {
-    const userCode = typeof rawUserCode === "string" ? normalizeUserCode(rawUserCode) : "";
-    if (!USER_CODE_PATTERN.test(userCode)) throw new GatewayError(400, "invalid_code");
+    const userCode = parseUserCode(rawUserCode);
+    if (userCode === null) throw new GatewayError(400, "invalid_code");
     const deviceId = await findLiveDeviceByUserCode(context.db, userCode, context.now());
     if (deviceId === null) throw new GatewayError(400, "expired");
     const state = randomToken(context.random);

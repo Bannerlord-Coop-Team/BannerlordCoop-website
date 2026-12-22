@@ -1,9 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-    isWellFormedOAuthCallback,
-    normalizeUserCode,
-    USER_CODE_PATTERN,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { isWellFormedOAuthCallback, parseUserCode } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyClient, OAuthOutcome } from "./client";
 import type { NightlyResult } from "./function-call";
 import type { NightlyErrorContext } from "./messages";
@@ -12,8 +8,8 @@ import { applyPlanCookies, claimCookie, redirectPlan, sponsorSessionCookie, type
 
 /** Handles `GET /nightly/activate?code=`: starts device OAuth or explains why the code cannot be used. */
 export async function planActivate(params: URLSearchParams, client: NightlyClient): Promise<RedirectPlan> {
-    const userCode = normalizeUserCode(params.get("code") ?? "");
-    if (!USER_CODE_PATTERN.test(userCode)) return redirectPlan(errorPath("activate", "invalid_code"));
+    const userCode = parseUserCode(params.get("code"));
+    if (userCode === null) return redirectPlan(errorPath("activate", "invalid_code"));
     return planAuthorize(await client.startDeviceOAuth(userCode), "activate");
 }
 

@@ -4,18 +4,14 @@ import { NightlyErrorText } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
-import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
 import { useActionState, type ReactNode } from "react";
 import { MAXIMUM_SPONSOR_CODE_LENGTH } from "../../../../supabase/functions/_shared/nightly/formats";
 import { alertClass, primaryButtonClass } from "./styles";
 
 export type ClaimFormAction = (state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
 
-/** Who can sponsor, under the form; v2 replaces the role wording with its funding sources. */
-const ROLE_HELP = <>Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is checked again on every install and update.</>;
-
-/** Collects a friend's sponsor code and submits it through the injected server action. */
-export function SponsorClaimForm({ action, help = ROLE_HELP }: { action: ClaimFormAction; help?: ReactNode }) {
+/** Collects a friend's sponsor code and submits it through the injected server action; `help` says who can sponsor. */
+export function SponsorClaimForm({ action, help }: { action: ClaimFormAction; help: ReactNode }) {
     const [state, formAction] = useActionState(action, { error: null });
     return (
         <form action={formAction} className="mt-2">

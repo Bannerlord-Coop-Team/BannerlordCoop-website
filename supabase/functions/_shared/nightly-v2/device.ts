@@ -1,5 +1,5 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
-import { isDeviceId, normalizeUserCode, SECRET_TOKEN_PATTERN, USER_CODE_PATTERN } from "../nightly/formats.ts";
+import { isDeviceId, parseUserCode, SECRET_TOKEN_PATTERN } from "../nightly/formats.ts";
 import { GatewayError, json, readForm } from "../nightly/http.ts";
 import { DEVICE_POLL_INTERVAL_SECONDS, DEVICE_SESSION_SECONDS, DOWNLOAD_SESSION_SECONDS } from "../nightly/policy.ts";
 import { randomToken, randomUserCode, randomUuid, sha256 } from "../nightly/tokens.ts";
@@ -55,24 +55,48 @@ export async function pollDeviceSession(context: V2Context, request: Request): P
 
 /** `POST /v2/device/approve`: approves a funded or still-sponsored account, otherwise parks the device for a sponsor code. */
 export async function approveDevice(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
-    const userCode = typeof body.user_code === "string" ? normalizeUserCode(body.user_code) : "";
-    if (!USER_CODE_PATTERN.test(userCode)) throw new GatewayError(400, "invalid_code");
+    const userCode = parseUserCode(body.user_code);
+    if (userCode === null) throw new GatewayError(400, "invalid_code");
     const deviceId = await findOpenDevice(context.db, userCode, accountId, context.now());
-    if (deviceId === null) throw new GatewayError(400, "expired");
+    if (deviceId === null) return repeatApproval(context, userCode, accountId);
     const ownFunding = await context.entitlements.check(accountId);
-    if (ownFunding === "funded") {
-        await markApproved(context.db, { deviceId, accountId, sponsorId: accountId, now: context.now() });
-        return json({ outcome: "approved" });
-    }
+    if (ownFunding === "funded") return approveUnder(context, { userCode, deviceId, accountId, sponsorId: accountId });
     const holderId = await findSeatHolder(context.db, accountId);
-    const holderQualifies = holderId !== null && await revokeSponsorIfUnfunded(context, holderId);
-    if (holderQualifies) {
-        await markApproved(context.db, { deviceId, accountId, sponsorId: holderId, now: context.now() });
-        return json({ outcome: "sponsored-approved" });
+    if (holderId !== null) {
+        const stillFunded = await revokeSponsorIfUnfunded(context, holderId);
+        if (stillFunded) return approveUnder(context, { userCode, deviceId, accountId, sponsorId: holderId });
     }
+    // Only here, because an unreadable own source matters only once no funded sponsor covers the account.
     assertFundingKnown(ownFunding);
     await parkAwaitingSponsor(context.db, { deviceId, accountId, now: context.now() });
-    return json({ outcome: "needs-sponsor", device_id: deviceId, previous_sponsor_revoked: holderId !== null });
+    const previousSponsorRevoked = holderId !== null;
+    return json({ outcome: "needs-sponsor", device_id: deviceId, previous_sponsor_revoked: previousSponsorRevoked });
+}
+
+/** Approves an open device under a sponsor; when it closed meanwhile, a double click may have approved it already. */
+async function approveUnder(
+    context: V2Context,
+    { userCode, ...approval }: { userCode: string; deviceId: string; accountId: string; sponsorId: string },
+): Promise<Response> {
+    const approved = await markApproved(context.db, { ...approval, now: context.now() });
+    if (!approved) return repeatApproval(context, userCode, approval.accountId);
+    return approvalOutcome(approval);
+}
+
+/** Answers a repeated approve (lost reply, double click) with its original outcome; without one it is `400 expired`. */
+async function repeatApproval(context: V2Context, userCode: string, accountId: string): Promise<Response> {
+    const approval = firstRow(await context.db.query<{ sponsor_account_id: string }>(
+        `SELECT sponsor_account_id::text AS sponsor_account_id FROM nightly_gateway_v2.device_sessions
+         WHERE user_code = $1 AND account_id = $2 AND status IN ('approved', 'consumed') AND expires_at >= $3`,
+        [userCode, accountId, context.now()],
+    ));
+    if (approval === null) throw new GatewayError(400, "expired");
+    return approvalOutcome({ accountId, sponsorId: approval.sponsor_account_id });
+}
+
+/** The reply to an approved account: it is its own sponsor, or another account's seat covers it. */
+function approvalOutcome({ accountId, sponsorId }: { accountId: string; sponsorId: string }): Response {
+    return json({ outcome: sponsorId === accountId ? "approved" : "sponsored-approved" });
 }
 
 /** `POST /v2/device/decline`: the account has no sponsor code, so the installer's next poll is `403 funding_required`. */
@@ -99,15 +123,15 @@ export async function isClaimableBy(queries: GatewayQueries, deviceId: string, a
 /** Whom a waiting device is approved for: an account and its sponsor (itself when funded). */
 type DeviceApproval = { deviceId: string; accountId: string; sponsorId: string; now: number };
 
-/** Marks a pending device, or one parked for this account, approved; a lost race is `400 expired`. */
-export async function markApproved(queries: GatewayQueries, { deviceId, accountId, sponsorId, now }: DeviceApproval): Promise<void> {
+/** Marks a device still open to this account approved; false when it no longer is (expired, or a lost race). */
+export async function markApproved(queries: GatewayQueries, { deviceId, accountId, sponsorId, now }: DeviceApproval): Promise<boolean> {
     const approved = await queries.query(
         `UPDATE nightly_gateway_v2.device_sessions
          SET status = 'approved', account_id = $1, authorized_at = $2, sponsor_account_id = $4
          WHERE id = $3 AND ${OPEN_TO_ACCOUNT}`,
         [accountId, now, deviceId, sponsorId],
     );
-    if (approved.rowCount !== 1) throw new GatewayError(400, "expired");
+    return approved.rowCount === 1;
 }
 
 /** The id of the device a user code names, when this account may still sign it in. */

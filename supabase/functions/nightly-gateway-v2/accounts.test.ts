@@ -1,37 +1,54 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import { createAccountDirectory } from "../_shared/nightly-v2/accounts.ts";
-import { createGatewayDatabase, singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
+import { PGlite } from "@electric-sql/pglite";
+import { createAccountLabels, createWebsiteAuthenticator } from "../_shared/nightly-v2/accounts.ts";
+import { singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
 import { FRIEND, STRANGER, SUPPORTER, v2Gateway } from "./test-harness.ts";
 
-// The Supabase-backed account directory: how Auth's answers reach a website caller, and which names sponsors see.
+// The Supabase-backed account side of v2: how Auth's answers reach a website caller, and which names sponsors see.
+
+const PROJECT_URL = "https://example.supabase.co";
+const AUTH_USER_URL = `${PROJECT_URL}/auth/v1/user`;
+const SESSION_CONTEXT_URL = `${PROJECT_URL}/rest/v1/rpc/website_session_context`;
 
 let database: PGlite;
 
-/** The real directory over a scripted Supabase Auth. */
-function directory(auth: () => Response) {
-    return createAccountDirectory({
-        supabaseUrl: "https://example.supabase.co", serviceRoleKey: "service-key", fetch: async () => auth(), db: singleConnectionDatabase(database),
+/** The real authenticator over a scripted Supabase, given as the reply per URL. */
+function authenticatorOver(replies: Record<string, () => Response>) {
+    return createWebsiteAuthenticator({
+        supabaseUrl: PROJECT_URL,
+        serviceRoleKey: "service-key",
+        fetch: async (input) => (replies[String(input)] ?? (() => assert.fail(`unexpected request to ${String(input)}`)))(),
     });
 }
 
 before(async () => {
-    database = await createGatewayDatabase();
+    database = new PGlite();
     await database.exec("create schema auth; create table auth.users(id uuid primary key, raw_user_meta_data jsonb);");
 });
 after(async () => { await database.close(); });
 
-test("a rejected or missing user token is 401 authorization_expired, and an Auth outage is 500 internal_error", async () => {
-    const cases = [
-        { auth: () => new Response(null, { status: 403 }), status: 401, error: "authorization_expired" },
-        { auth: () => new Response(null, { status: 503 }), status: 500, error: "internal_error" },
-    ];
-    for (const { auth, status, error } of cases) {
-        const gateway = v2Gateway(database, { funded: new Set(), accounts: directory(auth) });
-        assert.deepEqual(await gateway.website(SUPPORTER, "/v2/sponsor/portal"), { status, body: { error } });
-    }
-    await assert.rejects(directory(() => assert.fail("Auth is not asked without a token")).authenticate(null), /authorization_expired/u);
+test("a valid user token resolves to its Auth user's account id", async () => {
+    const authenticate = authenticatorOver({
+        [AUTH_USER_URL]: () => Response.json({ id: FRIEND }),
+        [SESSION_CONTEXT_URL]: () => Response.json({ impersonationId: null }),
+    });
+    assert.equal(await authenticate("Bearer user-token"), FRIEND);
+});
+
+test("a rejected or missing user token is 401 authorization_expired", async () => {
+    const authenticate = authenticatorOver({ [AUTH_USER_URL]: () => new Response(null, { status: 403 }) });
+    const gateway = v2Gateway(database, { funded: new Set(), authenticate });
+    assert.deepEqual(await gateway.website(SUPPORTER, "/v2/sponsor/portal"), { status: 401, body: { error: "authorization_expired" } });
+    await assert.rejects(authenticatorOver({})(null), /authorization_expired/u);
+});
+
+test("an Auth outage is 500 internal_error, logged as website_auth_unavailable", async () => {
+    const logs: Record<string, unknown>[] = [];
+    const authenticate = authenticatorOver({ [AUTH_USER_URL]: () => new Response(null, { status: 503 }) });
+    const gateway = v2Gateway(database, { funded: new Set(), authenticate, log: (event) => logs.push(event) });
+    assert.deepEqual(await gateway.website(SUPPORTER, "/v2/sponsor/portal"), { status: 500, body: { error: "internal_error" } });
+    assert.deepEqual(logs.map(({ error, message }) => ({ error, message })), [{ error: "internal_error", message: "website_auth_unavailable" }]);
 });
 
 test("a label is the website's display name for the account, at most 64 characters, or null without one", async () => {
@@ -40,6 +57,6 @@ test("a label is the website's display name for the account, at most 64 characte
         FRIEND, JSON.stringify({ display_name: " ", name: "🐎".repeat(70) }),
         STRANGER,
     ]);
-    const labels = await directory(() => assert.fail("labels do not ask Auth")).labels([SUPPORTER, FRIEND, STRANGER]);
+    const labels = await createAccountLabels(singleConnectionDatabase(database))([SUPPORTER, FRIEND, STRANGER]);
     assert.deepEqual([labels.get(SUPPORTER), labels.get(FRIEND), labels.get(STRANGER)], ["Chosen name", "🐎".repeat(64), null]);
 });

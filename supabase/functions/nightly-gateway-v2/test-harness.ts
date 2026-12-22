@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
 import type { GatewayDatabase } from "../_shared/nightly/database.ts";
 import { GatewayError } from "../_shared/nightly/http.ts";
+import type { GatewayLog } from "../_shared/nightly/log.ts";
 import { sha256 } from "../_shared/nightly/tokens.ts";
-import type { AccountDirectory } from "../_shared/nightly-v2/accounts.ts";
+import type { AccountLabels, WebsiteAuthenticator } from "../_shared/nightly-v2/accounts.ts";
 import { type EntitlementAdapter, Entitlements } from "../_shared/nightly-v2/entitlements.ts";
 import { createNightlyGatewayV2Handler } from "../_shared/nightly-v2/gateway.ts";
-import { body, noLog, NOW, rows, singleConnectionDatabase, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import {
+    body,
+    installerRequest as gatewayInstallerRequest,
+    noLog,
+    NOW,
+    rows,
+    singleConnectionDatabase,
+    WEBSITE_KEY,
+    websiteRequest as gatewayWebsiteRequest,
+} from "../nightly-gateway/test-harness.ts";
 
-// Shared fixtures for the nightly-gateway-v2 tests: scripted accounts and funding over the real migrations in PGlite,
+// Shared fixtures for the nightly-gateway-v2 tests: scripted sign-in, labels and funding over the real migrations in PGlite,
 // and one-line installer and website steps.
 
 export const SUPPORTER = "11111111-1111-4111-8111-111111111111";
@@ -16,6 +26,7 @@ export const FRIEND = "22222222-2222-4222-8222-222222222222";
 export const STRANGER = "33333333-3333-4333-8333-333333333333";
 export const SPONSOR_CODE = "ABCD-EFGH-JKLM";
 
+const FUNCTION_NAME = "nightly-gateway-v2";
 const V2_TABLES = ["download_sessions", "device_sessions", "sponsorships", "sponsor_codes"];
 
 /** Empties every v2 table between tests. */
@@ -43,19 +54,21 @@ export type V2Script = {
     duringFundingCheck?: ConcurrentStep;
     /** Runs once, after the next transaction's preceding reads and before it begins. */
     beforeTransaction?: ConcurrentStep;
-    /** Replaces the scripted accounts, whose bearer token is the account id itself. */
-    accounts?: AccountDirectory;
+    /** Replaces the scripted sign-in, whose bearer token is the account id itself. */
+    authenticate?: WebsiteAuthenticator;
+    /** Receives the gateway's log events; discarded unless a test reads them. */
+    log?: GatewayLog;
 };
 
-/** Accounts whose bearer token is `Bearer <account id>`; only FRIEND has a name. */
-const scriptedAccounts: AccountDirectory = {
-    authenticate: async (authorization) => {
-        const accountId = authorization?.match(/^Bearer ([0-9a-f-]{36})$/u)?.[1];
-        if (accountId === undefined) throw new GatewayError(401, "authorization_expired");
-        return accountId;
-    },
-    labels: async (ids) => new Map(ids.map((id) => [id, id === FRIEND ? "Friend" : null])),
+/** Signs in any account whose bearer token is its own id. */
+const scriptedSignIn: WebsiteAuthenticator = async (authorization) => {
+    const accountId = authorization?.match(/^Bearer ([0-9a-f-]{36})$/u)?.[1];
+    if (accountId === undefined) throw new GatewayError(401, "authorization_expired");
+    return accountId;
 };
+
+/** Labels where only FRIEND has a name. */
+const scriptedLabels: AccountLabels = async (ids) => new Map(ids.map((id) => [id, id === FRIEND ? "Friend" : null]));
 
 /** Runs a script's concurrent step once: it is cleared first, so requests it makes do not trigger it again. */
 async function runOnce(script: V2Script, point: "duringFundingCheck" | "beforeTransaction"): Promise<void> {
@@ -90,17 +103,14 @@ function scriptedDatabase(database: PGlite, script: V2Script): GatewayDatabase {
 
 /** An installer call as the Worker forwards it. */
 export function installerRequest(path: string, form = ""): Request {
-    return new Request(`https://example.supabase.co/functions/v1/nightly-gateway-v2${path}`, {
-        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form,
-    });
+    return gatewayInstallerRequest(path, form, FUNCTION_NAME);
 }
 
 /** A website call for a signed-in account (or none), with the website key unless told otherwise. */
 export function websiteRequest(path: string, payload: unknown, accountId: string | null, key: string | null = WEBSITE_KEY): Request {
-    const headers = new Headers({ "content-type": "application/json" });
-    if (key !== null) headers.set("x-nightly-website-key", key);
-    if (accountId !== null) headers.set("authorization", `Bearer ${accountId}`);
-    return new Request(`http://localhost/nightly-gateway-v2${path}`, { method: "POST", headers, body: JSON.stringify(payload) });
+    const request = gatewayWebsiteRequest(path, payload, key, FUNCTION_NAME);
+    if (accountId !== null) request.headers.set("authorization", `Bearer ${accountId}`);
+    return request;
 }
 
 /** A route's status and decoded JSON body. */
@@ -114,10 +124,11 @@ export function v2Gateway(database: PGlite, script: V2Script) {
     const handler = createNightlyGatewayV2Handler({
         websiteKey: WEBSITE_KEY,
         database: scriptedDatabase(database, script),
-        accounts: script.accounts ?? scriptedAccounts,
+        authenticate: script.authenticate ?? scriptedSignIn,
+        accountLabels: scriptedLabels,
         entitlements: new Entitlements([scriptedFunding(script)], noLog),
         clock: () => (script.now ?? NOW) * 1000,
-        log: noLog,
+        log: script.log ?? noLog,
     });
     // Sends a request and decodes its reply.
     const send = async (request: Request): Promise<Reply> => {

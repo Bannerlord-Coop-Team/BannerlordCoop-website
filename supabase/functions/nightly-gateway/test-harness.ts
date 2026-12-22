@@ -1,6 +1,6 @@
+import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { PUBLIC_MANUAL_SERVER_ORIGIN } from "../../../nightly-gateway/src/origins.ts";
 import {
     type ConnectionPool,
     type GatewayDatabase,
@@ -220,49 +220,19 @@ export function gatewayHandler(database: PgliteQueries, script: DiscordScript, c
     return { handler, logs, pool };
 }
 
-/** An installer request as the Worker forwards it: the installer's form body, with no extra headers. */
-export function installerRequest(path: string, form = ""): Request {
+/** An installer request as the Worker forwards it to a gateway version: the form body, with no extra headers. */
+export function installerRequest(path: string, form = "", functionName = "nightly-gateway"): Request {
     const headers = new Headers({ "content-type": "application/x-www-form-urlencoded" });
-    return new Request(`https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway${path}`, {
+    return new Request(`https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/${functionName}${path}`, {
         method: "POST", headers, body: form,
     });
 }
 
-/**
- * The Worker's entry module. It is imported at run time from a non-literal specifier so the website's `tsc` never
- * compiles it: it is typed against the Worker's own globals (Env, ExportedHandler), which only its tsconfig declares.
- */
-const WORKER_ENTRY = "../../../nightly-gateway/src/index.ts";
-
-/** The slice of the Worker entry module contract tests drive: `createGateway` over an injected fetch and log. */
-type WorkerEntry = {
-    createGateway(dependencies: {
-        fetch: (url: string, init: RequestInit) => Promise<Response>;
-        log: (event: Record<string, unknown>) => void;
-    }): { fetch(request: Request, env: unknown): Promise<Response> };
-};
-
-/**
- * An installer posting forms to the real Worker, which forwards in-process to an Edge handler; also the Worker's logs.
- * The env has only the given function URLs and no database binding, since forwarded routes never open one.
- */
-export async function workerInstaller(edgeHandler: (request: Request) => Promise<Response>, functionUrls: Record<string, string>) {
-    const { createGateway } = await import(WORKER_ENTRY) as WorkerEntry;
-    const logs: Record<string, unknown>[] = [];
-    const worker = createGateway({ fetch: (url, init) => edgeHandler(new Request(url, init)), log: (event) => logs.push(event) });
-    const env = { LEGACY_R2_ORIGIN: PUBLIC_MANUAL_SERVER_ORIGIN, ...functionUrls };
-    const headers = { "content-type": "application/x-www-form-urlencoded" };
-    return {
-        logs,
-        post: (origin: string, path: string, form: string) => worker.fetch(new Request(`${origin}${path}`, { method: "POST", headers, body: form }), env),
-    };
-}
-
 /** A website request with the shared key and a JSON body, addressed by the runtime's function-relative path. */
-export function websiteRequest(path: string, body: unknown, key: string | null = WEBSITE_KEY): Request {
+export function websiteRequest(path: string, body: unknown, key: string | null = WEBSITE_KEY, functionName = "nightly-gateway"): Request {
     const headers = new Headers({ "content-type": "application/json" });
     if (key !== null) headers.set("x-nightly-website-key", key);
-    return new Request(`http://localhost/nightly-gateway${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    return new Request(`http://localhost/${functionName}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 }
 
 /** Seeds a device session and returns its plaintext secret, user code and OAuth state. */
@@ -346,4 +316,10 @@ export async function rows<T>(database: PGlite, sql: string, values: unknown[] =
 /** Reads a response's JSON body. */
 export async function body(response: Response): Promise<Record<string, unknown>> {
     return await response.json() as Record<string, unknown>;
+}
+
+/** Unwraps a successful website client result, failing the test with the decoded failure otherwise. */
+export function value<T>(result: { ok: true; value: T } | { ok: false; status: number; code: string }): T {
+    if (!result.ok) assert.fail(`expected success, got ${result.status} ${result.code}`);
+    return result.value;
 }

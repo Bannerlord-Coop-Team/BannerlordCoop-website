@@ -14,9 +14,10 @@ import {
     PATREON_ROLE,
     seedGrant,
     SPONSOR,
+    value,
     WEBSITE_KEY,
-    workerInstaller,
 } from "./test-harness.ts";
+import { workerInstaller } from "./worker-installer.ts";
 
 // Contract tests: the website's real Edge Function client and the real Worker's installer forwarding, each routed
 // in-process to the real Edge handler over PGlite with the gateway migrations, so both sides of each contract are
@@ -38,12 +39,6 @@ function stateOf(authorizeUrl: string): string {
     const state = new URL(authorizeUrl).searchParams.get("state");
     assert.ok(state !== null);
     return state;
-}
-
-/** Unwraps a successful client result, failing the test with the decoded failure otherwise. */
-function value<T>(result: { ok: true; value: T } | { ok: false; status: number; code: string }): T {
-    if (!result.ok) assert.fail(`expected success, got ${result.status} ${result.code}`);
-    return result.value;
 }
 
 test("the website client drives device sign-in, a sponsor claim and the sponsor portal against the Edge handler", async () => {

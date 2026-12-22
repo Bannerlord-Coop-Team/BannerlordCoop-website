@@ -43,10 +43,14 @@ export class Entitlements {
 
     /** The adapters' combined answer, given at the first yes without waiting for slower adapters. */
     check(accountId: string): Promise<FundingAnswer> {
-        const answers = this.adapters.map((adapter) => this.ask(adapter, accountId));
-        const combined = Promise.all(answers).then(combine);
-        const firstYes = answers.map((answer) => answer.then((given) => given === "funded" ? given : combined));
-        return Promise.race([combined, ...firstYes]);
+        return new Promise((resolve, reject) => {
+            const answers = this.adapters.map(async (adapter) => {
+                const answer = await this.ask(adapter, accountId);
+                if (answer === "funded") resolve(answer);
+                return answer;
+            });
+            Promise.all(answers).then((given) => resolve(combine(given)), reject);
+        });
     }
 
     /** One adapter's answer; a failure is logged and becomes "unavailable", so this never rejects. */
@@ -66,19 +70,37 @@ export class Entitlements {
     }
 }
 
+/**
+ * How long a new Patreon link may wait for the role sync's first read. Its retry cron runs every 5 minutes, so this
+ * allows one missed run; it is bounded because a non-patron never gets a membership row to read.
+ */
+const PATREON_FIRST_READ_MINUTES = 10;
+
 /** Patreon supporters: the standard-tier check the Patreon role sync stores per website account. */
 export class PatreonAdapter implements EntitlementAdapter {
     readonly name = "patreon";
 
     constructor(private readonly db: GatewayQueries) {}
 
-    /** Whether any Patreon membership linked to the account is currently eligible. */
+    /** Whether any Patreon membership linked to the account is eligible; throws while a new link is still unread. */
     async qualifies(accountId: string): Promise<boolean> {
-        const eligible = await this.db.query(
-            "SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible LIMIT 1",
-            [accountId],
-        );
-        return firstRow(eligible) !== null;
+        // One statement, so a sync finishing between two reads can't look like "read and not eligible".
+        const patreon = firstRow(await this.db.query<{ eligible: boolean; link_unread: boolean }>(
+            `SELECT
+                EXISTS (SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible) AS eligible,
+                EXISTS (
+                    SELECT 1 FROM public.patreon_accounts AS link
+                    WHERE link.user_id = $1 AND link.linked_at > now() - make_interval(mins => $2)
+                      AND NOT EXISTS (
+                        SELECT 1 FROM patreon_roles.memberships AS membership
+                        WHERE membership.patreon_user_id = link.patreon_user_id AND membership.observed_at >= link.linked_at
+                      )
+                ) AS link_unread`,
+            [accountId, PATREON_FIRST_READ_MINUTES],
+        ))!;
+        if (patreon.eligible) return true;
+        if (patreon.link_unread) throw new Error("patreon_evidence_unconfirmed");
+        return false;
     }
 }
 

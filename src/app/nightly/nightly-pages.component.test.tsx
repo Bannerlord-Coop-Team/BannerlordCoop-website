@@ -99,6 +99,9 @@ it("claim page shows the form for the pending device and escapes the Discord use
     expect(view.querySelector("strong")?.textContent).toBe("<img src=x onerror=alert(1)>");
     expect(view.textContent).toContain("Previous sponsor access ended");
     expect(view.querySelector('input[name="sponsor_code"]')).not.toBeNull();
+    expect(view.querySelector("#sponsor-help")?.textContent).toBe(
+        "Your friend must have a qualifying Staff, Tester, Patreon, Boosty, or Afdian role and an open seat. Access is checked again on every install and update.",
+    );
     expect(view.innerHTML).not.toContain(DEVICE_ID);
 });
 

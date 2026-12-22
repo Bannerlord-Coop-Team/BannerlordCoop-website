@@ -4,7 +4,7 @@ import { isSignedOutAuthError } from "./signed-out-error";
 /** The two Supabase Auth reads the check needs: the verified user, and the session taken unverified from cookies. */
 export type SignedInAuth = {
     getUser(): Promise<{ data: { user: { id: string } | null }; error: AuthError | null }>;
-    getSession(): Promise<{ data: { session: { access_token: string; user: { id: string } } | null } }>;
+    getSession(): Promise<{ data: { session: { access_token: string; user: { id: string } } | null }; error: AuthError | null }>;
 };
 
 /**
@@ -12,10 +12,11 @@ export type SignedInAuth = {
  * failure that says nothing about the session, such as an outage, throws.
  */
 export async function signedInAccessToken(auth: SignedInAuth): Promise<string | null> {
-    const { data: { user }, error } = await auth.getUser();
-    if (error && !isSignedOutAuthError(error)) throw error;
+    const { data: { user }, error: userError } = await auth.getUser();
+    if (userError && !isSignedOutAuthError(userError)) throw userError;
     if (!user) return null;
-    const { data: { session } } = await auth.getSession();
+    const { data: { session }, error: sessionError } = await auth.getSession();
+    if (sessionError && !isSignedOutAuthError(sessionError)) throw sessionError;
     if (!session || session.user.id !== user.id) return null;
     return session.access_token;
 }

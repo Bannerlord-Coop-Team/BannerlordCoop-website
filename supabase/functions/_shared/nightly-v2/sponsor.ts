@@ -23,7 +23,8 @@ export async function claimSponsorship(context: V2Context, accountId: string, bo
     const now = context.now();
     await context.db.transaction(async (tx) => {
         await takeSeat(tx, seat, now);
-        await markApproved(tx, { deviceId, ...seat, now });
+        const approved = await markApproved(tx, { deviceId, ...seat, now });
+        if (!approved) throw new GatewayError(400, "expired");
     });
     return json({ outcome: "sponsored-approved" });
 }
@@ -32,7 +33,7 @@ export async function claimSponsorship(context: V2Context, accountId: string, bo
 export async function sponsorPortal(context: V2Context, accountId: string): Promise<Response> {
     await assertFunded(context, accountId);
     const seats = await listSeats(context.db, accountId);
-    const labels = await context.accounts.labels(seats.map((seat) => seat.sponsored_account_id));
+    const labels = await context.accountLabels(seats.map((seat) => seat.sponsored_account_id));
     return json({
         seats: seats.map((seat) => ({
             account_id: seat.sponsored_account_id,

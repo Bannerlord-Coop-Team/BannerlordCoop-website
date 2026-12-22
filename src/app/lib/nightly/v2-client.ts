@@ -62,9 +62,12 @@ function decodeApproveOutcome(body: unknown): V2ApproveOutcome | undefined {
     return { outcome: "needs-sponsor", deviceId: body.device_id, previousSponsorRevoked: body.previous_sponsor_revoked === true };
 }
 
-/** Builds a decoder for a reply whose only content is a fixed `outcome`; null is the success value. */
+/** Builds a decoder for a reply whose only content is a fixed `outcome`; null is the success value, undefined a mismatch. */
 function decodeOutcome(expected: string): (body: unknown) => null | undefined {
-    return (body) => (isRecord(body) && body.outcome === expected ? null : undefined);
+    return (body) => {
+        if (!isRecord(body) || body.outcome !== expected) return undefined;
+        return null;
+    };
 }
 
 /** Validates the portal reply; one malformed seat or a missing seat limit means contract drift, so all of it is rejected. */
@@ -85,7 +88,8 @@ function decodeSponsorCode(body: unknown): string | undefined {
     return body.sponsor_code;
 }
 
-/** Validates a seat removal's `{removed: true}`. */
+/** Validates a seat removal's `{removed: true}`; null is the success value, undefined a mismatch. */
 function decodeRemoved(body: unknown): null | undefined {
-    return isRecord(body) && body.removed === true ? null : undefined;
+    if (!isRecord(body) || body.removed !== true) return undefined;
+    return null;
 }

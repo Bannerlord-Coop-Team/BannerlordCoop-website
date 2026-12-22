@@ -1,15 +1,14 @@
 import type { GatewayContext } from "./context.ts";
 import type { GatewayDatabase } from "./database.ts";
 import { createDeviceSession, pollDeviceSession } from "./device.ts";
-import { assertWebsiteKey } from "./configuration.ts";
+import { assertWebsiteKey, requireWebsiteKey } from "./configuration.ts";
 import { assertDiscordCredentials, createDiscordApi, type DiscordCredentials } from "./discord.ts";
 import { failureResponse } from "./failures.ts";
-import { WEBSITE_KEY_HEADER } from "./formats.ts";
 import { functionPath, GatewayError, readJsonObject } from "./http.ts";
 import type { GatewayLog } from "./log.ts";
 import { completeOAuth, startOAuth } from "./oauth.ts";
 import { claimSponsorship, createSponsorCode, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
-import { cryptoRandomBytes, type RandomBytes, secretsEqual } from "./tokens.ts";
+import { cryptoRandomBytes, type RandomBytes } from "./tokens.ts";
 
 const FUNCTION_PREFIXES = Object.freeze(["/functions/v1/nightly-gateway", "/nightly-gateway"]);
 
@@ -85,10 +84,7 @@ class GatewayRouter {
 
     /** Requires the website key, parses the JSON body, then runs a website route. */
     private async routeWebsite(request: Request, route: WebsiteRoute): Promise<Response> {
-        const provided = request.headers.get(WEBSITE_KEY_HEADER);
-        if (provided === null || !secretsEqual(this.websiteKey, provided)) {
-            throw new GatewayError(401, "unauthorized");
-        }
+        requireWebsiteKey(request, this.websiteKey);
         const body = await readJsonObject(request);
         return route(this.context, body);
     }

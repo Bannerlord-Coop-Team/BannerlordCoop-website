@@ -3,7 +3,8 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { CANONICAL_GATEWAY_ORIGIN } from "../../../nightly-gateway/src/origins.ts";
 import { createNightlyV2Client } from "../../../src/app/lib/nightly/v2-client.ts";
-import { body, createGatewayDatabase, noLog, NOW, WEBSITE_KEY, workerInstaller } from "../nightly-gateway/test-harness.ts";
+import { body, createGatewayDatabase, noLog, NOW, value, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import { workerInstaller } from "../nightly-gateway/worker-installer.ts";
 import { FRIEND, SUPPORTER, v2Gateway } from "./test-harness.ts";
 
 // Contract tests: the website's real v2 client and the real Worker's installer forwarding, each routed in-process to the
@@ -22,12 +23,6 @@ function websiteAndGateway() {
     const clientFor = (accountId: string, websiteKey = WEBSITE_KEY) =>
         createNightlyV2Client({ functionUrl: FUNCTION_URL, websiteKey }, accountId, (url, init) => gateway.handler(new Request(url, init)), noLog);
     return { gateway, clientFor };
-}
-
-/** Unwraps a successful client result, failing the test with the decoded failure otherwise. */
-function value<T>(result: { ok: true; value: T } | { ok: false; status: number; code: string }): T {
-    if (!result.ok) assert.fail(`expected success, got ${result.status} ${result.code}`);
-    return result.value;
 }
 
 before(async () => { database = await createGatewayDatabase(); });
