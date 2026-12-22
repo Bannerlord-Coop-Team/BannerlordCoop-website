@@ -78,8 +78,9 @@ export type V2Backup = {
     skipped_entries: number;
 };
 
-/** One file of a save; `selected` marks those of the campaign the server plays from its next start. */
-export type V2File = { file_name: string; size_bytes: number; selected: boolean };
+/** One file of a save; `selected` marks those of the campaign the server plays from its next start.
+ * When a world was saved, and how many days into its campaign, is null for other files and when it cannot be read. */
+export type V2File = { file_name: string; size_bytes: number; selected: boolean; saved_at: string | null; campaign_day: number | null };
 
 /** An uploaded mod by its module id, in load order; `failed` marks the one that last kept the game from running. */
 export type V2Mod = { file_name: string; enabled: boolean; failed: boolean };

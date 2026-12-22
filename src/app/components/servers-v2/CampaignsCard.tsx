@@ -1,8 +1,7 @@
 "use client";
 
 import { Download, Play, RefreshCw, Save, Sparkles, Trash2, Upload } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
-import type { V2File } from "@/app/lib/control-plane-v2/contract";
+import { useId, useState } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useFileSize } from "./format";
@@ -10,52 +9,26 @@ import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primar
 import { ActionNotice, Card, Modal, NotAvailableYet, UploadBar } from "./ui";
 import type { NamedFile } from "./upload";
 import { isReady, isRunning, type ServerView } from "./use-server";
+import { useSaves } from "./use-saves";
 import { useUpload } from "./use-upload";
-
-type World = { name: string; files: V2File[] };
+import { groupWorlds, isSelected, isWhole, type World } from "./worlds";
 
 /** What no campaign's name may hold: a file name's reserved characters, and dots, which mark a campaign's older copies. */
 const RESERVED = /[<>:"/\\|?*.\p{Cc}]/u;
 const MAX_NAME_LENGTH = 64;
-
-/** Groups the save files the API lists into worlds: files that differ only in their extension. */
-export function groupWorlds(files: readonly V2File[]): World[] {
-    const worlds = new Map<string, V2File[]>();
-    for (const file of files) {
-        const name = file.file_name.replace(/\.[^.]+$/u, "");
-        worlds.set(name, [...worlds.get(name) ?? [], file]);
-    }
-    return [...worlds].map(([name, grouped]) => ({ name, files: grouped }));
-}
 
 /** Lists the worlds saved on the server, and imports and deletes them. */
 export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null }) {
     const { t } = useTranslations("server-v2");
     const size = useFileSize();
     const serverGuid = view.state.server.server_guid;
-    const [files, setFiles] = useState<V2File[] | null>(null);
+    const { files, load } = useSaves(view, "campaigns");
     const [dialog, setDialog] = useState<"import" | "new" | null>(null);
     const [working, setWorking] = useState(false);
     const { progress, upload } = useUpload(serverGuid);
     const ready = isReady(view.state);
     const stopped = ready && !isRunning(view.state);
     const { report, playCampaign } = view;
-
-    /** Shows the saves the server has now and returns them, or reports why it cannot and returns null. */
-    const load = useCallback(async () => {
-        const result = await requestV2<V2File[]>(serverGuid, "saves");
-        if (!result.ok) {
-            report("campaigns", result);
-            return null;
-        }
-        setFiles(result.data);
-        return result.data;
-    }, [report, serverGuid]);
-    useEffect(() => {
-        if (!ready) return;
-        const timer = setTimeout(load, 0);
-        return () => clearTimeout(timer);
-    }, [load, ready]);
 
     /** What the viewer agrees to before the server restarts into another campaign. */
     function interruption() {
@@ -123,7 +96,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-medium break-words">{world.name}{isSelected(world) && <span className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold">{t("campaigns.current")}</span>}</p><p className="mt-1 text-sm text-foreground-muted">{size(world.files.reduce((bytes, file) => bytes + file.size_bytes, 0))}</p></div>
             <div className="flex gap-2">
-                {!isSelected(world) && <button type="button" disabled={!ready || working} onClick={() => select(world.name)} className={buttonClass}><Play aria-hidden="true" className="size-4" />{t("campaigns.use")}</button>}
+                {!isSelected(world) && isWhole(world) && <button type="button" disabled={!ready || working} onClick={() => select(world.name)} className={buttonClass}><Play aria-hidden="true" className="size-4" />{t("campaigns.use")}</button>}
                 <button type="button" disabled={!stopped || working} title={stopped ? undefined : t("campaigns.stopFirst")} aria-label={t("campaigns.delete", { name: world.name })} onClick={() => remove(world)} className={`${iconButtonClass} hover:!text-red-300`}><Trash2 aria-hidden="true" className="size-4" /></button>
             </div>
         </li>)}</ul>}
@@ -137,11 +110,6 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
         {dialog === "import" && <ImportSaveDialog onClose={() => setDialog(null)} onImport={importFiles} />}
         {dialog === "new" && <NewCampaignDialog interrupts={isRunning(view.state)} onClose={() => setDialog(null)} onStart={start} />}
     </Card>;
-}
-
-/** Whether the server plays this world from its next start. */
-function isSelected(world: World): boolean {
-    return world.files.some((file) => file.selected);
 }
 
 /** Whether a new or imported campaign may be called this. */

@@ -145,7 +145,11 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     const playCampaign = useCallback((kind: "select" | "new", name: string) =>
         act("campaigns", "restart", `campaign/${kind}`, t("campaigns.plays", { name }), { save_name: name }), [act, t]);
 
-    return { state, live, report, setServer, operate, power, playCampaign, clearNotice };
+    /** Restarts the game into an autosave, which becomes a campaign of its own. */
+    const playAutosave = useCallback((saveName: string) =>
+        act("backups", "restart", "campaign/select", t("autosaves.loaded"), { save_name: saveName }), [act, t]);
+
+    return { state, live, report, setServer, operate, power, playCampaign, playAutosave, clearNotice };
 }
 
 export type ServerView = ReturnType<typeof useServer>;

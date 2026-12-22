@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { joinAddress, parseServerGuid } from "./contract";
-import { groupWorlds } from "@/app/components/servers-v2/CampaignsCard";
+import { groupWorlds, listAutosaves } from "@/app/components/servers-v2/worlds";
 import { ControlPlaneV2OriginError, controlPlaneV2Origin } from "./origin";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
@@ -30,7 +30,14 @@ test("the join address is copied in full, shown short, and absent while the serv
     assert.equal(joinAddress({ ...server, external_port: null }), null);
 });
 
-test("a campaign's two files are listed and deleted as one", () => {
-    const files = ["March.sav", "March.json", "saveauto1.backup1.sav"].map((file_name) => ({ file_name, size_bytes: 1, selected: false }));
-    assert.deepEqual(groupWorlds(files).map(({ name, files: own }) => [name, own.length]), [["March", 2], ["saveauto1.backup1", 1]]);
+const save = (file_name: string, saved_at: string | null = null) => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day: 3 });
+
+test("a campaign's two files are listed and deleted as one, together with its autosaves", () => {
+    const files = ["March.sav", "March.json", "March.backup1.sav", "March.backup1.json", "Winter 1.5.sav"].map((name) => save(name));
+    assert.deepEqual(groupWorlds(files).map(({ name, files: own }) => [name, own.length]), [["March", 4], ["Winter 1.5", 1]]);
+});
+
+test("the autosaves of every campaign are listed newest first, without those the server cannot date", () => {
+    const files = [save("March.sav", "2026-12-22T12:00:00Z"), save("March.backup1.sav", "2026-12-22T11:00:00Z"), save("March.backup1.json"), save("March.backup2.sav"), save("A.b.backup2.sav", "2026-12-22T11:30:00Z")];
+    assert.deepEqual(listAutosaves(files).map(({ saveName, world, day }) => [saveName, world, day]), [["A.b.backup2", "A.b", 3], ["March.backup1", "March", 3]]);
 });

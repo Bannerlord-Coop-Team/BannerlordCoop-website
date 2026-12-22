@@ -3,14 +3,15 @@
 import { Archive, Database, RotateCcw } from "lucide-react";
 import type { V2Backup } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
+import { Autosaves } from "./Autosaves";
 import { useDateTime, useFileSize } from "./format";
 import { OperationNotice } from "./Notices";
 import { dangerButtonClass, emptyClass, listClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, NotAvailableYet } from "./ui";
+import { ActionNotice, Card } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
-/** The backups tab: takes a backup, lists them and restores one. */
-export function BackupsPanel({ view }: { view: ServerView }) {
+/** The backups tab: the game's autosaves, and backups to take and restore. */
+export function BackupsPanel({ view, blocked }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const { backups } = view.state;
@@ -21,10 +22,7 @@ export function BackupsPanel({ view }: { view: ServerView }) {
         <div className="space-y-5">
             <OperationNotice view={view} operations={["backup", "restore"]} />
             <ActionNotice view={view} place="backups" />
-            <section aria-labelledby="autosaves-heading" className="space-y-3">
-                <h3 id="autosaves-heading" className="text-sm font-semibold">{t("backups.autosaves")}</h3>
-                <NotAvailableYet className={emptyClass} />
-            </section>
+            <Autosaves view={view} blocked={blocked} />
             <section aria-labelledby="retained-heading" className="space-y-3">
                 <h3 id="retained-heading" className="text-sm font-semibold">{t("backups.retained")}</h3>
                 {backups === null && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}

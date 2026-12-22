@@ -12,7 +12,7 @@ const restored = (failure: V2LastOperation["failure"], finishedAt = new Date()):
 /** Opens the Backups tab of a page whose live connection then says `told`, and returns what the tab shows. */
 async function openBackups(...told: object[]) {
     vi.stubGlobal("WebSocket", FakeSocket);
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.endsWith("/backups") ? [] : server)));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(/\/(?:backups|saves)$/u.test(url) ? [] : server)));
     const { container, unmount } = await render(<ServerPage server={server} status={null} isOwner initialTab="backups" />);
     const shown: string[] = [];
     for (const message of told) {

@@ -50,7 +50,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     const blocked = BLOCKED[status?.kind ?? ""] ? t(BLOCKED[status!.kind]!) : null;
     const panels: Record<Tab, ReactNode> = {
         console: <ConsolePanel view={view} onStarted={() => setAddressShown(true)} />,
-        backups: <BackupsPanel view={view} />,
+        backups: <BackupsPanel view={view} blocked={blocked} />,
         campaigns: <CampaignsCard view={view} blocked={blocked} />,
         config: <ConfigCard view={view} blocked={blocked} />,
         mods: <ModsPanel view={view} blocked={blocked} />,

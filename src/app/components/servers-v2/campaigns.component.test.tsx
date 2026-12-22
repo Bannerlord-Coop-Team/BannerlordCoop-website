@@ -9,7 +9,7 @@ import { ServerPage } from "./ServerPage";
 Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => vi.unstubAllGlobals());
 
-const save = (file_name: string, selected = false): V2File => ({ file_name, size_bytes: 1, selected });
+const save = (file_name: string, selected = false): V2File => ({ file_name, size_bytes: 1, selected, saved_at: null, campaign_day: null });
 
 /** Opens the Campaigns tab of a server that plays Summer and also holds Winter, against an API that answers a campaign action with `refusal`, if given. */
 async function openCampaigns(kind: V2DisplayStatus["kind"], refusal?: object) {
