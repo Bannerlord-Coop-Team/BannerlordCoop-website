@@ -4,7 +4,7 @@ export type World = { name: string; files: V2File[] };
 /** An earlier save of a world the game kept; `saveName` is what the API calls it until the game saves again. */
 export type Autosave = { saveName: string; world: string; savedAt: string; day: number | null };
 
-const WORLD = ".sav";
+const SAVE_EXTENSION = ".sav";
 /** At each save the game keeps the two before it, as `<world>.backup1` and `<world>.backup2`. */
 const AUTOSAVE = /^(.+)\.backup[12]$/u;
 
@@ -26,7 +26,7 @@ export function groupWorlds(files: readonly V2File[]): World[] {
 
 /** Whether the world itself is there, not only autosaves or a session of it. */
 export function isWhole({ name, files }: World): boolean {
-    return files.some((file) => file.file_name === name + WORLD);
+    return files.some((file) => file.file_name === name + SAVE_EXTENSION);
 }
 
 /** Whether the server plays this world itself, not one of its autosaves, from its next start. */
@@ -39,7 +39,7 @@ export function listAutosaves(files: readonly V2File[]): Autosave[] {
     return files.flatMap(({ file_name, saved_at, campaign_day }) => {
         // Only a world itself has a time.
         if (saved_at === null) return [];
-        const saveName = file_name.slice(0, -WORLD.length);
+        const saveName = file_name.slice(0, -SAVE_EXTENSION.length);
         const world = AUTOSAVE.exec(saveName)?.[1];
         return world ? [{ saveName, world, savedAt: saved_at, day: campaign_day }] : [];
     }).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));

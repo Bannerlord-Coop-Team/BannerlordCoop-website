@@ -116,7 +116,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
             </div>
         </div>
         {dialog === "import" && <ImportSaveDialog onClose={() => setDialog(null)} onImport={importFiles} />}
-        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} running={view.state.status?.kind === "RUNNING"} onClose={() => setDialog(null)} onExport={exportSave} />}
+        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} savesFirst={view.state.status?.kind === "RUNNING"} onClose={() => setDialog(null)} onExport={exportSave} />}
         {dialog === "new" && <NewCampaignDialog interrupts={isRunning(view.state)} onClose={() => setDialog(null)} onStart={start} />}
     </Card>;
 }
@@ -154,7 +154,7 @@ function NewCampaignDialog({ interrupts, onClose, onStart }: { interrupts: boole
 }
 
 /** Picks the campaign to download and says how current it will be. */
-function ExportSaveDialog({ worlds, running, onClose, onExport }: { worlds: readonly World[]; running: boolean; onClose: () => void; onExport: (name: string) => void }) {
+function ExportSaveDialog({ worlds, savesFirst, onClose, onExport }: { worlds: readonly World[]; /** Whether the game can save the campaign it plays; one that still loads cannot. */ savesFirst: boolean; onClose: () => void; onExport: (name: string) => void }) {
     const { t } = useTranslations("server-v2");
     const played = worlds.find(isSelected);
     const [name, setName] = useState((played ?? worlds[0]).name);
@@ -162,7 +162,7 @@ function ExportSaveDialog({ worlds, running, onClose, onExport }: { worlds: read
         <div className="mt-5 space-y-4">
             <p className="text-sm leading-6 text-foreground-muted">{t("campaigns.exportHelp")}</p>
             <label className="block text-sm">{t("campaigns.name")}<select value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-2`}>{worlds.map((world) => <option key={world.name}>{world.name}</option>)}</select></label>
-            {running && name === played?.name && <p className="text-sm leading-6">{t("campaigns.exportPlayed")}</p>}
+            {savesFirst && name === played?.name && <p className="text-sm leading-6">{t("campaigns.exportPlayed")}</p>}
         </div>
         <DialogActions onCancel={onClose}>
             <button type="button" onClick={() => onExport(name)} className={primaryButtonClass}>{t("download.button")}</button>

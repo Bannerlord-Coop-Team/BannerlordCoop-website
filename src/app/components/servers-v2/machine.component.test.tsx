@@ -32,7 +32,7 @@ it("starts no move while no other machine has room", async () => {
 });
 
 it("recovers a server whose machine is silent after naming what is lost, and explains a refusal in the first two minutes", async () => {
-    const page = await openPage("settings", "HOST_UNREACHABLE", { answers: { backups: [backup] }, refusal: "PLACEMENT_CONFLICT" });
+    const page = await openPage("settings", "HOST_UNREACHABLE", { answers: { backups: [backup] }, refusal: { error_code: "PLACEMENT_CONFLICT" } });
     await page.click("Recover on another machine");
     expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/backup of [^]*2026[^]*Everything played after that is lost/u));
     expect(page.asked).toEqual([["recover", undefined]]);

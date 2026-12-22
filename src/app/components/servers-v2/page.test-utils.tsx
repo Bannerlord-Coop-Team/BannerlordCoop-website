@@ -52,7 +52,7 @@ export class FakeSocket {
     drop(reason = "") { this.readyState = 3; this.onclose?.({ reason }); }
 }
 
-type Api = { /** What a read of each path returns. */ answers?: Record<string, unknown>; /** Paths whose read fails. */ failing?: string[]; /** Why every action is refused. */ refusal?: V2ErrorCode; view?: V2ServerView; isOwner?: boolean; isMaintainer?: boolean };
+type Api = { /** What each path returns. */ answers?: Record<string, unknown>; /** Paths whose read fails. */ failing?: string[]; /** Why every action is refused. */ refusal?: { error_code: V2ErrorCode; save_name?: string }; view?: V2ServerView; isOwner?: boolean; isMaintainer?: boolean };
 
 /** Opens a tab of a server in the given state; `asked` collects what the page asks of the API besides reading, and `replies` may change what it reads next. */
 export async function openPage(tab: Tab, kind: V2DisplayStatus["kind"], { answers, failing = [], refusal, view = server, isOwner = true, isMaintainer = false }: Api = {}) {
@@ -63,9 +63,8 @@ export async function openPage(tab: Tab, kind: V2DisplayStatus["kind"], { answer
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
         const path = url.split("/").slice(5).join("/");
         if (failing.includes(path)) return Response.json({ error_code: "UNAVAILABLE" }, { status: 503 });
-        if (init.method === "GET") return Response.json(replies[path] ?? {});
-        asked.push([path, init.body && JSON.parse(String(init.body))]);
-        return refusal ? Response.json({ error_code: refusal }, { status: 409 }) : Response.json({});
+        if (init.method !== "GET") asked.push([path, init.body && JSON.parse(String(init.body))]);
+        return init.method !== "GET" && refusal ? Response.json(refusal, { status: 409 }) : Response.json(replies[path] ?? {});
     }));
     const page = await render(<ServerPage server={view} status={displayStatus(kind)} isOwner={isOwner} isMaintainer={isMaintainer} initialTab={tab} />);
     await act(async () => FakeSocket.opened.at(-1)!.say({ type: "status", console_attached: true, server: displayStatus(kind) }));

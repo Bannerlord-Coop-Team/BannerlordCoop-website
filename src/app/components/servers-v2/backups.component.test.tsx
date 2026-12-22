@@ -6,12 +6,13 @@ import { FakeSocket, openPage, server } from "./page.test-utils";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); FakeSocket.opened = []; });
 
-const save = (file_name: string, saved_at: string, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });
+const save = (file_name: string, saved_at: string | null, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });
 const backup: V2Backup = { backup_id: "b1", prefix: "rolling", uncompressed_size_bytes: 1, sha256: "", created_at: "2026-12-22T10:00:00Z", expires_at: null, skipped_entries: 0, saves: ["Summer", "Winter"] };
 
-it("loads the autosave the viewer chose, also when the game has saved and renamed it meanwhile", async () => {
-    const page = await openPage("backups", "RUNNING", { answers: { saves: [save("March.backup1.sav", "2026-12-22T11:00:00Z", 12), save("March.backup2.sav", "2026-12-22T10:00:00Z", 9)] } });
+it("lists the autosaves newest first and loads the one the viewer chose, also when the game has saved and renamed it meanwhile", async () => {
+    const page = await openPage("backups", "RUNNING", { answers: { saves: [save("March.backup2.sav", "2026-12-22T10:00:00Z", 9), save("March.backup1.sav", "2026-12-22T11:00:00Z", 12), save("Winter.backup1.sav", null, 0)] } });
     expect(page.text()).toMatch(/Campaign day 12[^]*Campaign day 9/u);
+    expect(page.text()).not.toContain("Winter");
     page.replies.saves = [save("March.backup1.sav", "2026-12-22T12:00:00Z", 15), save("March.backup2.sav", "2026-12-22T11:00:00Z", 12)];
 
     await page.click("Load autosave");
