@@ -67,7 +67,7 @@ test("an agent that knows only the endpoint URL can find the sign-in", async (t)
     assert.deepEqual([resource.resource, resource.authorization_servers.length], [ENDPOINT, 1]);
     const issuer = resource.authorization_servers[0];
     const server = await agentDiscoveryResponse(new Request(new URL("/.well-known/oauth-authorization-server", issuer))).json();
-    assert.equal(server.issuer, issuer);
+    assert.deepEqual([issuer, server.issuer], [ORIGIN, ORIGIN], "exactly the iss every answer carries");
     assert.deepEqual([server.authorization_endpoint, server.token_endpoint], [`${ORIGIN}/admin/agents/connect`, `${ORIGIN}/api/oauth/token`]);
     // Clients refuse a server that does not advertise PKCE. Claude Code, claude.ai and Codex skip registration only when the other two are advertised.
     assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
