@@ -51,11 +51,14 @@ export interface PendingServerModUpload {
     session?: { uploadId: string; chunkBytes: number; chunkCount: number; expiresAt: string; replaces: boolean };
 }
 
+/** Local-only removal leaves server expiry to release an unreachable session. */
+export type ModUploadDiscardResult = "discarded" | "local" | "verify";
+
 /** Local resume metadata, separate from the control plane's authoritative receipts. */
 export interface ServerModResumeStore {
     get(serverId: string): Promise<PendingServerModUpload | null>;
     save(upload: PendingServerModUpload): Promise<void>;
-    clear(serverId: string): Promise<void>;
+    clear(serverId: string, archiveId?: string | null, discard?: boolean): Promise<void>;
 }
 
 /** Where an upload is: creating its session, sending chunks, installing on the runner, or confirming the result. */
@@ -71,6 +74,7 @@ export interface ServerModCatalog {
     deleteServerMod(serverId: string, expectedRevision: string, modId: string): Promise<ServerModsState>;
     uploadServerMod(serverId: string, expectedRevision: string, archive: ServerModArchive, onProgress?: (progress: ServerModUploadProgress) => void, options?: { signal?: AbortSignal }): Promise<ServerModsState>;
     pendingServerModUpload?(serverId: string): Promise<PendingServerModUpload | null>;
+    discardServerModUpload?(serverId: string, expected?: PendingServerModUpload): Promise<ModUploadDiscardResult>;
     resumeServerModUpload?(serverId: string, onProgress?: (progress: ServerModUploadProgress) => void, options?: { signal?: AbortSignal }): Promise<ServerModsState>;
 }
 

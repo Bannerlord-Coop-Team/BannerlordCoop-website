@@ -36,7 +36,7 @@ export async function requestServerMods(accessToken: string, request: ModsReques
         body: JSON.stringify(request.body),
         requestId,
         timeoutMilliseconds: MODS_JSON_TIMEOUT_MILLISECONDS,
-        maximumResponseBytes: request.route === "uploads" || request.route === "complete" ? MAXIMUM_MODS_SMALL_RESPONSE_BYTES : MAXIMUM_MODS_STATE_RESPONSE_BYTES,
+        maximumResponseBytes: request.route === "uploads" || request.route === "complete" || request.route === "abandon" ? MAXIMUM_MODS_SMALL_RESPONSE_BYTES : MAXIMUM_MODS_STATE_RESPONSE_BYTES,
         configureEndpoint(endpoint) {
             endpoint.searchParams.set("resource", MODS_RESOURCE);
             endpoint.searchParams.set("route", request.route);
