@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "Chargement des sauvegardes, des configurations et des copies de sauvegarde",
   "page.loadingServerManagement": "Chargement de la gestion du serveur",
   "page.loadingServerManagement2": "Chargement de la gestion du serveur…",
+  "log.partMissing": "Manquant",
   "log.notFound": "Aucun fichier .log n’a été trouvé dans le répertoire des journaux de ce serveur.",
   "log.tooLarge": "Le dernier journal dépasse la limite de téléchargement de 100 MiB.",
   "log.unavailable": "Le journal n’a pas pu être téléchargé. Le serveur est peut-être indisponible ; réessayez.",

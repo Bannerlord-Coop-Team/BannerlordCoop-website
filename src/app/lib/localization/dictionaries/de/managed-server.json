@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "Spielstände, Konfigurationen und Backups werden geladen",
   "page.loadingServerManagement": "Serververwaltung wird geladen",
   "page.loadingServerManagement2": "Serververwaltung wird geladen …",
+  "log.partMissing": "Fehlt",
   "log.notFound": "Im Log-Verzeichnis dieses Servers wurde keine .log-Datei gefunden.",
   "log.tooLarge": "Das neueste Log überschreitet das Download-Limit von 100 MiB.",
   "log.unavailable": "Das Log konnte nicht heruntergeladen werden. Der Server ist möglicherweise nicht verfügbar; versuche es erneut.",

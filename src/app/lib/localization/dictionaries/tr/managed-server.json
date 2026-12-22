@@ -465,6 +465,7 @@
   "page.loadingSavesConfigsAndBackups": "Kayıt dosyaları, yapılandırmalar ve yedekler yükleniyor",
   "page.loadingServerManagement": "Sunucu yönetimi yükleniyor",
   "page.loadingServerManagement2": "Sunucu yönetimi yükleniyor…",
+  "log.partMissing": "Eksik",
   "log.notFound": "Bu sunucunun günlükler dizininde .log dosyası bulunamadı.",
   "log.tooLarge": "En son günlük, 100 MiB indirme sınırını aşıyor.",
   "log.unavailable": "Günlük indirilemedi. Sunucu kullanılamıyor olabilir; yeniden deneyin.",

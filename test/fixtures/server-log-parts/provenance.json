@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.server-log-parts",
+  "captureSha256": "e80f73ae0832bd2b5569d8b6c1322182196c69fbb8c68d6024e13ee1986c3630",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2023",
+    "captureHead": "9b44fd81110580f4dc19032e5aaf8e935d23f5c7",
+    "sourceSha256": {
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "19abc40c8a13aca5a12187a7abc58caae6cf11285ac42c9d0f115f349d7790a5",
+      "src/hosting/control-plane/web/control-plane-web-user-contract.ts": "939b1d3bd1e998da001a9b86f67754762aa9ea464f32bf7140b1ad28ec50aa96",
+      "src/hosting/lifecycle/application-controller.ts": "8644cd375ff2a405918ae1dc91dddc9a0c9e7e6086d5cfa89b5c24a5cc761baf",
+      "src/hosting/runner/contracts/server-log-parts.ts": "d88d19e671a57918684e09fecd3783ccb7141c4dc13248d33e695e268c01d448"
+    }
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/529",
+    "captureHead": "246870b257096bdee724748cff529f66a116e4dc",
+    "sourceSha256": {
+      "src/app/components/servers/DownloadServerLogButton.tsx": "8f9579867011d6afb38ac15bd62610215918255445f6497560a28f542c34b2a8",
+      "src/app/lib/hosting/server-files.ts": "f8271f498f04296f38511e3caf228eda7aa1754842ccf5438c71e1017258fbbc",
+      "supabase/functions/_shared/my-servers.ts": "556cbb8069c505d1bba93ffc062688b818cb9b76223b7d5599e50e2ba6f29cdb",
+      "supabase/functions/_shared/server-log-contract.ts": "5555299031b62db1e417399f0c04ab901ce77c2d3dd84b2d473bd8d7e2b54b09",
+      "scripts/capture-server-log-parts.mjs": "d176895d7aff890c87daadb93ce06928c94104089d62cbb927be5e4c7f298cc7",
+      "src/app/lib/hosting/server-log-download.ts": "70a98f07817ac8d3d295e678706bd312d4b8e75d383aaea7a1fc017114cf0db2",
+      "src/app/api/servers/[serverId]/logs/download/route.ts": "610df1b29c882aa18e9be2e0c6e78440dc0ec1af379f364c79d368ab4537ff7b"
+    }
+  },
+  "capture": {
+    "command": "node --import tsx scripts/capture-server-log-parts.mjs ../controlplane-b6-log-parts ../b6-log-parts-streamed-capture-v1.json",
+    "transport": "Website browser client and native-download route, my-servers Edge handler, and loopback ControlPlane owner HTTP.",
+    "sanitization": "Synthetic identities, UUIDs and log bytes. Authorization values are redacted.",
+    "limits": "Simulated controller, identity and runner data. Not proven: deployed authentication, actual browser save, Unix IPC, Linux filesystem or a game runner."
+  }
+}

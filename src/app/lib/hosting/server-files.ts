@@ -1,5 +1,5 @@
-import { serverLogDownloadHeaders } from "../../../../supabase/functions/_shared/server-log-contract";
-import { MyServersApiError, requestMyServersApi, myServersEndpoint } from "./my-servers";
+import { parseServerLogParts } from "../../../../supabase/functions/_shared/server-log-contract";
+import { MyServersApiError, requestMyServersApi } from "./my-servers";
 import {
     MAXIMUM_WEB_FILE_RESPONSE_BYTES,
     parseOwnerFileStatus,
@@ -88,40 +88,23 @@ export async function downloadMyServerSave(accessToken: string, serverId: string
     }));
 }
 
-export type ServerLogDownloadMessages = {
-    notFound: string;
-    tooLarge: string;
-    unavailable: string;
-    incomplete: string;
-    invalid: string;
-    endpoint?: Parameters<typeof myServersEndpoint>[0];
-};
-
-const defaultLogMessages: ServerLogDownloadMessages = {
-    notFound: "No .log file was found in this server's logs directory.",
-    tooLarge: "The latest log exceeds the 100 MiB download limit.",
+const defaultLogMessages = {
     unavailable: "The log could not be downloaded. The server may be unavailable; try again.",
-    incomplete: "The log download was incomplete. Try again.",
     invalid: "Invalid log download",
 };
 
-// Downloads directly in the browser with injected diagnostics, retaining transport and byte validation.
-export async function downloadMyServerLog(accessToken: string, serverId: string, messages: ServerLogDownloadMessages = defaultLogMessages) {
-    const { endpoint, publishableKey } = myServersEndpoint(messages.endpoint);
-    endpoint.searchParams.set("resource", "download-server-log");
-    endpoint.searchParams.set("serverId", serverId);
-    const response = await fetch(endpoint, {
-        headers: { authorization: `Bearer ${accessToken}`, apikey: publishableKey, accept: "application/octet-stream" },
-        cache: "no-store",
-    });
-    if (!response.ok) {
-        const error = await response.json().catch(() => null);
-        if (error?.error?.code === "log_not_found") throw new Error(messages.notFound);
-        if (error?.error?.code === "log_too_large") throw new Error(messages.tooLarge);
+export async function getMyServerLogParts(accessToken: string, serverId: string, messages = defaultLogMessages) {
+    let result: unknown;
+    try {
+        result = await requestMyServersApi(accessToken, {
+            method: "GET",
+            configureEndpoint(url) { url.searchParams.set("resource", "server-log-parts"); url.searchParams.set("serverId", serverId); },
+        });
+    } catch (error) {
+        // Older Website Edge and ControlPlane revisions refuse the new operation before dispatch.
+        if (error instanceof MyServersApiError && error.parsedEnvelope && error.status === 400 && error.code === "invalid_request") return [];
         throw new Error(messages.unavailable);
     }
-    const { filename, byteSize } = serverLogDownloadHeaders(response.headers, messages.invalid);
-    const blob = await response.blob();
-    if (blob.size !== byteSize) throw new Error(messages.incomplete);
-    return { filename, blob };
+    try { return parseServerLogParts(result); }
+    catch { throw new Error(messages.invalid); }
 }
