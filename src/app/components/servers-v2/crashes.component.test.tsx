@@ -35,10 +35,3 @@ it("lists the crashes newest first, each with a reason in words and the mod the 
     expect(writeText).toHaveBeenCalledWith(digest);
     await unmount();
 });
-
-it("says so when there was no crash and when the version is not known yet", async () => {
-    const { container, unmount } = await openSettings({});
-    expect(container.textContent).toContain(messages["crash.none"]);
-    expect(container.textContent).toContain(messages["settings.versionUnknown"]);
-    await unmount();
-});

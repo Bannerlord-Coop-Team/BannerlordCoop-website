@@ -12,7 +12,7 @@ const TRANSIENT_CODES: ReadonlySet<V2ErrorCode | null> = new Set<V2ErrorCode>(["
 
 export type PowerAction = "start" | "stop" | "restart";
 /** The part of the page an action's result appears in. */
-export type NoticePlace = "power" | "backups" | "campaigns" | "config" | "mods" | "settings" | "password" | "managers" | "delete";
+export type NoticePlace = "power" | "log" | "backups" | "campaigns" | "config" | "mods" | "settings" | "password" | "managers" | "delete";
 /** What came of an action: the API's refusal, or the page's own words. */
 type ActionResult = { code: V2ErrorCode; saveName?: string } | { text: string; error?: boolean };
 /** `code` is null for the page's own words. */

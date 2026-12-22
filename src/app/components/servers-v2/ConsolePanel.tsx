@@ -58,6 +58,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
         <div className="flex flex-col items-start gap-2 border-b border-white/10 px-5 py-3 empty:hidden">
             <OperationNotice view={view} operations={["install", "update", "wake"]} />
             <ActionNotice view={view} place="power" />
+            <ActionNotice view={view} place="log" />
         </div>
         <ConsoleOutput entries={live.entries} message={consoleMessage()} busy={connecting} />
         <div className="border-t border-white/10 px-5 py-4">
@@ -87,11 +88,11 @@ function MoreMenu({ view }: { view: ServerView }) {
     /** Saves what the game wrote so far, also after a crash, as a text file. */
     async function downloadLog() {
         menu.current!.open = false;
-        view.report("power", { text: t("log.loading") });
+        view.report("log", { text: t("log.loading") });
         const log = await requestV2<{ text: string }>(server.server_guid, "log");
-        if (!log.ok) return view.report("power", log);
-        if (log.data.text === "") return view.report("power", { text: t("log.empty") });
-        view.clearNotice("power");
+        if (!log.ok) return view.report("log", log);
+        if (log.data.text === "") return view.report("log", { text: t("log.empty") });
+        view.clearNotice("log");
         saveFile(`${server.name}-log-${new Date().toISOString().slice(0, 16).replace(":", "-")}.txt`, new Blob([log.data.text], { type: "text/plain" }));
     }
 

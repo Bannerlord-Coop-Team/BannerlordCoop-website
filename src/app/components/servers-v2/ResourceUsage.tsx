@@ -20,10 +20,12 @@ export function ResourceUsage({ view, className = "" }: { view: ServerView; clas
     function missing() {
         if (usage?.cpu && usage.memory && usage.disk) return "";
         if (isAsleep(view.state)) return t("resources.sleeping");
-        if (usage?.disk && !usage.memory && !isRunning(view.state)) return t("resources.stopped");
-        // The first messages after connecting; a rate needs two readings.
-        const measuring = usage === null ? view.live.state === "connecting" || view.live.state === "open" : usage.memory !== null;
-        return t(measuring ? "resources.measuring" : "resources.unknown");
+        const isConnecting = usage === null && (view.live.state === "connecting" || view.live.state === "open");
+        // CPU use is a rate, so it takes a second reading.
+        const needsSecondReading = Boolean(usage?.memory);
+        if (isConnecting || needsSecondReading) return t("resources.measuring");
+        if (usage?.disk && !isRunning(view.state)) return t("resources.stopped");
+        return t("resources.unknown");
     }
 
     return <section aria-label={t("resources.label")} className={`min-w-0 ${className}`}>
