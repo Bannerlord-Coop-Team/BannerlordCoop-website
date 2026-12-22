@@ -2,6 +2,7 @@ import { advancedStartDefaults } from '../../../../supabase/functions/_shared/ad
 import { expect, it } from 'vitest';
 import { parseRunnerConfigurationFile } from '../../../../supabase/functions/_shared/server-configuration-contract';
 import { parseModsState } from '../../../../supabase/functions/_shared/server-mods-contract';
+import { DEFAULT_MANAGED_SERVER_CONFIGURATION as defaults } from '../../../../supabase/functions/_shared/managed-server-configuration';
 import { maximumBattleSize } from '../../../../supabase/functions/_shared/battle-size-policy';
 import { MyServersApiError, readMyServersResponse } from './my-servers';
 
@@ -11,7 +12,7 @@ it('consumes the same versioned CP config/catalog fixture and fails closed for e
     const file = parseRunnerConfigurationFile(fixture.file);
     // The retained v1 wire fixture predates these settings; current website parsing fills their defaults.
     expect(file).toEqual({ ...fixture.file, settings: { ...fixture.file.settings, advancedStart: advancedStartDefaults,
-        modOptions: { ...fixture.file.settings.modOptions, warSails: false, mapClickChangesTime: true } } });
+        modOptions: { ...defaults.modConfig.modOptions, ...fixture.file.settings.modOptions } } });
     const state = parseModsState(fixture.state);
     expect(state).toEqual(fixture.state);
     expect(maximumBattleSize(state.mods)).toBe(12000);
@@ -19,7 +20,7 @@ it('consumes the same versioned CP config/catalog fixture and fails closed for e
         expect(maximumBattleSize(state.mods.filter(mod => mod.id !== id))).toBe(1000);
         expect(maximumBattleSize(state.mods.map(mod => mod.id === id ? { ...mod, enabled: false } : mod))).toBe(1000);
     }
-    expect(() => parseRunnerConfigurationFile({ ...fixture.file, settings: { ...fixture.file.settings,
+    expect(() => parseRunnerConfigurationFile({ ...fixture.file, settings: { ...fixture.file.settings, advancedStart: advancedStartDefaults,
         modOptions: { ...fixture.file.settings.modOptions, battleSize: 12001 } } })).toThrow();
     expect(() => parseModsState({ ...fixture.state, revision: 'invalid' })).toThrow();
 });

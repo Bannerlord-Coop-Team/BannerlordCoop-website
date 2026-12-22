@@ -34,7 +34,8 @@ export type ManagedServer = {
     updatedAt: string;
 };
 
-export type MyServerSummary = Pick<
+/** One My Servers row. An `observedGameState` of `asleep` means the server sleeps and the next join wakes it. */
+export type MyServerListItem = Pick<
     ManagedServer,
     | "serverId"
     | "displayName"
@@ -45,9 +46,6 @@ export type MyServerSummary = Pick<
     | "updatedAt"
 > & {
     subscriptionHold?: { state: "held" | "removal-pending"; reason: "subscription-funding-lapsed"; removalDueAt: string; canExportSave: boolean } | null;
-    runtimeInsight?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsight;
-    /** Present only when the optional insight was rejected, so the page can explain the degraded view. */
-    runtimeInsightWarning?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsightValidationIssue;
     accessRole: "owner" | "manager" | "support" | "admin";
     // Client mod version of the installed build; null before the first install, missing from older control planes.
     installedVersion?: string | null;
@@ -60,6 +58,13 @@ export type MyServerSummary = Pick<
     // Optional for older deployments; independent of the visibility rollout.
     connectionIp?: string | null;
     gamePorts?: number[];
+};
+
+/** Detail for one server's page. It adds fields that My Servers rows never carry, and its `observedGameState` is never `asleep`. */
+export type MyServerSummary = MyServerListItem & {
+    runtimeInsight?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsight;
+    /** Present only when the optional insight was rejected, so the page can explain the degraded view. */
+    runtimeInsightWarning?: import("../hosting/owner-runtime-insight").OwnerRuntimeInsightValidationIssue;
     // Verified support for the installed build. Missing means support is unknown.
     warSailsCapable?: boolean;
 };

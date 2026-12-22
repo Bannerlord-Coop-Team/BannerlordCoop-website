@@ -8,19 +8,18 @@ export const RUNNER_CONFIGURATION_PARTS = ["server", "mod"] as const;
 export type RunnerConfigurationPart = (typeof RUNNER_CONFIGURATION_PARTS)[number];
 export type RunnerServerSettings = ManagedServerConfiguration["serverConfig"];
 export type RunnerModSettings = ManagedServerConfiguration["modConfig"];
-/** Mod settings as sent to another service, which may predate a default-valued group. */
-export type RunnerModWireSettings = ManagedModConfigurationWire;
 
 type ConfigurationFileOf<ModSettings> =
   | { configPart: "server"; revision: string; settings: RunnerServerSettings }
   | { configPart: "mod"; revision: string; settings: ModSettings };
 /** A parsed file with every supported setting filled. */
 export type RunnerConfigurationFile = ConfigurationFileOf<RunnerModSettings>;
-export type RunnerConfigurationWireFile = ConfigurationFileOf<RunnerModWireSettings>;
+/** A file in the form sent to another service. */
+export type RunnerConfigurationWireFile = ConfigurationFileOf<ManagedModConfigurationWire>;
 
 export type RunnerConfigurationMutation = { serverId: string; expectedRevision: string } & (
   | { configPart: "server"; settings: RunnerServerSettings }
-  | { configPart: "mod"; settings: RunnerModWireSettings }
+  | { configPart: "mod"; settings: ManagedModConfigurationWire }
 );
 
 const REVISION = /^[a-f0-9]{64}$/u;
@@ -33,7 +32,7 @@ export function requireRunnerConfigurationRevision(value: unknown): asserts valu
   if (typeof value !== "string" || !REVISION.test(value)) throw new Error("Invalid configuration revision");
 }
 
-/** Validates one file's complete supported settings without substituting defaults for missing values. */
+/** Validates one file's settings: a missing original setting is refused, and a later addition is filled with its default. */
 export function parseRunnerConfigurationSettings(part: "server", value: unknown): RunnerServerSettings;
 export function parseRunnerConfigurationSettings(part: "mod", value: unknown): RunnerModSettings;
 export function parseRunnerConfigurationSettings(part: RunnerConfigurationPart, value: unknown): RunnerServerSettings | RunnerModSettings;
