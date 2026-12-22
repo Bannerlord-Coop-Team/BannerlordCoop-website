@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { isFinalCode, type V2CommandOutcome, type V2DisplayStatus, type V2ErrorCode, type V2GameRequest, type V2ServerMessage, type V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
+import { isFinalCode, type V2CommandOutcome, type V2DisplayStatus, type V2ErrorCode, type V2GameRequest, type V2ServerMessage, type V2Usage, type V2ViewerMessage } from "@/app/lib/control-plane-v2/contract";
 import { addAnswer, addOutput, type TranscriptEntry } from "./transcript";
 
 const RECONNECT_MILLISECONDS = [1_000, 2_000, 5_000, 10_000, 30_000];
@@ -61,6 +61,8 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
     const [state, setState] = useState<LiveState>("connecting");
     const [consoleAttached, setConsoleAttached] = useState(false);
     const [entries, setEntries] = useState<readonly TranscriptEntry[]>([]);
+    /** Null until the API tells, so also without a connection. */
+    const [usage, setUsage] = useState<V2Usage | null>(null);
     const tellStatus = useEffectEvent(onStatus);
     const tellEnd = useEffectEvent(onEnd);
     const connection = useRef<ReturnType<typeof openSocket> | null>(null);
@@ -71,6 +73,7 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
 
         /** Shows what one message says. */
         function receive(message: V2ServerMessage) {
+            if (message.type === "usage") return setUsage(message);
             if (message.type === "output") return setEntries((existing) => addOutput(existing, message.text));
             if (message.type === "command_result") return setEntries((existing) => addAnswer(existing, message));
             setState("open");
@@ -83,6 +86,7 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
             const openedAt = Date.now();
             connection.current = openSocket(serverGuid, receive, (reason) => {
                 setConsoleAttached(false);
+                setUsage(null);
                 const refusal = isFinalCode(reason) ? reason : null;
                 tellEnd(refusal);
                 if (refusal !== null) return setState("refused");
@@ -105,5 +109,5 @@ export function useLive(serverGuid: string, onStatus: (status: V2DisplayStatus) 
     /** Asks something of the game over the connection of the moment. */
     const send = useCallback((request: V2GameRequest) => connection.current!.ask(request), []);
 
-    return { state, consoleAttached, entries, send };
+    return { state, consoleAttached, entries, usage, send };
 }

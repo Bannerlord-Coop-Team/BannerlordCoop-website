@@ -4,6 +4,7 @@ import { Moon, Play, Terminal } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { OperationNotice } from "./Notices";
+import { ResourceUsage } from "./ResourceUsage";
 import { saveButtonClass } from "./styles";
 import { ActionNotice, Card } from "./ui";
 import type { ServerView } from "./use-server";
@@ -23,8 +24,8 @@ export function SleepingConsole({ view, onStarted }: { view: ServerView; onStart
     }
 
     const waking = status?.active_operation === "wake";
-    return <Card headingId="console-heading" icon={Terminal} title={t("console.title")}>
-        <div className="flex min-h-72 flex-col items-center justify-center gap-6 py-6 text-center">
+    return <Card headingId="console-heading" icon={Terminal} title={t("console.title")} flush>
+        <div className="flex min-h-72 flex-col items-center justify-center gap-6 px-5 py-11 text-center">
             {!waking && <>
                 <Moon aria-hidden="true" strokeWidth={1.5} className="size-12 text-gold" />
                 <div>
@@ -37,5 +38,6 @@ export function SleepingConsole({ view, onStarted }: { view: ServerView; onStart
             <OperationNotice view={view} operations={["wake"]} />
             {notices.power?.error && <ActionNotice view={view} place="power" />}
         </div>
+        <ResourceUsage view={view} className="border-t border-white/10 px-5 py-3" />
     </Card>;
 }

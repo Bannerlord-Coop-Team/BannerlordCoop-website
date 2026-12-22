@@ -270,3 +270,24 @@ it("takes a refusal for a passing reason away once that is over", async () => {
     expect(page.alert()).toBeUndefined();
     await page.unmount();
 });
+
+it("shows what the server uses of its own limits, and never a number for what is unknown", async () => {
+    const page = await openPage();
+    const [memory, disk] = [{ used: 697 * 1_048_576, limit: 3 * 1_073_741_824 }, { used: 12.6 * 1_048_576, limit: 8.97 * 1_073_741_824 }];
+    expect(page.text()).toContain("CPU—Memory—Disk—Measuring…");
+
+    await page.say({ type: "usage", cpu: { used: 0.826, limit: 1.5 }, memory, disk });
+    expect(page.text()).toContain("CPU0.83 / 1.5 vCPUMemory697 MB / 3 GBDisk12.6 MB / 9 GB");
+    expect(page.text()).not.toContain("Measuring…");
+
+    await page.say(attached(displayStatus("STOPPED")), { type: "usage", cpu: null, memory: null, disk });
+    expect(page.text()).toContain("CPU—Memory—Disk12.6 MB / 9 GB" + messages["resources.stopped"]);
+
+    await page.say(attached(displayStatus("OFFLOADED")), { type: "usage", cpu: null, memory: null, disk: null });
+    expect(page.text()).toContain("CPU—Memory—Disk—" + messages["resources.sleeping"]);
+
+    await page.say(attached(), { type: "usage", cpu: { used: 1, limit: 1.5 }, memory, disk });
+    await page.drop();
+    expect(page.text()).toContain("CPU—Memory—Disk—" + messages["resources.unknown"]);
+    await page.unmount();
+});

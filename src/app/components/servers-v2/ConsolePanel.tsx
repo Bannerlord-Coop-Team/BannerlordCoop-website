@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Cpu, Download, Ellipsis, FastForward, HardDrive, MemoryStick, Pause, Play, Save, Terminal } from "lucide-react";
+import { BookOpen, Download, Ellipsis, FastForward, Pause, Play, Save, Terminal } from "lucide-react";
 import { useRef, useState } from "react";
 import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
@@ -9,9 +9,10 @@ import { CommandField } from "./CommandField";
 import { ConsoleOutput } from "./ConsoleOutput";
 import { OperationNotice } from "./Notices";
 import { PowerControls } from "./PowerControls";
+import { ResourceUsage } from "./ResourceUsage";
 import { SleepingConsole } from "./SleepingConsole";
 import { buttonClass, segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./styles";
-import { ActionNotice, Card, NotAvailableYet } from "./ui";
+import { ActionNotice, Card } from "./ui";
 import { canStart, isAsleep, isReady, isRunning, type ServerView } from "./use-server";
 
 /** The console tab: power, live output, the command field and the in-game controls. */
@@ -66,7 +67,7 @@ export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted:
             <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
             {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage /></div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage view={view} className="flex-1 basis-72 sm:ml-auto sm:max-w-2xl" /></div>
     </Card>;
 }
 
@@ -124,15 +125,4 @@ function SpeedControls({ view }: { view: ServerView }) {
         {status?.players === 0 && <p className="text-xs leading-5 text-foreground-muted">{t("speed.nobody")}</p>}
         {problem && <p role="alert" className="text-xs leading-5 text-red-300">{problem}</p>}
     </div>;
-}
-
-/** The processor, memory and disk meters. */
-function ResourceUsage() {
-    const { t } = useTranslations("server-v2");
-    const meters = [{ label: t("resources.cpu"), icon: Cpu }, { label: t("resources.memory"), icon: MemoryStick }, { label: t("resources.disk"), icon: HardDrive }];
-    return <NotAvailableYet compact className="min-w-0 flex-1 basis-72 sm:ml-auto sm:max-w-xl">
-        <section aria-label={t("resources.label")} className="grid w-full grid-cols-2 gap-2 opacity-50 sm:grid-cols-[repeat(3,minmax(max-content,1fr))]">
-            {meters.map(({ label, icon: Icon }) => <div key={label} className="flex min-h-10 items-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-3 py-2"><Icon aria-hidden="true" className="size-4 shrink-0 text-gold" /><span className="truncate text-xs font-medium">{label}</span><span className="ml-auto text-sm">—</span></div>)}
-        </section>
-    </NotAvailableYet>;
 }

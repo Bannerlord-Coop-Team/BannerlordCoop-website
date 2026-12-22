@@ -44,9 +44,15 @@ export type V2DisplayStatus = {
     last_operation: V2LastOperation | null;
 };
 
-/** A message of the live connection (`ConsoleContract`): the server's whole state, a piece of console output, or what became of a command. */
+/** How much of one limit is used: vCPUs, or bytes. */
+export type V2ResourceUsage = { used: number; limit: number };
+/** What the server uses of its own limits; null is unknown, never zero. */
+export type V2Usage = { cpu: V2ResourceUsage | null; memory: V2ResourceUsage | null; disk: V2ResourceUsage | null };
+
+/** A message of the live connection (`ConsoleContract`): the server's whole state, what it uses, a piece of console output, or what became of a command. */
 export type V2ServerMessage =
     | { type: "status"; console_attached: boolean; server: V2DisplayStatus }
+    | ({ type: "usage" } & V2Usage)
     | { type: "output"; text: string }
     /** `command` is set for typed ones, which every viewer sees; `continues` says that more of the same answer follows. */
     | { type: "command_result"; id: string; outcome: V2CommandOutcome; command: string | null; output: string | null; continues: boolean };
