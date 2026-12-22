@@ -11,7 +11,7 @@ import { createAgentTokenEndpoint } from "@/app/lib/agents/oauth/token-endpoint"
 import type { AgentVpsManager } from "@/app/lib/agents/vps-tools";
 import { ADMIN, callTool, ENDPOINT, MEMBER, migratedDatabase, post, rpcClient, SESSIONS } from "./agent-harness";
 
-// The sign-in from the MCP client's side, over the real migrations; only its published document and the browser are stand-ins.
+// The sign-in from the MCP client's side, over the real migration; only its published document and the browser are stand-ins.
 
 const ORIGIN = "https://bannerlordcoop.test";
 const CLIENT = "https://claude.ai/oauth/claude-code-client-metadata";

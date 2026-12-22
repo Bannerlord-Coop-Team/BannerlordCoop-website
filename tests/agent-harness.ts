@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// What the agent suites share: the real migrations in PGlite, reached as PostgREST would, and an MCP client.
+// What the agent suites share: the real migration in PGlite, reached as PostgREST would, and an MCP client.
 
 export const ADMIN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const MEMBER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -14,7 +14,7 @@ export const ENDPOINT = "https://bannerlordcoop.test/api/mcp";
 
 export type Database = Awaited<ReturnType<typeof migratedDatabase>>;
 
-/** Applies the agent migrations over stub Auth tables and Supabase's default grants. */
+/** Applies the agent migration over stub Auth tables and Supabase's default grants. */
 export async function migratedDatabase() {
     const db = new PGlite();
     await db.exec(`
@@ -32,8 +32,7 @@ export async function migratedDatabase() {
         insert into auth.mfa_amr_claims values ('${SESSIONS.admin}', 'oauth'), ('${SESSIONS.password}', 'password'), ('${SESSIONS.impersonated}', 'magiclink');
         insert into public.website_impersonation_sessions values ('${SESSIONS.impersonated}');
     `);
-    for (const migration of ["20261222120000_website_agent_access", "20261222130000_website_agent_sign_in"])
-        await db.exec(await readFile(`supabase/migrations/${migration}.sql`, "utf8"));
+    await db.exec(await readFile("supabase/migrations/20261222120000_website_agent_access.sql", "utf8"));
     return db;
 }
 

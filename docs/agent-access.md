@@ -31,7 +31,7 @@ AI agents do scoped admin work through an MCP server at `POST /api/mcp`. An admi
 | The client's published document is read. Only `claude.ai/oauth/` and `chatgpt.com/oauth/` are trusted; another publisher is one line in `oauth/client.ts` | `oauth/client.ts` |
 | `/admin/agents/connect`: signed-out visitors sign in first, members who are not `Admin` get the not-found page, an administrator picks scopes, expiry and spend limit | `src/app/admin/agents/connect` |
 | The code goes back to an address the client published; any port on the administrator's own computer | `oauth/authorization-request.ts` |
-| `POST /api/oauth/token` swaps the code (PKCE), and later each refresh token, for a new pair | `oauth/token-endpoint.ts`, `website_agent_exchange_code` and `website_agent_refresh` in `20261222130000_website_agent_sign_in.sql` |
+| `POST /api/oauth/token` swaps the code (PKCE), and later each refresh token, for a new pair | `oauth/token-endpoint.ts`, `website_agent_exchange_code` and `website_agent_refresh` |
 
 | Secret | Lifetime | Used twice |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ Both scopes: at most 30 actions a minute per agent.
 
 ## Rollout
 
-1. Apply `20261222120000_website_agent_access.sql`, then `20261222130000_website_agent_sign_in.sql` (`public` tables and functions only).
+1. Apply `20261222120000_website_agent_access.sql` (`public` tables and functions only).
 2. Create the website's own VPS Manager agent key as an administrator: `POST https://vps-manager.bannerlordcoop.com/v1/agents` with an `Idempotency-Key` header and `{"name":"website-mcp","scopes":["read","order"],"expiresInDays":365}`. Never give it `lifecycle` or `pay`. Renew it before it expires; after that every tool fails with `manager_access_refused`.
 3. `npx wrangler secret put VPS_MANAGER_AGENT_KEY`. Until it is set, `/api/mcp` answers 503; deleting it turns agent access off.
 4. Deploy the website, then add a Cloudflare rate limit rule for `/api/mcp` and `/api/oauth/token`.
