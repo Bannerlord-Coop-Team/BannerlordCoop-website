@@ -34,6 +34,7 @@
     "render:patreon-lapse": "tsx scripts/render-patreon-lapse-email.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "@noble/hashes": "^1.8.0",
     "@opennextjs/cloudflare": "1.20.5",
     "@supabase/ssr": "^0.12.4",
@@ -48,7 +49,8 @@
     "pg": "^8.16.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "zod": "4.4.3"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
