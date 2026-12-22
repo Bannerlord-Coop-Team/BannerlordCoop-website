@@ -56,6 +56,7 @@ Both scopes: at most 30 actions a minute per key.
 | `failed` (nothing was applied) | Released | The closed error code |
 | `unknown`, or `started` and never settled | Held; never resent | `outcome_unknown`: check the orders, involve a human |
 
+- Every action that starts has an audit row, and so has one refused for its scope or spend limit. Calls refused as dead, rate-limited or a repeated key did nothing new and add none.
 - `website_agent_events.id` is the manager's `Idempotency-Key`, and the event stores the manager's `auditEventId`, so the two audit logs join.
 - Manager audit rows show `agent:<website manager key id>` for every website agent; `/admin/agents` shows which one and who issued its key.
 

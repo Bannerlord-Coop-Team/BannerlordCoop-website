@@ -32,7 +32,8 @@ export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, 
     const outcome = await perform(admission.eventId);
     await settle(gate, admission.eventId, settlementOf(outcome, action.spend !== undefined));
     if (outcome.kind === "applied") return outcome.result;
-    throw outcome.kind === "refused" ? publicError(outcome.error) : new AgentActionError("outcome_unknown", DENIAL_MESSAGES.outcome_unknown);
+    if (outcome.kind === "refused") throw publicError(outcome.error);
+    throw new AgentActionError("outcome_unknown", DENIAL_MESSAGES.outcome_unknown);
 }
 
 /** The audit settlement of an outcome; only a money action keeps its result, for replay. */

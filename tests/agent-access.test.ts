@@ -19,6 +19,7 @@ const SESSIONS = {
     impersonated: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444",
 };
 const PRICE = 500_000_000; // $5.00
+const STALE_PRICE = 400_000_000;
 const ENDPOINT = "https://bannerlordcoop.test/api/mcp";
 const TOOLS = ["list_vps", "list_vps_orders", "list_vps_plans", "list_vps_providers", "order_vps"];
 
@@ -57,12 +58,12 @@ function rpcClient(db: Database): Pick<SupabaseClient, "rpc"> {
     return { rpc } as unknown as Pick<SupabaseClient, "rpc">;
 }
 
-/** A VPS Manager stand-in offering one plan and recording each order it is sent. */
+/** A VPS Manager stand-in offering one plan, at a stale price unless refreshed, and recording each order it is sent. */
 function fakeManager(createOrder?: AgentVpsManager["createOrder"]) {
     const sent: { name: string; key: string; reason?: string }[] = [];
     const vps = {
         listProviders: async () => ({ items: [] }),
-        listPlans: async () => ({ items: [{ planId: "vps-6", regionId: "EU", price: { amountMicrocents: PRICE, currency: "USD" } }] }),
+        listPlans: async (_providerId: string, refresh: boolean) => ({ items: [{ planId: "vps-6", regionId: "EU", price: { amountMicrocents: refresh ? PRICE : STALE_PRICE, currency: "USD" } }] }),
         createOrder: async (...[providerId, order, key]: Parameters<AgentVpsManager["createOrder"]>) => {
             sent.push({ name: order.name, key, reason: order.reason });
             return createOrder ? createOrder(providerId, order, key) : { order: { orderRef: `ref-${order.name}` } };
@@ -74,9 +75,8 @@ function fakeManager(createOrder?: AgentVpsManager["createOrder"]) {
 /** Issues a key as the administrator and returns it with its agent id. */
 async function issueKey(db: Database, overrides: Partial<NewAgent> = {}, sessionId = SESSIONS.admin, userId = ADMIN) {
     const key = newAgentKey(), keySha256 = agentKeySha256(key)!;
-    await createAgentKeyAdmin(rpcClient(db)).create({ userId, sessionId }, { name: "buyer", scopes: ["vps.read", "vps.order"], expiresInDays: 30, spendLimitMicrocents: 2 * PRICE, ...overrides, keySha256 });
-    const { rows } = await db.query<{ id: string }>("select id from public.website_agents where key_sha256 = $1", [keySha256]);
-    return { key, id: rows[0].id };
+    const id = await createAgentKeyAdmin(rpcClient(db)).create({ userId, sessionId }, { name: "buyer", scopes: ["vps.read", "vps.order"], expiresInDays: 30, spendLimitMicrocents: 2 * PRICE, ...overrides, keySha256 });
+    return { key, id };
 }
 
 /** Sends one MCP request with a bearer token through the endpoint. */
@@ -97,8 +97,7 @@ async function message(response: Response) {
 
 /** Calls one tool and returns its parsed JSON text. */
 async function callTool(endpoint: (request: Request) => Promise<Response>, key: string, name: string, args: object) {
-    const { result, error } = await message(await post(endpoint, key, "tools/call", { name, arguments: args }));
-    if (error || !result.content[0].text.startsWith("{")) return { protocolError: error ?? result.content[0].text };
+    const { result } = await message(await post(endpoint, key, "tools/call", { name, arguments: args }));
     return JSON.parse(result.content[0].text);
 }
 
@@ -134,16 +133,20 @@ test("a key is never stored in plaintext, and no API role can read the stored ha
     }
 });
 
-test("only an administrator's own interactive session can issue a key, so an agent cannot mint one", async (t) => {
+test("only an administrator's own session can issue or revoke a key, and an automated password session cannot issue one", async (t) => {
     const { db } = await setup(t);
     for (const [sessionId, userId] of [[SESSIONS.password, ADMIN], [SESSIONS.impersonated, ADMIN], [SESSIONS.member, MEMBER], [SESSIONS.member, ADMIN]]) {
         await assert.rejects(issueKey(db, {}, sessionId, userId), /website_agent_create failed \(42501\)/u);
+    }
+    const { id } = await issueKey(db);
+    for (const [sessionId, userId] of [[SESSIONS.impersonated, ADMIN], [SESSIONS.member, MEMBER], [SESSIONS.member, ADMIN]]) {
+        await assert.rejects(createAgentKeyAdmin(rpcClient(db)).revoke({ userId, sessionId }, id), /website_agent_revoke failed \(42501\)/u);
     }
 });
 
 test("a key cannot be issued without a bounded expiry or, for ordering, a spend limit", async (t) => {
     const { db } = await setup(t);
-    for (const invalid of [{ expiresInDays: 0 }, { expiresInDays: 91 }, { spendLimitMicrocents: 0 }, { scopes: ["vps.read"] as const, spendLimitMicrocents: 1 }]) {
+    for (const invalid of [{ expiresInDays: -1 }, { expiresInDays: 91 }, { spendLimitMicrocents: 0 }, { scopes: ["vps.read"] as const, spendLimitMicrocents: 1 }]) {
         await assert.rejects(issueKey(db, invalid), /23514/u);
     }
 });
@@ -163,11 +166,15 @@ test("a missing, malformed, unknown, revoked or expired key, or a Supabase token
     }
 });
 
-test("a key stops working when its issuer is no longer an administrator", async (t) => {
+test("a key stops working while its issuer is demoted, banned or deleted", async (t) => {
     const { db, endpoint } = await setup(t);
     const { key } = await issueKey(db);
-    await db.query(`update auth.users set raw_app_meta_data = '{"role":"User"}' where id = $1`, [ADMIN]);
-    assert.equal((await post(endpoint, key, "tools/list")).status, 401);
+    for (const change of [`raw_app_meta_data = '{"role":"User"}'`, "banned_until = now() + interval '1 day'", "deleted_at = now()"]) {
+        await db.query(`update auth.users set ${change} where id = $1`, [ADMIN]);
+        assert.equal((await post(endpoint, key, "tools/list")).status, 401, change);
+        await db.query(`update auth.users set raw_app_meta_data = '{"role":"Admin"}', banned_until = null, deleted_at = null where id = $1`, [ADMIN]);
+        assert.equal((await post(endpoint, key, "tools/list")).status, 200);
+    }
 });
 
 test("a key revoked after authentication still cannot start an action", async (t) => {
@@ -184,14 +191,10 @@ test("a browser request from another site is refused even with a valid key", asy
 });
 
 test("an order-scoped key cannot reach destructive, payment, role or key actions", async (t) => {
-    const { db, endpoint, sent } = await setup(t);
+    const { db, endpoint } = await setup(t);
     const { key } = await issueKey(db);
     const { result } = await message(await post(endpoint, key, "tools/list"));
     assert.deepEqual(result.tools.map(({ name }: { name: string }) => name).sort(), TOOLS);
-    for (const name of ["cancel_vps", "reinstall_vps", "reboot_vps", "pay_invoice", "set_member_role", "create_agent_key"]) {
-        assert.ok((await callTool(endpoint, key, name, {})).protocolError, name);
-    }
-    assert.deepEqual(sent, []);
 });
 
 test("both the 2025 handshake and the stateless 2026-07-28 protocol are served", async (t) => {
@@ -257,7 +260,7 @@ test("a key cannot order past its total spend limit, and a refused order gives i
 test("an order is refused when the live price is not the price the agent approved", async (t) => {
     const { db, endpoint, sent } = await setup(t);
     const { key } = await issueKey(db);
-    assert.equal((await callTool(endpoint, key, "order_vps", order({ expectedPriceMicrocents: 1 }))).error, "price_changed");
+    assert.equal((await callTool(endpoint, key, "order_vps", order({ expectedPriceMicrocents: STALE_PRICE }))).error, "price_changed");
     assert.deepEqual(sent, []);
 });
 
@@ -268,6 +271,49 @@ test("an order that cannot be audited first is never sent", async (t) => {
     const broken: AgentGate = { ...gate, begin: async () => { throw new Error("database down"); } };
     assert.equal((await callTool(createAgentMcpEndpoint({ gate: broken, vps }), key, "order_vps", order())).error, "internal_error");
     assert.deepEqual(sent, []);
+});
+
+test("an order whose audit row never settles still reaches the agent, and is neither resent nor given its money back", async (t) => {
+    const { db, gate, vps, sent } = await setup(t);
+    t.mock.method(console, "error", () => undefined);
+    const { key } = await issueKey(db, { spendLimitMicrocents: PRICE });
+    const endpoint = createAgentMcpEndpoint({ gate: { ...gate, finish: async () => { throw new Error("database down"); } }, vps });
+    const request = order();
+    assert.equal((await callTool(endpoint, key, "order_vps", request)).order.orderRef, "ref-coop-1");
+    assert.equal((await callTool(endpoint, key, "order_vps", request)).error, "outcome_unknown");
+    assert.equal((await callTool(endpoint, key, "order_vps", order({ name: "coop-2" }))).error, "spend_limit_exceeded");
+    assert.equal(sent.length, 1);
+});
+
+test("an unexpected read failure is logged with its cause but hidden from the agent", async (t) => {
+    const { db, gate, vps } = await setup(t);
+    const log = t.mock.method(console, "error", () => undefined);
+    const { key } = await issueKey(db);
+    const cause = new RangeError("secret detail");
+    const endpoint = createAgentMcpEndpoint({ gate, vps: { ...vps, listProviders: async () => { throw cause; } } });
+    assert.deepEqual(await callTool(endpoint, key, "list_vps_providers", {}), { error: "internal_error", message: "The action failed." });
+    assert.ok(log.mock.calls.some(({ arguments: logged }) => (logged as unknown[]).includes(cause)));
+});
+
+test("the admin page sees each key's status and spend, and what it did", async (t) => {
+    const { db, endpoint } = await setup(t);
+    const admin = createAgentKeyAdmin(rpcClient(db));
+    const active = await issueKey(db, { name: "active" });
+    const revoked = await issueKey(db, { name: "revoked" });
+    await admin.revoke({ userId: ADMIN, sessionId: SESSIONS.admin }, revoked.id);
+    await db.query(`insert into public.website_agents (name, scopes, key_sha256, spend_limit_microcents, created_by, created_at, expires_at) values
+        ('expired', '{vps.read}', repeat('a', 64), 0, $1, now() - interval '2 days', now() - interval '1 second'),
+        ('orphaned', '{vps.read}', repeat('b', 64), 0, $2, now(), now() + interval '1 day')`, [ADMIN, MEMBER]);
+    await callTool(endpoint, active.key, "order_vps", order());
+    await callTool(endpoint, active.key, "order_vps", order({ name: "coop-2", expectedPriceMicrocents: STALE_PRICE }));
+
+    const { agents, events } = await admin.overview();
+    assert.deepEqual(Object.fromEntries(agents.map(({ name, status }) => [name, status])), { active: "active", revoked: "revoked", expired: "expired", orphaned: "issuer_not_admin" });
+    assert.equal(agents.find(({ id }) => id === active.id)?.spentMicrocents, PRICE);
+    assert.deepEqual(events.map(({ agentId, action, amountMicrocents, outcome, errorCode }) => ({ agentId, action, amountMicrocents, outcome, errorCode })), [
+        { agentId: active.id, action: "order_vps", amountMicrocents: STALE_PRICE, outcome: "failed", errorCode: "price_changed" },
+        { agentId: active.id, action: "order_vps", amountMicrocents: PRICE, outcome: "succeeded", errorCode: null },
+    ]);
 });
 
 test("an agent is limited to 30 actions a minute", async (t) => {

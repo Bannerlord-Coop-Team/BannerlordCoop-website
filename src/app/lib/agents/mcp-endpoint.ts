@@ -12,7 +12,11 @@ export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: Ag
     const handler = createMcpHandler(({ authInfo }) => {
         if (!authInfo) throw new Error("The request was not authenticated.");
         return createAgentMcpServer({ gate, vps, agentId: authInfo.clientId });
-    }, { maxRequestBodySize: MAX_REQUEST_BYTES });
+    }, {
+        maxRequestBodySize: MAX_REQUEST_BYTES,
+        // The SDK answers its own failures with a bare 500.
+        onerror: (error) => console.error("Agent MCP request failed", error),
+    });
 
     return async (request) => {
         // Agents are not browsers; refusing foreign origins blocks DNS rebinding, as MCP requires.
@@ -26,11 +30,19 @@ export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: Ag
 /** Resolves a bearer token to its live agent without passing the key on; any other token is refused as invalid. */
 async function verifyAgentKey(gate: AgentGate, token: string): Promise<AuthInfo> {
     const keySha256 = agentKeySha256(token);
-    const agent = keySha256 === null ? null : await gate.authenticate(keySha256).catch((error: unknown) => {
-        // The SDK answers any other failure with a bare 500.
-        console.error("Agent key check failed", error);
-        throw error;
-    });
-    if (agent === null) throw new OAuthError(OAuthErrorCode.InvalidToken, "The agent key is unknown, expired or revoked.");
+    if (keySha256 === null) throw invalidKey();
+    const agent = await gate.authenticate(keySha256).catch(logAndRethrow);
+    if (agent === null) throw invalidKey();
     return { token: "", clientId: agent.id, scopes: [...agent.scopes], expiresAt: Math.floor(Date.parse(agent.expiresAt) / 1000) };
+}
+
+/** The one refusal for every unusable key, so a caller cannot tell why. */
+function invalidKey(): OAuthError {
+    return new OAuthError(OAuthErrorCode.InvalidToken, "The agent key is unknown, expired or revoked.");
+}
+
+/** Logs a failed key check, which the SDK would otherwise answer with a bare 500. */
+function logAndRethrow(error: unknown): never {
+    console.error("Agent key check failed", error);
+    throw error;
 }

@@ -8,14 +8,18 @@ import { getSupabaseAdminClient } from "@/app/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { MICROCENTS_PER_USD } from "../../../../supabase/functions/_shared/vps-manager-money";
 
-const MICROCENTS_PER_USD = 100_000_000;
 const newAgentForm = z.object({
     name: z.string().trim().min(1).max(100),
     scopes: z.array(z.enum(AGENT_SCOPES)).min(1),
     expiresInDays: z.coerce.number().int().min(1).max(MAX_AGENT_KEY_DAYS),
     spendLimitUsd: z.coerce.number().int().min(0).max(MAX_AGENT_SPEND_USD),
-}).refine(({ scopes, spendLimitUsd }) => scopes.includes("vps.order") === spendLimitUsd > 0);
+}).refine(({ scopes, spendLimitUsd }) => {
+    const canOrder = scopes.includes("vps.order");
+    const hasLimit = spendLimitUsd > 0;
+    return canOrder === hasLimit;
+});
 
 /** The create form's outcome: an error, or the new key, which is shown this once. */
 export type CreateAgentKeyState = { error?: string; created?: { name: string; key: string } };
@@ -40,7 +44,7 @@ export async function createAgentKey(_previous: CreateAgentKeyState, form: FormD
         await createAgentKeyAdmin(getSupabaseAdminClient()).create(await requireAdminSession(), agent);
     } catch (error) {
         console.error("Agent key creation failed", error);
-        return { error: "The key was not created. Only an administrator signed in with Google, Discord or an email code, and not impersonating, can issue keys." };
+        return { error: "The key was not created. Try again; if it keeps failing, check that you are signed in with Google, Discord or an email code and are not impersonating." };
     }
     revalidatePath("/admin/agents");
     return { created: { name, key } };

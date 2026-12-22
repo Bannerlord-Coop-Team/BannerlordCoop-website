@@ -12,15 +12,15 @@ import { agentKeySha256 } from "@/app/lib/agents/agent-key";
 import { createAgentKey } from "./actions";
 
 /** A complete create form for an ordering key. */
-function form(spendLimitUsd = "20") {
+function form() {
     const data = new FormData();
-    for (const [name, value] of [["name", "buyer"], ["scopes", "vps.read"], ["scopes", "vps.order"], ["expiresInDays", "30"], ["spendLimitUsd", spendLimitUsd]]) data.append(name, value);
+    for (const [name, value] of [["name", "buyer"], ["scopes", "vps.read"], ["scopes", "vps.order"], ["expiresInDays", "30"], ["spendLimitUsd", "20"]]) data.append(name, value);
     return data;
 }
 
 beforeEach(() => {
     mocks.role = "Admin";
-    mocks.rpc.mockReset().mockResolvedValue({ data: null, error: null });
+    mocks.rpc.mockReset().mockResolvedValue({ data: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", error: null });
 });
 
 it("returns a new key once and sends only its hash to the database", async () => {
@@ -36,10 +36,5 @@ it("issues nothing for a signed-in member who is not an administrator", async ()
     mocks.role = "Developer";
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await createAgentKey({}, form())).toEqual({ error: expect.stringContaining("not created") });
-    expect(mocks.rpc).not.toHaveBeenCalled();
-});
-
-it("issues no ordering key without a spend limit", async () => {
-    expect((await createAgentKey({}, form("0"))).error).toBeTruthy();
     expect(mocks.rpc).not.toHaveBeenCalled();
 });

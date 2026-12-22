@@ -1,4 +1,5 @@
-import { AgentActivity, AgentKeyList } from "@/app/components/admin/agents/AgentKeyList";
+import { AgentActivity } from "@/app/components/admin/agents/AgentActivity";
+import { AgentKeyList } from "@/app/components/admin/agents/AgentKeyList";
 import { NewAgentKeyForm } from "@/app/components/admin/agents/NewAgentKeyForm";
 import { createAgentKeyAdmin, type AgentOverview } from "@/app/lib/agents/agent-access";
 import { hasAdminAccess } from "@/app/lib/auth/access";
@@ -18,7 +19,10 @@ async function loadAgents(): Promise<{ overview: AgentOverview; adminNames: Reco
         const [overview, admins] = await Promise.all([
             createAgentKeyAdmin(getSupabaseAdminClient()).overview(),
             // Names are cosmetic; without them the page shows ids.
-            listAdminNames().catch(() => []),
+            listAdminNames().catch((error: unknown) => {
+                console.error("Agent key administrator names failed to load", error);
+                return [];
+            }),
         ]);
         return { overview, adminNames: Object.fromEntries(admins.map(({ id, name }) => [id, name])) };
     } catch (error) {

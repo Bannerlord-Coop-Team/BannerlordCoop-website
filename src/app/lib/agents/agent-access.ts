@@ -5,7 +5,7 @@ import { AGENT_SCOPES, type AgentScope } from "./agent-scopes";
 // The ports for agent keys and their audit log, and their implementation over the `website_agent_*` SQL functions,
 // which hold every rule: liveness, scopes, rate limit, idempotency and spend limit (docs/agent-access.md).
 
-const principalSchema = z.object({ id: z.uuid(), name: z.string(), scopes: z.array(z.enum(AGENT_SCOPES)), createdBy: z.uuid(), expiresAt: z.string() });
+const principalSchema = z.object({ id: z.uuid(), scopes: z.array(z.enum(AGENT_SCOPES)), expiresAt: z.string() });
 const admissionSchema = z.discriminatedUnion("status", [
     z.object({ status: z.literal("started"), eventId: z.uuid() }),
     z.object({ status: z.literal("replay"), result: z.unknown() }),
@@ -15,7 +15,7 @@ const admissionSchema = z.discriminatedUnion("status", [
 ]);
 const overviewSchema = z.object({
     agents: z.array(principalSchema.extend({
-        spendLimitMicrocents: z.number(), spentMicrocents: z.number(), createdAt: z.string(), revokedAt: z.string().nullable(),
+        name: z.string(), createdBy: z.uuid(), spendLimitMicrocents: z.number(), spentMicrocents: z.number(), revokedAt: z.string().nullable(),
         status: z.enum(["active", "expired", "revoked", "issuer_not_admin"]),
     })),
     events: z.array(z.object({
@@ -24,7 +24,7 @@ const overviewSchema = z.object({
     })),
 });
 
-/** A live agent: its id, scopes and the administrator who issued its key. */
+/** A live agent, as its key authenticates it. */
 export type AgentPrincipal = z.infer<typeof principalSchema>;
 /** Whether an action may run: started under a new audit event, replayed from a finished one, or denied. */
 export type Admission = z.infer<typeof admissionSchema>;
@@ -55,17 +55,18 @@ export type NewAgent = { name: string; scopes: readonly AgentScope[]; keySha256:
 
 /** Issues, revokes and lists keys; only the admin page depends on this. */
 export type AgentKeyAdmin = {
-    create(admin: AdminSession, agent: NewAgent): Promise<void>;
+    /** Stores a new key and returns its agent id. */
+    create(admin: AdminSession, agent: NewAgent): Promise<string>;
     revoke(admin: AdminSession, agentId: string): Promise<void>;
     overview(): Promise<AgentOverview>;
 };
 
 type Rpc = Pick<SupabaseClient, "rpc">;
 
-/** Calls one agent SQL function; a failure names the function and SQLSTATE, never its arguments. */
+/** Calls one agent SQL function; a failure names the function and its SQLSTATE or HTTP status (0 without a response), never its arguments. */
 async function call(client: Rpc, name: string, args: Record<string, unknown> = {}): Promise<unknown> {
-    const { data, error } = await client.rpc(name, args);
-    if (error) throw new Error(`${name} failed (${error.code})`);
+    const { data, error, status } = await client.rpc(name, args);
+    if (error) throw new Error(`${name} failed (${error.code || `HTTP ${status}`})`);
     return data;
 }
 
@@ -86,12 +87,12 @@ export function createAgentGate(client: Rpc): AgentGate {
 /** Implements key administration over a service-role Supabase client; SQL re-checks the administrator's session. */
 export function createAgentKeyAdmin(client: Rpc): AgentKeyAdmin {
     return {
-        create: async ({ userId, sessionId }, { name, scopes, keySha256, expiresInDays, spendLimitMicrocents }) => {
+        create: async ({ userId, sessionId }, { name, scopes, keySha256, expiresInDays, spendLimitMicrocents }) => z.uuid().parse(
             await call(client, "website_agent_create", {
                 p_admin_id: userId, p_session_id: sessionId, p_name: name, p_scopes: scopes, p_key_sha256: keySha256,
                 p_expires_in_days: expiresInDays, p_spend_limit_microcents: spendLimitMicrocents,
-            });
-        },
+            }),
+        ),
         revoke: async ({ userId, sessionId }, agentId) => {
             await call(client, "website_agent_revoke", { p_admin_id: userId, p_session_id: sessionId, p_agent_id: agentId });
         },
