@@ -46,8 +46,9 @@ export default async function AgentAccessPage() {
                 <p className="font-label text-xs font-semibold uppercase tracking-[0.22em] text-gold">Delegated administration</p>
                 <h1 className="mt-3 font-display text-4xl font-semibold text-foreground sm:text-5xl">Agent Access</h1>
                 <p className="mt-3 max-w-3xl text-sm leading-6 text-foreground-muted">
-                    Keys let an AI agent use a few admin tools over MCP at <code>/api/mcp</code> without signing in. A key can read VPS data or order
-                    VPSs within a spend limit. It can never cancel, reinstall or pay, change roles or issue keys.
+                    Agents use a few admin tools over MCP at <code>/api/mcp</code>. Give Claude or Codex that address and approve it here when
+                    it opens your browser, or issue a key for an agent that runs unattended. An agent can read VPS data or order VPSs within a spend
+                    limit. It can never cancel, reinstall or pay, change roles or connect other agents.
                 </p>
                 <div className="mt-8 grid gap-6">
                     <NewAgentKeyForm />

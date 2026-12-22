@@ -24,7 +24,9 @@ const overviewSchema = z.object({
     })),
 });
 
-/** A live agent, as its key authenticates it. */
+const issuedTokensSchema = z.object({ scopes: z.array(z.enum(AGENT_SCOPES)), expiresInSeconds: z.number() });
+
+/** A live agent, as its key or access token authenticates it. */
 export type AgentPrincipal = z.infer<typeof principalSchema>;
 /** Whether an action may run: started under a new audit event, replayed from a finished one, or denied. */
 export type Admission = z.infer<typeof admissionSchema>;
@@ -51,14 +53,31 @@ export type AgentGate = {
 
 /** The administrator session a key change is made from. */
 export type AdminSession = { userId: string; sessionId: string };
-export type NewAgent = { name: string; scopes: readonly AgentScope[]; keySha256: string; expiresInDays: number; spendLimitMicrocents: number };
+/** What an administrator allows an agent. */
+export type AgentGrant = { name: string; scopes: readonly AgentScope[]; expiresInDays: number; spendLimitMicrocents: number };
+export type NewAgent = AgentGrant & { keySha256: string };
+/** The client an administrator approved, and the hash of the code it will exchange. */
+export type NewConnection = { clientId: string; redirectUri: string; codeChallenge: string; codeSha256: string };
 
-/** Issues, revokes and lists keys; only the admin page depends on this. */
+/** Issues, connects, revokes and lists agents; only the admin pages depend on this. */
 export type AgentKeyAdmin = {
     /** Stores a new key and returns its agent id. */
     create(admin: AdminSession, agent: NewAgent): Promise<string>;
+    /** Stores a new agent without a key, which its client reaches by exchanging the code. */
+    connect(admin: AdminSession, grant: AgentGrant, connection: NewConnection): Promise<void>;
     revoke(admin: AdminSession, agentId: string): Promise<void>;
     overview(): Promise<AgentOverview>;
+};
+
+/** The hashes of a token pair about to be handed out. */
+export type TokenHashes = { accessSha256: string; refreshSha256: string };
+/** What a client is told about its new pair. */
+export type IssuedTokens = z.infer<typeof issuedTokensSchema>;
+
+/** Swaps single-use secrets for token pairs, or answers null when they are unusable; the token endpoint depends on this. */
+export type AgentTokens = {
+    exchangeCode(code: NewConnection, pair: TokenHashes): Promise<IssuedTokens | null>;
+    refresh(old: { refreshSha256: string; clientId: string }, pair: TokenHashes): Promise<IssuedTokens | null>;
 };
 
 type Rpc = Pick<SupabaseClient, "rpc">;
@@ -93,9 +112,27 @@ export function createAgentKeyAdmin(client: Rpc): AgentKeyAdmin {
                 p_expires_in_days: expiresInDays, p_spend_limit_microcents: spendLimitMicrocents,
             }),
         ),
+        connect: async ({ userId, sessionId }, { name, scopes, expiresInDays, spendLimitMicrocents }, { clientId, redirectUri, codeChallenge, codeSha256 }) => {
+            await call(client, "website_agent_connect", {
+                p_admin_id: userId, p_session_id: sessionId, p_name: name, p_scopes: scopes, p_expires_in_days: expiresInDays,
+                p_spend_limit_microcents: spendLimitMicrocents, p_client_id: clientId, p_redirect_uri: redirectUri, p_code_challenge: codeChallenge, p_code_sha256: codeSha256,
+            });
+        },
         revoke: async ({ userId, sessionId }, agentId) => {
             await call(client, "website_agent_revoke", { p_admin_id: userId, p_session_id: sessionId, p_agent_id: agentId });
         },
         overview: async () => overviewSchema.parse(await call(client, "website_agent_overview")),
+    };
+}
+
+/** Implements token issuing over a service-role Supabase client. */
+export function createAgentTokens(client: Rpc): AgentTokens {
+    const issue = async (name: string, args: Record<string, unknown>, { accessSha256, refreshSha256 }: TokenHashes) =>
+        issuedTokensSchema.nullable().parse(await call(client, name, { ...args, p_access_sha256: accessSha256, p_refresh_sha256: refreshSha256 }));
+    return {
+        exchangeCode: ({ codeSha256, clientId, redirectUri, codeChallenge }, pair) => issue("website_agent_exchange_code", {
+            p_code_sha256: codeSha256, p_client_id: clientId, p_redirect_uri: redirectUri, p_code_challenge: codeChallenge,
+        }, pair),
+        refresh: ({ refreshSha256, clientId }, pair) => issue("website_agent_refresh", { p_old_refresh_sha256: refreshSha256, p_client_id: clientId }, pair),
     };
 }

@@ -1,6 +1,6 @@
 # Agent access
 
-AI agents do scoped admin work with a key an administrator issues at `/admin/agents`, through an MCP server at `POST /api/mcp`. They never sign in to Supabase or hold the `Admin` role.
+AI agents do scoped admin work through an MCP server at `POST /api/mcp`. An administrator connects one by approving it in the browser (OAuth), or issues it a key at `/admin/agents`. Agents never sign in to Supabase or hold the `Admin` role.
 
 ## Decision
 
@@ -9,19 +9,39 @@ AI agents do scoped admin work with a key an administrator issues at `/admin/age
 | **Website-issued scoped keys + remote MCP server** | Chosen | One audited path with its own scopes, spend limit and revocation. MCP clients (Claude Code, Cursor) use it with a bearer header and discover the tools |
 | Agent keys calling the existing server actions and Edge Functions | Rejected | Those trust a Supabase JWT with `Admin`; accepting a second credential there widens every existing route |
 | Passing the VPS Manager's own `vpsm_` keys through the MCP server | Rejected | MCP forbids forwarding tokens issued for another service. Those keys have no spend limit, live price check, rate limit or read audit, and only cover VPSs |
-| MCP OAuth 2.1 now | Deferred | The token would be the administrator's Supabase session, so full `Admin`. Needed only for clients that cannot send a header, such as claude.ai connectors |
-
-MCP authorization is optional in the spec (2026-07-28), so a static bearer key is allowed. The endpoint keeps the rules that matter here: it accepts only tokens issued for it, answers 401 with `WWW-Authenticate`, and checks `Origin`.
+| OAuth 2.1 sign-in with the website's own tokens | Chosen, beside keys | Give a client only the URL and it connects itself. Its tokens name an agent row, so every rule above applies unchanged. Keys stay for agents that run unattended |
+| OAuth through Supabase Auth's own OAuth server | Rejected | Its tokens are the administrator's Supabase session, so full `Admin` |
+| Open client registration (RFC 7591) | Rejected | Deprecated in the MCP spec, and it lets anyone name themselves anything. Claude Code, claude.ai and Codex all publish a client document instead |
 
 ## Request path
 
 | Step | Code |
 | --- | --- |
-| Refuse foreign origins, authenticate the key, serve MCP (2025 and 2026-07-28 clients) | `src/app/lib/agents/mcp-endpoint.ts` |
+| Refuse foreign origins, authenticate the key or access token, serve MCP (2025 and 2026-07-28 clients) | `src/app/lib/agents/mcp-endpoint.ts` |
 | Tools, input formats, live price check | `src/app/lib/agents/vps-tools.ts` |
 | Audit row before the action, settlement after it | `src/app/lib/agents/audited-action.ts` |
 | Liveness, scope, rate limit, idempotency, spend limit | `website_agent_begin` in `20261222120000_website_agent_access.sql` |
 | VPS Manager call with the website's own `read` + `order` manager key | `src/app/api/mcp/route.ts` |
+
+## Sign-in
+
+| Step | Code |
+| --- | --- |
+| 401 points to `/.well-known/oauth-protected-resource/api/mcp`, which names this website as the sign-in server | `mcp-endpoint.ts`, `oauth/metadata.ts` |
+| The client's published document is read. Only `claude.ai/oauth/` and `chatgpt.com/oauth/` are trusted; another publisher is one line in `oauth/client.ts` | `oauth/client.ts` |
+| `/admin/agents/connect`: signed-out visitors sign in first, members who are not `Admin` get a 404, an administrator picks scopes, expiry and spend limit | `src/app/admin/agents/connect` |
+| The code goes back to an address the client published; any port on the administrator's own computer | `oauth/authorization-request.ts` |
+| `POST /api/oauth/token` swaps the code (PKCE), and later each refresh token, for a new pair | `oauth/token-endpoint.ts`, `website_agent_exchange_code` and `website_agent_refresh` in `20261222130000_website_agent_sign_in.sql` |
+
+| Secret | Lifetime | Used twice |
+| --- | --- | --- |
+| Code | 1 minute, once | The agent is revoked |
+| Access token | 1 hour, never past the agent's expiry | n/a |
+| Refresh token | Until the agent expires; replaced on each use | Allowed for 30 seconds (lost answer, two processes); later, the agent is revoked |
+
+- The administrator check runs in the page, in the approval action and again in SQL, which also refuses password and impersonated sessions.
+- `/api/mcp` itself must answer anyone with a 401, or a client could not find the sign-in. It shows no tools or data before a valid token.
+- Each approval is a new agent. Connecting again leaves the earlier one until it expires or is revoked.
 
 ## Scopes and tools
 
@@ -66,23 +86,33 @@ Both scopes: at most 30 actions a minute per key.
 | --- | --- | --- |
 | Key leaks | Scopes, expiry, spend limit, instant revocation | Up to the remaining spend limit on allowlisted plans |
 | Agent is prompt-injected or careless | No destructive tools; price must match; one order per idempotency key | Unneeded orders within the limit |
-| Agent escalates to `Admin` or mints keys | The endpoint ignores cookies and JWTs; keys work nowhere else; no such tool | An agent that already holds an administrator's session |
+| Agent escalates to `Admin` or mints keys | The endpoint ignores cookies and JWTs; keys work nowhere else; no such tool | An agent that already holds an administrator's session, or drives a browser signed in as one |
+| An administrator is sent a link that connects someone else's agent | Only trusted publishers; codes return only to them and need the starting client's PKCE verifier; the page says to approve only what you started | A program on the administrator's own computer posing as Claude Code or Codex, or claude.ai accepting a code in another person's browser |
+| Token or refresh token leaks | One hour of access; a refresh token used twice revokes the agent | Same as a leaked key until then |
 | Database read | Hashes only | Names, requests and amounts |
 | Website Worker compromised | The manager key has `read` and `order` only | The Worker already holds `SUPABASE_SECRET_KEY`, so this adds no new power |
 | Lost response or Worker killed mid-order | Row written first; unsettled counts as spent and is never resent | A human must check the vendor |
 | Audit tampering | Triggers refuse deletes and rewrites; no direct grants | A database superuser |
-| Key guessing, request floods | 256-bit keys; malformed keys never reach the database; per-key rate limit | Unknown-key floods cost one indexed read each; add a Cloudflare rate limit rule |
+| Key guessing, request floods | 256-bit keys; malformed keys never reach the database; per-key rate limit | Unknown-key floods cost one indexed read each; add a Cloudflare rate limit rule for `/api/mcp` and `/api/oauth/token` |
 
 ## Rollout
 
-1. Apply `20261222120000_website_agent_access.sql` (new `public` tables and functions only).
+1. Apply `20261222120000_website_agent_access.sql`, then `20261222130000_website_agent_sign_in.sql` (`public` tables and functions only).
 2. Create the website's own VPS Manager agent key as an administrator: `POST https://vps-manager.bannerlordcoop.com/v1/agents` with an `Idempotency-Key` header and `{"name":"website-mcp","scopes":["read","order"],"expiresInDays":365}`. Never give it `lifecycle` or `pay`. Renew it before it expires; after that every tool fails with `manager_access_refused`.
 3. `npx wrangler secret put VPS_MANAGER_AGENT_KEY`. Until it is set, `/api/mcp` answers 503; deleting it turns agent access off.
-4. Deploy the website, then add a Cloudflare rate limit rule for `/api/mcp`.
+4. Deploy the website, then add a Cloudflare rate limit rule for `/api/mcp` and `/api/oauth/token`.
 5. Issue a `vps.read` key at `/admin/agents`, connect an agent, check the activity list, then issue an ordering key with a small limit.
 6. Retire the password-based `Admin` user agents sign in as. Production has only one password `Admin`, and `vps-renewal-alert` signs in as such a user, so move that function to another credential first or it stops working.
 
-Connect Claude Code through `.mcp.json`, which reads the key from an environment variable:
+Connect by signing in as an administrator:
+
+| Client | How |
+| --- | --- |
+| Claude Code | `claude mcp add --transport http bannerlordcoop https://bannerlordcoop.com/api/mcp`, then `claude mcp login bannerlordcoop` or `/mcp` |
+| Codex | `codex mcp add bannerlordcoop --url https://bannerlordcoop.com/api/mcp` |
+| claude.ai | Add a custom connector with that URL |
+
+An unattended agent uses a key instead. In Claude Code's `.mcp.json`, read from an environment variable:
 
 ```json
 { "mcpServers": { "bannerlordcoop": {

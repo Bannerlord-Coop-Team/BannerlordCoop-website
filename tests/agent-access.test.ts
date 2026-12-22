@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { PGlite } from "@electric-sql/pglite";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAgentGate, createAgentKeyAdmin, type AgentGate, type NewAgent } from "@/app/lib/agents/agent-access";
 import { agentKeySha256, newAgentKey } from "@/app/lib/agents/agent-key";
 import { MAX_AGENT_KEY_DAYS, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
@@ -11,54 +8,13 @@ import { createAgentMcpEndpoint } from "@/app/lib/agents/mcp-endpoint";
 import type { AgentVpsManager } from "@/app/lib/agents/vps-tools";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
 import { MICROCENTS_PER_USD } from "../supabase/functions/_shared/vps-manager-money";
+import { ADMIN, callTool, MEMBER, message, migratedDatabase, post, rpcClient, SESSIONS, type Database } from "./agent-harness";
 
 // Agent requests run through the real MCP endpoint and the real migration; only Supabase's transport and the VPS Manager are stand-ins.
 
-const ADMIN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const MEMBER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const SESSIONS = {
-    admin: "11111111-1111-4111-8111-111111111111", password: "22222222-2222-4222-8222-222222222222",
-    impersonated: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444",
-};
 const PRICE = 500_000_000; // $5.00
 const STALE_PRICE = 400_000_000;
-const ENDPOINT = "https://bannerlordcoop.test/api/mcp";
 const TOOLS = ["list_vps", "list_vps_orders", "list_vps_plans", "list_vps_providers", "order_vps"];
-
-type Database = Awaited<ReturnType<typeof migratedDatabase>>;
-
-/** Applies the agent migration over stub Auth tables and Supabase's default grants. */
-async function migratedDatabase() {
-    const db = new PGlite();
-    await db.exec(`
-        create role anon; create role authenticated; create role service_role bypassrls;
-        alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-        alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
-        create schema auth;
-        create table auth.users (id uuid primary key, raw_app_meta_data jsonb, deleted_at timestamptz, banned_until timestamptz);
-        create table auth.sessions (id uuid primary key, user_id uuid);
-        create table auth.mfa_amr_claims (session_id uuid, authentication_method text);
-        create table public.website_impersonation_sessions (session_id uuid);
-        insert into auth.users values ('${ADMIN}', '{"role":"Admin"}'), ('${MEMBER}', '{"role":"User"}');
-        insert into auth.sessions values ('${SESSIONS.admin}', '${ADMIN}'), ('${SESSIONS.password}', '${ADMIN}'),
-            ('${SESSIONS.impersonated}', '${ADMIN}'), ('${SESSIONS.member}', '${MEMBER}');
-        insert into auth.mfa_amr_claims values ('${SESSIONS.admin}', 'oauth'), ('${SESSIONS.password}', 'password'), ('${SESSIONS.impersonated}', 'magiclink');
-        insert into public.website_impersonation_sessions values ('${SESSIONS.impersonated}');
-    `);
-    await db.exec(await readFile("supabase/migrations/20261222120000_website_agent_access.sql", "utf8"));
-    return db;
-}
-
-/** A Supabase client whose `rpc` runs the SQL function as `service_role`, as PostgREST does. */
-function rpcClient(db: Database): Pick<SupabaseClient, "rpc"> {
-    const rpc = (name: string, args: Record<string, unknown>) => db.transaction(async (tx) => {
-        await tx.exec("set local role service_role");
-        const names = Object.keys(args);
-        const { rows } = await tx.query<{ data: unknown }>(`select public.${name}(${names.map((key, index) => `${key} => $${index + 1}`).join(", ")}) as data`, Object.values(args));
-        return { data: rows[0]?.data ?? null, error: null };
-    }).catch((error: { code?: string }) => ({ data: null, error }));
-    return { rpc } as unknown as Pick<SupabaseClient, "rpc">;
-}
 
 /** A VPS Manager stand-in offering one plan, cheaper in another region and at a stale price unless refreshed, and recording each order it is sent. */
 function fakeManager(createOrder?: AgentVpsManager["createOrder"]) {
@@ -83,28 +39,6 @@ async function issueKey(db: Database, overrides: Partial<NewAgent> = {}, session
     const key = newAgentKey(), keySha256 = agentKeySha256(key)!;
     const id = await createAgentKeyAdmin(rpcClient(db)).create({ userId, sessionId }, { name: "buyer", scopes: ["vps.read", "vps.order"], expiresInDays: 30, spendLimitMicrocents: 2 * PRICE, ...overrides, keySha256 });
     return { key, id };
-}
-
-/** Sends one MCP request with a bearer token through the endpoint. */
-function post(endpoint: (request: Request) => Promise<Response>, token: string | null, method: string, params: object = {}, headers: Record<string, string> = {}) {
-    return endpoint(new Request(ENDPOINT, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    }));
-}
-
-/** The JSON-RPC message of a JSON or single-event SSE response. */
-async function message(response: Response) {
-    const text = await response.text();
-    const data = text.split("\n").find((line) => line.startsWith("data: "))?.slice(6) ?? text;
-    return JSON.parse(data);
-}
-
-/** Calls one tool and returns its parsed JSON text. */
-async function callTool(endpoint: (request: Request) => Promise<Response>, key: string, name: string, args: object) {
-    const { result } = await message(await post(endpoint, key, "tools/call", { name, arguments: args }));
-    return JSON.parse(result.content[0].text);
 }
 
 const order = (overrides: object = {}) => ({
@@ -133,7 +67,7 @@ test("a key is never stored in plaintext, and no API role can read the stored ha
     assert.ok(!JSON.stringify(await createAgentKeyAdmin(rpcClient(db)).overview()).includes(agentKeySha256(key)!));
     for (const role of ["anon", "authenticated", "service_role"]) {
         await db.exec(`set role ${role}`);
-        for (const table of ["website_agents", "website_agent_events"]) await assert.rejects(db.query(`select * from public.${table}`), { code: "42501" });
+        for (const table of ["website_agents", "website_agent_events", "website_agent_connections", "website_agent_tokens"]) await assert.rejects(db.query(`select * from public.${table}`), { code: "42501" });
         await db.exec("reset role");
     }
 });
@@ -387,6 +321,6 @@ test("keys and audit events cannot be deleted or rewritten, even by the table ow
         "update public.website_agents set revoked_at = null, revoked_by = null where revoked_at is not null",
         "update public.website_agent_events set outcome = 'succeeded', finished_at = now(), action = 'other' where outcome = 'started'",
         "delete from public.website_agent_events", "update public.website_agent_events set outcome = 'failed'",
-        "truncate public.website_agents, public.website_agent_events", "truncate public.website_agent_events",
+        "truncate public.website_agents cascade", "truncate public.website_agent_events",
     ]) await assert.rejects(db.exec(statement), { code: "42501" }, statement);
 });

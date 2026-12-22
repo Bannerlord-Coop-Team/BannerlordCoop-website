@@ -2,13 +2,13 @@ import { createMcpHandler, OAuthError, OAuthErrorCode, requireBearerAuth, type A
 import { sameOriginRequest } from "@/app/lib/auth/same-origin";
 import type { AgentGate } from "./agent-access";
 import { agentKeySha256 } from "./agent-key";
+import { mcpResourceMetadataUrl } from "./oauth/metadata";
 import { createAgentMcpServer, type AgentVpsManager } from "./vps-tools";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 
-/** Serves MCP over Streamable HTTP to agent keys only. It never reads cookies or Supabase sessions, so no other credential works here. */
+/** Serves MCP over Streamable HTTP to agent keys and tokens only; anyone else learns just where to sign in. It never reads cookies or Supabase sessions, so no other credential works here. */
 export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: AgentVpsManager }): (request: Request) => Promise<Response> {
-    const authenticate = requireBearerAuth({ verifier: { verifyAccessToken: (token) => verifyAgentKey(gate, token) } });
     const handler = createMcpHandler(({ authInfo }) => {
         if (!authInfo) throw new Error("The request was not authenticated.");
         return createAgentMcpServer({ gate, vps, agentId: authInfo.clientId });
@@ -21,6 +21,10 @@ export function createAgentMcpEndpoint({ gate, vps }: { gate: AgentGate; vps: Ag
     return async (request) => {
         // Agents are not browsers; refusing foreign origins blocks DNS rebinding, as MCP requires.
         if (!sameOriginRequest(request)) return Response.json({ error: "forbidden_origin" }, { status: 403 });
+        const authenticate = requireBearerAuth({
+            verifier: { verifyAccessToken: (token) => verifyAgentKey(gate, token) },
+            resourceMetadataUrl: mcpResourceMetadataUrl(new URL(request.url).origin),
+        });
         const auth = await authenticate(request);
         if (auth instanceof Response) return auth;
         return handler.fetch(request, { authInfo: auth });

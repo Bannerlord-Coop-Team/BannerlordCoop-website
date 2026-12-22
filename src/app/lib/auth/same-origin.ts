@@ -18,6 +18,13 @@ export function sameOriginSubmission(headers: Headers): boolean {
     return fromThisSite(headers, (origin) => hostOf(origin) === host, "submission");
 }
 
+/** The origin a page or server action was served on; only a development server on this computer uses plain HTTP. */
+export function servedOrigin(headers: Headers): string {
+    const host = servedHost(headers);
+    if (!host) throw new Error("The request names no host.");
+    return `${/^(?:localhost|127\.0\.0\.1)(?::|$)/u.test(host) ? "http" : "https"}://${host}`;
+}
+
 /** The host a request was served on, as the proxy forwarded it (first `X-Forwarded-Host`, else `Host`). */
 function servedHost(headers: Headers): string | null {
     const host = (headers.get("x-forwarded-host") ?? headers.get("host"))?.split(",")[0]?.trim();
