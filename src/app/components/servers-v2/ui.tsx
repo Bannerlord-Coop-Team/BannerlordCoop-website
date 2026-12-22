@@ -57,7 +57,7 @@ export function CopyButton({ text, label }: { /** Null while there is nothing to
         return () => clearTimeout(timer);
     }, [copied]);
     return <button type="button" disabled={text === null} aria-live="polite" title={label} onClick={() => navigator.clipboard.writeText(text!).then(() => setCopied("copied"), () => setCopied("failed"))} className={buttonClass}>
-        <Copy className="size-4" aria-hidden="true" />{copied === null ? label : t(`address.${copied}`)}</button>;
+        <Copy className="size-4" aria-hidden="true" />{copied === null ? label : t(`copy.${copied}`)}</button>;
 }
 
 /** The result of the last action taken in one place, until the next action or until its cause is gone. */
