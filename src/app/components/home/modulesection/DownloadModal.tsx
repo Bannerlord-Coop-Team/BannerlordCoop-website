@@ -58,15 +58,34 @@ type DownloadModalProps = {
     trigger?: keyof typeof triggerVariants;
     /** Optional subtitle under the trigger label, already localized by the caller. */
     detail?: string;
+    /** URL hash that opens this modal. Give it to one instance per page so only one dialog opens. */
+    openOnHash?: string;
+}
+
+/** Removes the hash that opened the modal so a reload stays closed and the same link can open it again. */
+function clearHash(hash: string | undefined) {
+    if (window.location.hash !== hash) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
 /** Presents common download messages even when opened by Navbar outside the home route. */
-export function DownloadModal({trigger = "section", detail} : DownloadModalProps) {
+export function DownloadModal({trigger = "section", detail, openOnHash} : DownloadModalProps) {
     const { t } = useTranslations("common");
     const [isOpen, setIsOpen] = useState(false);
     const dialogRef = useRef<HTMLDivElement>(null);
     const openButtonRef = useRef<HTMLButtonElement>(null);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (openOnHash === undefined) return;
+        // Opens the modal while the URL has its hash and closes it when Back removes the hash.
+        function followHash() {
+            setIsOpen(window.location.hash === openOnHash);
+        }
+        followHash();
+        window.addEventListener("hashchange", followHash);
+        return () => window.removeEventListener("hashchange", followHash);
+    }, [openOnHash]);
 
     useEffect(() => {
         if (!isOpen) {
@@ -109,8 +128,9 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
             document.body.style.overflow = previousOverflow;
             document.removeEventListener("keydown", handleKeyDown);
             openButton?.focus();
+            clearHash(openOnHash);
         };
-    }, [isOpen]);
+    }, [isOpen, openOnHash]);
 
     const variant = triggerVariants[trigger];
 

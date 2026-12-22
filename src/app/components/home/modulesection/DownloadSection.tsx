@@ -47,7 +47,7 @@ export async function DownloadSection() {
                     </p>
 
                     <div className="mt-9 flex flex-col items-stretch justify-center gap-4 sm:flex-row sm:items-center">
-                        <DownloadModal />
+                        <DownloadModal openOnHash="#download" />
 
                         <Link
                             href={DISCORD_URL}
