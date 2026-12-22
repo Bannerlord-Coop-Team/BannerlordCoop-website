@@ -25,33 +25,35 @@ export function BackupsPanel({ view, blocked }: { view: ServerView; /** Why file
             <Autosaves view={view} blocked={blocked} />
             <section aria-labelledby="retained-heading" className="space-y-3">
                 <h3 id="retained-heading" className="text-sm font-semibold">{t("backups.retained")}</h3>
-                {backups === null && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
-                {backups?.length === 0 && <p className={emptyClass}>{t("backups.empty")}</p>}
-                {backups !== null && backups.length > 0 && <BackupList view={view} backups={backups} />}
+                <BackupList view={view} />
             </section>
         </div>
     </Card>;
 }
 
-/** The backups a deleted server's owner can still download, or why they cannot be listed. */
+/** The backups a deleted server's owner can still download. */
 export function DeletedServerBackups({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
-    const { backups, notices } = view.state;
     return <Card headingId="retained-heading" icon={Database} title={t("backups.retained")}>
         <div className="space-y-3">
             <ActionNotice view={view} place="backups" />
-            {backups === null && !notices.backups && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
-            {backups !== null && <BackupList view={view} backups={backups} />}
+            <BackupList view={view} />
         </div>
     </Card>;
 }
 
-/** Backups to download, and to restore unless the server is gone. */
-function BackupList({ view, backups }: { view: ServerView; backups: readonly V2Backup[] }) {
+/** Backups to download, and to restore unless the server is gone, or why they cannot be listed. */
+function BackupList({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
+    const { backups, backupsProblem } = view.state;
     return <>
-        <p className="text-sm leading-6 text-foreground-muted">{t("backups.downloadHelp")}</p>
-        <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} />)}</ul>
+        {backupsProblem && <p role="alert" className="text-sm leading-6 text-red-300">{t(`error.${backupsProblem}`)}</p>}
+        {backups === null && !backupsProblem && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
+        {backups?.length === 0 && <p className={emptyClass}>{t("backups.empty")}</p>}
+        {backups !== null && backups.length > 0 && <>
+            <p className="text-sm leading-6 text-foreground-muted">{t("backups.downloadHelp")}</p>
+            <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} />)}</ul>
+        </>}
     </>;
 }
 

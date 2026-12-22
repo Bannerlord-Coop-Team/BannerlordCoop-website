@@ -31,7 +31,7 @@ it("does not load another autosave when the game has replaced the chosen one", a
     await page.unmount();
 });
 
-it("keeps saying why the autosaves could not be listed", async () => {
+it("says why the autosaves could not be listed", async () => {
     const page = await openPage("backups", "RUNNING", { failing: ["saves"] });
     expect(page.container.querySelector("[aria-labelledby=autosaves-heading] [role=alert]")!.textContent).toBe(messages["error.UNAVAILABLE"]);
     await page.unmount();

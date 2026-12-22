@@ -17,7 +17,7 @@ const result = (id: string, outcome: string, command: string | null, output: str
 const answers = (replies: Record<string, object>) => (path: string) => Response.json(replies[path] ?? []);
 
 /** Opens the server page with its live connection up; `api` answers the page's other calls. */
-async function openPage(api: (path: string, method: string) => Response | Promise<Response> = answers({ "": server, status: running }), status = running) {
+async function openLivePage(api: (path: string, method: string) => Response | Promise<Response> = answers({ "": server, status: running }), status = running) {
     vi.stubGlobal("fetch", vi.fn(async (url: string, { method }: { method: string }) => api(url.split("/").slice(5).join("/"), method)));
     const { container, unmount } = await render(<ServerPage server={server} status={status} isOwner initialTab="console" />);
     const input = container.querySelector("input")!;
@@ -42,7 +42,7 @@ async function openPage(api: (path: string, method: string) => Response | Promis
 }
 
 it("says it does not know whether a command worked when the connection drops meanwhile, and never sends it again", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.type("save");
     await page.drop();
     expect(page.alert()).toContain("We don't know whether save worked");
@@ -57,7 +57,7 @@ it("says it does not know whether a command worked when the connection drops mea
 });
 
 it("puts a command the game never got back into the field", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.type("coop.a");
     await page.say(result(FakeSocket.opened[0].requests[0].id, "REFUSED", "coop.a", ""));
     expect([page.input.value, page.alert()]).toEqual(["coop.a", messages["command.REFUSED"]]);
@@ -65,7 +65,7 @@ it("puts a command the game never got back into the field", async () => {
 });
 
 it("shows a typed command with its own answer in one piece, whatever arrives in between, also when another viewer typed it", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.type("coop.a");
     const { id } = FakeSocket.opened[0].requests[0];
     await page.say(
@@ -76,7 +76,7 @@ it("shows a typed command with its own answer in one piece, whatever arrives in 
 });
 
 it("changes the campaign speed without a trace in the console, and gives the game's reason when it refuses", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.click("2× Play at double speed");
     await page.say(result(FakeSocket.opened[0].requests[0].id, "DONE", null, "Time control set to Play_2x"), attached({ speed: "PLAY_2X" }));
     expect(FakeSocket.opened[0].requests).toEqual([expect.objectContaining({ type: "set_speed", speed: "PLAY_2X" })]);
@@ -90,7 +90,7 @@ it("changes the campaign speed without a trace in the console, and gives the gam
 });
 
 it("confirms Save without calling it an error, although the game never answers it", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.click("Save");
     await page.say(result(FakeSocket.opened[0].requests[0].id, "SENT", "save", ""));
     expect([page.alert(), page.text().includes("Sent save. Output appears above.")]).toEqual([undefined, true]);
@@ -98,7 +98,7 @@ it("confirms Save without calling it an error, although the game never answers i
 });
 
 it("drops the oldest lines of a console left open and keeps the newest", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.say({ type: "output", text: "first line\n" }, result("another-viewer", "DONE", "coop.b", "hero 1"), { type: "output", text: "a line of the game\n".repeat(10_000) + "last line\n" });
     expect(page.console()).toMatch(/^a line of the game\n/u);
     expect(page.console()).toMatch(/last line\n$/u);
@@ -107,7 +107,7 @@ it("drops the oldest lines of a console left open and keeps the newest", async (
 
 it("stops warning about the membership soon after it was renewed, although no status tells", async () => {
     let graceStartedAt: string | null = new Date().toISOString();
-    const page = await openPage((path) => Response.json(path === "" ? { ...server, grace_started_at: graceStartedAt } : []));
+    const page = await openLivePage((path) => Response.json(path === "" ? { ...server, grace_started_at: graceStartedAt } : []));
     expect(page.alert()).toContain(messages["grace.title"]);
     graceStartedAt = null;
     for (let seconds = 0; seconds <= 60; seconds += 20) {
@@ -119,14 +119,14 @@ it("stops warning about the membership soon after it was renewed, although no st
 });
 
 it("acknowledges every message, so the API can tell a slow page", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.say({ type: "output", text: "one\n" });
     expect(FakeSocket.opened[0].sent).toEqual(['{"type":"received"}', '{"type":"received"}']);
     await page.unmount();
 });
 
 it("reconnects when the API has been silent for longer than it ever is", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.pass(44_000);
     expect(page.text()).toContain("Ready to join");
     await page.pass(1_000);
@@ -135,7 +135,7 @@ it("reconnects when the API has been silent for longer than it ever is", async (
 });
 
 it("says there is no access and stops reconnecting once it was taken away", async () => {
-    const page = await openPage(() => Response.json({ error_code: "FORBIDDEN" }, { status: 403 }));
+    const page = await openLivePage(() => Response.json({ error_code: "FORBIDDEN" }, { status: 403 }));
     await page.drop("FORBIDDEN");
     await page.pass(120_000);
     expect(page.text()).toContain("You cannot open this server");
@@ -144,7 +144,7 @@ it("says there is no access and stops reconnecting once it was taken away", asyn
 });
 
 it("keeps trying after an expired sign-in, so signing in again in another tab brings the page back", async () => {
-    const page = await openPage((path) => path === "status" ? Response.json({ error_code: "UNAUTHENTICATED" }, { status: 401 }) : Response.json(path === "" ? server : []));
+    const page = await openLivePage((path) => path === "status" ? Response.json({ error_code: "UNAUTHENTICATED" }, { status: 401 }) : Response.json(path === "" ? server : []));
     await page.drop("UNAUTHENTICATED");
     await page.pass(16_000);
     expect(page.alert()).toContain("Your sign-in has expired.");
@@ -155,7 +155,7 @@ it("keeps trying after an expired sign-in, so signing in again in another tab br
 
 it("loads the server again when that failed right after a change", async () => {
     let answer = () => Response.json(server);
-    const page = await openPage((path) => path === "" ? answer() : Response.json([]));
+    const page = await openLivePage((path) => path === "" ? answer() : Response.json([]));
     answer = () => new Response(null, { status: 502 });
     await page.say(attached({ kind: "STOPPED" }));
     expect(page.alert()).toContain("cannot be reached");
@@ -166,7 +166,7 @@ it("loads the server again when that failed right after a change", async () => {
 });
 
 it("tells a manager that the server was deleted, although the API only refuses a manager from then on", async () => {
-    const page = await openPage(() => Response.json({ error_code: "FORBIDDEN" }, { status: 403 }));
+    const page = await openLivePage(() => Response.json({ error_code: "FORBIDDEN" }, { status: 403 }));
     await page.drop("GONE");
     expect(page.text()).toContain("This server was deleted");
     await page.unmount();
@@ -174,7 +174,7 @@ it("tells a manager that the server was deleted, although the API only refuses a
 
 it("tells the owner why an installation failed, although the server is gone", async () => {
     const gone = { ...running, kind: "DELETED", last_operation: { kind: "install", finished_at: new Date().toISOString(), failure: "NO_SPACE" } };
-    const page = await openPage(answers({ "": { ...server, deleted_at: new Date().toISOString() }, status: gone }));
+    const page = await openLivePage(answers({ "": { ...server, deleted_at: new Date().toISOString() }, status: gone }));
     await page.say(attached({ kind: "BUSY", active_operation: "install" }));
     await page.drop("GONE");
     expect(page.text()).toContain("Installation: failed. There is not enough disk space for it.");
@@ -182,7 +182,7 @@ it("tells the owner why an installation failed, although the server is gone", as
 });
 
 it("stops saying that a failed update left the server stopped once it runs again", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     const last_operation = { kind: "update", finished_at: new Date().toISOString(), failure: "NO_VERSION_STARTED" } as const;
     await page.say(attached({ kind: "STOPPED", last_operation }));
     expect(page.text()).toContain("so the server is stopped");
@@ -193,7 +193,7 @@ it("stops saying that a failed update left the server stopped once it runs again
 
 it("follows a wake-up from the Start button to a running game", async () => {
     const waking = displayStatus("BUSY", { active_operation: "wake", progress_percent: 40 });
-    const page = await openPage(answers({ "": server, status: waking }), displayStatus("OFFLOADED"));
+    const page = await openLivePage(answers({ "": server, status: waking }), displayStatus("OFFLOADED"));
     await page.click("Start");
     expect(page.text()).toContain("Wake-up40%");
     expect(page.button("Send")).toBeUndefined();
@@ -203,7 +203,7 @@ it("follows a wake-up from the Start button to a running game", async () => {
 });
 
 it("still says why a restart failed when the failed restart changed the server", async () => {
-    const page = await openPage((path, method) => method === "POST" ? Response.json({ error_code: "RUNTIME_FAILURE" }, { status: 500 }) : answers({ "": server, status: displayStatus("EXITED") })(path));
+    const page = await openLivePage((path, method) => method === "POST" ? Response.json({ error_code: "RUNTIME_FAILURE" }, { status: 500 }) : answers({ "": server, status: displayStatus("EXITED") })(path));
     vi.stubGlobal("confirm", () => true);
     await page.click("Restart");
     expect(page.text()).toContain("Crashed");
@@ -214,7 +214,7 @@ it("still says why a restart failed when the failed restart changed the server",
 it("believes the live connection over a slower answer from before", async () => {
     let answerStatus: (reply: Response) => void = () => {};
     const slow = new Promise<Response>((resolve) => { answerStatus = resolve; });
-    const page = await openPage((path) => path === "status" ? slow : answers({ "": server })(path));
+    const page = await openLivePage((path) => path === "status" ? slow : answers({ "": server })(path));
     await page.drop();
     await page.pass(5_000);
     await page.say(attached({ kind: "STOPPED" }));
@@ -224,7 +224,7 @@ it("believes the live connection over a slower answer from before", async () => 
 });
 
 it("stops saying that the server was stopped once someone starts it", async () => {
-    const page = await openPage(answers({ "": server, status: displayStatus("STOPPED") }));
+    const page = await openLivePage(answers({ "": server, status: displayStatus("STOPPED") }));
     vi.stubGlobal("confirm", () => true);
     await page.click("Stop");
     expect(page.text()).toContain(messages["power.stopDone"]);
@@ -236,7 +236,7 @@ it("stops saying that the server was stopped once someone starts it", async () =
 it("keeps what the newest load said when an older one answers after it", async () => {
     let answerFirst: (reply: Response) => void = () => {};
     const replies = [new Promise<Response>((resolve) => { answerFirst = resolve; }), Promise.resolve(Response.json({ ...server, name: "New name" }))];
-    const page = await openPage((path) => path === "" ? replies.shift()! : Response.json([]));
+    const page = await openLivePage((path) => path === "" ? replies.shift()! : Response.json([]));
     await page.say(attached({ kind: "STOPPED" }));
     await act(async () => answerFirst(Response.json({ ...server, name: "Old name" })));
     expect(page.text()).toContain("New name");
@@ -244,7 +244,7 @@ it("keeps what the newest load said when an older one answers after it", async (
 });
 
 it("takes commands while a running server is backed up", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.say(attached({ kind: "BUSY", active_operation: "backup", players: null, speed: null }));
     await page.type("coop.a");
     expect(FakeSocket.opened[0].requests).toEqual([expect.objectContaining({ type: "command", text: "coop.a" })]);
@@ -252,14 +252,14 @@ it("takes commands while a running server is backed up", async () => {
 });
 
 it("says in the box of a command that the game did not answer it", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     await page.say(result("another-viewer", "UNKNOWN", "coop.b", ""));
     expect(page.console()).toContain(`> coop.b${messages["command.noAnswer"]}`);
     await page.unmount();
 });
 
 it("takes a refusal for a passing reason away once that is over", async () => {
-    const page = await openPage((path, method) => method === "POST" ? Response.json({ error_code: "BUSY" }, { status: 409 }) : answers({ "": server, status: running })(path));
+    const page = await openLivePage((path, method) => method === "POST" ? Response.json({ error_code: "BUSY" }, { status: 409 }) : answers({ "": server, status: running })(path));
     vi.stubGlobal("confirm", () => true);
     await page.click("Restart");
     await page.pass(5_000);
@@ -272,7 +272,7 @@ it("takes a refusal for a passing reason away once that is over", async () => {
 });
 
 it("shows what the server uses of its own limits, and never a number for what is unknown", async () => {
-    const page = await openPage();
+    const page = await openLivePage();
     const [memory, disk] = [{ used: 697 * 1_048_576, limit: 3 * 1_073_741_824 }, { used: 12.6 * 1_048_576, limit: 8.97 * 1_073_741_824 }];
     expect(page.text()).toContain("CPU—Memory—Disk—Measuring…");
 
@@ -300,7 +300,7 @@ it("saves the log of a crashed server as a file, and says why when it cannot be 
     const saved: { name: string; content: Blob }[] = [];
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (content: Blob) => { saved.push({ name: "", content }); return "blob:log"; }, revokeObjectURL: () => undefined }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.at(-1)!.name = this.download; });
-    const page = await openPage((path) => path === "log" ? log() : answers({ "": server, status: crashed })(path), crashed);
+    const page = await openLivePage((path) => path === "log" ? log() : answers({ "": server, status: crashed })(path), crashed);
 
     await page.click("Download log");
     expect(saved.map(({ name, content }) => [name.replace(/\d/gu, "0"), content.size])).toEqual([["Iron Vale-log-0000-00-00T00-00.txt", 41]]);
