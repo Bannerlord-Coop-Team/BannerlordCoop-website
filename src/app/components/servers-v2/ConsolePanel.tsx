@@ -14,7 +14,7 @@ import { ResourceUsage } from "./ResourceUsage";
 import { SleepingConsole } from "./SleepingConsole";
 import { buttonClass, segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./styles";
 import { ActionNotice, Card } from "./ui";
-import { canStart, isAsleep, isReady, isRunning, type ServerView } from "./use-server";
+import { canStart, isAsleep, isOnMachine, isReady, isRunning, type ServerView } from "./use-server";
 
 /** The console tab: power, live output, the command field and the in-game controls. */
 export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
@@ -93,7 +93,9 @@ function MoreMenu({ view }: { view: ServerView }) {
         if (!log.ok) return view.report("log", log);
         if (log.data.text === "") return view.report("log", { text: t("log.empty") });
         view.clearNotice("log");
-        saveFile(`${server.name}-log-${new Date().toISOString().slice(0, 16).replace(":", "-")}.txt`, new Blob([log.data.text], { type: "text/plain" }));
+        // Windows allows no colon in a file name.
+        const minute = new Date().toISOString().slice(0, 16).replace(":", "-");
+        saveFile(`${server.name}-log-${minute}.txt`, new Blob([log.data.text], { type: "text/plain" }));
     }
 
     const itemClass = "flex min-h-10 w-full items-center gap-2 rounded px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40";
@@ -103,7 +105,7 @@ function MoreMenu({ view }: { view: ServerView }) {
         <summary aria-label={t("power.more")} title={t("power.more")} className={`${toolbarButtonClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}><Ellipsis aria-hidden="true" className="size-4" /></summary>
         {/* Focusable, because Safari does not focus a clicked button and the menu would close before the click. */}
         <div tabIndex={-1} className="absolute top-full right-0 z-30 mt-2 w-max rounded-md border border-white/15 bg-surface-raised p-1 shadow-xl outline-none">
-            <button type="button" disabled={!isRunning(view.state) && !canStart(view.state)} onClick={downloadLog} className={itemClass}><FileText aria-hidden="true" className="size-4" />{t("log.download")}</button>
+            <button type="button" disabled={!isOnMachine(view.state)} onClick={downloadLog} className={itemClass}><FileText aria-hidden="true" className="size-4" />{t("log.download")}</button>
             <button type="button" disabled={!isReady(view.state)} onClick={update} className={itemClass}><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
         </div>
     </details>;

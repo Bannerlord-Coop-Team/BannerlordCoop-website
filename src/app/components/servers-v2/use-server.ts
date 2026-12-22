@@ -152,7 +152,12 @@ export type ServerView = ReturnType<typeof useServer>;
 
 /** Whether the API accepts files and operations now: the server has a reachable host and nothing else runs. */
 export function isReady(state: ServerState): boolean {
-    return state.pending === null && (isRunning(state) || canStart(state));
+    return state.pending === null && isOnMachine(state);
+}
+
+/** Whether the server has a reachable host, also while an action is under way. */
+export function isOnMachine(state: ServerState): boolean {
+    return isRunning(state) || canStart(state);
 }
 
 /** Whether the game runs, even if players cannot join yet. */

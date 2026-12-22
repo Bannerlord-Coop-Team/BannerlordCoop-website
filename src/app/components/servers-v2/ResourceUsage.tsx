@@ -20,11 +20,10 @@ export function ResourceUsage({ view, className = "" }: { view: ServerView; clas
     function missing() {
         if (usage?.cpu && usage.memory && usage.disk) return "";
         if (isAsleep(view.state)) return t("resources.sleeping");
-        const isConnecting = usage === null && (view.live.state === "connecting" || view.live.state === "open");
+        if (usage === null) return t(view.live.state === "connecting" || view.live.state === "open" ? "resources.measuring" : "resources.unknown");
         // CPU use is a rate, so it takes a second reading.
-        const needsSecondReading = Boolean(usage?.memory);
-        if (isConnecting || needsSecondReading) return t("resources.measuring");
-        if (usage?.disk && !isRunning(view.state)) return t("resources.stopped");
+        if (usage.memory) return t("resources.measuring");
+        if (usage.disk && !isRunning(view.state)) return t("resources.stopped");
         return t("resources.unknown");
     }
 
