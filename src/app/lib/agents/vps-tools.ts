@@ -40,7 +40,7 @@ export function createAgentMcpServer({ gate, vps, agentId }: ToolDependencies): 
     const auditedRead = (name: string, request: Record<string, unknown>, read: () => Promise<unknown>) =>
         toolResult(() => runAuditedAction(gate, { agentId, name, scope: "vps.read", request }, () => attemptRead(read)));
 
-    /** Registers one read of a single provider. */
+    /** Registers one read of a single provider; each passes `false` for `refresh`, since the manager's cached answer is enough here. */
     const registerProviderRead = (name: string, description: string, read: (provider: string) => Promise<unknown>) => {
         server.registerTool(
             name,

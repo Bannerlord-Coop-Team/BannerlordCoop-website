@@ -54,11 +54,15 @@ create function public.website_agent_guard_change() returns trigger language plp
 begin
     if tg_op = 'UPDATE' and tg_table_name = 'website_agents' then
         if old.revoked_at is null and new.revoked_at is not null
-            and to_jsonb(new) - array['revoked_at', 'revoked_by'] = to_jsonb(old) - array['revoked_at', 'revoked_by'] then return new; end if;
+            and to_jsonb(new) - array['revoked_at', 'revoked_by'] = to_jsonb(old) - array['revoked_at', 'revoked_by'] then
+            return new;
+        end if;
     elsif tg_op = 'UPDATE' then
         if old.outcome = 'started' and new.outcome <> 'started'
             and to_jsonb(new) - array['outcome', 'error_code', 'result', 'finished_at']
-              = to_jsonb(old) - array['outcome', 'error_code', 'result', 'finished_at'] then return new; end if;
+              = to_jsonb(old) - array['outcome', 'error_code', 'result', 'finished_at'] then
+            return new;
+        end if;
     end if;
     raise insufficient_privilege using message = format('%s refused on %s', tg_op, tg_table_name);
 end;
