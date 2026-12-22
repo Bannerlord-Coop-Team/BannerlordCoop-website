@@ -86,6 +86,10 @@ test("a connected agent can do only what the administrator allowed, and its secr
     assert.equal((await callTool(endpoint, tokens.access_token, "order_vps", order)).error, "scope_missing");
     const { rows } = await db.query("select c, k from public.website_agent_connections c, public.website_agent_tokens k");
     for (const secret of [code, tokens.access_token, tokens.refresh_token]) assert.ok(!JSON.stringify(rows).includes(secret));
+
+    await approve({ name: "Buyer", scopes: ["vps.read", "vps.order"], spendLimitMicrocents: 500_000_000 });
+    const buyer = (await createAgentKeyAdmin(rpcClient(db)).overview()).agents.find(({ name }) => name === "Buyer");
+    assert.equal(buyer?.spendLimitMicrocents, 500_000_000, "it can spend only what was approved");
 });
 
 test("only an administrator's own browser session can connect an agent", async (t) => {
@@ -166,10 +170,16 @@ test("a code can only be sent to an address a trusted client published", async (
     const hosted = publishedDocument({ redirect_uris: ["https://claude.ai/callback"] });
     assert.equal((await parse(authorization({ redirect_uri: "https://claude.ai/callback" }), hosted)).kind, "valid", "a hosted app's exact address");
     assert.equal((await parse(authorization({ redirect_uri: "https://claude.ai:8443/callback" }), hosted)).kind, "invalid", "another port of a hosted app");
+    // Each untrusted id has a matching document waiting, so only the publisher list can refuse it. The parser catches what a fetch throws, so fetches are recorded.
+    const fetched: string[] = [];
     for (const client_id of ["https://evil.test/oauth/client", "https://claude.ai.evil.test/oauth/client", "https://claude.ai/oauth/../share/client", "http://claude.ai/oauth/client", "claude", ""]) {
-        const query = authorization({ client_id });
-        assert.equal((await parse(query, async () => assert.fail("an untrusted address was fetched"))).kind, "invalid", client_id);
+        const matching: typeof fetch = (url) => {
+            fetched.push(String(url));
+            return publishedDocument({ client_id })();
+        };
+        assert.equal((await parse(authorization({ client_id }), matching)).kind, "invalid", client_id);
     }
+    assert.deepEqual(fetched, [], "no untrusted address is fetched");
     assert.equal((await parse(authorization(), publishedDocument({ client_id: `${CLIENT}2` }))).kind, "invalid", "a document naming another client");
     const moved: typeof fetch = (_url, init) => publishedDocument({}, init?.redirect === "manual" ? 302 : 200)();
     assert.equal((await parse(authorization(), moved)).kind, "invalid", "a document that moved");
