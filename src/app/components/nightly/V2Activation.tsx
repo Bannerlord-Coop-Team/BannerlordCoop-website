@@ -4,6 +4,7 @@ import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/flows";
 import { USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import type { V2ActivateState, V2DeclineState } from "@/app/lib/nightly/v2-flows";
+import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import { useActionState } from "react";
 import { LinkMembershipHelp } from "./NightlyNotes";
 import { NightlyErrorText } from "./NightlySupport";
@@ -14,7 +15,7 @@ export type V2ApproveAction = (state: V2ActivateState, form: FormData) => Promis
 export type V2ClaimAction = (deviceId: string, state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
 export type V2DeclineAction = (deviceId: string, state: V2DeclineState, form: FormData) => Promise<V2DeclineState>;
 
-const V2_SPONSOR_HELP = "Your friend needs a Patreon, Boosty or Afdian membership (or a supporter role) and an open seat. Access is checked again on every install and update.";
+const V2_SPONSOR_HELP = `Your friend needs ${FUNDING_SOURCES_TEXT}, and an open seat. Access is checked again on every install and update.`;
 
 /**
  * Asks the signed-in account to approve the installer code it was sent here with, then shows the sponsor step when the
@@ -57,7 +58,7 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
     return (
         <>
             <h1 className={headingClass}>One more step to <span className="text-crimson">ride.</span></h1>
-            <p className={ledeClass}>This account has no linked Patreon, Boosty or Afdian membership that includes nightly builds.</p>
+            <p className={ledeClass}>This account has no linked membership or supporter role that includes nightly builds.</p>
             {previousSponsorRevoked && (
                 <p role="status" className="mt-6 max-w-2xl border-l-2 border-gold bg-gold/[0.06] px-4 py-3 text-sm leading-6 text-foreground-muted">
                     The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
@@ -68,9 +69,7 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
             </div>
             <SponsorClaimForm action={claim.bind(null, deviceId)} help={V2_SPONSOR_HELP} />
             <V2DeclineForm action={decline.bind(null, deviceId)} />
-            <LinkMembershipHelp>
-                Supporting on Patreon, Boosty or Afdian? Link that membership on your account page, then run the installer again.
-            </LinkMembershipHelp>
+            <LinkMembershipHelp>Already a supporter? {LINK_FUNDING_TEXT}, then run the installer again.</LinkMembershipHelp>
         </>
     );
 }

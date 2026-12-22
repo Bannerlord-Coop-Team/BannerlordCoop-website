@@ -16,13 +16,16 @@ export type NightlyErrorView = { message: string; help: NightlyErrorHelp };
 
 export const GENERIC_ERROR_MESSAGE = "Access could not be verified. Run the installer again.";
 export const ROLE_REQUIRED_MESSAGE = `A ${QUALIFYING_ROLES_TEXT} role is required.`;
+export const INVALID_INSTALLER_CODE_MESSAGE = "That installer code is invalid.";
+export const EXPIRED_INSTALLER_CODE_MESSAGE = "That installer code has expired.";
+export const INVALID_SPONSOR_CODE_MESSAGE = "That sponsor code is not valid.";
 export const INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE = "That installer authorization has expired.";
 
 // Copy was carried over from the former Worker pages so users see the same wording.
 const CONTEXT_MESSAGES: Record<NightlyErrorContext, Readonly<Record<string, string>>> = {
     activate: {
-        invalid_code: "That installer code is invalid.",
-        expired: "That installer code has expired.",
+        invalid_code: INVALID_INSTALLER_CODE_MESSAGE,
+        expired: EXPIRED_INSTALLER_CODE_MESSAGE,
     },
     callback: {
         invalid_request: "Discord sign-in could not be verified.",
@@ -33,7 +36,7 @@ const CONTEXT_MESSAGES: Record<NightlyErrorContext, Readonly<Record<string, stri
     },
     claim: {
         expired: INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE,
-        invalid_sponsor_code: "That sponsor code is not valid.",
+        invalid_sponsor_code: INVALID_SPONSOR_CODE_MESSAGE,
         supporter_role_required: `That sponsor no longer has a qualifying ${QUALIFYING_ROLES_TEXT} role.`,
         already_sponsored: "This Discord account already has sponsored access.",
         seats_full: `That eligible member has already used all ${SPONSORED_ACCOUNT_LIMIT} sponsored-account seats.`,
@@ -58,6 +61,6 @@ export function nightlyErrorView(context: NightlyErrorContext | null, code: stri
 }
 
 /** Reads an own property only, so codes like `constructor` never resolve to prototype members. */
-function own(table: Readonly<Record<string, string>>, key: string): string | undefined {
+export function own(table: Readonly<Record<string, string>>, key: string): string | undefined {
     return Object.hasOwn(table, key) ? table[key] : undefined;
 }

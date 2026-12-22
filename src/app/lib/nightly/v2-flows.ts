@@ -1,11 +1,11 @@
 import { getLoginRedirect } from "../auth/redirect";
 import { normalizeUserCode, USER_CODE_PATTERN } from "../../../../supabase/functions/_shared/nightly/formats";
 import { usableSponsorCode, type ActionResult, type ClaimFormState, type CreateCodeState, type RemoveSeatState } from "./flows";
-import { GENERIC_ERROR_MESSAGE } from "./messages";
+import { GENERIC_ERROR_MESSAGE, INVALID_INSTALLER_CODE_MESSAGE } from "./messages";
 import { SPONSORED_APPROVED_PATH, type PageSearchParams } from "./query-flags";
 import { redirectPlan } from "./redirect-plan";
-import { isV2Id, type NightlyV2Client, type V2PortalData } from "./v2-client";
-import { INVALID_INSTALLER_CODE_MESSAGE, nightlyV2ErrorMessage } from "./v2-messages";
+import { isAccountId, isDeviceId, type NightlyV2Client, type V2PortalData } from "./v2-client";
+import { nightlyV2ErrorMessage } from "./v2-messages";
 
 // Decisions behind the /nightly/v2 pages and actions; Next.js wiring stays in the pages, so these run in plain tests.
 
@@ -68,8 +68,8 @@ export async function claimV2ActionResult(
     deviceId: unknown,
     submittedCode: unknown,
 ): Promise<ActionResult<ClaimFormState>> {
-    if (!request.sameOrigin || !isV2Id(deviceId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
-    if (request.client === null) return { state: { error: nightlyV2ErrorMessage("claim", "unauthorized") } };
+    if (!request.sameOrigin || !isDeviceId(deviceId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
+    if (request.client === null) return { state: { error: nightlyV2ErrorMessage("claim", "authorization_expired") } };
     const sponsorCode = usableSponsorCode(submittedCode);
     if (sponsorCode === null) return { state: { error: nightlyV2ErrorMessage("claim", "invalid_sponsor_code") } };
     const result = await request.client.claimSponsorship(deviceId, sponsorCode);
@@ -79,8 +79,8 @@ export async function claimV2ActionResult(
 
 /** Declines the pending device for an account without a sponsor, so the installer stops with `funding_required`. */
 export async function declineActionResult(request: V2ActionRequest, deviceId: unknown): Promise<ActionResult<V2DeclineState>> {
-    if (!request.sameOrigin || !isV2Id(deviceId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
-    if (request.client === null) return { state: { error: nightlyV2ErrorMessage("decline", "unauthorized") } };
+    if (!request.sameOrigin || !isDeviceId(deviceId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
+    if (request.client === null) return { state: { error: nightlyV2ErrorMessage("decline", "authorization_expired") } };
     const result = await request.client.declineDevice(deviceId);
     if (!result.ok) return { state: { error: nightlyV2ErrorMessage("decline", result.code) } };
     return { redirect: redirectPlan(V2_DECLINED_PATH) };
@@ -105,7 +105,7 @@ export async function createV2CodeActionResult(request: V2ActionRequest): Promis
 
 /** Removes one sponsored account, then reloads the portal. */
 export async function removeV2SeatActionResult(request: V2ActionRequest, accountId: unknown): Promise<ActionResult<RemoveSeatState>> {
-    if (!request.sameOrigin || !isV2Id(accountId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
+    if (!request.sameOrigin || !isAccountId(accountId)) return { state: { error: GENERIC_ERROR_MESSAGE } };
     if (request.client === null) return { redirect: redirectPlan(sponsorSignInPath()) };
     const result = await request.client.removeSeat(accountId);
     if (!result.ok) return { state: { error: nightlyV2ErrorMessage("sponsor", result.code) } };

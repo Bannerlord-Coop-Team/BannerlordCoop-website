@@ -3,7 +3,7 @@ import { LinkMembershipHelp } from "@/app/components/nightly/NightlyNotes";
 import { NightlyError } from "@/app/components/nightly/NightlyStatus";
 import { V2SponsorPortal } from "@/app/components/nightly/V2SponsorPortal";
 import { loadV2PortalView, sponsorSignInPath } from "@/app/lib/nightly/v2-flows";
-import { FUNDING_REQUIRED_MESSAGE } from "@/app/lib/nightly/v2-messages";
+import { FUNDING_REQUIRED_MESSAGE, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import { getNightlyV2Client } from "@/app/lib/nightly/v2-server";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -21,7 +21,7 @@ export default async function V2SponsorPage() {
         return (
             <NightlyCard eyebrow="Nightly access portal">
                 <NightlyError message={FUNDING_REQUIRED_MESSAGE}>
-                    <LinkMembershipHelp>Link your Patreon, Boosty or Afdian membership on your account page, then come back.</LinkMembershipHelp>
+                    <LinkMembershipHelp>{LINK_FUNDING_TEXT}, then come back.</LinkMembershipHelp>
                 </NightlyError>
             </NightlyCard>
         );

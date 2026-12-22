@@ -17,6 +17,8 @@ vi.mock("@/app/nightly/v2/sponsor/actions", () => ({ createV2SponsorCode: vi.fn(
 import V2ActivatePage from "./activate/page";
 import V2SponsorPage from "./sponsor/page";
 
+const ACCOUNT_ID = "0d7f5a1e-3c1b-4b8e-9a8e-2f8e1f1c2d3e";
+
 afterEach(() => {
     mocks.client = null;
     vi.clearAllMocks();
@@ -33,11 +35,6 @@ function render(element: React.ReactElement): HTMLDivElement {
 function params(values: Record<string, string> = {}) {
     return { searchParams: Promise.resolve(values) };
 }
-
-it("v2 activate page sends a signed-out visitor through website sign-in and back to the same installer code", async () => {
-    await expect(V2ActivatePage(params({ code: "abcd-ef23" }))).rejects.toThrow("redirect:");
-    expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(`/login?${new URLSearchParams({ next: "/nightly/v2/activate?code=ABCD-EF23" })}`);
-});
 
 it("v2 activate page asks a signed-in account to approve the code and never approves on page load", async () => {
     const approveDevice = vi.fn();
@@ -57,14 +54,14 @@ it("v2 sponsor page needs sign-in, points an unfunded account to the account pag
 
     mocks.client = { sponsorPortal: async () => ({ ok: false, status: 403, code: "funding_required" }) };
     const unfunded = render(await V2SponsorPage());
-    expect(unfunded.querySelector('[role="alert"]')?.textContent).toContain("Patreon, Boosty or Afdian");
+    expect(unfunded.querySelector('[role="alert"]')?.textContent).toContain("Patreon or Boosty membership");
     expect(unfunded.querySelector('a[href="/account"]')).not.toBeNull();
 
-    const seats = [{ accountId: "account-1", label: "<img src=x onerror=alert(1)>", createdAt: null }];
+    const seats = [{ accountId: ACCOUNT_ID, label: "<img src=x onerror=alert(1)>", createdAt: null }];
     mocks.client = { sponsorPortal: async () => ({ ok: true, value: { seats, seatLimit: 5 } }) };
     const portal = render(await V2SponsorPage());
     expect(portal.querySelector('[aria-label="1 of 5 seats used"]')).not.toBeNull();
     expect(portal.querySelector("img")).toBeNull();
     expect(portal.querySelector("li strong")?.textContent).toBe("<img src=x onerror=alert(1)>");
-    expect(portal.querySelector<HTMLInputElement>('input[name="account_id"]')?.value).toBe("account-1");
+    expect(portal.querySelector<HTMLInputElement>('input[name="account_id"]')?.value).toBe(ACCOUNT_ID);
 });

@@ -3,9 +3,7 @@
 import { NightlyErrorText } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
-import { SEAT_USER_FIELD } from "@/app/lib/nightly/form-fields";
 import { useActionState } from "react";
-import { SPONSORED_ACCOUNT_LIMIT } from "../../../../supabase/functions/_shared/nightly/policy";
 import { alertClass, primaryButtonClass, textButtonClass } from "./styles";
 
 export type CreateCodeAction = (state: CreateCodeState, form: FormData) => Promise<CreateCodeState>;
@@ -13,10 +11,10 @@ export type CreateCodeAction = (state: CreateCodeState, form: FormData) => Promi
 export type RemoveSeatAction = (state: RemoveSeatState, form: FormData) => Promise<RemoveSeatState>;
 
 /** Rotates the sponsor code through the injected action and shows the new code exactly once. */
-export function CreateSponsorCodeForm({ action, hasSeats, seatLimit = SPONSORED_ACCOUNT_LIMIT }: {
+export function CreateSponsorCodeForm({ action, hasSeats, seatLimit }: {
     action: CreateCodeAction;
     hasSeats: boolean;
-    seatLimit?: number;
+    seatLimit: number;
 }) {
     const [state, formAction] = useActionState(action, { code: null, error: null });
     return (
@@ -45,13 +43,18 @@ export function CreateSponsorCodeForm({ action, hasSeats, seatLimit = SPONSORED_
     );
 }
 
-/** Removes one sponsored Discord account through the injected action. */
-export function RemoveSeatForm({ action, discordUserId }: { action: RemoveSeatAction; discordUserId: string }) {
+/** Removes one sponsored account, sent as the given form field, through the injected action. */
+export function RemoveSeatForm({ action, field, value, accountLabel }: {
+    action: RemoveSeatAction;
+    field: string;
+    value: string;
+    accountLabel: string;
+}) {
     const [state, formAction] = useActionState(action, { error: null });
     return (
         <form action={formAction} className="flex flex-col items-start gap-1 sm:items-end">
-            <input type="hidden" name={SEAT_USER_FIELD} value={discordUserId} />
-            <LoadingButton className={textButtonClass} pendingText="Removing…" aria-label={`Remove access for Discord account ${discordUserId}`}>
+            <input type="hidden" name={field} value={value} />
+            <LoadingButton className={textButtonClass} pendingText="Removing…" aria-label={`Remove access for ${accountLabel}`}>
                 Remove access
             </LoadingButton>
             {state.error !== null && <p role="alert" className="max-w-xs text-xs leading-5 text-[#cf555c]"><NightlyErrorText message={state.error} /></p>}

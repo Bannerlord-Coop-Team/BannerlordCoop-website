@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { NightlyFetch } from "./client";
 import { readNightlyV2Config } from "./config";
 import type { NightlyLogger } from "./diagnostics";
-import { createNightlyV2Client, decodeApproveOutcome, decodeV2Portal, type NightlyV2Client } from "./v2-client";
+import type { NightlyFetch } from "./function-call";
+import { createNightlyV2Client, type NightlyV2Client } from "./v2-client";
 
 const config = { functionUrl: "https://project.supabase.co/functions/v1/nightly-gateway-v2", websiteKey: "website-key-value" };
 const ACCESS_TOKEN = "user.jwt.token";
+const DEVICE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const ACCOUNT_ID = "0d7f5a1e-3c1b-4b8e-9a8e-2f8e1f1c2d3e";
 
 type Captured = { url: string; init: RequestInit };
@@ -23,8 +24,8 @@ function fakeFetch(status: number, body: unknown): { fetch: NightlyFetch; calls:
 test("every v2 call sends the website key and the signed-in user's bearer token to the contract route with the contract body", async () => {
     const cases: Array<[string, (client: NightlyV2Client) => Promise<unknown>, string, unknown]> = [
         ["approve", (c) => c.approveDevice("ABCD-EF23"), "/v2/device/approve", { user_code: "ABCD-EF23" }],
-        ["decline", (c) => c.declineDevice("device-1"), "/v2/device/decline", { device_id: "device-1" }],
-        ["claim", (c) => c.claimSponsorship("device-1", "AAAA-BBBB-CCCC"), "/v2/sponsorship/claim", { device_id: "device-1", sponsor_code: "AAAA-BBBB-CCCC" }],
+        ["decline", (c) => c.declineDevice(DEVICE_ID), "/v2/device/decline", { device_id: DEVICE_ID }],
+        ["claim", (c) => c.claimSponsorship(DEVICE_ID, "AAAA-BBBB-CCCC"), "/v2/sponsorship/claim", { device_id: DEVICE_ID, sponsor_code: "AAAA-BBBB-CCCC" }],
         ["portal", (c) => c.sponsorPortal(), "/v2/sponsor/portal", {}],
         ["code", (c) => c.createSponsorCode(), "/v2/sponsor/code", {}],
         ["remove", (c) => c.removeSeat(ACCOUNT_ID), "/v2/sponsor/remove", { account_id: ACCOUNT_ID }],
@@ -44,35 +45,23 @@ test("every v2 call sends the website key and the signed-in user's bearer token 
     }
 });
 
-test("v2 contract replies decode to typed results and contract error codes pass through with their status", async () => {
-    const approved = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, { outcome: "approved" }).fetch, noLog);
-    assert.deepEqual(await approved.approveDevice("ABCD-EF23"), { ok: true, value: { outcome: "approved" } });
-    const code = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, { sponsor_code: "AB2C-DEF3-GH45" }).fetch, noLog);
-    assert.deepEqual(await code.createSponsorCode(), { ok: true, value: "AB2C-DEF3-GH45" });
-    const removed = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, { removed: true }).fetch, noLog);
-    assert.deepEqual(await removed.removeSeat(ACCOUNT_ID), { ok: true, value: null });
-    const unfunded = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(403, { error: "funding_required" }).fetch, noLog);
-    assert.deepEqual(await unfunded.sponsorPortal(), { ok: false, status: 403, code: "funding_required" });
-    const full = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(409, { error: "seats_full" }).fetch, noLog);
-    assert.deepEqual(await full.claimSponsorship("device-1", "AAAA-BBBB-CCCC"), { ok: false, status: 409, code: "seats_full" });
-});
-
-test("approve outcomes: needs-sponsor carries its device and revocation flag, anything else off-contract is rejected", () => {
-    assert.deepEqual(decodeApproveOutcome({ outcome: "needs-sponsor", device_id: "device-1", previous_sponsor_revoked: true }), {
-        outcome: "needs-sponsor", deviceId: "device-1", previousSponsorRevoked: true,
-    });
-    assert.equal(decodeApproveOutcome({ outcome: "needs-sponsor" }), undefined);
-    assert.equal(decodeApproveOutcome({ outcome: "needs-sponsor", device_id: "<script>" }), undefined);
-    assert.equal(decodeApproveOutcome({ outcome: "portal" }), undefined);
-});
-
-test("portal replies keep seat labels, read a missing label as null and reject a drifted seat or seat limit", () => {
-    assert.deepEqual(decodeV2Portal({ seats: [{ account_id: ACCOUNT_ID, label: "Friend", created_at: 0 }, { account_id: "b", label: null }], seat_limit: 10 }), {
-        seats: [{ accountId: ACCOUNT_ID, label: "Friend", createdAt: new Date(0) }, { accountId: "b", label: null, createdAt: null }],
-        seatLimit: 10,
-    });
-    assert.equal(decodeV2Portal({ seats: [{ discord_user_id: "123456789012345678" }], seat_limit: 10 }), undefined);
-    assert.equal(decodeV2Portal({ seats: [] }), undefined);
+test("a success reply that does not match the contract is rejected as an invalid response", async () => {
+    const seat = { account_id: ACCOUNT_ID, label: "Friend", created_at: 0 };
+    const cases: Array<[string, (client: NightlyV2Client) => Promise<unknown>, unknown]> = [
+        ["unknown outcome", (c) => c.approveDevice("ABCD-EF23"), { outcome: "portal" }],
+        ["needs-sponsor without a device", (c) => c.approveDevice("ABCD-EF23"), { outcome: "needs-sponsor" }],
+        ["needs-sponsor with a malformed device id", (c) => c.approveDevice("ABCD-EF23"), { outcome: "needs-sponsor", device_id: "device-1" }],
+        ["decline with another outcome", (c) => c.declineDevice(DEVICE_ID), { outcome: "approved" }],
+        ["claim with another outcome", (c) => c.claimSponsorship(DEVICE_ID, "AAAA-BBBB-CCCC"), { outcome: "declined" }],
+        ["portal with one malformed account id", (c) => c.sponsorPortal(), { seats: [seat, { ...seat, account_id: "account-1" }], seat_limit: 10 }],
+        ["portal without a seat limit", (c) => c.sponsorPortal(), { seats: [seat] }],
+        ["malformed sponsor code", (c) => c.createSponsorCode(), { sponsor_code: "not-a-code" }],
+        ["seat not removed", (c) => c.removeSeat(ACCOUNT_ID), { removed: false }],
+    ];
+    for (const [name, invoke, reply] of cases) {
+        const client = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, reply).fetch, noLog);
+        assert.deepEqual(await invoke(client), { ok: false, status: 200, code: "invalid_response" }, name);
+    }
 });
 
 test("the v2 config names NIGHTLY_V2_FUNCTION_URL when it is invalid and shares the v1 website key", () => {

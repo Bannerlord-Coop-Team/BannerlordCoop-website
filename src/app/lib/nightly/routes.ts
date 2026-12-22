@@ -4,7 +4,8 @@ import {
     normalizeUserCode,
     USER_CODE_PATTERN,
 } from "../../../../supabase/functions/_shared/nightly/formats";
-import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
+import type { NightlyClient, OAuthOutcome } from "./client";
+import type { NightlyResult } from "./function-call";
 import type { NightlyErrorContext } from "./messages";
 import { errorPath, SPONSORED_APPROVED_PATH } from "./query-flags";
 import { applyPlanCookies, claimCookie, redirectPlan, sponsorSessionCookie, type RedirectPlan } from "./redirect-plan";

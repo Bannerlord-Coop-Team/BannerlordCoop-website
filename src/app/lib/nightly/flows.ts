@@ -3,7 +3,8 @@ import {
     MAXIMUM_SPONSOR_CODE_LENGTH,
     normalizeSponsorCode,
 } from "../../../../supabase/functions/_shared/nightly/formats";
-import { isEligibilityRejection, isSessionRejection, type NightlyClient, type PendingClaim, type SponsorPortalData } from "./client";
+import { isEligibilityRejection, type NightlyClient, type PendingClaim, type SponsorPortalData } from "./client";
+import { isSessionRejection } from "./function-call";
 import {
     GENERIC_ERROR_MESSAGE,
     INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE,

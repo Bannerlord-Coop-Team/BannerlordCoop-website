@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createNightlyClient, decodeOAuthOutcome, decodePortal, isEligibilityRejection, isSessionRejection, toPendingClaim, type NightlyFetch } from "./client";
+import { createNightlyClient, decodeOAuthOutcome, decodePortal, isEligibilityRejection, toPendingClaim } from "./client";
 import { readNightlyConfig } from "./config";
 import type { NightlyLogger } from "./diagnostics";
+import { isSessionRejection, type NightlyFetch } from "./function-call";
 
 const config = { functionUrl: "https://project.supabase.co/functions/v1/nightly-gateway", websiteKey: "website-key-value" };
 const SESSION = "A".repeat(43);

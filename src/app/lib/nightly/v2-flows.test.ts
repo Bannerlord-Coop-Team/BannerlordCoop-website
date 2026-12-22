@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { NightlyFailure } from "./client";
+import type { NightlyFailure } from "./function-call";
 import { GENERIC_ERROR_MESSAGE, INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE } from "./messages";
 import type { NightlyV2Client } from "./v2-client";
 import {
@@ -67,12 +67,21 @@ test("approve: funded and sponsored accounts land on the approved pages, an unfu
     });
 });
 
-test("approve: a cross-site post or a bad code never reaches the Edge Function, and a signed-out post signs in first", async () => {
-    const untouched = stubClient({});
-    assert.deepEqual(await approveActionResult({ sameOrigin: false, client: untouched }, "ABCD-EF23"), {
-        state: { kind: "confirm", error: GENERIC_ERROR_MESSAGE },
-    });
-    assert.deepEqual(await approveActionResult({ sameOrigin: true, client: untouched }, "x"), {
+test("every action refuses a cross-site post without calling the Edge Function", async () => {
+    const crossSite = { sameOrigin: false, client: stubClient({}) };
+    const refused = { error: GENERIC_ERROR_MESSAGE };
+    const cases: Array<[string, Promise<unknown>, unknown]> = [
+        ["approve", approveActionResult(crossSite, "ABCD-EF23"), { kind: "confirm", ...refused }],
+        ["claim", claimV2ActionResult(crossSite, DEVICE_ID, "AB2C-DEF3-GH45"), refused],
+        ["decline", declineActionResult(crossSite, DEVICE_ID), refused],
+        ["create code", createV2CodeActionResult(crossSite), { code: null, ...refused }],
+        ["remove seat", removeV2SeatActionResult(crossSite, ACCOUNT_ID), refused],
+    ];
+    for (const [name, result, state] of cases) assert.deepEqual(await result, { state }, name);
+});
+
+test("approve: a bad code never reaches the Edge Function, and a signed-out post signs in first", async () => {
+    assert.deepEqual(await approveActionResult(signedIn({}), "x"), {
         state: { kind: "confirm", error: "That installer code is invalid." },
     });
     assert.deepEqual(await approveActionResult({ sameOrigin: true, client: null }, "ABCD-EF23"),
@@ -82,7 +91,8 @@ test("approve: a cross-site post or a bad code never reaches the Edge Function, 
 test("approve: contract errors show their own message, never a denial for an entitlement outage", async () => {
     const cases: Array<[NightlyFailure, string]> = [
         [fail(400, "expired"), "That installer code has expired."],
-        [fail(401, "unauthorized"), "Your website sign-in could not be verified. Sign in again, then retry."],
+        [fail(401, "authorization_expired"), "Your website sign-in could not be verified. Sign in again, then retry."],
+        [fail(401, "unauthorized"), GENERIC_ERROR_MESSAGE],
         [fail(503, "entitlement_unavailable"), "Your memberships could not be checked right now. Try again in a few minutes."],
         [fail(0, "unavailable"), GENERIC_ERROR_MESSAGE],
     ];
@@ -92,14 +102,35 @@ test("approve: contract errors show their own message, never a denial for an ent
     }
 });
 
-test("claim: a valid sponsor code approves the pending device, contract errors stay on the form", async () => {
+test("claim: a valid sponsor code approves the pending device, a malformed device id is refused", async () => {
     const calls: Array<[string, string]> = [];
     const claims = signedIn({ claimSponsorship: async (device, code) => { calls.push([device, code]); return { ok: true, value: null }; } });
     assert.deepEqual(await claimV2ActionResult(claims, DEVICE_ID, " ab2c-def3-gh45 "), redirectTo("/nightly/approved?via=sponsor"));
     assert.deepEqual(calls, [[DEVICE_ID, "AB2C-DEF3-GH45"]]);
-    const full = signedIn({ claimSponsorship: async () => fail(409, "seats_full") });
-    assert.deepEqual(await claimV2ActionResult(full, DEVICE_ID, "AB2C-DEF3-GH45"), { state: { error: "That sponsor has no open seats left." } });
     assert.deepEqual(await claimV2ActionResult(signedIn({}), "<bad id>", "AB2C-DEF3-GH45"), { state: { error: GENERIC_ERROR_MESSAGE } });
+});
+
+test("claim and decline: an account that signed out meanwhile is told to sign in again", async () => {
+    const signedOut = { sameOrigin: true, client: null };
+    const state = { error: "Your website sign-in could not be verified. Sign in again, then retry." };
+    assert.deepEqual(await claimV2ActionResult(signedOut, DEVICE_ID, "AB2C-DEF3-GH45"), { state });
+    assert.deepEqual(await declineActionResult(signedOut, DEVICE_ID), { state });
+});
+
+test("claim: every contract error stays on the form with its own message", async () => {
+    const cases: Array<[NightlyFailure, string]> = [
+        [fail(400, "invalid_sponsor_code"), "That sponsor code is not valid."],
+        [fail(400, "expired"), INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE],
+        [fail(409, "seats_full"), "That sponsor has no open seats left."],
+        [fail(409, "already_sponsored"), "This account already has a sponsor with an active membership."],
+        [fail(401, "authorization_expired"), "Your website sign-in could not be verified. Sign in again, then retry."],
+        [fail(401, "unauthorized"), GENERIC_ERROR_MESSAGE],
+        [fail(503, "entitlement_unavailable"), "Your memberships could not be checked right now. Try again in a few minutes."],
+    ];
+    for (const [failure, message] of cases) {
+        const request = signedIn({ claimSponsorship: async () => failure });
+        assert.deepEqual(await claimV2ActionResult(request, DEVICE_ID, "AB2C-DEF3-GH45"), { state: { error: message } }, failure.code);
+    }
 });
 
 test("decline: the pending device is declined and the account sees what to link; an expired device says so", async () => {

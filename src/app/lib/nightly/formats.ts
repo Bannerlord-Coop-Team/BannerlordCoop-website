@@ -12,3 +12,11 @@ const MAXIMUM_USERNAME_LENGTH = 100;
 export function isValidUsername(value: unknown): value is string {
     return typeof value === "string" && value.length > 0 && value.length <= MAXIMUM_USERNAME_LENGTH;
 }
+
+/** Reads a seat timestamp both contracts send as Unix seconds; anything else, or an out-of-range value, reads as unknown. */
+export function seatDate(value: unknown): Date | null {
+    if (typeof value !== "number") return null;
+    const date = new Date(value * 1000);
+    if (Number.isNaN(date.getTime())) return null;
+    return date;
+}

@@ -1,11 +1,8 @@
 import "server-only";
-import { createNightlyClient, type NightlyClient, type NightlyFetch } from "./client";
+import { createNightlyClient, type NightlyClient } from "./client";
 import { readNightlyConfig } from "./config";
-import { reportConfigInvalid, type NightlyLogger } from "./diagnostics";
-
-// Wrapped rather than passed bare: Workers throw "Illegal invocation" when fetch is called with a foreign `this`.
-const globalFetch: NightlyFetch = (input, init) => fetch(input, init);
-const logError: NightlyLogger = (entry) => console.error(entry);
+import { reportConfigInvalid } from "./diagnostics";
+import { globalFetch, logError } from "./server-effects";
 
 /** Composition root: wires the nightly client to the Worker's server-only env, the global fetch and console logging. */
 export function getNightlyClient(): NightlyClient {

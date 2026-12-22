@@ -68,7 +68,7 @@ export function SponsorIneligibleHelp() {
     );
 }
 
-/** Points a v2 account without a funding source to the account page, where Patreon, Boosty or Afdian is linked. */
+/** Points a v2 account without a funding source to the account page, where memberships and Discord are linked. */
 export function LinkMembershipHelp({ children }: { children: ReactNode }) {
     return (
         <HelpPanel
