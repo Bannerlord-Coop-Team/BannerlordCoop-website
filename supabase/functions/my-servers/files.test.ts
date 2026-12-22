@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import starts from "../../../test/fixtures/advanced-start/v1.json" with { type: "json" };
+import { advancedStartCatalog } from "../_shared/advanced-start-catalog.ts";
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
 import { serverLogDownloadHeaders, MAXIMUM_SERVER_LOG_BYTES } from "../_shared/server-log-contract.ts";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
@@ -387,6 +389,27 @@ test("configuration read normalizes adapter failures correlated with its own rea
     assert.equal(calls, 1);
 });
 
+test("replays the advanced start request and rendered response shared with ControlPlane", async () => {
+    const { request, response, provenance } = starts;
+    const digest = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+    assert.equal(digest(advancedStartCatalog), provenance.catalogSha256);
+    assert.equal(digest({ request, response }), provenance.exchangeSha256);
+    const { requestId, ...mutation } = request;
+    const settings = structuredClone(DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig);
+    Object.assign(settings.advancedStart, { king: false, maxSiblings: 0 });
+    const post = configPost({ action: "save-config", ...mutation, settings });
+    post.headers.set("x-request-id", requestId);
+    const saved = await handler(async (_url, init) => {
+        assert.deepEqual(JSON.parse(String(init?.body)), request);
+        return Response.json({ ok: true, requestId, result: response });
+    })(post);
+    assert.equal(saved.status, 200);
+    const file = parseRunnerConfigurationFile((await saved.json()).result);
+    assert.ok(file.configPart === "mod");
+    assert.deepEqual(file.settings.advancedStart, settings.advancedStart);
+    assert.equal(file.revision, response.revision);
+});
+
 test("configuration write requires a durable request ID, forwards exact settings and rejects host fields or foreign results", async () => {
     const written = { ...configFile, revision: "b".repeat(64) };
     const response = await handler(async (url, init) => {
@@ -422,7 +445,11 @@ test("gameplay writes, reads and full imports omit catalog settings only at thei
     const changed = { mapClickChangesTime: false, spawnRateWanderers: 10 };
     const changedSettings = { ...modConfig, modOptions: { ...modConfig.modOptions, ...changed } };
     const changedWire = { ...omitted, modOptions: { ...omitted.modOptions, ...changed } };
-    for (const [sent, expected] of [[modConfig, omitted], [omitted, omitted], [changedSettings, changedWire]]) {
+    const advancedStart = { ...modConfig.advancedStart, king: false };
+    for (const [sent, expected] of [
+        [modConfig, omitted], [omitted, omitted], [changedSettings, changedWire],
+        [{ ...changedSettings, advancedStart }, { ...changedWire, advancedStart }],
+    ]) {
         const written = { configPart: "mod", revision: "b".repeat(64), settings: expected };
         const write = { ...configRequest, configPart: "mod", settings: sent };
         const saved = await handler(async (_url, init) => {

@@ -1,4 +1,4 @@
-import type { ManagedServerConfiguration } from './managed-server-configuration.ts';
+import type { ManagedModConfiguration, ManagedModConfigurationWire } from './managed-server-configuration.ts';
 
 /** Every setting parsing fills when absent and the wire form omits at its default, written out so tests don't reuse the parser's table. */
 export const catalogSettings = [
@@ -19,8 +19,9 @@ export const catalogSettings = [
 ] as const;
 
 /** Copies gameplay settings without any catalog setting, whatever its value. */
-export function withoutCatalogSettings(modConfig: ManagedServerConfiguration['modConfig']) {
-  const copy = structuredClone(modConfig);
-  for (const [key] of catalogSettings) Reflect.deleteProperty(copy.modOptions, key);
+export function withoutCatalogSettings(modConfig: ManagedModConfiguration) {
+  const copy: ManagedModConfigurationWire = structuredClone(modConfig);
+  delete copy.advancedStart;
+  for (const [key] of catalogSettings) delete copy.modOptions[key];
   return copy;
 }

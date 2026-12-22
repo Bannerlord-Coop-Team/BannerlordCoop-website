@@ -1,5 +1,7 @@
 "use client";
 
+import { advancedStartDefaults, type AdvancedStart } from "../../../../supabase/functions/_shared/advanced-start";
+import { advancedStartCatalog } from "../../../../supabase/functions/_shared/advanced-start-catalog";
 import { configurationMessages } from "@/app/servers/managed-server-messages";
 
 import { useTranslations } from "@/app/lib/localization/client";
@@ -12,31 +14,29 @@ import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { segmentedButtonClass, segmentedGroupClass } from "./segmented-controls";
 import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
+import { AdvancedStartFieldset } from "./AdvancedStartFieldset";
+import { supportsVersion } from "@/app/lib/hosting/build-version";
+import { advancedStartLabel, advancedStartRefusal, supportsAdvancedStarts, withStartEdit } from "@/app/lib/hosting/advanced-starts";
 import {
     MANAGED_DIFFICULTY_LEVELS, MANAGED_GOLD_FOOD_CHANGE_MODES, MANAGED_LORD_DEFECTION_RETRY_MODES,
     parseManagedServerConfiguration, type ManagedServerConfiguration,
 } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { RunnerConfigurationFile, RunnerConfigurationPart } from "../../../../supabase/functions/_shared/server-configuration-contract";
 
-export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean; installedVersion?: string | null };
+export type ConfigAccess = { serverId: string; userId: string; canEdit: boolean };
 type Settings = { serverConfig: ManagedServerConfiguration["serverConfig"]; modConfig: ManagedServerConfiguration["modConfig"] };
 type Live = { server: RunnerConfigurationFile | null; mod: RunnerConfigurationFile | null };
-type Group = "serverConfig" | "difficulty" | "modOptions";
+type Group = "serverConfig" | "difficulty" | "advancedStart" | "modOptions";
 type Field = { key: string; label: string; help?: string } & (
     | { kind: "boolean" }
     | { kind: "integer"; min: number; max: number }
     | { kind: "number"; min: number; max: number; step: number }
     | { kind: "choice"; options: readonly string[] });
+type StartField = Field & { key: keyof AdvancedStart };
+// The start group carries StartField keys so the start layout can place each field; other groups use plain fields.
+type GroupFields = { group: Exclude<Group, "advancedStart">; fields: Field[] } | { group: "advancedStart"; fields: StartField[] };
 
 const inputClass = "mt-2 block w-full min-w-0 rounded-md border border-white/15 bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400";
-
-// ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
-function supportsOfflineWarProtection(installedVersion?: string | null) {
-    const version = /(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:$|[^0-9])/u.exec(installedVersion ?? "");
-    if (!version) return true;
-    const [, major, minor, patch] = version.map(Number);
-    return major > 0 || minor > 1 || (minor === 1 && patch >= 6);
-}
 
 // Resolves the label for an unchanged configuration choice value.
 function configurationChoiceLabel(value: string, t: Translator["t"]) {
@@ -49,7 +49,7 @@ function groupValues(settings: Settings, group: Group): Record<string, unknown> 
 // Updates the selected draft setting without altering other configuration.
 function withValue(settings: Settings, group: Group, key: string, value: unknown): Settings {
     if (group === "serverConfig") return { ...settings, serverConfig: { ...settings.serverConfig, [key]: value } };
-    return { ...settings, modConfig: { ...settings.modConfig, [group]: { ...settings.modConfig[group], [key]: value } } };
+    return { ...settings, modConfig: { ...settings.modConfig, [group]: { ...groupValues(settings, group), [key]: value } } };
 }
 // Reports the existing numeric validation rule using injected presentation.
 function numberProblem(field: Field, value: unknown, t: Translator["t"], number: Translator["number"]): string | null {
@@ -72,6 +72,24 @@ function parseSettings(value: unknown, t: Translator["t"], maximumBattleSize: nu
 }
 // Compares serialized settings to detect unsaved changes.
 function sameSettings(a: unknown, b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+// Replaces the draft's start choices without altering other configuration.
+function withStarts(settings: Settings, advancedStart: AdvancedStart): Settings {
+    return { ...settings, modConfig: { ...settings.modConfig, advancedStart } };
+}
+// Applies one form edit; start edits follow the start rules, which may restore saved values.
+function withEdit(settings: Settings, group: Group, key: string, value: unknown, savedStarts: AdvancedStart): Settings {
+    if (group !== "advancedStart") return withValue(settings, group, key, value);
+    return withStarts(settings, withStartEdit(settings.modConfig.advancedStart, key, value, savedStarts));
+}
+// Builds one form field per pinned catalog start option, with its bounds and help.
+function advancedStartFields(t: Translator["t"], number: Translator["number"]): StartField[] {
+    return advancedStartCatalog.options.map((option): StartField => {
+        const label = advancedStartLabel(option.key, t);
+        if (option.type !== "integer") return { key: option.key, label, kind: "boolean" };
+        const help = option.key === "maxSiblings" ? t("advancedStart.siblingHelp", { min: number(option.min), max: number(option.max) }) : undefined;
+        return { key: option.key, label, kind: "integer", min: option.min, max: option.max, help };
+    });
+}
 // Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
 function withReadWarSails(settings: Settings, read: Settings | null): Settings {
     if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
@@ -112,6 +130,12 @@ function jsonErrorLocation(text: string, error: SyntaxError) {
 function jsonErrorDetail(error: SyntaxError) {
     return error.message.replace(/^JSON\.parse: /u, "").replace(/\s+(?:in JSON )?at (?:position \d+|line \d+ column \d+).*$/u, "").trim();
 }
+// Describes why JSON text could not become a draft.
+function jsonEditError(text: string, error: unknown, t: Translator["t"]) {
+    if (error instanceof SyntaxError) return jsonSyntaxMessage(text, error, t);
+    if (error instanceof Error) return error.message;
+    return t("configEditor.unsupportedSettings");
+}
 // Describes invalid JSON with its location when known.
 function jsonSyntaxMessage(text: string, error: SyntaxError, t: Translator["t"]) {
     const location = jsonErrorLocation(text, error);
@@ -121,13 +145,21 @@ function jsonSyntaxMessage(text: string, error: SyntaxError, t: Translator["t"])
         : t("configEditor.thisIsnTValidJsonDetail", { detail });
 }
 
+type ConfigEditorProps = {
+    configuration?: ManagedServerConfiguration;
+    installedVersion?: string | null;
+    access?: ConfigAccess;
+    notice?: ReactNode;
+};
+
 // Keys editable configuration state to the current account and server.
-export function ManagedServerConfigEditor({ configuration, access, notice }: { configuration?: ManagedServerConfiguration; access?: ConfigAccess; notice?: ReactNode }) {
-    return <ConfigSession key={access ? `${access.userId}:${access.serverId}` : "preview"} configuration={configuration} access={access} notice={notice} />;
+export function ManagedServerConfigEditor(props: ConfigEditorProps) {
+    const { access } = props;
+    return <ConfigSession key={access ? `${access.userId}:${access.serverId}` : "preview"} {...props} />;
 }
 
 // Presents live configuration editing and localized validation feedback.
-function ConfigSession({ configuration, access, notice }: { configuration?: ManagedServerConfiguration; access?: ConfigAccess; notice?: ReactNode }) {
+function ConfigSession({ configuration, installedVersion, access, notice }: ConfigEditorProps) {
     const { t, number, locale } = useTranslations("managed-server");
     const [battleSizeLimit, setBattleSizeLimit] = useState<1000 | 12000>(1000);
     const shown = useServerWorkspaceSectionShown("Save & config");
@@ -163,7 +195,8 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "goldFoodInfluenceChangeInSettlements", label: t("configuration.field.goldFoodInfluenceChangeInSettlements"), kind: "boolean" },
         { key: "goldFoodInfluenceChangeInBattles", label: t("configuration.field.goldFoodInfluenceChangeInBattles"), kind: "choice", options: MANAGED_GOLD_FOOD_CHANGE_MODES },
         { key: "goldFoodInfluenceChangeForDisconnectedPlayers", label: t("configuration.field.goldFoodInfluenceChangeForDisconnectedPlayers"), kind: "boolean" },
-        ...(supportsOfflineWarProtection(access?.installedVersion) ? [
+        // ControlPlane permits this 0.1.6 option on legacy runners with no recognizable build version.
+        ...(supportsVersion(installedVersion, "0.1.6", { allowUnknown: true }) ? [
             { key: "blockAiWarDeclarationsOnOfflinePlayers", label: t("configuration.field.blockAiWarDeclarationsOnOfflinePlayers"), kind: "boolean" as const },
         ] : []),
         { key: "playerBattleAiJoinWindowHours", label: t("configuration.field.playerBattleAiJoinWindowHours"), kind: "integer", min: 0, max: 8760 },
@@ -179,9 +212,11 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         { key: "enableHeroExecutions", label: t("configuration.field.enableHeroExecutions"), kind: "boolean" },
         { key: "enablePlayerClanMemberExecutions", label: t("configuration.field.enablePlayerClanMemberExecutions"), kind: "boolean" },
     ];
-    const GROUPS: { group: Group; title: string; fields: Field[] }[] = [
+    const supportsStarts = supportsAdvancedStarts(installedVersion);
+    const GROUPS: ({ title: string } & GroupFields)[] = [
         { group: "serverConfig", title: t("configEditor.serverSettings"), fields: SERVER_FIELDS },
         { group: "difficulty", title: t("configEditor.difficulty"), fields: DIFFICULTY_FIELDS },
+        { group: "advancedStart", title: t("advancedStart.title"), fields: advancedStartFields(t, number) },
         { group: "modOptions", title: t("configEditor.gameplayOptions"), fields: MOD_OPTION_FIELDS },
     ];
     const stored: Settings | null = configuration ? { serverConfig: configuration.serverConfig, modConfig: configuration.modConfig } : null;
@@ -238,15 +273,19 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
 
     const baseline: Settings | null = loadState === "ready" && live.server && live.mod
         ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
+    const savedStarts = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
+    const gameplayWrite = draft && baseline && !sameSettings(draft.modConfig, baseline.modConfig) ? draft.modConfig : null;
     const dirtyParts = draft && baseline ? ([
         ...(sameSettings(draft.serverConfig, baseline.serverConfig) ? [] : [t("configEditor.serverSettings2")]),
-        ...(sameSettings(draft.modConfig, baseline.modConfig) ? [] : [t("configEditor.gameplaySettings")]),
+        ...(gameplayWrite ? [t("configEditor.gameplaySettings")] : []),
     ]) : [];
     // JSON that does not parse yet is still an edit the user may want to discard.
     const dirty = dirtyParts.length > 0 || jsonError !== "";
     const warSailsRequest = mode === "json" ? requestedWarSailsChange(jsonText, baseline) : null;
+    const startsRefusal = advancedStartRefusal(installedVersion, gameplayWrite, t);
     const problems = draft ? GROUPS.flatMap(({ group, fields }) => fields.filter((field) => numberProblem(field, groupValues(draft, group)[field.key], t, number) !== null)) : [];
+    const canSave = editable && dirty && !jsonError && startsRefusal === null && problems.length === 0;
 
     // Reloads current configuration, confirming first when that would discard unsaved edits.
     function reload() {
@@ -268,17 +307,28 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
     // Parses a JSON draft and reports validation without changing saved settings.
     function editJson(text: string) {
         setJsonText(text); setMessage("");
-        try { setDraft(withReadWarSails(parseSettings(JSON.parse(text), t, battleSizeLimit), baseline)); setJsonError(""); }
-        catch (error) { setJsonError(error instanceof SyntaxError ? jsonSyntaxMessage(text, error, t) : error instanceof Error ? error.message : t("configEditor.unsupportedSettings")); }
+        let parsed: Settings;
+        try { parsed = parseSettings(JSON.parse(text), t, battleSizeLimit); }
+        catch (error) {
+            setJsonError(jsonEditError(text, error, t));
+            return;
+        }
+        setDraft(withReadWarSails(parsed, baseline));
+        setJsonError("");
     }
     // Restores the draft from the last confirmed configuration.
     function discard() {
         if (!baseline) return;
         setDraft(baseline); setJsonText(pretty(baseline)); setJsonError(""); setMessage("");
     }
+    // Puts every start back to its default in the draft only; the owner still saves it.
+    function resetStarts() {
+        if (!draft) return;
+        setDraft(withStarts(draft, advancedStartDefaults)); setMessage("");
+    }
     // Submits the existing settings operation and presents its outcome.
     function save() {
-        if (!access || !editable || !draft || !dirty || jsonError) return;
+        if (!access || !draft || !canSave) return;
         let parsed: Settings;
         try { parsed = withReadWarSails(parseSettings({ serverConfig: draft.serverConfig, modConfig: draft.modConfig }, t, battleSizeLimit), baseline); }
         catch { setMessage(t("configEditor.someValuesAreMissingOrOutOfRangeCheckThe")); return; }
@@ -325,7 +375,10 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
         if (!draft) return null;
         const id = `config-${group}-${field.key}`;
         const value = groupValues(draft, group)[field.key];
-        const update = (next: unknown) => { setDraft(withValue(draft, group, field.key, next)); setMessage(""); };
+        const update = (next: unknown) => {
+            setDraft(withEdit(draft, group, field.key, next, savedStarts));
+            setMessage("");
+        };
         if (field.kind === "boolean") return <label key={field.key} htmlFor={id} className="flex items-start gap-3 text-sm">
             <input id={id} type="checkbox" className="mt-1 accent-gold" checked={value === true} onChange={(event) => update(event.target.checked)} />
             <span>{field.label}{field.help && <span className="mt-1 block text-xs text-foreground-muted">{field.help}</span>}</span>
@@ -364,12 +417,25 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
             {warSailsRequest !== null && <p id="config-json-war-sails" role="status" className={`mt-2 ${workspaceNoticeClass}`}>{t(warSailsRequest ? "configEditor.warSailsSetByCampaignOn" : "configEditor.warSailsSetByCampaignOff")}</p>}
         </>}
         {loadState !== "loading" && draft && mode === "form" && <div className="space-y-6">
-            {GROUPS.map(({ group, title, fields }) => <fieldset key={group} disabled={!editable} className="min-w-0">
-                <legend className="text-sm font-semibold">{title}</legend>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
-                {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}
-            </fieldset>)}
+            {GROUPS.map(({ group, title, fields }) => {
+                if (group === "advancedStart") return <AdvancedStartFieldset
+                    key={group}
+                    title={title}
+                    fields={fields}
+                    starts={draft.modConfig.advancedStart}
+                    warSails={draft.modConfig.modOptions.warSails}
+                    supported={supportsStarts}
+                    editable={editable}
+                    onReset={resetStarts}
+                    renderField={(field) => renderField(group, field)} />;
+                return <fieldset key={group} disabled={!editable} className="min-w-0">
+                    <legend className="text-sm font-semibold">{title}</legend>
+                    <div className="mt-3 grid gap-4 sm:grid-cols-2">{fields.filter((field) => field.kind !== "boolean").map((field) => renderField(group, field))}</div>
+                    {fields.some((field) => field.kind === "boolean") && <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{fields.filter((field) => field.kind === "boolean").map((field) => renderField(group, field))}</div>}
+                </fieldset>;
+            })}
         </div>}
+        {startsRefusal && <p id="config-starts-error" role="alert" className="mt-4 text-sm text-red-200">{startsRefusal}</p>}
         {notice}
         {message && <p role="status" className={`mt-4 ${workspaceNoticeClass}`}>{pending && <LoaderCircle aria-hidden className="mr-2 inline size-4 animate-spin" />}{message}{stale && <> <button type="button" className="underline" onClick={reload}>{t("configEditor.reloadSettings")}</button></>}</p>}
         {/* Unsaved changes pin the bar to the bottom of the viewport so it stays visible while the form scrolls. */}
@@ -380,7 +446,7 @@ function ConfigSession({ configuration, access, notice }: { configuration?: Mana
                     <p className="text-sm text-foreground-muted">{dirty ? <span className="flex items-center gap-2 font-semibold text-gold"><CircleAlert className="size-4 shrink-0" aria-hidden="true" />{jsonError ? t("configEditor.theJsonHasUnsavedEditsThatArenTValidYet") : t("configEditor.unsavedChanges", { settings: new Intl.ListFormat(locale, { type: "conjunction" }).format(dirtyParts) })}</span> : t("configEditor.noPendingChanges")}</p>
                     <div className="ml-auto flex gap-2">
                         <button type="button" disabled={!dirty || pending} className={fileButtonClass} onClick={discard}>{t("configEditor.discard")}</button>
-                        <button type="button" disabled={!dirty || !editable || !!jsonError || problems.length > 0} className={filePrimaryButtonClass} onClick={save}>{pending ? t("configEditor.saving") : t("configEditor.saveConfig")}</button>
+                        <button type="button" disabled={!canSave} className={filePrimaryButtonClass} onClick={save}>{pending ? t("configEditor.saving") : t("configEditor.saveConfig")}</button>
                     </div>
                 </div>
             </div>

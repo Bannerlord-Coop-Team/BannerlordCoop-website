@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { advancedStartAvailableSince } from './advanced-start';
+import { advancedStartCatalog } from './advanced-start-catalog';
 import {
   DEFAULT_MANAGED_SERVER_CONFIGURATION,
   parseManagedServerConfiguration,
@@ -114,6 +116,7 @@ for (const [key, fallback, changed] of catalogSettings) {
 
 test('catalog settings refuse values outside their type or range', () => {
   for (const [key, invalid, message] of [
+    ['mapClickChangesTime', 'true', messages.boolean],
     ['showPlayerNameplates', null, messages.boolean],
     ['kingdomDecisionVoteTimeoutSeconds', 2_147_483_648, messages.integer],
     ['pvpResponseTimerSeconds', -1, messages.integer],
@@ -121,5 +124,24 @@ test('catalog settings refuse values outside their type or range', () => {
     ['preferredBattleHosts', ['1'], messages.choice],
   ] as const) {
     assert.throws(() => parseManagedServerConfiguration(configurationWith(key, invalid), messages), { message }, key);
+  }
+});
+
+test('every pinned start option shares the one x.y.z build that gates them together', () => {
+  assert.deepEqual(new Set(advancedStartCatalog.options.map(option => option.availableSince)), new Set([advancedStartAvailableSince]));
+  assert.match(advancedStartAvailableSince, /^\d+\.\d+\.\d+$/u);
+});
+
+test('the wire form omits advanced starts only at their defaults', () => {
+  const config = configuration();
+  assert.equal(wireModConfiguration(config.modConfig).advancedStart, undefined);
+  const custom = { ...config.modConfig, advancedStart: { ...config.modConfig.advancedStart, king: false } };
+  assert.deepEqual(wireModConfiguration(custom).advancedStart, custom.advancedStart);
+});
+
+test('rejects an advanced start section that is null, empty or has unknown keys', () => {
+  const config = configuration();
+  for (const advancedStart of [null, {}, { ...config.modConfig.advancedStart, extra: true }]) {
+    assert.throws(() => parseManagedServerConfiguration({ ...config, modConfig: { ...config.modConfig, advancedStart } }, messages), { message: messages.shape });
   }
 });
