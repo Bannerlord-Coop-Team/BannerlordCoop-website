@@ -63,7 +63,7 @@ create table public.website_agent_events (
 );
 create index website_agent_events_agent_idx on public.website_agent_events (agent_id, started_at desc);
 create index website_agent_events_recent_idx on public.website_agent_events (started_at desc);
--- A failed attempt frees its key for a retry; any other outcome holds it.
+-- A failed attempt frees its idempotency key for a retry; any other outcome holds it.
 create unique index website_agent_events_key_idx on public.website_agent_events (agent_id, idempotency_key) where outcome <> 'failed';
 
 alter table public.website_agents enable row level security;
@@ -183,9 +183,10 @@ $$;
 create function public.website_agent_connect(p_admin_id uuid, p_session_id uuid, p_name text, p_scopes text[], p_expires_in_days integer,
     p_spend_limit_microcents bigint, p_client_id text, p_redirect_uri text, p_code_challenge text, p_code_sha256 text)
 returns void language plpgsql security definer set search_path = '' as $$
-declare new_agent_id uuid := public.website_agent_create(p_admin_id, p_session_id, p_name, p_scopes,
-    p_key_sha256 => null, p_expires_in_days => p_expires_in_days, p_spend_limit_microcents => p_spend_limit_microcents);
+declare new_agent_id uuid;
 begin
+    new_agent_id := public.website_agent_create(p_admin_id, p_session_id, p_name, p_scopes,
+        p_key_sha256 => null, p_expires_in_days => p_expires_in_days, p_spend_limit_microcents => p_spend_limit_microcents);
     insert into public.website_agent_connections(agent_id, client_id, redirect_uri, code_challenge, code_sha256)
         values(new_agent_id, p_client_id, p_redirect_uri, p_code_challenge, p_code_sha256);
 end;
@@ -253,8 +254,8 @@ end;
 $$;
 
 -- Admits one action. A started action is recorded before it runs, and so is one refused for its scope or spend limit.
--- Dead keys, rate-limited calls and repeated idempotency keys add no row: they did nothing new, and rows would grow with every retry.
--- The agent row lock serializes a key's revocation, rate limit, idempotency and spend limit checks.
+-- Inactive agents, rate-limited calls and repeated idempotency keys add no row: they did nothing new, and rows would grow with every retry.
+-- The agent row lock serializes one agent's revocation, rate limit, idempotency and spend limit checks, across all its tokens.
 create function public.website_agent_begin(p_agent_id uuid, p_action text, p_scope text, p_request jsonb,
     p_idempotency_key uuid default null, p_amount_microcents bigint default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$

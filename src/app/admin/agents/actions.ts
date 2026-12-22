@@ -18,7 +18,8 @@ export async function createAgentKey(_previous: CreateAgentKeyState, form: FormD
     if (grant === null) return { error: INVALID_GRANT_MESSAGE };
     const key = newAgentKey();
     try {
-        await createAgentKeyAdmin(getSupabaseAdminClient()).create(await requireAdminSession(), { ...grant, keySha256: agentKeySha256(key)! });
+        const admin = await requireAdminSession();
+        await createAgentKeyAdmin(getSupabaseAdminClient()).create(admin, { ...grant, keySha256: agentKeySha256(key)! });
     } catch (error) {
         console.error("Agent key creation failed", error);
         return { error: `The key was not created. ${ADMIN_SESSION_HINT}` };
@@ -32,7 +33,8 @@ export async function revokeAgentKey(_previous: RevokeAgentKeyState, form: FormD
     const agentId = z.uuid().safeParse(form.get("agentId"));
     if (!agentId.success) return { error: "Unknown agent." };
     try {
-        await createAgentKeyAdmin(getSupabaseAdminClient()).revoke(await requireAdminSession(), agentId.data);
+        const admin = await requireAdminSession();
+        await createAgentKeyAdmin(getSupabaseAdminClient()).revoke(admin, agentId.data);
     } catch (error) {
         console.error("Agent revocation failed", error);
         return { error: `The agent was not revoked. ${ADMIN_SESSION_HINT}` };

@@ -54,7 +54,7 @@ function settlementOf(outcome: WriteOutcome<unknown>, keepResult: boolean): Sett
     return { outcome: "unknown", errorCode: publicError(outcome.error).code };
 }
 
-/** Records the settlement; a failure leaves the event `started`, which still holds its key and money, and must not hide the vendor's answer. */
+/** Records the settlement; a failure leaves the event `started`, which still holds its idempotency key and money, and must not hide the vendor's answer. */
 async function settle(gate: AgentGate, eventId: string, settlement: Settlement): Promise<void> {
     try {
         await gate.finish(eventId, settlement);
@@ -67,7 +67,7 @@ async function settle(gate: AgentGate, eventId: string, settlement: Settlement):
 function publicError(error: Error): AgentActionError {
     if (error instanceof AgentActionError) return error;
     if (!(error instanceof VpsManagerError)) return new AgentActionError("internal_error", "The action failed.");
-    // These concern the website's own manager key; passed on, they would read as a problem with the agent's key.
+    // These concern the website's own manager key; passed on, they would read as a problem with the agent's own key or token.
     if (error.code === "unauthenticated" || error.code === "forbidden")
         return new AgentActionError("manager_access_refused", "The VPS Manager refused the website's own key; an administrator must renew it.");
     return new AgentActionError(error.code, error.message);
