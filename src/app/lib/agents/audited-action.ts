@@ -13,7 +13,7 @@ export class AgentActionError extends Error {
 }
 
 const DENIAL_MESSAGES = {
-    key_inactive: "This agent is revoked, expired or no longer backed by an administrator.",
+    agent_inactive: "This agent is revoked, expired or no longer backed by an administrator.",
     rate_limited: "This agent made too many requests; wait a minute and try again.",
     scope_missing: "This agent does not have the scope this tool needs; an administrator must connect it again or issue a key with that scope.",
     idempotency_key_reused: "This idempotency key was already used for a different request; use a new one for a new intent.",

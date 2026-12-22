@@ -10,7 +10,7 @@ const admissionSchema = z.discriminatedUnion("status", [
     z.object({ status: z.literal("started"), eventId: z.uuid() }),
     z.object({ status: z.literal("replay"), result: z.unknown() }),
     z.object({ status: z.literal("denied"), code: z.enum([
-        "key_inactive", "rate_limited", "scope_missing", "idempotency_key_reused", "outcome_unknown", "spend_limit_exceeded",
+        "agent_inactive", "rate_limited", "scope_missing", "idempotency_key_reused", "outcome_unknown", "spend_limit_exceeded",
     ]) }),
 ]);
 const overviewSchema = z.object({

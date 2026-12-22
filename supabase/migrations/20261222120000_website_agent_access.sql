@@ -263,7 +263,7 @@ declare a public.website_agents; previous public.website_agent_events; denial te
 begin
     select * into a from public.website_agents where id = p_agent_id for update;
     if a.id is null or public.website_agent_status(a) <> 'active'
-        then return jsonb_build_object('status', 'denied', 'code', 'key_inactive'); end if;
+        then return jsonb_build_object('status', 'denied', 'code', 'agent_inactive'); end if;
     -- Any scope but a read must reserve its money and be retry-safe.
     if p_scope <> 'vps.read' and (p_idempotency_key is null or p_amount_microcents is null) then raise invalid_parameter_value; end if;
     if (select count(*) from public.website_agent_events where agent_id = a.id and started_at > clock_timestamp() - interval '1 minute') >= 30

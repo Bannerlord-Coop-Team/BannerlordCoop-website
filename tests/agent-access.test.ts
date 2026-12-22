@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { createAgentGate, createAgentKeyAdmin, type AgentGate, type NewAgent } from "@/app/lib/agents/agent-access";
 import { agentKeySha256, newAgentKey } from "@/app/lib/agents/agent-key";
-import { MAX_AGENT_KEY_DAYS, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
+import { MAX_AGENT_DAYS, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
 import { createAgentMcpEndpoint } from "@/app/lib/agents/mcp-endpoint";
 import type { AgentVpsManager } from "@/app/lib/agents/vps-tools";
 import { VpsManagerError } from "@/app/lib/vps-manager/errors";
@@ -96,7 +96,7 @@ test("a key cannot be issued without a bounded expiry or, for ordering, a bounde
     for (const invalid of [{ expiresInDays: -1 }, { expiresInDays: 91 }, { spendLimitMicrocents: 0 }, { spendLimitMicrocents: 100_000_000_001 }, { scopes: ["vps.read"] as const, spendLimitMicrocents: 1 }]) {
         await assert.rejects(issueKey(db, invalid), /23514/u);
     }
-    assert.ok(await issueKey(db, { expiresInDays: MAX_AGENT_KEY_DAYS, spendLimitMicrocents: MAX_AGENT_SPEND_USD * MICROCENTS_PER_USD }), "the form's own limits are allowed");
+    assert.ok(await issueKey(db, { expiresInDays: MAX_AGENT_DAYS, spendLimitMicrocents: MAX_AGENT_SPEND_USD * MICROCENTS_PER_USD }), "the form's own limits are allowed");
 });
 
 test("a missing, malformed, unknown, revoked or expired key, or a Supabase token, is refused with 401", async (t) => {
@@ -129,7 +129,7 @@ test("a key revoked after authentication still cannot start an action", async (t
     const { db, gate } = await setup(t);
     const { id } = await issueKey(db);
     await createAgentKeyAdmin(rpcClient(db)).revoke({ userId: ADMIN, sessionId: SESSIONS.admin }, id);
-    assert.deepEqual(await gate.begin({ agentId: id, name: "list_vps", scope: "vps.read", request: {} }), { status: "denied", code: "key_inactive" });
+    assert.deepEqual(await gate.begin({ agentId: id, name: "list_vps", scope: "vps.read", request: {} }), { status: "denied", code: "agent_inactive" });
 });
 
 test("a browser request from another site is refused even with a valid key", async (t) => {

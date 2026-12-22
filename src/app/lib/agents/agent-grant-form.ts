@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { MICROCENTS_PER_USD } from "../../../../supabase/functions/_shared/vps-manager-money";
 import type { AgentGrant } from "./agent-access";
-import { AGENT_SCOPES, MAX_AGENT_KEY_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "./agent-scopes";
+import { AGENT_SCOPES, MAX_AGENT_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "./agent-scopes";
 
 const grantForm = z.object({
     name: z.string().trim().min(1).max(MAX_AGENT_NAME_LENGTH),
     scopes: z.array(z.enum(AGENT_SCOPES)).min(1),
-    expiresInDays: z.coerce.number().int().min(1).max(MAX_AGENT_KEY_DAYS),
+    expiresInDays: z.coerce.number().int().min(1).max(MAX_AGENT_DAYS),
     spendLimitUsd: z.coerce.number().int().min(0).max(MAX_AGENT_SPEND_USD),
 }).refine(({ scopes, spendLimitUsd }) => {
     const canOrder = scopes.includes("vps.order");

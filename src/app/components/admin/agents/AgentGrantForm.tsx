@@ -1,5 +1,5 @@
 import { fieldClass } from "@/app/components/admin/vps-manager/presentation";
-import { MAX_AGENT_KEY_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
+import { MAX_AGENT_DAYS, MAX_AGENT_NAME_LENGTH, MAX_AGENT_SPEND_USD } from "@/app/lib/agents/agent-scopes";
 import { useState, type ReactNode } from "react";
 
 type AgentGrantFormProps = { action: (form: FormData) => void; defaultName?: string; error?: string; children: ReactNode };
@@ -15,8 +15,8 @@ export function AgentGrantForm({ action, defaultName, error, children }: AgentGr
                 <label>Agent name
                     <input name="name" required maxLength={MAX_AGENT_NAME_LENGTH} defaultValue={defaultName} autoComplete="off" className={fieldClass} />
                 </label>
-                <label>Expires in days (1–{MAX_AGENT_KEY_DAYS})
-                    <input name="expiresInDays" type="number" required min={1} max={MAX_AGENT_KEY_DAYS} defaultValue={30} className={fieldClass} />
+                <label>Expires in days (1–{MAX_AGENT_DAYS})
+                    <input name="expiresInDays" type="number" required min={1} max={MAX_AGENT_DAYS} defaultValue={30} className={fieldClass} />
                 </label>
                 {ordering && (
                     <label>Total spend limit in USD, first terms (1–{MAX_AGENT_SPEND_USD})
