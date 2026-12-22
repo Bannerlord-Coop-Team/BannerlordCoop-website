@@ -276,6 +276,8 @@ it("shows what the server uses of its own limits, and never a number for what is
     const [memory, disk] = [{ used: 697 * 1_048_576, limit: 3 * 1_073_741_824 }, { used: 12.6 * 1_048_576, limit: 8.97 * 1_073_741_824 }];
     expect(page.text()).toContain("CPU—Memory—Disk—Measuring…");
 
+    await page.say({ type: "usage", cpu: null, memory, disk });
+    expect(page.text()).toContain("CPU—Memory697 MB / 3 GBDisk12.6 MB / 9 GBMeasuring…");
     await page.say({ type: "usage", cpu: { used: 0.826, limit: 1.5 }, memory, disk });
     expect(page.text()).toContain("CPU0.83 / 1.5 vCPUMemory697 MB / 3 GBDisk12.6 MB / 9 GB");
     expect(page.text()).not.toContain("Measuring…");
