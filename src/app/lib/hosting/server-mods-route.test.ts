@@ -112,7 +112,8 @@ test("relays a mutation end to end under the body requestId, which the Edge Func
         fetchImplementation: async (input, init) => {
             const request = new Request(input, init);
             upstream.push({ url: request.url, requestId: request.headers.get("x-request-id"), body: await request.json() });
-            return Response.json({ ok: true, requestId: request.headers.get("x-request-id"), result: state() });
+            const result = request.url.endsWith("/abandon") ? { uploadId: UPLOAD_ID, status: "failed" } : state();
+            return Response.json({ ok: true, requestId: request.headers.get("x-request-id"), result });
         },
     });
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => edge(new Request(String(input), init))) as typeof fetch;
@@ -120,7 +121,14 @@ test("relays a mutation end to end under the body requestId, which the Edge Func
     const body = { requestId: REQUEST_ID, serverId: SERVER_ID, expectedRevision: REVISION, modId: "Bannerlord.ButterLib" };
     const response = await json(...jsonRequest("delete", body));
     assert.deepEqual(await response.json(), { ok: true, result: state() });
-    assert.deepEqual(upstream, [{ url: "https://control-plane.example.test/api/v1/mods/delete", requestId: REQUEST_ID, body }]);
+    const abandon = { requestId: REQUEST_ID, serverId: SERVER_ID, uploadId: UPLOAD_ID };
+    assert.equal((await json(...jsonRequest("abandon", { ...abandon, serverId: UPLOAD_ID }))).status, 400);
+    const discarded = await json(...jsonRequest("abandon", abandon));
+    assert.deepEqual(await discarded.json(), { ok: true, result: { uploadId: UPLOAD_ID, status: "failed" } });
+    assert.deepEqual(upstream, [
+        { url: "https://control-plane.example.test/api/v1/mods/delete", requestId: REQUEST_ID, body },
+        { url: "https://control-plane.example.test/api/v1/mods/uploads/abandon", requestId: REQUEST_ID, body: abandon },
+    ]);
 });
 
 test("relays a chunk end to end with its exact bytes, digest and query", async () => {

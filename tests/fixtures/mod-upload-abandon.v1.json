@@ -1,0 +1,21 @@
+{
+  "method": "POST",
+  "path": "/api/v1/mods/uploads/abandon",
+  "body": {
+    "requestId": "90000000-0000-4000-8000-000000000005",
+    "serverId": "464a1495-6fb7-5f13-89de-252f5bce6936",
+    "uploadId": "37c6ecd6-348d-4e04-959a-4b60852182df"
+  },
+  "response": {
+    "status": 200,
+    "cacheControl": "no-store",
+    "body": {
+      "ok": true,
+      "requestId": "90000000-0000-4000-8000-000000000005",
+      "result": {
+        "uploadId": "37c6ecd6-348d-4e04-959a-4b60852182df",
+        "status": "failed"
+      }
+    }
+  }
+}

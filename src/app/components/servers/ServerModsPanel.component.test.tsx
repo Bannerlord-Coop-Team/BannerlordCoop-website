@@ -59,6 +59,75 @@ it("keeps inline progress and Pause beside the list, restores Resume after inter
     expect(button("Upload mod folder")?.disabled).toBe(false);
 });
 
+function interruptedUpload(completionStarted = false) {
+    const catalog = createMockServerModCatalog(mods());
+    let pending: PendingServerModUpload | null = {
+        serverId: SERVER_ID, expectedRevision: catalog.state.revision, createRequestId: "create", completeRequestId: "complete", completionStarted,
+        archive: { manifest: { id: "OldMod", name: "Old Mod", version: "v1" }, fileCount: 2, uncompressedBytes: 2, bytes: new Uint8Array([1, 2]) },
+    };
+    catalog.pendingServerModUpload = async () => pending;
+    catalog.discardServerModUpload = vi.fn(async () => { pending = null; return "local" as const; });
+    return catalog;
+}
+
+it("offers Discard beside Resume and unlocks a different folder even when the server is unreachable", async () => {
+    const catalog = interruptedUpload();
+    await render(catalog);
+    expect(button("Resume upload")).toBeDefined();
+    expect(button("Upload mod folder")?.disabled).toBe(true);
+    await click(button("Discard upload")!);
+    expect(catalog.discardServerModUpload).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Upload removed from this browser");
+    expect(button("Resume upload")).toBeUndefined();
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    await chooseFolder({ "NextMod/SubModule.xml": submodule("NextMod", "Next Mod", "v1") });
+    expect(order()).toContain("Next Mod");
+    expect(order()).toContain("Alpha");
+});
+
+it("cancels an active upload beside Pause and ignores late progress and failures", async () => {
+    const catalog = interruptedUpload();
+    const late = Promise.withResolvers<never>();
+    const resume = vi.fn<NonNullable<ServerModCatalog["resumeServerModUpload"]>>((_, report) => {
+        report?.({ phase: "uploading", sentBytes: 1, totalBytes: 2 });
+        return late.promise;
+    });
+    catalog.resumeServerModUpload = resume;
+    await render(catalog);
+    await click(button("Resume upload")!);
+    expect(button("Pause upload")).toBeDefined();
+    await click(button("Cancel upload")!);
+    expect(resume.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    await act(async () => {
+        resume.mock.calls[0][1]?.({ phase: "uploading", sentBytes: 2, totalBytes: 2 });
+        late.reject(new ServerModsError("upload_paused"));
+    });
+    expect(button("Cancel upload")).toBeUndefined();
+    expect(button("Resume upload")).toBeUndefined();
+    expect(container.textContent).not.toContain("Upload paused");
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+});
+
+it.each(["installing", "verifying"] as const)("keeps cancellation unavailable after reload and while %s", async phase => {
+    const catalog = interruptedUpload(true);
+    const outcome = Promise.withResolvers<typeof catalog.state>();
+    catalog.resumeServerModUpload = async (_, report) => {
+        report?.({ phase, sentBytes: 2, totalBytes: 2 });
+        return outcome.promise;
+    };
+    await render(catalog);
+    expect(button("Discard upload")).toBeUndefined();
+    expect(button("Resume upload")).toBeUndefined();
+    await click(button("Check upload status")!);
+    expect(button("Cancel upload")).toBeUndefined();
+    expect(button("Pause upload")).toBeUndefined();
+    catalog.pendingServerModUpload = async () => null;
+    await act(async () => outcome.resolve(catalog.state));
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    expect(catalog.discardServerModUpload).not.toHaveBeenCalled();
+});
+
 it("shows the measured host refusal and the 5 GB current-set storage meter", async () => {
     const catalog = createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Existing", { sizeBytes: 4_000_000_000 })]));
     await render(catalog);
