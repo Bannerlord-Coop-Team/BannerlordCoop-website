@@ -1,6 +1,7 @@
 import { Blob, Buffer, File } from "node:buffer";
 import { createHash } from "node:crypto";
 import { act } from "react";
+import { zipSync } from "fflate";
 import { afterEach, expect, it, vi } from "vitest";
 import { V2_MAX_PIECE_BYTES, type V2DisplayStatus, type V2ErrorCode } from "@/app/lib/control-plane-v2/contract";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
@@ -60,6 +61,7 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
     const { sent, uploads } = fakeApi(answer, saved);
     // jsdom's own files cannot be read.
     vi.stubGlobal("Blob", Blob);
+    vi.stubGlobal("File", File);
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("confirm", vi.fn(() => agrees));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -73,6 +75,7 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
     const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
     Object.defineProperty(input, "files", { value: files });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    if (files[0].name.endsWith(".zip")) await act(async () => new Promise((resolve) => setImmediate(resolve)));
     onChosen();
     await click("Import save");
     /** Lets 20 seconds pass, after which the API repeats the status; reading and hashing a piece takes real time meanwhile. */
@@ -136,6 +139,14 @@ it("uploads both files of a campaign, and still names the one that found no room
     const { uploads, said } = await importSave((_offset, _attempt, fileName) => fileName === "Big World.json" ? "QUOTA_EXCEEDED" : null, { files, later: displayStatus("RUNNING") });
     expect(Object.keys(uploads)).toEqual([expect.stringContaining("Big World.sav")]);
     expect(said).toContain(`Big World.json: ${messages["error.QUOTA_EXCEEDED"]}`);
+});
+
+it("imports an exported .zip as the two files in it", async () => {
+    const zip = zipSync({ "Big World.sav": bytes, "Big World.json": Buffer.from("{}") }, { level: 0 });
+    const { uploads, said } = await importSave(() => null, { files: [new File([zip], "Big World.zip")] });
+    expect(Object.keys(uploads).map((upload) => upload.slice(37))).toEqual([`saves/Big World.sav ${bytes.length}`, "saves/Big World.json 2"]);
+    expect(Object.values(uploads)[0].equals(bytes)).toBe(true);
+    expect(said).toContain("Upload finished.");
 });
 
 it("ends the import when the file changes on disk while it is read", async () => {

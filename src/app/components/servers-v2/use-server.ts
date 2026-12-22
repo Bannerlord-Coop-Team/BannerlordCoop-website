@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { V2Backup, V2DisplayStatus, V2ErrorCode, V2Operation, V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
-import { requestV2 } from "./client";
+import { followLink, requestV2 } from "./client";
 import { useLive } from "./use-live";
 
 /** How long the server view and backups may lag behind what no status tells, such as a renewed membership. */
@@ -149,7 +149,16 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     const playAutosave = useCallback((saveName: string) =>
         act("backups", "restart", "campaign/select", t("autosaves.loaded"), { save_name: saveName }), [act, t]);
 
-    return { state, live, report, setServer, operate, power, playCampaign, playAutosave, clearNotice };
+    /** Has the browser download a file from the link the API signs for it, so no file passes through the page. */
+    const download = useCallback(async (place: NoticePlace, path: string, method?: "GET" | "POST", body?: object) => {
+        clearNotice(place);
+        const result = await requestV2<{ url: string }>(serverGuid, path, method, body);
+        if (!result.ok) return report(place, result);
+        followLink(result.data.url);
+        report(place, { text: t("download.started") });
+    }, [clearNotice, report, serverGuid, t]);
+
+    return { state, live, report, setServer, operate, power, playCampaign, playAutosave, download, clearNotice };
 }
 
 export type ServerView = ReturnType<typeof useServer>;

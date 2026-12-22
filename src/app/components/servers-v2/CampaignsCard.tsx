@@ -1,12 +1,13 @@
 "use client";
 
+import { unzipSync } from "fflate";
 import { Download, Play, RefreshCw, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { useFileSize } from "./format";
 import { buttonClass, emptyClass, iconButtonClass, inputClass, listClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, Modal, NotAvailableYet, UploadBar } from "./ui";
+import { ActionNotice, Card, Modal, UploadBar } from "./ui";
 import type { NamedFile } from "./upload";
 import { isReady, isRunning, type ServerView } from "./use-server";
 import { useSaves } from "./use-saves";
@@ -23,8 +24,9 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const size = useFileSize();
     const serverGuid = view.state.server.server_guid;
     const { files, load } = useSaves(view, "campaigns");
-    const [dialog, setDialog] = useState<"import" | "new" | null>(null);
+    const [dialog, setDialog] = useState<"import" | "export" | "new" | null>(null);
     const [working, setWorking] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const { progress, upload } = useUpload(serverGuid);
     const ready = isReady(view.state);
     const stopped = ready && !isRunning(view.state);
@@ -44,6 +46,14 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     async function start(name: string) {
         setDialog(null);
         if (await playCampaign("new", name)) await load();
+    }
+
+    /** Downloads one campaign, which the server packs first. */
+    async function exportSave(name: string) {
+        setDialog(null);
+        setExporting(true);
+        await view.download("campaigns", "saves/export", "POST", { save_name: name });
+        setExporting(false);
     }
 
     /** Imports a campaign's files under one name, after a question if some replace others. */
@@ -87,10 +97,11 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const worlds = files && groupWorlds(files);
     return <Card headingId="campaigns-heading" icon={Save} title={t("campaigns.title")} actions={<>
         <button type="button" disabled={!ready || working} onClick={() => setDialog("import")} className={buttonClass}><Upload className="size-4" aria-hidden="true" />{t("campaigns.import")}</button>
-        <NotAvailableYet compact><button type="button" className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button></NotAvailableYet>
+        <button type="button" disabled={!ready || working || exporting || !worlds?.some(isWhole)} onClick={() => setDialog("export")} className={buttonClass}><Download className="size-4" aria-hidden="true" />{t("campaigns.export")}</button>
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
+        {exporting && <p role="status" className="mb-3 text-sm leading-6 text-foreground-muted">{t("campaigns.exporting")}</p>}
         {progress && <UploadBar label={t("campaigns.importing")} progress={progress} />}
         {worlds?.length === 0 && <p className={emptyClass}>{t("campaigns.empty")}</p>}
         {worlds !== null && worlds.length > 0 && <ul className={listClass}>{worlds.map((world) => <li key={world.name} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -108,6 +119,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
             </div>
         </div>
         {dialog === "import" && <ImportSaveDialog onClose={() => setDialog(null)} onImport={importFiles} />}
+        {dialog === "export" && worlds !== null && <ExportSaveDialog worlds={worlds.filter(isWhole)} running={isRunning(view.state)} onClose={() => setDialog(null)} onExport={exportSave} />}
         {dialog === "new" && <NewCampaignDialog interrupts={isRunning(view.state)} onClose={() => setDialog(null)} onStart={start} />}
     </Card>;
 }
@@ -145,29 +157,61 @@ function NewCampaignDialog({ interrupts, onClose, onStart }: { interrupts: boole
     </Modal>;
 }
 
+/** Picks the campaign to download and says how current it will be. */
+function ExportSaveDialog({ worlds, running, onClose, onExport }: { worlds: readonly World[]; running: boolean; onClose: () => void; onExport: (name: string) => void }) {
+    const { t } = useTranslations("server-v2");
+    const played = worlds.find(isSelected);
+    const [name, setName] = useState((played ?? worlds[0]).name);
+    return <Modal title={t("campaigns.export")} onClose={onClose}>
+        <div className="mt-5 space-y-4">
+            <p className="text-sm leading-6 text-foreground-muted">{t("campaigns.exportHelp")}</p>
+            <label className="block text-sm">{t("campaigns.name")}<select value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-2`}>{worlds.map((world) => <option key={world.name}>{world.name}</option>)}</select></label>
+            {running && name === played?.name && <p className="text-sm leading-6">{t("campaigns.exportPlayed")}</p>}
+        </div>
+        <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
+            <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
+            <button type="button" onClick={() => onExport(name)} className={primaryButtonClass}>{t("campaigns.download")}</button>
+        </div>
+    </Modal>;
+}
+
+/** The files to import: what was chosen, or the content of a chosen .zip, as an export makes it; none if that is broken. */
+async function unpack(chosen: File[]): Promise<File[]> {
+    const [zip] = chosen;
+    if (chosen.length !== 1 || !zip.name.endsWith(".zip")) return chosen;
+    try {
+        return Object.entries(unzipSync(new Uint8Array(await zip.arrayBuffer()))).map(([name, content]) => new File([content.slice()], name));
+    } catch {
+        return [];
+    }
+}
+
 /** Picks the files of one campaign, a save and its session if it has one, and names it. */
 function ImportSaveDialog({ onClose, onImport }: { onClose: () => void; onImport: (files: NamedFile[]) => void }) {
     const { t } = useTranslations("server-v2");
     const [name, setName] = useState("");
-    const [files, setFiles] = useState<File[]>([]);
-    const [save, ...otherSaves] = files.filter((file) => file.name.endsWith(".sav"));
-    const complete = save !== undefined && otherSaves.length === 0 && files.length <= 2;
+    /** Null until something was chosen. */
+    const [files, setFiles] = useState<File[] | null>(null);
+    const [save, ...otherSaves] = files?.filter((file) => file.name.endsWith(".sav")) ?? [];
+    const complete = files !== null && save !== undefined && otherSaves.length === 0 && files.length <= 2;
 
     /** Keeps the chosen files and suggests the save's own name. */
-    function choose(chosen: File[]) {
-        setFiles(chosen);
-        setName(chosen.find((file) => file.name.endsWith(".sav"))?.name.slice(0, -".sav".length).replaceAll(".", "-") ?? "");
+    async function choose(chosen: File[]) {
+        const unpacked = await unpack(chosen);
+        setFiles(unpacked);
+        setName(unpacked.find((file) => file.name.endsWith(".sav"))?.name.slice(0, -".sav".length).replaceAll(".", "-") ?? "");
     }
 
     return <Modal title={t("campaigns.importTitle")} onClose={onClose}>
         <div className="mt-5 space-y-4">
             <p className="text-sm leading-6 text-foreground-muted">{t("campaigns.importHelp")}</p>
-            <label className="block text-sm">{t("campaigns.files")}<input type="file" multiple accept=".sav,.json" onChange={(event) => choose([...event.target.files ?? []])} className={`${inputClass} mt-2 file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} /></label>
+            <label className="block text-sm">{t("campaigns.files")}<input type="file" multiple accept=".zip,.sav,.json" onChange={(event) => choose([...event.target.files ?? []])} className={`${inputClass} mt-2 file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} /></label>
+            {files !== null && !complete && <p role="alert" className="text-sm leading-6 text-red-300">{t("campaigns.wrongFiles")}</p>}
             <CampaignNameField value={name} onChange={setName} />
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
             <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
-            <button type="button" disabled={!complete || !isCampaignName(name)} onClick={() => onImport(files.map((file) => ({ name: name + (file === save ? ".sav" : ".json"), file })))} className={primaryButtonClass}>{t("campaigns.import")}</button>
+            <button type="button" disabled={!complete || !isCampaignName(name)} onClick={() => onImport(files!.map((file) => ({ name: name + (file === save ? ".sav" : ".json"), file })))} className={primaryButtonClass}>{t("campaigns.import")}</button>
         </div>
     </Modal>;
 }

@@ -24,9 +24,14 @@ export async function requestV2<T>(serverGuid: string, path: string, method = "G
 /** Hands the browser a file to download. */
 export function saveFile(name: string, content: Blob) {
     const url = URL.createObjectURL(content);
+    followLink(url, name);
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+/** Follows a link as a click would; one the API signed for a file makes the browser download it. */
+export function followLink(url: string, download = "") {
     const link = document.createElement("a");
     link.href = url;
-    link.download = name;
+    link.download = download;
     link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
