@@ -1,7 +1,7 @@
 "use client";
 
-import { CircleAlert, X, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { CircleAlert, Copy, X, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { buttonClass, primaryButtonClass, saveButtonClass } from "./styles";
 import { useFileSize } from "./format";
@@ -42,6 +42,22 @@ export function NotAvailableYet({ children, compact = false, className = "" }: {
         <fieldset disabled className="contents">{children}</fieldset>
         <span id={id} role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-max max-w-40 -translate-x-1/2 rounded border border-white/15 bg-background px-3 py-2 text-xs leading-5 text-foreground shadow-xl group-hover:block group-focus:block">{t("notAvailable")}</span>
     </div>;
+}
+
+/** How long a button shows that it copied. */
+const FEEDBACK_MILLISECONDS = 2_000;
+
+/** Copies a text to the clipboard and says whether that worked. */
+export function CopyButton({ text, label }: { /** Null while there is nothing to copy. */ text: string | null; label: string }) {
+    const { t } = useTranslations("server-v2");
+    const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
+    useEffect(() => {
+        if (copied === null) return;
+        const timer = setTimeout(() => setCopied(null), FEEDBACK_MILLISECONDS);
+        return () => clearTimeout(timer);
+    }, [copied]);
+    return <button type="button" disabled={text === null} aria-live="polite" title={label} onClick={() => navigator.clipboard.writeText(text!).then(() => setCopied("copied"), () => setCopied("failed"))} className={buttonClass}>
+        <Copy className="size-4" aria-hidden="true" />{copied === null ? label : t(`address.${copied}`)}</button>;
 }
 
 /** The result of the last action taken in one place, until the next action or until its cause is gone. */

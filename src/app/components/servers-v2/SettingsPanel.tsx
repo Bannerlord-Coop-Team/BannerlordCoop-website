@@ -5,16 +5,19 @@ import { useState } from "react";
 import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
+import { CrashHistory } from "./CrashHistory";
 import { DeleteServer } from "./DeleteServer";
 import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
 import { inputClass, noticeClass } from "./styles";
-import { ActionNotice, Card, NotAvailableYet, SaveBar } from "./ui";
+import { ActionNotice, Card, CopyButton, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
 /** The release channels the website offers; a server on another tag also keeps its own. */
 const CHANNELS = ["stable", "nightly"];
+/** `sha256:` and enough of the hash to tell two releases apart. */
+const SHORT_DIGEST_LENGTH = 19;
 const VISIBILITIES = [{ value: "private", icon: LockKeyhole }, { value: "public", icon: Globe2 }] as const;
 
 /** Names a release channel; a tag without a name is shown as it is. */
@@ -30,6 +33,7 @@ export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /*
         <ServerSettingsCard view={view} />
         {isOwner && <ManagersCard view={view} />}
         <PasswordCard view={view} blocked={blocked} />
+        <CrashHistory crashes={view.state.server.crash_notices} />
         {isOwner && <DeleteServer view={view} />}
     </>;
 }
@@ -69,6 +73,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     }
 
     const chosen = visibility ?? server.visibility;
+    const shortDigest = server.image_digest?.slice(0, SHORT_DIGEST_LENGTH);
     const rows = [
         { id: "name", label: t("settings.name"), text: "", control: <NotAvailableYet><input aria-label={t("settings.name")} defaultValue={server.name} className={inputClass} /></NotAvailableYet> },
         {
@@ -85,6 +90,11 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
                 <select aria-label={t("settings.channel")} value={channel ?? server.release_channel} disabled={!ready || saving} onChange={(event) => setChannel(event.target.value)} className={inputClass}>{[...new Set([server.release_channel, ...CHANNELS])].map((value) => <option key={value} value={value}>{channelLabel(value)}</option>)}</select>
                 {newChannel !== null && <p className={`mt-3 ${noticeClass}`}>{t("settings.channelHelp")}</p>}
             </>,
+        },
+        {
+            id: "version", label: t("settings.version"), text: server.image_digest ?? "",
+            control: server.image_digest === null ? <p className="text-sm leading-6 text-foreground-muted sm:pt-2">{t("settings.versionUnknown")}</p>
+                : <div className="flex flex-wrap items-center gap-3"><code className="text-sm text-foreground-muted">{server.image_digest === server.release_channel ? shortDigest : `${channelLabel(server.release_channel)} · ${shortDigest}`}</code><CopyButton text={server.image_digest} label={t("settings.copyVersion")} /></div>,
         },
     ];
     const term = search.trim().toLocaleLowerCase();

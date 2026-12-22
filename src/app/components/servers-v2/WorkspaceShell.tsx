@@ -1,17 +1,17 @@
 "use client";
 
-import { ArrowLeft, Copy, Database, Eye, EyeOff, FileJson, Puzzle, Save, Settings2, Terminal } from "lucide-react";
+import { ArrowLeft, Database, Eye, EyeOff, FileJson, Puzzle, Save, Settings2, Terminal } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { joinAddress, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
+import { CopyButton } from "./ui";
 
 const TABS: readonly { id: Tab; icon: typeof Terminal }[] = [
     { id: "console", icon: Terminal }, { id: "backups", icon: Database }, { id: "campaigns", icon: Save }, { id: "config", icon: FileJson }, { id: "mods", icon: Puzzle }, { id: "settings", icon: Settings2 },
 ];
-const FEEDBACK_MILLISECONDS = 2_000;
 
 /** The page frame: identity, join address, the tab bar and the notices above the open tab. */
 export function WorkspaceShell({ name, state, address, banner, tab, locked = false, onTab, children }: {
@@ -40,18 +40,11 @@ export function WorkspaceShell({ name, state, address, banner, tab, locked = fal
 /** The join address, hidden until asked for; shown shortened and copied in full. */
 export function JoinAddress({ server, shown, onToggle }: { server: V2ServerView; shown: boolean; onToggle: () => void }) {
     const { t } = useTranslations("server-v2");
-    const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
     const address = joinAddress(server);
     const toggle = t(shown ? "address.hide" : "address.show");
-    useEffect(() => {
-        if (copied === null) return;
-        const timer = setTimeout(() => setCopied(null), FEEDBACK_MILLISECONDS);
-        return () => clearTimeout(timer);
-    }, [copied]);
     return <div className="flex flex-wrap items-center gap-2 text-sm">
         <span id="server-address" title={shown ? address?.full : undefined} className="font-mono break-all text-foreground-muted">{address === null ? t("address.none") : shown ? address.short : t("address.hidden")}</span>
         <button type="button" disabled={address === null} aria-controls="server-address" aria-expanded={shown} aria-label={toggle} title={toggle} onClick={onToggle} className={buttonClass}>{shown ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}<span className="hidden sm:inline">{t(shown ? "address.hideShort" : "address.showShort")}</span></button>
-        <button type="button" disabled={address === null} aria-live="polite" title={t("address.copyTitle")} onClick={() => navigator.clipboard.writeText(address!.full).then(() => setCopied("copied"), () => setCopied("failed"))} className={buttonClass}>
-            <Copy className="size-4" aria-hidden="true" />{t(copied === null ? "address.copy" : `address.${copied}`)}</button>
+        <CopyButton text={address?.full ?? null} label={t("address.copy")} />
     </div>;
 }

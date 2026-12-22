@@ -8,6 +8,10 @@ export type V2GameSpeed = "PAUSE" | "PLAY_1X" | "PLAY_2X";
 /** What became of a command. `SENT`: delivered, but the game never answers this one. `REFUSED`: it never reached the game. `UNKNOWN`: nobody knows. */
 export type V2CommandOutcome = "DONE" | "FAILED" | "SENT" | "REFUSED" | "UNKNOWN";
 
+export type V2CrashReason = "MOD_FAILED" | "WORLD_NOT_LOADED" | "OUT_OF_MEMORY" | "MACHINE_RESTARTED" | "SHUT_DOWN" | "CRASHED";
+/** One time the game stopped by itself; `mod` is the uploaded mod the game named, if it did. */
+export type V2CrashNotice = { occurred_at: string; exit_code: number; reason: V2CrashReason; mod: string | null };
+
 export type V2ServerView = {
     server_guid: string;
     user_id: string;
@@ -21,7 +25,8 @@ export type V2ServerView = {
     external_port: number | null;
     grace_started_at: string | null;
     deleted_at: string | null;
-    crash_notices: { occurred_at: string; exit_code: number; exit_reason: string }[];
+    /** The newest 20, newest last. */
+    crash_notices: V2CrashNotice[];
 };
 
 export type V2LastOperation = {

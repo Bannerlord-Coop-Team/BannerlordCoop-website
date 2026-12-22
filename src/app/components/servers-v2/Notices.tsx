@@ -2,8 +2,9 @@
 
 import { Info, LoaderCircle, RotateCw, TriangleAlert, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { isFinalCode, type V2DisplayStatus, type V2ErrorCode, type V2LastOperation, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { isFinalCode, type V2CrashNotice, type V2DisplayStatus, type V2ErrorCode, type V2LastOperation, type V2Operation, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
+import { useCrashReason } from "./CrashHistory";
 import { useDateTime } from "./format";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
@@ -27,10 +28,10 @@ function recentOperation(status: V2DisplayStatus | null): V2LastOperation | null
     return status?.last_operation && isNews(status.last_operation.finished_at) ? status.last_operation : null;
 }
 
-/** When the game last stopped unexpectedly, if that is still news. */
-function recentCrash(server: V2ServerView): string | null {
-    const crashedAt = server.crash_notices.at(-1)?.occurred_at;
-    return crashedAt !== undefined && isNews(crashedAt) ? crashedAt : null;
+/** The last time the game stopped unexpectedly, if that is still news. */
+function recentCrash(server: V2ServerView): V2CrashNotice | null {
+    const crash = server.crash_notices.at(-1);
+    return crash && isNews(crash.occurred_at) ? crash : null;
 }
 
 /** One highlighted message above the page: amber when something needs care, gold otherwise. */
@@ -52,7 +53,8 @@ export function ServerBanners({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const { server, status, problem } = view.state;
-    const crashedAt = recentCrash(server);
+    const why = useCrashReason();
+    const crash = recentCrash(server);
     const [dismissedCrash, setDismissedCrash] = useState<string | null>(null);
     if (server.deleted_at !== null) return <Banner warning>{t("page.deleted", { date: when(server.deleted_at) })}</Banner>;
     return <>
@@ -60,7 +62,7 @@ export function ServerBanners({ view }: { view: ServerView }) {
         {server.grace_started_at !== null && <Banner warning title={t("grace.title")}>{t("grace.body", { date: when(Date.parse(server.grace_started_at) + GRACE_MILLISECONDS) })}</Banner>}
         {status?.kind === "HOST_UNREACHABLE" && <Banner warning title={t("unreachable.title")}>{t("unreachable.body")}</Banner>}
         {status?.kind === "HOST_OUT_OF_SERVICE" && <Banner title={t("state.outOfService")}>{t("error.HOST_OUT_OF_SERVICE")}</Banner>}
-        {crashedAt !== null && crashedAt !== dismissedCrash && <Banner warning title={t("crash.title", { date: when(crashedAt) })} onDismiss={() => setDismissedCrash(crashedAt)}>{t("crash.body")}</Banner>}
+        {crash && crash.occurred_at !== dismissedCrash && <Banner warning title={t("crash.title", { date: when(crash.occurred_at) })} onDismiss={() => setDismissedCrash(crash.occurred_at)}>{why(crash)} {t("crash.body")}</Banner>}
         {status?.active_operation === "install" && <Banner title={t("install.title")}>{t("install.body")}</Banner>}
         <OperationNotice view={view} operations={["hibernate", "move", "recover", "delete"]} />
     </>;
