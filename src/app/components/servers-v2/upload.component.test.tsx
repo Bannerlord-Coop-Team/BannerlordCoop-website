@@ -8,8 +8,6 @@ import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
 import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
-// jsdom has neither of these.
-Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FakeSocket.opened = []; });
 
 /** Two and a half pieces that all differ. */

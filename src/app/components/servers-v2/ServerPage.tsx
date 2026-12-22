@@ -18,10 +18,10 @@ import { JoinAddress, WorkspaceShell } from "./WorkspaceShell";
 /** Why files are out of reach, by status; any other state without them is a running operation. */
 const BLOCKED: Partial<Record<string, string>> = { OFFLOADED: "files.sleeping", HOST_UNREACHABLE: "files.unreachable", HOST_OUT_OF_SERVICE: "error.HOST_OUT_OF_SERVICE", BUSY: "files.busy" };
 
-type ServerPageProps = { server: V2ServerView; status: V2DisplayStatus | null; isOwner: boolean; initialTab: Tab };
+type ServerPageProps = { server: V2ServerView; status: V2DisplayStatus | null; isOwner: boolean; isMaintainer?: boolean; initialTab: Tab };
 
 /** The whole server page for a viewer the API let in. */
-export function ServerPage({ server: initialServer, status: initialStatus, isOwner, initialTab }: ServerPageProps) {
+export function ServerPage({ server: initialServer, status: initialStatus, isOwner, isMaintainer = false, initialTab }: ServerPageProps) {
     const { t } = useTranslations("server-v2");
     const view = useServer({ server: initialServer, status: initialStatus });
     const { server, status, backups, problem } = view.state;
@@ -57,7 +57,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
         mods: <ModsPanel view={view} blocked={blocked} />,
         settings: <SettingsPanel view={view} blocked={blocked} isOwner={isOwner} />,
     };
-    return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} />}
+    return <WorkspaceShell name={server.name} state={<StatePill view={view} />} tab={current} locked={installing} onTab={openTab} banner={<ServerBanners view={view} isMaintainer={isMaintainer} />}
         address={!isAsleep(view.state) && <JoinAddress server={server} shown={addressShown} onToggle={() => setAddressShown(!addressShown)} />}>
         {/* Panels stay mounted once opened, so the console keeps streaming and drafts survive a tab change. */}
         {opened.map((id) => <div key={id} hidden={current !== id} className="space-y-5">{panels[id]}</div>)}

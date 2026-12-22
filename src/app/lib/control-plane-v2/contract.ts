@@ -80,6 +80,9 @@ export type V2Backup = {
     saves: string[];
 };
 
+/** A Region with other machines than the server's own, and how many servers they have room for. */
+export type V2MoveDestination = { region_code: string; free_slots: number };
+
 /** One file of a save; `selected` marks those of the campaign the server plays from its next start.
  * When a world was saved, and how many days into its campaign, is null for other files and when it cannot be read. */
 export type V2File = { file_name: string; size_bytes: number; selected: boolean; saved_at: string | null; campaign_day: number | null };

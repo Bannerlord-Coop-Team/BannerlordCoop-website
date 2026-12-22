@@ -6,6 +6,7 @@ import { isFinalCode, type V2CrashNotice, type V2DisplayStatus, type V2ErrorCode
 import { useTranslations } from "@/app/lib/localization/client";
 import { useCrashReason } from "./CrashHistory";
 import { useDateTime } from "./format";
+import { RecoverServer } from "./MachineCard";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
 import { isRunning, type ServerView } from "./use-server";
@@ -49,7 +50,7 @@ function Banner({ warning = false, title, children, onDismiss }: { warning?: boo
 }
 
 /** Everything the viewer must know before using the page, shown only while it is true. */
-export function ServerBanners({ view }: { view: ServerView }) {
+export function ServerBanners({ view, isMaintainer = false }: { view: ServerView; isMaintainer?: boolean }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const { server, status, problem } = view.state;
@@ -60,8 +61,8 @@ export function ServerBanners({ view }: { view: ServerView }) {
     return <>
         {problem && <Banner warning>{t(`error.${problem}`)} {t("page.stale")}</Banner>}
         {server.grace_started_at !== null && <Banner warning title={t("grace.title")}>{t("grace.body", { date: when(Date.parse(server.grace_started_at) + GRACE_MILLISECONDS) })}</Banner>}
-        {status?.kind === "HOST_UNREACHABLE" && <Banner warning title={t("unreachable.title")}>{t("unreachable.body")}</Banner>}
-        {status?.kind === "HOST_OUT_OF_SERVICE" && <Banner title={t("state.outOfService")}>{t("error.HOST_OUT_OF_SERVICE")}</Banner>}
+        {status?.kind === "HOST_UNREACHABLE" && <Banner warning title={t("unreachable.title")}>{t("unreachable.body")}<RecoverServer view={view} /></Banner>}
+        {status?.kind === "HOST_OUT_OF_SERVICE" && <Banner title={t("state.outOfService")}>{t("error.HOST_OUT_OF_SERVICE")}{isMaintainer && <RecoverServer view={view} />}</Banner>}
         {crash && crash.occurred_at !== dismissedCrash && <Banner warning title={t("crash.title", { date: when(crash.occurred_at) })} onDismiss={() => setDismissedCrash(crash.occurred_at)}>{why(crash)} {t("crash.body")}</Banner>}
         {status?.active_operation === "install" && <Banner title={t("install.title")}>{t("install.body")}</Banner>}
         <OperationNotice view={view} operations={["hibernate", "move", "recover", "delete"]} />

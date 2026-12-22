@@ -7,6 +7,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { CrashHistory } from "./CrashHistory";
 import { DeleteServer } from "./DeleteServer";
+import { MachineCard } from "./MachineCard";
 import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
@@ -34,6 +35,7 @@ export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /*
         {isOwner && <ManagersCard view={view} />}
         <PasswordCard view={view} blocked={blocked} />
         <CrashHistory crashes={view.state.server.crash_notices} />
+        <MachineCard view={view} />
         {isOwner && <DeleteServer view={view} />}
     </>;
 }

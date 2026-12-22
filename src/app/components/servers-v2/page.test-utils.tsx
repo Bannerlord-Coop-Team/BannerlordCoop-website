@@ -5,6 +5,8 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// jsdom has neither of these.
+Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 
 /** A server of the signed-in owner as the API returns it. */
 export const server: V2ServerView = {

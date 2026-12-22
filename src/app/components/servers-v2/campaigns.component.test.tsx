@@ -6,8 +6,6 @@ import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
 import { displayStatus, render, server, type } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
-// jsdom has neither of these.
-Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const save = (file_name: string, selected = false): V2File => ({ file_name, size_bytes: 1, selected, saved_at: null, campaign_day: null });

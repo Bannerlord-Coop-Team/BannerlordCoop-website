@@ -4,8 +4,6 @@ import type { V2Backup, V2DisplayStatus, V2File } from "@/app/lib/control-plane-
 import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
-// jsdom has neither of these.
-Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); FakeSocket.opened = []; });
 
 const save = (file_name: string, saved_at: string, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });

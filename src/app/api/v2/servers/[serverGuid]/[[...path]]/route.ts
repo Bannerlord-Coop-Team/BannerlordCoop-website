@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 const CONFIG = `config/(?:${V2_CONFIG_FILES.join("|").replaceAll(".", "\\.")})`;
 /** The only API calls the server page makes; everything else is not found. */
 const ALLOWED: Readonly<Record<string, RegExp>> = {
-    GET: new RegExp(`^(?:status|log|saves|mods|backups|backups/[0-9a-f-]{36}/download|${CONFIG})?$`, "u"),
+    GET: new RegExp(`^(?:status|log|saves|mods|move|backups|backups/[0-9a-f-]{36}/download|${CONFIG})?$`, "u"),
     PUT: new RegExp(`^(?:visibility|password|uploads/[0-9a-f-]{36}|${CONFIG})$`, "u"),
     POST: /^(?:start|stop|restart|campaign\/(?:select|new)|saves\/export|update|backup|restore|hibernate|wake|move|recover)$/u,
     PATCH: /^mods$/u,
