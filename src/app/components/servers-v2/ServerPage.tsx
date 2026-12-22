@@ -4,7 +4,7 @@ import { LoaderCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { isFinalCode, type V2DisplayStatus, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
-import { BackupsPanel } from "./BackupsPanel";
+import { BackupsPanel, DeletedServerBackups } from "./BackupsPanel";
 import { CampaignsCard } from "./CampaignsCard";
 import { ConfigCard } from "./ConfigCard";
 import { ConsolePanel } from "./ConsolePanel";
@@ -24,7 +24,7 @@ type ServerPageProps = { server: V2ServerView; status: V2DisplayStatus | null; i
 export function ServerPage({ server: initialServer, status: initialStatus, isOwner, initialTab }: ServerPageProps) {
     const { t } = useTranslations("server-v2");
     const view = useServer({ server: initialServer, status: initialStatus });
-    const { server, status, problem } = view.state;
+    const { server, status, backups, problem } = view.state;
     const [tab, setTab] = useState(initialTab);
     const [opened, setOpened] = useState<readonly Tab[]>([initialTab]);
     const [addressShown, setAddressShown] = useState(false);
@@ -33,7 +33,8 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     // A server whose installation failed is deleted, so this is where its owner reads why.
     if (server.deleted_at !== null) return <WorkspaceShell name={server.name} tab="console" locked
         banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>}>
-        <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>
+        {isOwner && backups !== null && backups.length > 0 ? <DeletedServerBackups view={view} backups={backups} />
+            : <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>}
     </WorkspaceShell>;
 
     /** Shows a tab and remembers it in the address without a navigation. */

@@ -1,12 +1,12 @@
 "use client";
 
-import { Archive, Database, RotateCcw } from "lucide-react";
+import { Archive, Database, Download, RotateCcw } from "lucide-react";
 import type { V2Backup } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { Autosaves } from "./Autosaves";
 import { useDateTime, useFileSize } from "./format";
 import { OperationNotice } from "./Notices";
-import { dangerButtonClass, emptyClass, listClass, primaryButtonClass } from "./styles";
+import { buttonClass, dangerButtonClass, emptyClass, listClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
@@ -15,10 +15,9 @@ export function BackupsPanel({ view, blocked }: { view: ServerView; /** Why file
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const { backups } = view.state;
-    const ready = isReady(view.state);
     return <Card headingId="backups-heading" icon={Database} title={t("backups.title")}
         description={backups?.[0] && t("backups.last", { date: when(backups[0].created_at) })}
-        actions={<button type="button" disabled={!ready} onClick={() => view.operate("backups", "backup")} className={primaryButtonClass}><Archive aria-hidden="true" className="size-4" />{t("backups.create")}</button>}>
+        actions={<button type="button" disabled={!isReady(view.state)} onClick={() => view.operate("backups", "backup")} className={primaryButtonClass}><Archive aria-hidden="true" className="size-4" />{t("backups.create")}</button>}>
         <div className="space-y-5">
             <OperationNotice view={view} operations={["backup", "restore"]} />
             <ActionNotice view={view} place="backups" />
@@ -27,14 +26,34 @@ export function BackupsPanel({ view, blocked }: { view: ServerView; /** Why file
                 <h3 id="retained-heading" className="text-sm font-semibold">{t("backups.retained")}</h3>
                 {backups === null && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
                 {backups?.length === 0 && <p className={emptyClass}>{t("backups.empty")}</p>}
-                {backups !== null && backups.length > 0 && <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} ready={ready} />)}</ul>}
+                {backups !== null && backups.length > 0 && <BackupList view={view} backups={backups} />}
             </section>
         </div>
     </Card>;
 }
 
-/** One backup with its restore button. */
-function BackupRow({ view, backup, ready }: { view: ServerView; backup: V2Backup; ready: boolean }) {
+/** The backups a deleted server's owner can still download. */
+export function DeletedServerBackups({ view, backups }: { view: ServerView; backups: readonly V2Backup[] }) {
+    const { t } = useTranslations("server-v2");
+    return <Card headingId="retained-heading" icon={Database} title={t("backups.retained")}>
+        <div className="space-y-3">
+            <ActionNotice view={view} place="backups" />
+            <BackupList view={view} backups={backups} deleted />
+        </div>
+    </Card>;
+}
+
+/** Backups to download, and to restore unless the server is gone. */
+function BackupList({ view, backups, deleted = false }: { view: ServerView; backups: readonly V2Backup[]; deleted?: boolean }) {
+    const { t } = useTranslations("server-v2");
+    return <>
+        <p className="text-sm leading-6 text-foreground-muted">{t("backups.downloadHelp")}</p>
+        <ul className={listClass}>{backups.map((backup) => <BackupRow key={backup.backup_id} view={view} backup={backup} deleted={deleted} />)}</ul>
+    </>;
+}
+
+/** One backup with its download and restore buttons. */
+function BackupRow({ view, backup, deleted }: { view: ServerView; backup: V2Backup; deleted: boolean }) {
     const { t } = useTranslations("server-v2");
     const when = useDateTime();
     const size = useFileSize();
@@ -51,6 +70,9 @@ function BackupRow({ view, backup, ready }: { view: ServerView; backup: V2Backup
             <p className="mt-1 text-sm text-foreground-muted">{created} · {size(backup.uncompressed_size_bytes)}{backup.expires_at !== null && ` · ${t("backups.until", { date: when(backup.expires_at) })}`}</p>
             {backup.skipped_entries > 0 && <p className="mt-1 text-xs text-foreground-muted">{t("backups.skipped", { count: backup.skipped_entries })}</p>}
         </div>
-        <button type="button" disabled={!ready} onClick={restore} className={`${dangerButtonClass} shrink-0`}><RotateCcw aria-hidden="true" className="size-4" />{t("backups.restore")}</button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" onClick={() => view.download("backups", `backups/${backup.backup_id}/download`)} className={buttonClass}><Download aria-hidden="true" className="size-4" />{t("download.button")}</button>
+            {!deleted && <button type="button" disabled={!isReady(view.state)} onClick={restore} className={dangerButtonClass}><RotateCcw aria-hidden="true" className="size-4" />{t("backups.restore")}</button>}
+        </div>
     </li>;
 }

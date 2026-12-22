@@ -170,7 +170,7 @@ function ExportSaveDialog({ worlds, running, onClose, onExport }: { worlds: read
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
             <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
-            <button type="button" onClick={() => onExport(name)} className={primaryButtonClass}>{t("campaigns.download")}</button>
+            <button type="button" onClick={() => onExport(name)} className={primaryButtonClass}>{t("download.button")}</button>
         </div>
     </Modal>;
 }

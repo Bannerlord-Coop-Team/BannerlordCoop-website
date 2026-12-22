@@ -1,17 +1,18 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { V2DisplayStatus, V2File } from "@/app/lib/control-plane-v2/contract";
+import type { V2Backup, V2DisplayStatus, V2File } from "@/app/lib/control-plane-v2/contract";
 import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
-afterEach(() => { vi.unstubAllGlobals(); FakeSocket.opened = []; });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); FakeSocket.opened = []; });
 
 const save = (file_name: string, saved_at: string, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });
+const backup: V2Backup = { backup_id: "b1", prefix: "rolling", uncompressed_size_bytes: 1, sha256: "", created_at: "2026-12-22T10:00:00Z", expires_at: null, skipped_entries: 0 };
 
 /** Opens the Backups tab against an API that answers by path; returns what was asked of it besides reading. */
-async function openBackups(answers: Record<string, unknown>, kind: V2DisplayStatus["kind"] = "RUNNING") {
+async function openBackups(answers: Record<string, unknown>, kind: V2DisplayStatus["kind"] = "RUNNING", { isOwner = true, view = server } = {}) {
     const asked: unknown[] = [];
-    const replies: Record<string, unknown> = { "": server, status: displayStatus(kind), backups: [], saves: [], ...answers };
+    const replies: Record<string, unknown> = { "": view, status: displayStatus(kind), backups: [], saves: [], ...answers };
     vi.stubGlobal("confirm", vi.fn(() => true));
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -19,7 +20,7 @@ async function openBackups(answers: Record<string, unknown>, kind: V2DisplayStat
         if (init?.method !== "GET") asked.push([path, init?.body && JSON.parse(String(init.body))]);
         return Response.json(replies[path] ?? {});
     }));
-    const page = await render(<ServerPage server={server} status={displayStatus(kind)} isOwner initialTab="backups" />);
+    const page = await render(<ServerPage server={view} status={displayStatus(kind)} isOwner={isOwner} initialTab="backups" />);
     await act(async () => FakeSocket.opened[0].say({ type: "status", console_attached: true, server: displayStatus(kind) }));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
     const text = () => page.container.textContent!;
@@ -53,4 +54,24 @@ it("says that a sleeping server must wake before its autosaves are seen", async 
     expect(page.text()).toContain("Wake the server to see and change its saves and config.");
     expect(page.text()).not.toContain("The game has not kept any autosaves yet.");
     await page.unmount();
+});
+
+it("downloads a backup of a sleeping server from the link the API signs, and warns of the password in it", async () => {
+    const followed: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { followed.push(this.href); });
+    const page = await openBackups({ backups: [backup], "backups/b1/download": { url: "https://files.example/backup" } }, "OFFLOADED");
+    await page.click("Download");
+    expect(followed).toEqual(["https://files.example/backup"]);
+    expect(page.text()).toContain("also contains the game password");
+    await page.unmount();
+});
+
+it("still offers the backups of a deleted server, only to its owner and only to download", async () => {
+    const view = { ...server, deleted_at: "2026-12-22T12:00:00Z" };
+    const owner = await openBackups({ backups: [backup] }, "DELETED", { view });
+    expect([...owner.container.querySelectorAll("li button")].map(({ textContent }) => textContent)).toEqual(["Download"]);
+    await owner.unmount();
+    const maintainer = await openBackups({ backups: [] }, "DELETED", { view, isOwner: false });
+    expect(maintainer.text()).toContain("There is nothing to manage here right now.");
+    await maintainer.unmount();
 });
