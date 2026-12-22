@@ -49,7 +49,9 @@ the website's side of it.
   mods can be enabled.
 - **Upload mod folder** opens a folder picker. The browser zips the folder (see
   below), confirms before replacing an installed Id, and shows the upload phases
-  with a percentage while chunks are sent. The control plane installs a new mod
+  with a percentage while chunks are sent. The percentage moves only when a chunk
+  finishes, so the tab also names the part being sent and keeps the bar moving
+  until the first one lands. The control plane installs a new mod
   enabled, immediately before DedicatedServer.Linux, unless a dependency or the
   enabled limit leaves it disabled; the panel says which happened.
 - The selected inline layout keeps the mod name, bytes sent, progress and

@@ -1057,6 +1057,7 @@
   "mods.resumeUpload": "Reanudar subida",
   "mods.uploadPaused": "Subida en pausa. El progreso se ha guardado en este navegador.",
   "mods.uploadAmount": "{sent} de {total}",
+  "mods.uploadPart": "Enviando la parte {part} de {parts}. Cada parte puede tardar unos minutos y el porcentaje solo avanza cuando termina una parte. Mantén esta página abierta.",
   "mods.error.hostStorageLow": "Este host tiene poco espacio; las subidas de mods están en pausa",
   "mods.error.browserStorage": "El navegador no pudo guardar esta subida para reanudarla. Comprueba el espacio libre y la configuración de almacenamiento del navegador e inténtalo de nuevo."
 }

@@ -16,7 +16,7 @@ import {
 } from "@/app/lib/hosting/server-mods";
 import { createBrowserServerModCatalog } from "@/app/lib/hosting/server-mods-transport";
 import { WAR_SAILS_MODULE } from "@/app/lib/hosting/war-sails";
-import { MOD_INSTALLED_QUOTA_BYTES, MOD_MAXIMUM_ENABLED_OWNER_MODS } from "../../../../supabase/functions/_shared/server-mods-contract";
+import { MOD_INSTALLED_QUOTA_BYTES, MOD_MAXIMUM_ENABLED_OWNER_MODS, MOD_UPLOAD_CHUNK_BYTES, modChunkCount } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import { archiveProblemMessage, describeModIssue, lockedRunsOnMessage, modsErrorMessage } from "./server-mods-messages";
 import { fileButtonClass, fileIconButtonClass, filePrimaryButtonClass } from "./server-file-styles";
@@ -467,23 +467,27 @@ function downloadModList(file: ServerModListFile) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-/** Shows the current upload phase, with a percentage while chunks are sent. */
+/** Formats a byte count in MB or GB for the storage and upload amounts. */
 function modStorageSize(bytes: number): string {
     const unit = bytes >= 1_000_000_000 ? "GB" : "MB";
     const value = bytes / (unit === "GB" ? 1_000_000_000 : 1_000_000);
     return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
 }
 
+/** Shows the current upload phase; while chunks are sent, names the part in flight because the percentage only moves between parts. */
 function UploadProgress({ progress, name, onPause }: { progress: ServerModUploadProgress; name: string; onPause?: () => void }) {
     const { t } = useTranslations("managed-server");
     const percent = progress.totalBytes === 0 ? 0 : Math.floor(progress.sentBytes / progress.totalBytes * 100);
+    const parts = modChunkCount(progress.totalBytes);
+    const part = Math.min(Math.floor(progress.sentBytes / MOD_UPLOAD_CHUNK_BYTES) + 1, parts);
     const label = progress.phase === "uploading" ? t("mods.phase.uploading", { percent }) : t(`mods.phase.${progress.phase}`);
     return <div className="w-full space-y-2 rounded-lg border border-white/10 p-3" role="status">
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{name}</p>
             {onPause && <button type="button" onClick={onPause} className={fileButtonClass}>{t("mods.pauseUpload")}</button>}</div>
         <p className="text-sm text-foreground-muted">{label}</p>
-        {progress.phase === "uploading" && <progress className="mt-2 h-1.5 w-full accent-gold" max={100} value={percent} aria-label={label} />}
+        {progress.phase === "uploading" && <progress className="mt-2 h-1.5 w-full accent-gold" max={100} value={progress.sentBytes === 0 ? undefined : percent} aria-label={label} />}
         <p className="text-xs text-foreground-muted">{t("mods.uploadAmount", { sent: modStorageSize(progress.sentBytes), total: modStorageSize(progress.totalBytes) })}</p>
+        {progress.phase === "uploading" && <p className="text-xs text-foreground-muted">{t("mods.uploadPart", { part, parts })}</p>}
     </div>;
 }
 
