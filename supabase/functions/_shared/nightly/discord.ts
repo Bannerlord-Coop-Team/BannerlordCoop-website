@@ -65,14 +65,25 @@ export function assertDiscordCredentials(credentials: DiscordCredentials): void 
     if (!hasMinimumLength(credentials.clientSecret, MINIMUM_CLIENT_SECRET_LENGTH)) {
         throw configurationInvalid("discord.clientSecret");
     }
-    if (!hasMinimumLength(credentials.botToken, MINIMUM_BOT_TOKEN_LENGTH)) throw configurationInvalid("discord.botToken");
+    assertBotToken(credentials.botToken);
     if (credentials.redirectUri === undefined) return;
     if (!isAllowedDiscordRedirectUri(credentials.redirectUri)) throw configurationInvalid("discord.redirectUri");
+}
+
+/** Refuses a missing or implausibly short bot token at boot. */
+function assertBotToken(botToken: unknown): void {
+    if (!hasMinimumLength(botToken, MINIMUM_BOT_TOKEN_LENGTH)) throw configurationInvalid("discord.botToken");
 }
 
 /** Creates the Discord client over an injected fetch, mapping upstream failures to gateway errors. */
 export function createDiscordApi(credentials: DiscordCredentials, fetchImplementation: typeof fetch): DiscordApi {
     return new DiscordHttpApi(credentials, fetchImplementation);
+}
+
+/** Creates the bot's guild-member lookup alone, for a gateway without Discord OAuth; it needs only the bot token. */
+export function createBotGuildMemberLookup(botToken: string, fetchImplementation: typeof fetch): DiscordApi["botGuildMember"] {
+    assertBotToken(botToken);
+    return (userId) => readBotGuildMember(userId, botToken, fetchImplementation);
 }
 
 /** Reads Discord's public user profile with the bot credential. */
@@ -117,11 +128,11 @@ class DiscordHttpApi implements DiscordApi {
             client_id: this.credentials.clientId,
             client_secret: this.credentials.clientSecret,
         });
-        const { response, text } = await this.send(DISCORD_TOKEN, {
+        const { response, text } = await sendDiscord(this.fetchImplementation, DISCORD_TOKEN, {
             method: "POST",
             headers: { "content-type": "application/x-www-form-urlencoded" },
             body: form,
-        }, MAXIMUM_TOKEN_RESPONSE_BYTES);
+        }, MAXIMUM_TOKEN_RESPONSE_BYTES, AbortSignal.timeout(DISCORD_TIMEOUT_MS));
         if (!response.ok) throw new GatewayError(502, "discord_authorization_failed", discordFailure(response, text));
         const token = parseJson(text);
         if (!isBearerWithRequiredScopes(token)) throw new GatewayError(502, "discord_response_invalid");
@@ -142,16 +153,12 @@ class DiscordHttpApi implements DiscordApi {
 
     /** Reads the signed-in user's guild membership, or null when they are not in the guild. */
     async currentMemberIfPresent(accessToken: string): Promise<DiscordMember | null> {
-        const member = await this.getIfPresent(this.memberPath(), `Bearer ${accessToken}`);
-        if (member === null) return null;
-        return requireRoles(member);
+        return readMemberIfPresent(this.memberPath(), `Bearer ${accessToken}`, this.fetchImplementation);
     }
 
     /** Looks up any guild member with the bot token, or null when they are not in the guild. */
     async botGuildMember(userId: string): Promise<DiscordMember | null> {
-        const member = await this.getIfPresent(`/guilds/${DISCORD_GUILD_ID}/members/${userId}`, `Bot ${this.credentials.botToken}`);
-        if (member === null) return null;
-        return requireRoles(member);
+        return readBotGuildMember(userId, this.credentials.botToken, this.fetchImplementation);
     }
 
     /** The current-user guild-member path for the Bannerlord Coop guild. */
@@ -161,27 +168,33 @@ class DiscordHttpApi implements DiscordApi {
 
     /** GETs a user-token endpoint; every failure, a 404 included, is a gateway error. */
     private async userGet(path: string, accessToken: string): Promise<unknown> {
-        return parseMemberReply(await this.get(path, `Bearer ${accessToken}`));
-    }
-
-    /** GETs a REST endpoint, or null when Discord answers 404; other failures are gateway errors. */
-    private async getIfPresent(path: string, authorization: string): Promise<unknown | null> {
-        const reply = await this.get(path, authorization);
-        if (reply.response.status === 404) return null;
-        return parseMemberReply(reply);
-    }
-
-    /** Sends an authorized REST GET bounded to a user or member body. */
-    private get(path: string, authorization: string): Promise<DiscordReply> {
-        return this.send(`${DISCORD_API}${path}`, { headers: { authorization } }, MAXIMUM_MEMBER_RESPONSE_BYTES);
-    }
-
-    /** Sends one Discord request with the user agent and the timeout, then reads its bounded, strict-UTF-8 body. */
-    private send(url: string, request: DiscordRequest, maximumBytes: number): Promise<DiscordReply> {
-        return sendDiscord(this.fetchImplementation, url, request, maximumBytes, AbortSignal.timeout(DISCORD_TIMEOUT_MS));
+        return parseMemberReply(await getDiscord(path, `Bearer ${accessToken}`, this.fetchImplementation));
     }
 }
 
+/** Looks up any guild member with the bot token, or null when they are not in the guild. */
+function readBotGuildMember(userId: string, botToken: string, fetchImplementation: typeof fetch): Promise<DiscordMember | null> {
+    return readMemberIfPresent(`/guilds/${DISCORD_GUILD_ID}/members/${userId}`, `Bot ${botToken}`, fetchImplementation);
+}
+
+/** Reads a guild member, or null when Discord answers 404; other failures are gateway errors. */
+async function readMemberIfPresent(path: string, authorization: string, fetchImplementation: typeof fetch): Promise<DiscordMember | null> {
+    const reply = await getDiscord(path, authorization, fetchImplementation);
+    if (reply.response.status === 404) return null;
+    const member = parseMemberReply(reply);
+    if (member === null) return null;
+    return requireRoles(member);
+}
+
+/** Sends an authorized REST GET bounded to a user or member body and the timeout. */
+function getDiscord(path: string, authorization: string, fetchImplementation: typeof fetch): Promise<DiscordReply> {
+    return sendDiscord(
+        fetchImplementation, `${DISCORD_API}${path}`, { headers: { authorization } }, MAXIMUM_MEMBER_RESPONSE_BYTES,
+        AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+    );
+}
+
+/** Sends one Discord request with the user agent, then reads its bounded, strict-UTF-8 body. */
 async function sendDiscord(fetchImplementation: typeof fetch, url: string, request: DiscordRequest, maximumBytes: number, signal: AbortSignal): Promise<DiscordReply> {
     const response = await fetchImplementation(url, {
         ...request,

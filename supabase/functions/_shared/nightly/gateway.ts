@@ -1,19 +1,17 @@
 import type { GatewayContext } from "./context.ts";
-import { driverCode, type GatewayDatabase } from "./database.ts";
+import type { GatewayDatabase } from "./database.ts";
 import { createDeviceSession, pollDeviceSession } from "./device.ts";
-import { configurationInvalid, hasMinimumLength } from "./configuration.ts";
+import { assertWebsiteKey } from "./configuration.ts";
 import { assertDiscordCredentials, createDiscordApi, type DiscordCredentials } from "./discord.ts";
+import { failureResponse } from "./failures.ts";
 import { WEBSITE_KEY_HEADER } from "./formats.ts";
-import { errorJson, GatewayError, json, readJsonObject } from "./http.ts";
+import { functionPath, GatewayError, readJsonObject } from "./http.ts";
 import type { GatewayLog } from "./log.ts";
 import { completeOAuth, startOAuth } from "./oauth.ts";
 import { claimSponsorship, createSponsorCode, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
 import { cryptoRandomBytes, type RandomBytes, secretsEqual } from "./tokens.ts";
 
 const FUNCTION_PREFIXES = Object.freeze(["/functions/v1/nightly-gateway", "/nightly-gateway"]);
-const MINIMUM_WEBSITE_KEY_LENGTH = 32;
-/** A snake_case error code this code base throws as a plain Error's message; any other message is never logged. */
-const SAFE_ERROR_CODE_PATTERN = /^[a-z0-9_]{1,64}$/;
 
 type InstallerRoute = (context: GatewayContext, request: Request) => Promise<Response>;
 type WebsiteRoute = (context: GatewayContext, body: Record<string, unknown>) => Promise<Response>;
@@ -60,7 +58,7 @@ export function createNightlyGatewayHandler(options: NightlyGatewayOptions): (re
         try {
             return await router.route(request);
         } catch (error) {
-            return failureResponse(request, error, options.log);
+            return failureResponse("nightly_gateway_request_failed", request, error, options.log);
         }
     };
 }
@@ -71,7 +69,7 @@ class GatewayRouter {
 
     /** Dispatches a request by its function-relative path; unknown paths and non-POSTs are `404 not_found`. */
     async route(request: Request): Promise<Response> {
-        const path = functionPath(new URL(request.url).pathname);
+        const path = functionPath(FUNCTION_PREFIXES, new URL(request.url).pathname);
         if (request.method !== "POST" || path === null) throw new GatewayError(404, "not_found");
         const installerRoute = INSTALLER_ROUTES[path];
         if (installerRoute !== undefined) return this.routeInstaller(request, installerRoute);
@@ -96,39 +94,8 @@ class GatewayRouter {
     }
 }
 
-/** Strips the Edge Function prefix the runtime may include; paths outside the function are null. */
-function functionPath(pathname: string): string | null {
-    for (const prefix of FUNCTION_PREFIXES) {
-        if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
-    }
-    return null;
-}
-
-/** Maps a gateway error to its JSON envelope and anything else to a logged `500 internal_error`. */
-function failureResponse(request: Request, error: unknown, log: GatewayLog): Response {
-    const failure = { event: "nightly_gateway_request_failed", path: new URL(request.url).pathname };
-    if (error instanceof GatewayError) {
-        log({ ...failure, error: error.code, ...error.upstream });
-        return errorJson(error);
-    }
-    log({ ...failure, error: "internal_error", ...unexpectedCause(error) });
-    return json({ error: "internal_error" }, 500);
-}
-
-/** Describes an unexpected failure by error class, safe snake_case message and driver code only, never other text. */
-function unexpectedCause(error: unknown): { cause: string; message?: string; code?: string; sqlstate?: string } {
-    const cause = error instanceof Error ? error.name : typeof error;
-    return { cause, ...safeMessage(error), ...driverCode(error) };
-}
-
-/** The error's message only when it is one of the gateway's own snake_case codes, like `postgres_integer_out_of_range`. */
-function safeMessage(error: unknown): { message?: string } {
-    if (!(error instanceof Error) || !SAFE_ERROR_CODE_PATTERN.test(error.message)) return {};
-    return { message: error.message };
-}
-
 /** Refuses to start with a missing or implausible secret or setting instead of failing per request. */
 function assertConfiguration(options: NightlyGatewayOptions): void {
-    if (!hasMinimumLength(options.websiteKey, MINIMUM_WEBSITE_KEY_LENGTH)) throw configurationInvalid("websiteKey");
+    assertWebsiteKey(options.websiteKey);
     assertDiscordCredentials(options.discord);
 }

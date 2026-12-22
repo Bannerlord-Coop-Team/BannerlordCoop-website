@@ -11,8 +11,11 @@ export const SPONSOR_CODE_PATTERN = /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/u;
 const MAXIMUM_OAUTH_CODE_LENGTH = 512;
 /** Longest sponsor code text accepted from a form before normalization. */
 export const MAXIMUM_SPONSOR_CODE_LENGTH = 128;
+const LOWERCASE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** Device session ids are lowercase RFC 4122 UUIDs. */
-export const DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+export const DEVICE_ID_PATTERN = LOWERCASE_UUID_PATTERN;
+/** Website account ids (v2) are `auth.users.id`, lowercase UUIDs. */
+export const ACCOUNT_ID_PATTERN = LOWERCASE_UUID_PATTERN;
 /** A Discord user id (snowflake). */
 const DISCORD_SNOWFLAKE_PATTERN = /^\d{17,20}$/u;
 /** Header carrying the shared secret on every website-to-Edge-Function request. */

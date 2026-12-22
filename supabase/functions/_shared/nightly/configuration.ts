@@ -1,5 +1,13 @@
-// Boot-time setting checks shared by the gateway and its Discord client: a length floor for secrets, and the
+// Boot-time setting checks shared by both gateways and their Discord client: a length floor for secrets, and the
 // configuration error, which names the invalid setting but never its value.
+
+/** Shortest plausible shared website key. */
+const MINIMUM_WEBSITE_KEY_LENGTH = 32;
+
+/** Refuses a missing or implausibly short website key at boot. */
+export function assertWebsiteKey(websiteKey: unknown): void {
+    if (!hasMinimumLength(websiteKey, MINIMUM_WEBSITE_KEY_LENGTH)) throw configurationInvalid("websiteKey");
+}
 
 /** Whether a configured secret is a string of at least `minimum` characters. */
 export function hasMinimumLength(value: unknown, minimum: number): boolean {
