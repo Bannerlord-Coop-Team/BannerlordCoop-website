@@ -4,10 +4,12 @@ import type { V2Backup, V2DisplayStatus, V2File } from "@/app/lib/control-plane-
 import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
 import { ServerPage } from "./ServerPage";
 
+// jsdom has neither of these.
+Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) { this.open = true; }, close(this: HTMLDialogElement) { this.open = false; } });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); FakeSocket.opened = []; });
 
 const save = (file_name: string, saved_at: string, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });
-const backup: V2Backup = { backup_id: "b1", prefix: "rolling", uncompressed_size_bytes: 1, sha256: "", created_at: "2026-12-22T10:00:00Z", expires_at: null, skipped_entries: 0 };
+const backup: V2Backup = { backup_id: "b1", prefix: "rolling", uncompressed_size_bytes: 1, sha256: "", created_at: "2026-12-22T10:00:00Z", expires_at: null, skipped_entries: 0, saves: ["Summer", "Winter"] };
 
 /** Opens the Backups tab against an API that answers by path; returns what was asked of it besides reading. */
 async function openBackups(answers: Record<string, unknown>, kind: V2DisplayStatus["kind"] = "RUNNING", { isOwner = true, view = server } = {}) {
@@ -74,4 +76,25 @@ it("still offers the backups of a deleted server, only to its owner and only to 
     const maintainer = await openBackups({ backups: [] }, "DELETED", { view, isOwner: false });
     expect(maintainer.text()).toContain("There is nothing to manage here right now.");
     await maintainer.unmount();
+});
+
+it("restores a backup with the campaign the viewer chose among those it holds", async () => {
+    const page = await openBackups({ backups: [backup] });
+    await page.click("Restore");
+    const choice = page.container.querySelector<HTMLSelectElement>("dialog select")!;
+    expect([...choice.options].map(({ value }) => value)).toEqual(["Summer", "Winter"]);
+    choice.value = "Winter";
+    await act(async () => choice.dispatchEvent(new Event("change", { bubbles: true })));
+    await page.click("Restore backup");
+    expect(page.asked).toEqual([["restore", { backup_id: "b1", save_name: "Winter" }]]);
+    await page.unmount();
+});
+
+it("restores an older backup, which names no campaigns, with the one played then", async () => {
+    const page = await openBackups({ backups: [{ ...backup, saves: [] }] });
+    await page.click("Restore");
+    expect(page.container.querySelector("dialog")!.textContent).toContain("the campaign it played when the backup was taken");
+    await page.click("Restore backup");
+    expect(page.asked).toEqual([["restore", { backup_id: "b1" }]]);
+    await page.unmount();
 });

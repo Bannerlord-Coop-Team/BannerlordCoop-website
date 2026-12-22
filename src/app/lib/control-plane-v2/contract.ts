@@ -76,6 +76,8 @@ export type V2Backup = {
     created_at: string;
     expires_at: string | null;
     skipped_entries: number;
+    /** The campaigns a restore can start with, the one played then first; empty when the backup does not say. */
+    saves: string[];
 };
 
 /** One file of a save; `selected` marks those of the campaign the server plays from its next start.
