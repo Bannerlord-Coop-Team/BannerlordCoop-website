@@ -22,7 +22,7 @@ export function CrashHistory({ crashes }: { crashes: V2CrashNotice[] }) {
         {crashes.length > 0 && <ul tabIndex={0} aria-labelledby="crashes-heading" className="max-h-80 divide-y divide-white/10 overflow-y-auto text-sm leading-6 focus-visible:outline-2 focus-visible:outline-gold">
             {crashes.toReversed().map((crash) => <li key={crash.occurred_at} className="grid gap-x-6 px-5 py-3 sm:grid-cols-[13rem_minmax(0,1fr)_auto]">
                 <time dateTime={crash.occurred_at} className="text-foreground-muted">{when(crash.occurred_at)}</time>
-                <span className="break-words">{why(crash)}{crash.times > 1 && <span className="ml-2 text-foreground-muted">× {number(crash.times)}</span>}</span>
+                <span className="break-words">{why(crash)}{crash.times > 1 && <span className="text-foreground-muted"> × {number(crash.times)}</span>}</span>
                 <span className="text-xs leading-6 text-foreground-muted">{t("crash.exitCode", { code: crash.exit_code })}</span>
             </li>)}
         </ul>}

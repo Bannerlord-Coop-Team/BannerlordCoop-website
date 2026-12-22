@@ -25,7 +25,7 @@ it("lists the crashes newest first, each with a reason in words and the mod the 
         ],
     });
     const named = messages["crash.MOD_FAILED"].replace("{mod}", "BrokenMod");
-    expect([...container.querySelectorAll("[aria-labelledby=crashes-heading] li > span:first-of-type")].map(({ textContent }) => textContent)).toEqual([`${named}× 30`, messages["crash.OUT_OF_MEMORY"]]);
+    expect([...container.querySelectorAll("[aria-labelledby=crashes-heading] li > span:first-of-type")].map(({ textContent }) => textContent)).toEqual([`${named} × 30`, messages["crash.OUT_OF_MEMORY"]]);
     expect(container.querySelector("[role=alert]")!.textContent).toContain(named);
 
     const writeText = vi.fn(async () => undefined);
