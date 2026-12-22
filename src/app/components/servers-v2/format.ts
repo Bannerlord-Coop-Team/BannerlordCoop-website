@@ -11,12 +11,15 @@ export function useDateTime() {
     return (value: string | number) => date(value, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone });
 }
 
+const MEGABYTE = 1_048_576;
+const GIGABYTE = 1_073_741_824;
+
 /** Formats a size in KB, MB or GB in the viewer's language. */
 export function useFileSize() {
     const { number } = useTranslations("server-v2");
     return (bytes: number) => {
-        if (bytes < 1_048_576) return number(Math.ceil(bytes / 1_024), { style: "unit", unit: "kilobyte" });
-        const [size, unit] = bytes < 1_073_741_824 ? [bytes / 1_048_576, "megabyte"] : [bytes / 1_073_741_824, "gigabyte"];
-        return number(size, { style: "unit", unit, maximumFractionDigits: 1 });
+        if (bytes < MEGABYTE) return number(Math.ceil(bytes / 1_024), { style: "unit", unit: "kilobyte" });
+        if (bytes < GIGABYTE) return number(bytes / MEGABYTE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
+        return number(bytes / GIGABYTE, { style: "unit", unit: "gigabyte", maximumFractionDigits: 1 });
     };
 }

@@ -40,8 +40,8 @@ function hasChanged(before: V2DisplayStatus | null, now: V2DisplayStatus): boole
 
 /** Whether a notice's time is over: the server changed, or the condition was a passing one. */
 function isOver(place: string, { code, at }: Notice, changed: boolean): boolean {
-    // A saved or refused change stays so whatever the server does; only a power result is about its state.
-    const isAboutFile = code === null && place !== "power";
+    // A saved or refused change stays so whatever the server does; only a power or log result is about its state.
+    const isAboutFile = code === null && place !== "power" && place !== "log";
     if (isAboutFile) return false;
     return changed || (TRANSIENT_CODES.has(code) && Date.now() - at > TRANSIENT_ERROR_MILLISECONDS);
 }
