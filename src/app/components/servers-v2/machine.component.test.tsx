@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FakeSocket, openPage } from "./page.test-utils";
 
@@ -18,8 +19,12 @@ it("moves the server only to a Region that has a free Slot, its own unless anoth
     await page.click("Move…");
     expect([...page.container.querySelectorAll<HTMLOptionElement>("dialog option")].map(({ textContent, disabled }) => [textContent, disabled]))
         .toEqual([["asia · Free places: 3", false], ["eu · Free places: 2", false], ["us · Free places: 0", true]]);
+    const choice = page.container.querySelector<HTMLSelectElement>("dialog select")!;
+    expect(choice.value).toBe("eu");
+    choice.value = "asia";
+    await act(async () => choice.dispatchEvent(new Event("change", { bubbles: true })));
     await page.click("Move server");
-    expect(page.asked).toEqual([["move", { region_code: "eu" }]]);
+    expect(page.asked).toEqual([["move", { region_code: "asia" }]]);
     await page.unmount();
 });
 

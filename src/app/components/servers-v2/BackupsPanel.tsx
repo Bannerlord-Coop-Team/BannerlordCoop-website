@@ -92,7 +92,7 @@ function RestoreDialog({ view, backup, onClose }: { view: ServerView; backup: V2
         <div className="mt-5 space-y-4 text-sm leading-6">
             <p className="text-foreground-muted">{t("backups.restoreWarning")}</p>
             {saveName === undefined ? <p>{t("backups.restorePlayed")}</p>
-                : <label className="block">{t("backups.restoreSave")}<select value={saveName} onChange={(event) => setSaveName(event.target.value)} className={`${inputClass} mt-2`}>{backup.saves.map((name) => <option key={name}>{name}</option>)}</select></label>}
+                : <label className="block">{t("backups.restoreSave")}<select value={saveName} onChange={(event) => setSaveName(event.target.value)} className={`${inputClass} mt-2`}>{backup.saves.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>}
         </div>
         <DialogActions onCancel={onClose}>
             <button type="button" disabled={!isReady(view.state)} onClick={restore} className={dangerButtonClass}>{t("backups.restoreNow")}</button>

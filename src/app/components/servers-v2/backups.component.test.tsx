@@ -31,6 +31,12 @@ it("does not load another autosave when the game has replaced the chosen one", a
     await page.unmount();
 });
 
+it("keeps saying why the autosaves could not be listed", async () => {
+    const page = await openPage("backups", "RUNNING", { failing: ["saves"] });
+    expect(page.container.querySelector("[aria-labelledby=autosaves-heading] [role=alert]")!.textContent).toBe(messages["error.UNAVAILABLE"]);
+    await page.unmount();
+});
+
 it("downloads a backup of a sleeping server from the link the API signs, and warns of the password in it", async () => {
     const followed: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { followed.push(this.href); });

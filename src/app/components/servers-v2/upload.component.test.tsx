@@ -73,7 +73,8 @@ async function importSave(answer: Answer, { status = displayStatus("STOPPED"), f
     const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
     Object.defineProperty(input, "files", { value: files });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
-    if (files[0].name.endsWith(".zip")) await act(async () => new Promise((resolve) => setImmediate(resolve)));
+    // Unpacking a .zip takes real time.
+    await act(async () => new Promise((resolve) => setImmediate(resolve)));
     onChosen();
     await click("Import save");
     /** Lets 20 seconds pass, after which the API repeats the status; reading and hashing a piece takes real time meanwhile. */

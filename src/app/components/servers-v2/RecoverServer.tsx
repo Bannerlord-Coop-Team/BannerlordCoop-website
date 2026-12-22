@@ -25,7 +25,10 @@ export function RecoverServer({ view }: { view: ServerView }) {
     }
 
     return <div className="mt-2 space-y-2">
-        <p>{t(backups?.length === 0 ? "recover.noBackup" : "recover.help")}{newest && status?.kind === "HOST_UNREACHABLE" && ` ${t("recover.wait")}`}</p>
+        <p>
+            {t(backups?.length === 0 ? "recover.noBackup" : "recover.help")}
+            {newest && status?.kind === "HOST_UNREACHABLE" && ` ${t("recover.wait")}`}
+        </p>
         {newest && <button type="button" disabled={asking} onClick={() => recover(when(newest.created_at))} className={buttonClass}><LifeBuoy aria-hidden="true" className="size-4" />{t("recover.button")}</button>}
         {notices.recover?.code === "PLACEMENT_CONFLICT" ? <p role="alert" className="text-red-300">{t("recover.tooEarly")}</p> : <ActionNotice view={view} place="recover" />}
     </div>;

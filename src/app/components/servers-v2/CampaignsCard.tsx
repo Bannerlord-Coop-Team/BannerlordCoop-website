@@ -23,7 +23,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     const { t } = useTranslations("server-v2");
     const size = useFileSize();
     const serverGuid = view.state.server.server_guid;
-    const { files, load } = useSaves(view, "campaigns");
+    const { files, problem, load } = useSaves(view);
     const [dialog, setDialog] = useState<"import" | "export" | "new" | null>(null);
     const [working, setWorking] = useState(false);
     const [exporting, setExporting] = useState(false);
@@ -98,6 +98,7 @@ export function CampaignsCard({ view, blocked }: { view: ServerView; /** Why fil
     </>}>
         {blocked && <p className="mb-3 text-sm leading-6 text-foreground-muted">{blocked}</p>}
         <ActionNotice view={view} place="campaigns" className="mb-3" />
+        {!blocked && problem && <p role="alert" className="mb-3 text-sm leading-6 text-red-300">{t(`error.${problem}`)}</p>}
         {exporting && <p role="status" className="mb-3 text-sm leading-6 text-foreground-muted">{t("campaigns.exporting")}</p>}
         {progress && <UploadBar label={t("campaigns.importing")} progress={progress} />}
         {worlds?.length === 0 && <p className={emptyClass}>{t("campaigns.empty")}</p>}
@@ -161,7 +162,7 @@ function ExportSaveDialog({ worlds, savesFirst, onClose, onExport }: { worlds: r
     return <Modal title={t("campaigns.export")} onClose={onClose}>
         <div className="mt-5 space-y-4">
             <p className="text-sm leading-6 text-foreground-muted">{t("campaigns.exportHelp")}</p>
-            <label className="block text-sm">{t("campaigns.name")}<select value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-2`}>{worlds.map((world) => <option key={world.name}>{world.name}</option>)}</select></label>
+            <label className="block text-sm">{t("campaigns.name")}<select value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-2`}>{worlds.map((world) => <option key={world.name} value={world.name}>{world.name}</option>)}</select></label>
             {savesFirst && name === played?.name && <p className="text-sm leading-6">{t("campaigns.exportPlayed")}</p>}
         </div>
         <DialogActions onCancel={onClose}>

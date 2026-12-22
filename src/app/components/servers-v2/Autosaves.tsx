@@ -10,7 +10,7 @@ import { listAutosaves, type Autosave } from "./worlds";
 export function Autosaves({ view, blocked }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null }) {
     const { t, number } = useTranslations("server-v2");
     const when = useDateTime();
-    const { files, loading, load } = useSaves(view, "backups");
+    const { files, problem, load } = useSaves(view);
     const ready = isReady(view.state);
     const autosaves = blocked || files === null ? null : listAutosaves(files);
 
@@ -32,7 +32,8 @@ export function Autosaves({ view, blocked }: { view: ServerView; /** Why files a
         </div>
         <p className="text-sm leading-6 text-foreground-muted">{t("autosaves.help")}</p>
         {blocked && <p className={emptyClass}>{blocked}</p>}
-        {!blocked && files === null && loading && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
+        {!blocked && problem && <p role="alert" className="text-sm leading-6 text-red-300">{t(`error.${problem}`)}</p>}
+        {!blocked && !problem && files === null && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
         {autosaves?.length === 0 && <p className={emptyClass}>{t("autosaves.empty")}</p>}
         {autosaves !== null && autosaves.length > 0 && <ul className={listClass}>{autosaves.map((autosave) => <li key={autosave.saveName} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
