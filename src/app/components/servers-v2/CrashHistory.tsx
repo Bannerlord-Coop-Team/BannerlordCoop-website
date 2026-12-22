@@ -14,7 +14,7 @@ export function useCrashReason() {
 
 /** When and why the game stopped by itself, newest first. */
 export function CrashHistory({ crashes }: { crashes: V2CrashNotice[] }) {
-    const { t } = useTranslations("server-v2");
+    const { t, number } = useTranslations("server-v2");
     const when = useDateTime();
     const why = useCrashReason();
     return <Card headingId="crashes-heading" icon={History} flush title={t("crash.history")}>
@@ -22,7 +22,7 @@ export function CrashHistory({ crashes }: { crashes: V2CrashNotice[] }) {
         {crashes.length > 0 && <ul tabIndex={0} aria-labelledby="crashes-heading" className="max-h-80 divide-y divide-white/10 overflow-y-auto text-sm leading-6 focus-visible:outline-2 focus-visible:outline-gold">
             {crashes.toReversed().map((crash) => <li key={crash.occurred_at} className="grid gap-x-6 px-5 py-3 sm:grid-cols-[13rem_minmax(0,1fr)_auto]">
                 <time dateTime={crash.occurred_at} className="text-foreground-muted">{when(crash.occurred_at)}</time>
-                <span className="break-words">{why(crash)}</span>
+                <span className="break-words">{why(crash)}{crash.times > 1 && <span className="ml-2 text-foreground-muted">× {number(crash.times)}</span>}</span>
                 <span className="text-xs leading-6 text-foreground-muted">{t("crash.exitCode", { code: crash.exit_code })}</span>
             </li>)}
         </ul>}

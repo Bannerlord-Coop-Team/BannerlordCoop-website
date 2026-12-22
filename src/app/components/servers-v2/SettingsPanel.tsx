@@ -73,7 +73,6 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     }
 
     const chosen = visibility ?? server.visibility;
-    const shortDigest = server.image_digest?.slice(0, SHORT_DIGEST_LENGTH);
     const rows = [
         { id: "name", label: t("settings.name"), text: "", control: <NotAvailableYet><input aria-label={t("settings.name")} defaultValue={server.name} className={inputClass} /></NotAvailableYet> },
         {
@@ -94,7 +93,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         {
             id: "version", label: t("settings.version"), text: server.image_digest ?? "",
             control: server.image_digest === null ? <p className="text-sm leading-6 text-foreground-muted sm:pt-2">{t("settings.versionUnknown")}</p>
-                : <div className="flex flex-wrap items-center gap-3"><code className="text-sm text-foreground-muted">{server.image_digest === server.release_channel ? shortDigest : `${channelLabel(server.release_channel)} · ${shortDigest}`}</code><CopyButton text={server.image_digest} label={t("settings.copyVersion")} /></div>,
+                : <div className="flex flex-wrap items-center gap-3"><code className="text-sm text-foreground-muted">{server.image_digest.slice(0, SHORT_DIGEST_LENGTH)}</code><CopyButton text={server.image_digest} label={t("settings.copyVersion")} /></div>,
         },
     ];
     const term = search.trim().toLocaleLowerCase();

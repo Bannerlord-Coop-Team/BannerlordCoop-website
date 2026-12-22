@@ -9,8 +9,8 @@ export type V2GameSpeed = "PAUSE" | "PLAY_1X" | "PLAY_2X";
 export type V2CommandOutcome = "DONE" | "FAILED" | "SENT" | "REFUSED" | "UNKNOWN";
 
 export type V2CrashReason = "MOD_FAILED" | "WORLD_NOT_LOADED" | "OUT_OF_MEMORY" | "MACHINE_RESTARTED" | "SHUT_DOWN" | "CRASHED";
-/** One time the game stopped by itself; `mod` is the uploaded mod the game named, if it did. */
-export type V2CrashNotice = { occurred_at: string; exit_code: number; reason: V2CrashReason; mod: string | null };
+/** The times the game stopped by itself the same way within one hour, told by the last; `mod` is the uploaded mod the game named, if it did. */
+export type V2CrashNotice = { occurred_at: string; times: number; exit_code: number; reason: V2CrashReason; mod: string | null };
 
 export type V2ServerView = {
     server_guid: string;

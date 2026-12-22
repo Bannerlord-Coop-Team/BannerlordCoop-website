@@ -20,17 +20,17 @@ it("lists the crashes newest first, each with a reason in words and the mod the 
     const { container, unmount } = await openSettings({
         image_digest: digest,
         crash_notices: [
-            { occurred_at: "2026-12-01T10:00:00Z", exit_code: 137, reason: "OUT_OF_MEMORY", mod: null },
-            { occurred_at: new Date().toISOString(), exit_code: 134, reason: "MOD_FAILED", mod: "BrokenMod" },
+            { occurred_at: "2026-12-01T10:00:00Z", times: 1, exit_code: 137, reason: "OUT_OF_MEMORY", mod: null },
+            { occurred_at: new Date().toISOString(), times: 30, exit_code: 134, reason: "MOD_FAILED", mod: "BrokenMod" },
         ],
     });
     const named = messages["crash.MOD_FAILED"].replace("{mod}", "BrokenMod");
-    expect([...container.querySelectorAll("[aria-labelledby=crashes-heading] li > span:first-of-type")].map(({ textContent }) => textContent)).toEqual([named, messages["crash.OUT_OF_MEMORY"]]);
+    expect([...container.querySelectorAll("[aria-labelledby=crashes-heading] li > span:first-of-type")].map(({ textContent }) => textContent)).toEqual([`${named}× 30`, messages["crash.OUT_OF_MEMORY"]]);
     expect(container.querySelector("[role=alert]")!.textContent).toContain(named);
 
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    expect(container.textContent).toContain("Stable · sha256:fd0ca762d872");
+    expect(container.textContent).toContain("sha256:fd0ca762d872");
     await act(async () => [...container.querySelectorAll("button")].find(({ textContent }) => textContent === messages["settings.copyVersion"])!.click());
     expect(writeText).toHaveBeenCalledWith(digest);
     await unmount();
