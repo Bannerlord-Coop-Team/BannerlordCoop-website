@@ -1,10 +1,6 @@
-import {
-    isAccountId,
-    isAccountLabel,
-    isDeviceId,
-    SPONSOR_CODE_PATTERN,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { isAccountId, isAccountLabel, isDeviceId } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
+import { decodeOutcome, decodeSeats, decodeSponsorCode } from "./decoders";
 import type { NightlyLogger } from "./diagnostics";
 import { seatDate } from "./formats";
 import { createFunctionCall, isRecord, type NightlyFetch, type NightlyResult } from "./function-call";
@@ -49,7 +45,7 @@ export function createNightlyV2Client(
         claimSponsorship: (deviceId, sponsorCode) =>
             call("/v2/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeOutcome("sponsored-approved")),
         sponsorPortal: () => call("/v2/sponsor/portal", {}, decodeV2Portal),
-        createSponsorCode: () => call("/v2/sponsor/code", {}, decodeSponsorCode),
+        createSponsorCode: () => call("/v2/sponsor/code", {}, decodeSponsorCode("sponsor_code")),
         removeSeat: (accountId) => call("/v2/sponsor/remove", { account_id: accountId }, decodeRemoved),
     };
 }
@@ -62,30 +58,19 @@ function decodeApproveOutcome(body: unknown): V2ApproveOutcome | undefined {
     return { outcome: "needs-sponsor", deviceId: body.device_id, previousSponsorRevoked: body.previous_sponsor_revoked === true };
 }
 
-/** Builds a decoder for a reply whose only content is a fixed `outcome`; null is the success value, undefined a mismatch. */
-function decodeOutcome(expected: string): (body: unknown) => null | undefined {
-    return (body) => {
-        if (!isRecord(body) || body.outcome !== expected) return undefined;
-        return null;
-    };
-}
-
-/** Validates the portal reply; one malformed seat or a missing seat limit means contract drift, so all of it is rejected. */
+/** Validates the portal reply: its seats and the seat limit, which v2 always sends. */
 function decodeV2Portal(body: unknown): V2PortalData | undefined {
-    if (!isRecord(body) || !Array.isArray(body.seats)) return undefined;
+    if (!isRecord(body)) return undefined;
     if (typeof body.seat_limit !== "number" || !Number.isSafeInteger(body.seat_limit) || body.seat_limit < 0) return undefined;
-    const seats: V2Seat[] = [];
-    for (const row of body.seats) {
-        if (!isRecord(row) || !isAccountId(row.account_id)) return undefined;
-        seats.push({ accountId: row.account_id, label: isAccountLabel(row.label) ? row.label : null, createdAt: seatDate(row.created_at) });
-    }
+    const seats = decodeSeats(body.seats, decodeV2Seat);
+    if (seats === undefined) return undefined;
     return { seats, seatLimit: body.seat_limit };
 }
 
-/** Validates the freshly created sponsor code. */
-function decodeSponsorCode(body: unknown): string | undefined {
-    if (!isRecord(body) || typeof body.sponsor_code !== "string" || !SPONSOR_CODE_PATTERN.test(body.sponsor_code)) return undefined;
-    return body.sponsor_code;
+/** Validates one seat row; undefined unless it is a record with an account id (a bad label or date only reads as unknown). */
+function decodeV2Seat(row: unknown): V2Seat | undefined {
+    if (!isRecord(row) || !isAccountId(row.account_id)) return undefined;
+    return { accountId: row.account_id, label: isAccountLabel(row.label) ? row.label : null, createdAt: seatDate(row.created_at) };
 }
 
 /** Validates a seat removal's `{removed: true}`; null is the success value, undefined a mismatch. */

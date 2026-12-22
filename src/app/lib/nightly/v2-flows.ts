@@ -3,7 +3,7 @@ import { isAccountId, isDeviceId, parseUserCode } from "../../../../supabase/fun
 import type { ActionResult, ClaimFormState, CreateCodeState, RemoveSeatState } from "./action-result";
 import { usableSponsorCode } from "./formats";
 import { GENERIC_ERROR_MESSAGE, INVALID_INSTALLER_CODE_MESSAGE } from "./messages";
-import { SPONSORED_APPROVED_PATH, type PageSearchParams } from "./query-flags";
+import { APPROVED_PATH, SPONSORED_APPROVED_PATH, type PageSearchParams } from "./query-flags";
 import { redirectPlan } from "./redirect-plan";
 import type { NightlyV2Client, V2PortalData } from "./v2-client";
 import { nightlyV2ErrorMessage } from "./v2-messages";
@@ -58,7 +58,7 @@ export async function approveActionResult(request: V2ActionRequest, submittedCod
     const result = await request.client.approveDevice(userCode);
     if (!result.ok) return { state: { kind: "confirm", error: nightlyV2ErrorMessage("approve", result.code) } };
     const outcome = result.value;
-    if (outcome.outcome === "approved") return { redirect: redirectPlan("/nightly/approved") };
+    if (outcome.outcome === "approved") return { redirect: redirectPlan(APPROVED_PATH) };
     if (outcome.outcome === "sponsored-approved") return { redirect: redirectPlan(SPONSORED_APPROVED_PATH) };
     return { state: { kind: "needs-sponsor", deviceId: outcome.deviceId, previousSponsorRevoked: outcome.previousSponsorRevoked } };
 }

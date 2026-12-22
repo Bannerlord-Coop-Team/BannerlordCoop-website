@@ -2,6 +2,7 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import common from "@/app/lib/localization/dictionaries/en/common.json";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
+import { GENERIC_ERROR_MESSAGE } from "@/app/lib/nightly/messages";
 import type { NightlyV2Client } from "@/app/lib/nightly/v2-client";
 
 const mocks = vi.hoisted(() => ({
@@ -65,4 +66,10 @@ it("v2 sponsor page needs sign-in, points an unfunded account to the account pag
     expect(portal.querySelector("li strong")?.textContent).toBe("<img src=x onerror=alert(1)>");
     expect(portal.querySelector<HTMLInputElement>('input[name="account_id"]')?.value).toBe(ACCOUNT_ID);
     expect(portal.textContent).toContain("A removed friend can use your current code again until you create a new one.");
+});
+
+it("v2 sponsor page shows the generic error when the portal reply is unusable", async () => {
+    mocks.client = { sponsorPortal: async () => ({ ok: false, status: 502, code: "invalid_response" }) };
+    const view = render(await V2SponsorPage());
+    expect(view.querySelector('[role="alert"]')?.textContent).toBe(GENERIC_ERROR_MESSAGE);
 });

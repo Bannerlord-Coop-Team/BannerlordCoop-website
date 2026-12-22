@@ -15,10 +15,4 @@ export const ledeClass = "mt-6 max-w-2xl text-base leading-7 text-foreground-mut
 
 export const finePrintClass = "mt-8 max-w-xl border-t border-white/10 pt-5 text-xs leading-6 text-foreground-dim";
 
-/** The gold-ruled status notice under a page heading. */
-export const noticeClass = "mt-6 max-w-2xl border-l-2 border-gold bg-gold/[0.06] px-4 py-3 text-sm leading-6 text-foreground-muted";
-
-/** The ruled "Have a sponsor?" label above the sponsor-code form. */
-export const dividerLabelClass = "mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25";
-
 export const alertClass = "mt-4 rounded-sm border border-crimson/60 bg-crimson/10 px-4 py-3 text-sm leading-6 text-foreground";

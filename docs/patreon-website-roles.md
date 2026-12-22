@@ -192,7 +192,9 @@ access tokens and are not sufficient for unattended membership refresh.
    commit;
    ```
 
-   Keep the named job active. Validate the returned `dispatch_request_id` against
+   Keep the named job active.
+   Nightly access v2 depends on this cadence: `FIRST_READ_MINUTES` in `_shared/patreon-role-evidence.ts`.
+   Validate the returned `dispatch_request_id` against
    `net._http_response`, trigger a controlled link and signed real-member event,
    then prove that an idle dispatcher call returns null without an HTTP enqueue.
    A failed dispatch records only `dispatch_unavailable`; it never rolls back a

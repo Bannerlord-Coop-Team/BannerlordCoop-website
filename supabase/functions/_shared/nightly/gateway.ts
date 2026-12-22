@@ -1,7 +1,6 @@
 import type { GatewayContext } from "./context.ts";
 import type { GatewayDatabase } from "./database.ts";
 import { createDeviceSession, pollDeviceSession } from "./device.ts";
-import { assertWebsiteKey, requireWebsiteKey } from "./configuration.ts";
 import { assertDiscordCredentials, createDiscordApi, type DiscordCredentials } from "./discord.ts";
 import { failureResponse } from "./failures.ts";
 import { functionPath, GatewayError, readJsonObject } from "./http.ts";
@@ -9,6 +8,7 @@ import type { GatewayLog } from "./log.ts";
 import { completeOAuth, startOAuth } from "./oauth.ts";
 import { claimSponsorship, createSponsorCode, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
 import { cryptoRandomBytes, type RandomBytes } from "./tokens.ts";
+import { assertWebsiteKey, requireWebsiteKey } from "./website-key.ts";
 
 const FUNCTION_PREFIXES = Object.freeze(["/functions/v1/nightly-gateway", "/nightly-gateway"]);
 

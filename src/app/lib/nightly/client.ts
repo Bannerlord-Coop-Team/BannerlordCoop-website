@@ -1,9 +1,6 @@
-import {
-    isDeviceId,
-    isDiscordSnowflake,
-    SPONSOR_CODE_PATTERN,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { isDeviceId, isDiscordSnowflake } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
+import { decodeOutcome, decodeSeats, decodeSponsorCode } from "./decoders";
 import type { NightlyLogger } from "./diagnostics";
 import { isValidUsername, seatDate, SESSION_TOKEN_PATTERN } from "./formats";
 import { createFunctionCall, isRecord, type NightlyFailure, type NightlyFetch, type NightlyResult } from "./function-call";
@@ -55,9 +52,9 @@ export function createNightlyClient(
         startSponsorOAuth: () => call("/oauth/start", { purpose: "sponsor-portal" }, decodeAuthorizeUrl),
         completeOAuth: (code, state) => call("/oauth/complete", { code, state }, decodeOAuthOutcome),
         claimSponsorship: (deviceId, sponsorCode) =>
-            call("/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeSponsoredApproval),
+            call("/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeOutcome("sponsored-approved")),
         sponsorPortal: (session) => call("/sponsor/portal", { session }, decodePortal),
-        createSponsorCode: (session) => call("/sponsor/code", { session }, decodeSponsorCode),
+        createSponsorCode: (session) => call("/sponsor/code", { session }, decodeSponsorCode("code")),
         removeSponsoredAccount: (session, discordUserId) =>
             call("/sponsor/remove", { session, discord_user_id: discordUserId }, decodeEmpty),
     };
@@ -107,21 +104,11 @@ function decodeNeedsSponsor(body: Record<string, unknown>): OAuthOutcome | undef
     return { outcome: "needs-sponsor", claim };
 }
 
-/** Validates the claim success body; `null` is the success value (the claim carries no payload), undefined a mismatch. */
-function decodeSponsoredApproval(body: unknown): null | undefined {
-    if (!isRecord(body) || body.outcome !== "sponsored-approved") return undefined;
-    return null;
-}
-
-/** Validates the portal body; one malformed seat means contract drift, so the whole reply is rejected. */
+/** Validates the portal body, which is only its seats. */
 export function decodePortal(body: unknown): SponsorPortalData | undefined {
-    if (!isRecord(body) || !Array.isArray(body.seats)) return undefined;
-    const seats: SponsorSeat[] = [];
-    for (const row of body.seats) {
-        const seat = decodeSeat(row);
-        if (seat === undefined) return undefined;
-        seats.push(seat);
-    }
+    if (!isRecord(body)) return undefined;
+    const seats = decodeSeats(body.seats, decodeSeat);
+    if (seats === undefined) return undefined;
     return { seats };
 }
 
@@ -129,12 +116,6 @@ export function decodePortal(body: unknown): SponsorPortalData | undefined {
 function decodeSeat(row: unknown): SponsorSeat | undefined {
     if (!isRecord(row) || !isDiscordSnowflake(row.discord_user_id)) return undefined;
     return { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
-}
-
-/** Validates the freshly created sponsor code. */
-function decodeSponsorCode(body: unknown): string | undefined {
-    if (!isRecord(body) || typeof body.code !== "string" || !SPONSOR_CODE_PATTERN.test(body.code)) return undefined;
-    return body.code;
 }
 
 /** Accepts the `204` (or any empty success) of a removal. */

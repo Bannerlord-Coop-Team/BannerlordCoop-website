@@ -9,14 +9,12 @@ import {
     claimV2ActionResult,
     createV2CodeActionResult,
     declineActionResult,
-    loadV2PortalView,
     removeV2SeatActionResult,
 } from "./v2-flows";
 import { FUNDING_REQUIRED_MESSAGE } from "./v2-messages";
 
 const DEVICE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const ACCOUNT_ID = "0d7f5a1e-3c1b-4b8e-9a8e-2f8e1f1c2d3e";
-const PORTAL = { seats: [{ accountId: ACCOUNT_ID, label: "Friend", createdAt: null }], seatLimit: 10 };
 
 /** Wraps a redirect location the way the flows return it. */
 function redirectTo(location: string) {
@@ -140,14 +138,6 @@ test("decline: the pending device is declined and the account sees what to link;
     assert.deepEqual(declined, [DEVICE_ID]);
     const expired = signedIn({ declineDevice: async () => fail(400, "expired") });
     assert.deepEqual(await declineActionResult(expired, DEVICE_ID), { state: { error: INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE } });
-});
-
-test("sponsor portal: seats render, an unfunded account is asked to link a provider, other failures are errors", async () => {
-    assert.deepEqual(await loadV2PortalView(stubClient({ sponsorPortal: async () => ({ ok: true, value: PORTAL }) })), { kind: "seats", data: PORTAL });
-    assert.deepEqual(await loadV2PortalView(stubClient({ sponsorPortal: async () => fail(403, "funding_required") })), { kind: "funding-required" });
-    assert.deepEqual(await loadV2PortalView(stubClient({ sponsorPortal: async () => fail(502, "invalid_response") })), {
-        kind: "error", message: GENERIC_ERROR_MESSAGE,
-    });
 });
 
 test("sponsor actions: a code is shown once, funding_required explains linking, removal reloads the portal", async () => {

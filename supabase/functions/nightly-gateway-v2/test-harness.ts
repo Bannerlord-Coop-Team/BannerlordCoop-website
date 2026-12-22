@@ -4,9 +4,10 @@ import type { GatewayDatabase } from "../_shared/nightly/database.ts";
 import { GatewayError } from "../_shared/nightly/http.ts";
 import type { GatewayLog } from "../_shared/nightly/log.ts";
 import { sha256 } from "../_shared/nightly/tokens.ts";
-import type { AccountLabels, WebsiteAuthenticator } from "../_shared/nightly-v2/accounts.ts";
+import type { AccountLabels } from "../_shared/nightly-v2/account-labels.ts";
 import { type EntitlementAdapter, Entitlements } from "../_shared/nightly-v2/entitlements.ts";
 import { createNightlyGatewayV2Handler } from "../_shared/nightly-v2/gateway.ts";
+import type { WebsiteAuthenticator } from "../_shared/nightly-v2/website-auth.ts";
 import {
     body,
     installerRequest as gatewayInstallerRequest,
@@ -81,10 +82,10 @@ async function runOnce(script: V2Script, point: "duringFundingCheck" | "beforeTr
 function scriptedFunding(script: V2Script): EntitlementAdapter {
     return {
         name: "scripted",
-        qualifies: async (accountId) => {
+        check: async (accountId) => {
             await runOnce(script, "duringFundingCheck");
             if (script.unreadable?.has(accountId)) throw new Error("source_down");
-            return script.funded.has(accountId);
+            return script.funded.has(accountId) ? "funded" : "unfunded";
         },
     };
 }

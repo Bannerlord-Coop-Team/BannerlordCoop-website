@@ -22,6 +22,8 @@ const MINIMUM_BOT_TOKEN_LENGTH = 50;
  * installer retries; no database connection is held meanwhile, so a slow Discord cannot starve the pool.
  */
 const DISCORD_TIMEOUT_MS = 8_000;
+/** Discord's JSON error codes for a user who is not in the guild (Unknown Member) or no longer exists (Unknown User). */
+const ABSENT_MEMBER_CODES: readonly unknown[] = Object.freeze([10007, 10013]);
 /** Largest OAuth token-exchange body read from Discord. */
 const MAXIMUM_TOKEN_RESPONSE_BYTES = 16 * 1024;
 /** Largest user or guild-member body read from Discord's REST API. */
@@ -80,10 +82,13 @@ export function createDiscordApi(credentials: DiscordCredentials, fetchImplement
     return new DiscordHttpApi(credentials, fetchImplementation);
 }
 
-/** Creates the bot's guild-member lookup alone, for a gateway without Discord OAuth; it needs only the bot token. */
+/**
+ * Creates the bot's guild-member lookup alone, for a gateway without Discord OAuth; it needs only the bot token.
+ * Only Discord's Unknown Member or Unknown User is null: any other 404, like a guild the bot was removed from, is a gateway error.
+ */
 export function createBotGuildMemberLookup(botToken: string, fetchImplementation: typeof fetch): DiscordApi["botGuildMember"] {
     assertBotToken(botToken);
-    return (userId) => readBotGuildMember(userId, botToken, fetchImplementation);
+    return (userId) => readBotGuildMember(userId, botToken, fetchImplementation, isUnknownMember);
 }
 
 /** Reads Discord's public user profile with the bot credential. */
@@ -153,12 +158,12 @@ class DiscordHttpApi implements DiscordApi {
 
     /** Reads the signed-in user's guild membership, or null when they are not in the guild. */
     async currentMemberIfPresent(accessToken: string): Promise<DiscordMember | null> {
-        return readMemberIfPresent(this.memberPath(), `Bearer ${accessToken}`, this.fetchImplementation);
+        return readMemberIfPresent(this.memberPath(), `Bearer ${accessToken}`, this.fetchImplementation, isNotFound);
     }
 
     /** Looks up any guild member with the bot token, or null when they are not in the guild. */
     async botGuildMember(userId: string): Promise<DiscordMember | null> {
-        return readBotGuildMember(userId, this.credentials.botToken, this.fetchImplementation);
+        return readBotGuildMember(userId, this.credentials.botToken, this.fetchImplementation, isNotFound);
     }
 
     /** The current-user guild-member path for the Bannerlord Coop guild. */
@@ -172,15 +177,28 @@ class DiscordHttpApi implements DiscordApi {
     }
 }
 
-/** Looks up any guild member with the bot token, or null when they are not in the guild. */
-function readBotGuildMember(userId: string, botToken: string, fetchImplementation: typeof fetch): Promise<DiscordMember | null> {
-    return readMemberIfPresent(`/guilds/${DISCORD_GUILD_ID}/members/${userId}`, `Bot ${botToken}`, fetchImplementation);
+/** Whether a Discord reply says the user is not in the guild. */
+type AbsenceRule = (reply: DiscordReply) => boolean;
+
+/** V1's rule: any 404 is an absent member. */
+function isNotFound({ response }: DiscordReply): boolean {
+    return response.status === 404;
 }
 
-/** Reads a guild member, or null when Discord answers 404; other failures are gateway errors. */
-async function readMemberIfPresent(path: string, authorization: string, fetchImplementation: typeof fetch): Promise<DiscordMember | null> {
+/** The strict rule: only a 404 with one of `ABSENT_MEMBER_CODES`, not Unknown Guild (10004) or a 404 without a code. */
+function isUnknownMember({ response, text }: DiscordReply): boolean {
+    return response.status === 404 && ABSENT_MEMBER_CODES.includes(discordFailure(response, text).upstream_code);
+}
+
+/** Looks up any guild member with the bot token, or null when `isAbsent` says they are not in the guild. */
+function readBotGuildMember(userId: string, botToken: string, fetchImplementation: typeof fetch, isAbsent: AbsenceRule): Promise<DiscordMember | null> {
+    return readMemberIfPresent(`/guilds/${DISCORD_GUILD_ID}/members/${userId}`, `Bot ${botToken}`, fetchImplementation, isAbsent);
+}
+
+/** Reads a guild member, or null when `isAbsent` says they are not in the guild; other failures are gateway errors. */
+async function readMemberIfPresent(path: string, authorization: string, fetchImplementation: typeof fetch, isAbsent: AbsenceRule): Promise<DiscordMember | null> {
     const reply = await getDiscord(path, authorization, fetchImplementation);
-    if (reply.response.status === 404) return null;
+    if (isAbsent(reply)) return null;
     const member = parseMemberReply(reply);
     if (member === null) return null;
     return requireRoles(member);

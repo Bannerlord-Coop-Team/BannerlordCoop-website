@@ -3,7 +3,7 @@ import { isWellFormedOAuthCallback, parseUserCode } from "../../../../supabase/f
 import type { NightlyClient, OAuthOutcome } from "./client";
 import type { NightlyResult } from "./function-call";
 import type { NightlyErrorContext } from "./messages";
-import { errorPath, SPONSORED_APPROVED_PATH } from "./query-flags";
+import { APPROVED_PATH, errorPath, SPONSORED_APPROVED_PATH } from "./query-flags";
 import { applyPlanCookies, claimCookie, redirectPlan, sponsorSessionCookie, type RedirectPlan } from "./redirect-plan";
 
 /** Handles `GET /nightly/activate?code=`: starts device OAuth or explains why the code cannot be used. */
@@ -36,7 +36,7 @@ export async function planCallback(params: URLSearchParams, client: NightlyClien
 export function planOutcome(outcome: OAuthOutcome): RedirectPlan {
     switch (outcome.outcome) {
         case "approved":
-            return redirectPlan("/nightly/approved");
+            return redirectPlan(APPROVED_PATH);
         case "sponsored-approved":
             return redirectPlan(SPONSORED_APPROVED_PATH);
         case "portal":

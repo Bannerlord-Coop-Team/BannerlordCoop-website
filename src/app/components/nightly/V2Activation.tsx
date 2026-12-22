@@ -6,16 +6,14 @@ import { USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import type { V2ActivateState, V2DeclineState } from "@/app/lib/nightly/v2-flows";
 import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import { useActionState } from "react";
-import { LinkMembershipHelp } from "./NightlyNotes";
+import { LinkMembershipHelp, PreviousSponsorRevokedHelp } from "./NightlyNotes";
 import { NightlyErrorText } from "./NightlySupport";
 import { SponsorClaimForm } from "./SponsorClaimForm";
 import {
     alertClass,
-    dividerLabelClass,
     finePrintClass,
     headingClass,
     ledeClass,
-    noticeClass,
     primaryButtonClass,
     textButtonClass,
 } from "./styles";
@@ -69,13 +67,12 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
             <h1 className={headingClass}>One more step to <span className="text-crimson">ride.</span></h1>
             <p className={ledeClass}>This account has no linked membership or supporter role that includes nightly builds.</p>
             {previousSponsorRevoked && (
-                <p role="status" className={noticeClass}>
-                    The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
-                </p>
+                <div role="status">
+                    <PreviousSponsorRevokedHelp>
+                        The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
+                    </PreviousSponsorRevokedHelp>
+                </div>
             )}
-            <div className={dividerLabelClass}>
-                Have a sponsor?
-            </div>
             <SponsorClaimForm action={claim.bind(null, deviceId)} help={V2_SPONSOR_HELP} />
             <V2DeclineForm action={decline.bind(null, deviceId)} />
             <LinkMembershipHelp>Already a supporter? {LINK_FUNDING_TEXT}, then run the installer again.</LinkMembershipHelp>

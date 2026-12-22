@@ -3,7 +3,7 @@ import { SEAT_USER_FIELD } from "@/app/lib/nightly/form-fields";
 import { QUALIFYING_ROLES_TEXT, SPONSORED_ACCOUNT_LIMIT } from "../../../../supabase/functions/_shared/nightly/policy";
 import { RemoveSeatForm, type CreateCodeAction, type RemoveSeatAction } from "./SponsorPortalForms";
 import { SeatAddedDate, SponsorPortalLayout } from "./SponsorPortalLayout";
-import { finePrintClass, headingClass, ledeClass, noticeClass, primaryButtonClass } from "./styles";
+import { finePrintClass, headingClass, ledeClass, primaryButtonClass } from "./styles";
 
 /** Renders the signed-in sponsor's seats with the create-code and remove-seat actions. */
 export function SponsorPortal({ data, createCode, removeSeat }: {
@@ -58,7 +58,7 @@ export function SponsorLogin({ expired }: { expired: boolean }) {
         <>
             <h1 className={headingClass}>Bring your <span className="text-crimson">warband.</span></h1>
             {expired && (
-                <p role="status" className={noticeClass}>
+                <p role="status" className="mt-6 max-w-2xl border-l-2 border-gold bg-gold/[0.06] px-4 py-3 text-sm leading-6 text-foreground-muted">
                     Your sponsor session has ended. Sign in again to manage sponsored accounts.
                 </p>
             )}

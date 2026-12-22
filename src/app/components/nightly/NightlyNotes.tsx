@@ -1,5 +1,4 @@
 import { WINDOWS_INSTALLER_FILENAME, WINDOWS_INSTALLER_URL } from "@/app/lib/nightly/links";
-import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { primaryButtonClass, secondaryButtonClass } from "./styles";
@@ -44,14 +43,9 @@ export function SponsorCodeHelp() {
     );
 }
 
-/** Tells a previously sponsored user that their sponsor lost access and a new code is needed. */
-export function PreviousSponsorRevokedHelp() {
-    return (
-        <HelpPanel title="Previous sponsor access ended">
-            The friend who sponsored this Discord account no longer has a qualifying {QUALIFYING_ROLES_TEXT} role. Enter a new
-            sponsor code below.
-        </HelpPanel>
-    );
+/** Tells a previously sponsored user that their sponsor lost access; the text says why and asks for a new code. */
+export function PreviousSponsorRevokedHelp({ children }: { children: ReactNode }) {
+    return <HelpPanel title="Previous sponsor access ended">{children}</HelpPanel>;
 }
 
 /** Explains that sponsored seats follow the sponsor's role and offers to sign in again once it is restored. */

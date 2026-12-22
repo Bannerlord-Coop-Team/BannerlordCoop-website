@@ -154,6 +154,26 @@ test("approving a live code again after this account's approval committed repeat
     }
 });
 
+test("an account funded after its device was parked can approve that device", async () => {
+    const { script, gateway } = gatewayWith();
+    const device = await gateway.parkDevice(FRIEND);
+    script.funded.add(FRIEND);
+
+    assert.deepEqual(await gateway.approve(FRIEND, device), APPROVED);
+    assert.equal((await gateway.poll(device)).status, 200);
+});
+
+test("an unfunded sponsor approving their own installer keeps their seats and code", async () => {
+    const { script, gateway } = await sponsoredFriend();
+    const before = await sponsorState();
+    assert.deepEqual([before.seats.length, before.codes.length], [1, 1]);
+    script.funded.delete(SUPPORTER);
+
+    const own = await gateway.approve(SUPPORTER, await gateway.startDevice());
+    assert.equal(own.body.outcome, "needs-sponsor");
+    assert.deepEqual(await sponsorState(), before);
+});
+
 test("a device parked for one account during a funded account's sign-in stays with the first", async () => {
     const { script, gateway } = gatewayWith(SUPPORTER);
     const device = await gateway.startDevice();
@@ -247,6 +267,24 @@ test("one friend claiming on two devices at once spends one seat and approves bo
     assert.deepEqual([(await gateway.poll(first)).status, (await gateway.poll(second)).status], [200, 200]);
 });
 
+test("claiming again after this account's claim committed repeats sponsored-approved, and stays 400 expired for others", async () => {
+    await seedSponsorCode(database, SUPPORTER);
+    const { script, gateway } = gatewayWith(SUPPORTER);
+    const device = await gateway.parkDevice(FRIEND);
+    script.beforeTransaction = async () => assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED);
+    assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED, "the slower request of a double click");
+
+    for (const state of ["approved", "consumed"]) {
+        if (state === "consumed") assert.equal((await gateway.poll(device)).status, 200);
+        const before = [await tableRows(database, "device_sessions"), await sponsorState()];
+        assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED, state);
+        assert.deepEqual(await gateway.claim(STRANGER, device), EXPIRED, state);
+        assert.deepEqual([await tableRows(database, "device_sessions"), await sponsorState()], before, state);
+    }
+    script.now = NOW + 601;
+    assert.deepEqual(await gateway.claim(FRIEND, device), EXPIRED, "an expired device");
+});
+
 test("a claim whose device is declined meanwhile is 400 expired and spends no seat", async () => {
     await seedSponsorCode(database, SUPPORTER);
     const { script, gateway } = gatewayWith(SUPPORTER);
@@ -278,14 +316,18 @@ test("a claim whose existing seat is removed meanwhile takes the seat again rath
     assert.deepEqual(await seats(), [[SUPPORTER, FRIEND]]);
 });
 
-test("unknown and lapsed sponsors' codes are 400 invalid_sponsor_code and leave the device waiting", async () => {
-    const lapsedCode = "LLLL-LLLL-LLLL";
-    await seedSponsorCode(database, STRANGER, lapsedCode);
-    const { gateway } = gatewayWith();
-    const device = await gateway.parkDevice(FRIEND);
-    for (const [kind, code] of [["malformed", "nope"], ["unknown", "UNKN-UNKN-UNKN"], ["lapsed", lapsedCode]]) {
-        assert.deepEqual(await gateway.claim(FRIEND, device, code), { status: 400, body: { error: "invalid_sponsor_code" } }, kind);
-        assert.deepEqual(await deviceState(device.userCode), { status: "awaiting-sponsor", account_id: FRIEND }, kind);
+test("unknown and lapsed sponsors' codes are 400 invalid_sponsor_code, leave the device waiting, and end the lapsed sponsor's seats, code and downloads", async () => {
+    const { script, gateway, device: earlier } = await sponsoredFriend();
+    assert.equal((await gateway.poll(earlier)).status, 200);
+    script.funded.delete(SUPPORTER);
+    const device = await gateway.parkDevice(STRANGER);
+    const before = await sponsorState();
+    assert.deepEqual([before.seats.length, before.codes.length, before.downloads.length], [1, 1, 1]);
+
+    for (const [kind, code] of [["malformed", "nope"], ["unknown", "UNKN-UNKN-UNKN"], ["lapsed", SPONSOR_CODE]]) {
+        assert.deepEqual(await gateway.claim(STRANGER, device, code), { status: 400, body: { error: "invalid_sponsor_code" } }, kind);
+        assert.deepEqual(await deviceState(device.userCode), { status: "awaiting-sponsor", account_id: STRANGER }, kind);
+        assert.deepEqual(await sponsorState(), kind === "lapsed" ? { seats: [], codes: [], downloads: [] } : before, kind);
     }
 });
 
@@ -304,14 +346,7 @@ test("a claim on a sponsor whose ten seats are taken is 409 seats_full", async (
     const device = await gateway.parkDevice(FRIEND);
     await fillSeats(SUPPORTER);
     assert.deepEqual(await gateway.claim(FRIEND, device), { status: 409, body: { error: "seats_full" } });
-});
-
-test("the database itself refuses a sponsor's eleventh seat", async () => {
-    await fillSeats(SUPPORTER);
-    await seedSeat(database, SUPPORTER, FRIEND);
-    const held = await seats();
-    assert.equal(held.length, 10);
-    assert.ok(!held.some(([, friend]) => friend === FRIEND));
+    assert.equal((await seats()).length, 10);
 });
 
 test("a seat under a lapsed sponsor moves to the new sponsor", async () => {

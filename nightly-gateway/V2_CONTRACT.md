@@ -15,18 +15,18 @@ V1 (`/v1/device/*`, Discord OAuth, `install.cmd`) is unchanged and keeps running
 
 ## Entitlement
 
-Approved when **any** adapter qualifies the account (`EntitlementAdapter.qualifies(accountId)`):
+Approved when **any** adapter qualifies the account (`EntitlementAdapter.check(accountId)` answers `funded`, `unfunded` or `unavailable`):
 
 | Adapter | Source |
 |---|---|
-| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (standard tier, same rule as the Discord role). Open: a higher tier counts only if Patreon also lists the standard tier for its members, which is unverified; otherwise it needs the Discord role. A link made under 10 minutes ago that the role sync has not read yet counts as unreadable (`patreon_evidence_unconfirmed`). |
-| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) Without a level, only evidence with `paidAccessEndedAt` is a confirmed no; otherwise the source counts as unreadable (`boosty_evidence_unconfirmed`), because the sync also stores no level when it is uncertain. |
-| Discord roles | The account's single linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter) |
+| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (same rule as the Discord role). Only the standard tier among the member's entitled tiers counts; members of higher tiers without it need the Discord role. A link made under 10 minutes ago that the role sync has not read yet is `unavailable`. |
+| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) A level whose `verifiedAt` is missing, unparsable or over 48 h old is `unavailable`, so nobody stays funded for ever once the sync stops. Without a level, only evidence with `paidAccessEndedAt` is a confirmed no, whatever its age; otherwise it is `unavailable`, because the sync also stores no level when it is uncertain. |
+| Discord roles | The account's single linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter). Only Discord's Unknown Member (10007) or Unknown User (10013) means not in the guild; any other error, Unknown Guild included, is a failed read. |
 
 - The first adapter that says yes decides, without waiting for the others.
-- No adapter qualifying while any adapter errored is `503 entitlement_unavailable`, never a denial: it parks no device and revokes nothing of that account's.
+- No adapter qualifying while any adapter failed or was `unavailable` is `503 entitlement_unavailable`, never a denial: it parks no device and revokes nothing of that account's.
 - `approve` with the account's own funding unreadable is still `sponsored-approved` when a still-funded sponsor gives it a seat; otherwise it is that 503.
-- Each failed adapter is logged as `nightly_v2_entitlement_source_failed` with its name and cause.
+- A failed read is logged as `nightly_v2_entitlement_source_failed` with the adapter's name and cause; an adapter's own `unavailable` as `nightly_v2_entitlement_unconfirmed` with its name.
 - Afdian has no stored funding status yet and is covered by its Discord role.
 
 ## Installer routes (Worker forwards from `https://nightly.bannerlordcoop.com`, unauthenticated)
@@ -57,12 +57,12 @@ Headers: `x-nightly-website-key: <NIGHTLY_WEBSITE_KEY>` and `authorization: Bear
 | `POST /v2/sponsor/code` | `{}` | `200 {sponsor_code}` (shown once, replaces the previous one) · `403 funding_required` |
 | `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `403 funding_required` |
 
-- Any route: `401 unauthorized` (missing or wrong website key), `401 authorization_expired` (missing or rejected user token), `400 invalid_request` (malformed body), `413 request_too_large` (body over 4 KiB), `503 entitlement_unavailable`, `500 internal_error` (any unexpected failure; an Auth outage is logged as `website_auth_unavailable`).
+- Any route: `401 unauthorized` (missing or wrong website key), `401 authorization_expired` (missing or rejected user token), `400 invalid_request` (malformed body), `413 request_too_large` (body over 4 KiB), `503 entitlement_unavailable`, `500 internal_error` (any unexpected failure; an Auth outage is logged as `website_auth_unavailable`, with what failed as `origin`).
 - `device_id` and `account_id` are lowercase UUIDs: `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`.
 - `sponsor_code` is issued as `^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`; a claim may send it in any case and padded, up to 128 characters.
 - `label` is the account's website display name from its auth metadata, at most 64 characters, or `null`. `created_at` is epoch seconds.
 - A funded account is its own sponsor. An unfunded account with a seat under a still-funded sponsor is `sponsored-approved` without a code.
-- Repeating `approve` for a live code this account already got approved (lost reply, double click) answers the original outcome and changes nothing.
+- Repeating `approve` or `claim` for a live device this account already got approved (lost reply, double click) answers the original outcome and changes nothing.
 - A device parked by `approve` belongs to that account: `approve`, `decline` and `claim` from any other account are `400 expired`, also when two accounts race for it.
 - `invalid_sponsor_code` covers unknown, own and lapsed sponsors' codes. `already_sponsored` is a seat under another sponsor who is still funded.
 - A sponsor found unfunded at a re-check loses their seats, sponsor code and issued download sessions. Re-checks happen when:

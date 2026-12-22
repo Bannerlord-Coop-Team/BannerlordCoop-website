@@ -22,7 +22,7 @@ export async function authenticateWebsiteUser(options: {
     if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
         if (response.status >= 400 && response.status < 500) throw new WebsiteUnauthorized();
-        throw new Error('Auth unavailable');
+        throw new Error('auth_unavailable');
     }
     const user = await boundedJson(response);
     if (!record(user) || typeof user.id !== 'string' || !UUID.test(user.id)) throw new WebsiteUnauthorized();
@@ -47,7 +47,7 @@ export async function verifyWebsiteSessionContext(options: {
             });
             if (signal.aborted || !response.ok) {
                 void response.body?.cancel().catch(() => undefined);
-                throw new Error('Session unavailable');
+                throw new Error('session_context_unavailable');
             }
             const context = await boundedJson(response, 4096);
             signal.throwIfAborted();
@@ -56,10 +56,10 @@ export async function verifyWebsiteSessionContext(options: {
         options.userId,
     ]);
     options.signal?.throwIfAborted();
-    if (!record(context) || !('impersonationId' in context)) throw new Error('Invalid session context');
+    if (!record(context) || !('impersonationId' in context)) throw new Error('session_context_invalid');
     if (context.impersonationId === null) return { impersonationId: null };
     if (typeof context.impersonationId !== 'string' || !UUID.test(context.impersonationId) || !('targetId' in context) || context.targetId !== userId
         || !('actorId' in context) || typeof context.actorId !== 'string' || !UUID.test(context.actorId)
-        || typeof context.expiresAt !== 'string' || !Number.isFinite(Date.parse(context.expiresAt)) || Date.parse(context.expiresAt) <= Date.now()) throw new Error('Invalid session context');
+        || typeof context.expiresAt !== 'string' || !Number.isFinite(Date.parse(context.expiresAt)) || Date.parse(context.expiresAt) <= Date.now()) throw new Error('session_context_invalid');
     return { impersonationId: context.impersonationId };
 }

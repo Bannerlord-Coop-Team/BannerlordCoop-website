@@ -6,6 +6,8 @@ import type { BoostySubscriber } from "./boosty-api.ts";
 import type { BoostyPolicy } from "./boosty-policy.ts";
 
 export const ABSENCE_CONFIRMATION_MS = 3_600_000;
+/** Oldest evidence whose paid level still counts: twice the sync's own 24 h staleness rule, so only a stopped sync reaches it. */
+const MAXIMUM_PAID_LEVEL_AGE_MS = 48 * 3_600_000;
 export type BoostyEvidence = {
     verification: "qualifying" | "nonqualifying" | "unknown"; programId: string; memberId: null; tierIds: string[];
     verifiedAt: string; paidThroughAt: string | null; paidAccessEndedAt?: string; policyVersion: typeof BOOSTY_POLICY_VERSION; evidenceSha256: string;
@@ -38,11 +40,19 @@ function classify(policy: BoostyPolicy, head: LinkedBoostyHead, subscriber: Boos
     return outcome("qualifying", [subscriber.levelId], offTime !== null && Date.parse(offTime) > Date.parse(polledAt) ? offTime : null);
 }
 
-/** Reads stored evidence back: a listed level is active paid access at any price; without one, only paidAccessEndedAt confirms the end. */
-export function boostyPaidAccess(evidence: unknown): "active" | "ended" | "uncertain" {
+/**
+ * Reads stored evidence back at `now` (epoch milliseconds): a recently verified level is active paid access at any
+ * price; without a level, only paidAccessEndedAt confirms the end, however long ago it was read.
+ */
+export function boostyPaidAccess(evidence: unknown, now: number): "active" | "ended" | "uncertain" {
     if (!record(evidence)) return "uncertain";
-    if (Array.isArray(evidence.tierIds) && evidence.tierIds.length > 0) return "active";
+    if (Array.isArray(evidence.tierIds) && evidence.tierIds.length > 0) return verifiedRecently(evidence.verifiedAt, now) ? "active" : "uncertain";
     return typeof evidence.paidAccessEndedAt === "string" ? "ended" : "uncertain";
+}
+
+/** Whether evidence was read recently enough to still trust the level it lists; a missing or malformed time never is. */
+function verifiedRecently(verifiedAt: unknown, now: number): boolean {
+    return typeof verifiedAt === "string" && now - Date.parse(verifiedAt) <= MAXIMUM_PAID_LEVEL_AGE_MS;
 }
 
 /** Decides one head's evidence; `nextPayTime` is never read, only a cancelled subscription's offTime. */

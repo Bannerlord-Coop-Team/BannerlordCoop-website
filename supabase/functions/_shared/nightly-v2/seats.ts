@@ -1,6 +1,5 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { GatewayError } from "../nightly/http.ts";
-import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { revokeDownloadsForSponsor, revokeDownloadsUnder } from "./downloads.ts";
 
 // The single owner of nightly_gateway_v2.sponsorships and sponsor_codes: seats and sponsor codes.
@@ -35,13 +34,11 @@ export async function listSeats(queries: GatewayQueries, sponsorId: string): Pro
  * another sponsor is `409 already_sponsored`; a full sponsor is `409 seats_full`.
  */
 export async function takeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat, now: number): Promise<void> {
-    // The enforce_sponsorship_limit trigger also skips the insert at the limit, serializing concurrent claims.
+    // The enforce_sponsorship_limit trigger alone decides the limit: it serializes a sponsor's claims and skips the insert when full.
     const inserted = await tx.query(
         `INSERT INTO nightly_gateway_v2.sponsorships (supporter_account_id, sponsored_account_id, created_at)
-         SELECT $1, $2, $3
-         WHERE (SELECT COUNT(*) FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1) < $4
-         ON CONFLICT DO NOTHING`,
-        [sponsorId, accountId, now, SPONSORED_ACCOUNT_LIMIT],
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [sponsorId, accountId, now],
     );
     if (inserted.rowCount === 1) return;
     const holderId = await findSeatHolder(tx, accountId);

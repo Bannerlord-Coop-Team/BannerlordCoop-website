@@ -3,7 +3,7 @@ import { GatewayError, json } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { randomSponsorCode, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
-import { isClaimableBy, markApproved } from "./device.ts";
+import { findApproval, isClaimableBy, markApproved } from "./device.ts";
 import { assertFunded, revokeSponsorIfUnfunded } from "./eligibility.ts";
 import { findSeatHolder, findSponsorByCodeHash, listSeats, removeSeat, replaceSponsorCode, type Seat, takeSeat } from "./seats.ts";
 
@@ -17,15 +17,24 @@ export async function claimSponsorship(context: V2Context, accountId: string, bo
     const { device_id: deviceId, sponsor_code: sponsorCode } = body;
     if (!isDeviceId(deviceId)) throw new GatewayError(400, "invalid_request");
     if (typeof sponsorCode !== "string" || sponsorCode.length > MAXIMUM_SPONSOR_CODE_LENGTH) throw new GatewayError(400, "invalid_request");
-    if (!(await isClaimableBy(context.db, deviceId, accountId, context.now()))) throw new GatewayError(400, "expired");
+    if (!(await isClaimableBy(context.db, deviceId, accountId, context.now()))) return repeatClaim(context, deviceId, accountId);
     const seat: Seat = { accountId, sponsorId: await fundedSponsorForCode(context, sponsorCode, accountId) };
     await assertNotSponsoredElsewhere(context, seat);
     const now = context.now();
-    await context.db.transaction(async (tx) => {
+    const approved = await context.db.transaction(async (tx) => {
+        // Device before seat, so a device that closed meanwhile spends no seat.
+        if (!(await markApproved(tx, { deviceId, ...seat, now }))) return false;
         await takeSeat(tx, seat, now);
-        const approved = await markApproved(tx, { deviceId, ...seat, now });
-        if (!approved) throw new GatewayError(400, "expired");
+        return true;
     });
+    if (!approved) return repeatClaim(context, deviceId, accountId);
+    return json({ outcome: "sponsored-approved" });
+}
+
+/** Answers a repeated claim (lost reply, double click) whose device this account already got approved; any other is `400 expired`. */
+async function repeatClaim(context: V2Context, deviceId: string, accountId: string): Promise<Response> {
+    const sponsorId = await findApproval(context.db, { deviceId }, accountId, context.now());
+    if (sponsorId === null) throw new GatewayError(400, "expired");
     return json({ outcome: "sponsored-approved" });
 }
 

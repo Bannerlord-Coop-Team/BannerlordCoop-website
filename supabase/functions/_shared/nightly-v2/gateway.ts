@@ -1,14 +1,16 @@
-import { assertWebsiteKey, requireWebsiteKey } from "../nightly/configuration.ts";
 import type { GatewayDatabase } from "../nightly/database.ts";
 import { failureResponse } from "../nightly/failures.ts";
 import { functionPath, GatewayError, readJsonObject } from "../nightly/http.ts";
 import type { GatewayLog } from "../nightly/log.ts";
 import { cryptoRandomBytes, type RandomBytes } from "../nightly/tokens.ts";
-import type { AccountLabels, WebsiteAuthenticator } from "./accounts.ts";
+import { assertWebsiteKey, requireWebsiteKey } from "../nightly/website-key.ts";
+import type { AccountLabels } from "./account-labels.ts";
+import { approveDevice, declineDevice } from "./approval.ts";
 import type { V2Context } from "./context.ts";
-import { approveDevice, createDeviceSession, declineDevice, pollDeviceSession } from "./device.ts";
+import { createDeviceSession, pollDeviceSession } from "./device.ts";
 import type { Entitlements } from "./entitlements.ts";
 import { claimSponsorship, createSponsorCode, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
+import type { WebsiteAuthenticator } from "./website-auth.ts";
 
 // The nightly-gateway-v2 Edge Function's request handler: installer device routes the Worker forwards unauthenticated,
 // and website routes that need both the shared website key and the signed-in user's bearer token.

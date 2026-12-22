@@ -2,7 +2,7 @@ import { NightlyCard } from "@/app/components/nightly/NightlyCard";
 import { PreviousSponsorRevokedHelp, SupportNote } from "@/app/components/nightly/NightlyNotes";
 import { NightlyError } from "@/app/components/nightly/NightlyStatus";
 import { SponsorClaimForm } from "@/app/components/nightly/SponsorClaimForm";
-import { dividerLabelClass, headingClass, ledeClass } from "@/app/components/nightly/styles";
+import { headingClass, ledeClass } from "@/app/components/nightly/styles";
 import { readClaimCookie } from "@/app/lib/nightly/cookies";
 import { INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE } from "@/app/lib/nightly/messages";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
@@ -32,10 +32,12 @@ export default async function SponsorClaimPage() {
             <p className={ledeClass}>
                 This Discord account does not currently have a qualifying {QUALIFYING_ROLES_TEXT} role.
             </p>
-            {claim.previousSponsorRevoked && <PreviousSponsorRevokedHelp />}
-            <div className={dividerLabelClass}>
-                Have a sponsor?
-            </div>
+            {claim.previousSponsorRevoked && (
+                <PreviousSponsorRevokedHelp>
+                    The friend who sponsored this Discord account no longer has a qualifying {QUALIFYING_ROLES_TEXT} role. Enter a new
+                    sponsor code below.
+                </PreviousSponsorRevokedHelp>
+            )}
             <SponsorClaimForm
                 action={claimSponsorSeat}
                 help={<>Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is checked again on every install and update.</>}
