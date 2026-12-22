@@ -13,21 +13,23 @@ import { redirect } from "next/navigation";
 export const metadata: Metadata = { title: "Agent Access", description: "Scoped keys for AI agents." };
 export const dynamic = "force-dynamic";
 
-/** Loads the keys, their activity and administrator names; null when the agent tables cannot be read. */
-async function loadAgents(): Promise<{ overview: AgentOverview; adminNames: Record<string, string> } | null> {
+/** Loads the keys and their activity; null when they cannot be read. */
+async function loadOverview(): Promise<AgentOverview | null> {
     try {
-        const [overview, admins] = await Promise.all([
-            createAgentKeyAdmin(getSupabaseAdminClient()).overview(),
-            // Names are cosmetic; without them the page shows ids.
-            listAdminNames().catch((error: unknown) => {
-                console.error("Agent key administrator names failed to load", error);
-                return [];
-            }),
-        ]);
-        return { overview, adminNames: Object.fromEntries(admins.map(({ id, name }) => [id, name])) };
+        return await createAgentKeyAdmin(getSupabaseAdminClient()).overview();
     } catch (error) {
         console.error("Agent keys failed to load", error);
         return null;
+    }
+}
+
+/** Loads administrator names by id; without them the page shows ids. */
+async function loadAdminNames(): Promise<Record<string, string>> {
+    try {
+        return Object.fromEntries((await listAdminNames()).map(({ id, name }) => [id, name]));
+    } catch (error) {
+        console.error("Agent key administrator names failed to load", error);
+        return {};
     }
 }
 
@@ -36,7 +38,7 @@ export default async function AgentAccessPage() {
     const { user } = await getSupabaseServerViewer();
     if (!user) redirect(getLoginRedirect("/admin/agents", {}));
     if (!hasAdminAccess(user)) redirect("/");
-    const loaded = await loadAgents();
+    const [overview, adminNames] = await Promise.all([loadOverview(), loadAdminNames()]);
 
     return (
         <main className="min-h-svh bg-background">
@@ -49,9 +51,9 @@ export default async function AgentAccessPage() {
                 </p>
                 <div className="mt-8 grid gap-6">
                     <NewAgentKeyForm />
-                    {loaded === null && <p role="alert" className="text-sm text-red-200">Agent keys could not be loaded.</p>}
-                    {loaded && <AgentKeyList agents={loaded.overview.agents} adminNames={loaded.adminNames} />}
-                    {loaded && <AgentActivity overview={loaded.overview} />}
+                    {overview === null && <p role="alert" className="text-sm text-red-200">Agent keys could not be loaded.</p>}
+                    {overview && <AgentKeyList agents={overview.agents} adminNames={adminNames} />}
+                    {overview && <AgentActivity overview={overview} />}
                 </div>
             </div>
         </main>

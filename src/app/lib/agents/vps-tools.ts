@@ -41,33 +41,33 @@ export function createAgentMcpServer({ gate, vps, agentId }: ToolDependencies): 
         toolResult(() => runAuditedAction(gate, { agentId, name, scope: "vps.read", request }, () => attemptRead(read)));
 
     /** Registers one read of a single provider. */
-    const registerProviderRead = (name: string, description: string, read: (provider: string, signal: AbortSignal) => Promise<unknown>) => {
+    const registerProviderRead = (name: string, description: string, read: (provider: string) => Promise<unknown>) => {
         server.registerTool(
             name,
             { description: `${description} Needs scope vps.read.`, inputSchema: providerInput, annotations: { readOnlyHint: true } },
-            (input, ctx) => auditedRead(name, input, () => read(input.providerId, ctx.mcpReq.signal)),
+            (input) => auditedRead(name, input, () => read(input.providerId)),
         );
     };
 
     server.registerTool(
         "list_vps_providers",
         { description: "Lists VPS providers with their status and capabilities. Needs scope vps.read.", inputSchema: z.strictObject({}), annotations: { readOnlyHint: true } },
-        (input, ctx) => auditedRead("list_vps_providers", input, () => vps.listProviders(ctx.mcpReq.signal)),
+        (input) => auditedRead("list_vps_providers", input, () => vps.listProviders(neverAborted())),
     );
     registerProviderRead(
         "list_vps",
         "Lists a provider's VPSs with their status and billing.",
-        (provider, signal) => vps.listVps(provider, false, signal),
+        (provider) => vps.listVps(provider, false, neverAborted()),
     );
     registerProviderRead(
         "list_vps_plans",
         "Lists the plans that may be ordered, with first-term price, stock, regions and images.",
-        (provider, signal) => vps.listPlans(provider, false, signal),
+        (provider) => vps.listPlans(provider, false, neverAborted()),
     );
     registerProviderRead(
         "list_vps_orders",
         "Lists the orders the vendor still reports and their status.",
-        (provider, signal) => vps.listOrders(provider, false, signal),
+        (provider) => vps.listOrders(provider, false, neverAborted()),
     );
     server.registerTool("order_vps", {
         description: "Orders one VPS and spends real money, within the key's spend limit. The VPS renews until a human cancels it. Needs scope vps.order.",
@@ -84,18 +84,26 @@ function orderVps(gate: AgentGate, vps: AgentVpsManager, agentId: string, { idem
         const price = await attemptRead(() => requireCurrentPrice(vps, order));
         if (price.kind !== "applied") return price;
         // Every website agent shares the website's manager key, so the event id keeps their idempotency keys apart and ties the two audit logs.
-        return attemptWrite(() => vps.createOrder(provider, { ...choice, reason: `[website agent ${agentId}] ${reason}` }, eventId));
+        const send = () => vps.createOrder(provider, { ...choice, reason: `[website agent ${agentId}] ${reason}` }, eventId);
+        // No log here: `runAuditedAction` logs every unclear outcome with its event id.
+        return attemptWrite(send, () => undefined);
     });
 }
 
 /** Refuses an order whose plan is not offered, has no known price or no longer costs what the agent read. */
 async function requireCurrentPrice(vps: AgentVpsManager, order: Omit<OrderInput, "idempotencyKey">): Promise<void> {
-    // `true` bypasses the manager's cached prices. An agent that disconnects must not leave the order half-checked, so nothing aborts this.
-    const { items } = await vps.listPlans(order.providerId, true, new AbortController().signal);
+    // `true` bypasses the manager's cached prices.
+    const { items } = await vps.listPlans(order.providerId, true, neverAborted());
     const plan = items.find((offer) => offer.planId === order.planId && offer.regionId === order.regionId);
     if (plan === undefined) throw new AgentActionError("not_allowlisted", "This plan and region are not offered; read list_vps_plans.");
     if (plan.price === null) throw new AgentActionError("price_unknown", "The vendor gives no price for this plan, so an agent cannot order it.");
     if (plan.price.amountMicrocents !== order.expectedPriceMicrocents) throw new AgentActionError("price_changed", "The plan's price is not the expected one; read list_vps_plans again.");
+}
+
+/** A signal for reads that outlive an agent's disconnect, so it neither half-checks an order nor is recorded as our error; the manager client's timeout still applies.
+ * Made per call because a Worker cannot share one between requests. */
+function neverAborted(): AbortSignal {
+    return new AbortController().signal;
 }
 
 /** Runs a read; any failure is a refusal, since a read never leaves a vendor change behind, and an unexpected one is logged. */
@@ -114,10 +122,14 @@ async function toolResult(run: () => Promise<unknown>) {
     try {
         return { content: [{ type: "text" as const, text: JSON.stringify(await run()) }] };
     } catch (error) {
-        const known = error instanceof AgentActionError;
-        if (!known) console.error("Agent tool call failed", error);
+        if (error instanceof AgentActionError) return errorResult(error.code, error.message);
+        console.error("Agent tool call failed", error);
         // Only admission throws anything else, and it runs before the action does.
-        const { code, message } = known ? error : { code: "internal_error", message: "The request could not be recorded, so nothing was done." };
-        return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }], isError: true };
+        return errorResult("internal_error", "The request could not be recorded, so nothing was done.");
     }
+}
+
+/** An MCP tool error with its closed code and message as JSON text. */
+function errorResult(code: string, message: string) {
+    return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }], isError: true };
 }

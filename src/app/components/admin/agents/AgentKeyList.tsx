@@ -21,17 +21,23 @@ export function AgentKeyList({ agents, adminNames }: { agents: readonly Agent[];
                         <tr key={agent.id}>
                             <td className={cellClass}>{agent.name}<div className="font-mono text-xs text-foreground-muted">{agent.id}</div></td>
                             <td className={cellClass}>{agent.scopes.join(", ")}</td>
-                            <td className={cellClass}>{agent.spendLimitMicrocents === 0 ? "—" : `${formatUsdMicrocents(agent.spentMicrocents)} / ${formatUsdMicrocents(agent.spendLimitMicrocents)}`}</td>
+                            <td className={cellClass}>{spendText(agent)}</td>
                             <td className={cellClass}>{adminNames[agent.createdBy] ?? agent.createdBy}</td>
                             <td className={cellClass}><LocalDateTime value={agent.expiresAt} /></td>
                             <td className={cellClass}>{enumLabel(agent.status)}</td>
-                            <td className={cellClass}>{agent.revokedAt === null && <RevokeButton agent={agent} />}</td>
+                            <td className={cellClass}>{agent.status !== "revoked" && <RevokeButton agent={agent} />}</td>
                         </tr>
                     ))}
                 </CardTable>
             )}
         </section>
     );
+}
+
+/** What a key has spent of its limit; a key that cannot order has neither. */
+function spendText({ spentMicrocents, spendLimitMicrocents }: Agent): string {
+    if (spendLimitMicrocents === 0) return "—";
+    return `${formatUsdMicrocents(spentMicrocents)} / ${formatUsdMicrocents(spendLimitMicrocents)}`;
 }
 
 /** Revokes one key; safe to press without a confirmation, since a replacement key can always be issued. */

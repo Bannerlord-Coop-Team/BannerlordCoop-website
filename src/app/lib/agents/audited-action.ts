@@ -22,7 +22,7 @@ const DENIAL_MESSAGES = {
 } as const;
 
 /** Admits the action, runs `perform` with its audit event id, settles the event and returns the result; a denial or failure throws.
- * If the action cannot be recorded first, it never runs. */
+ * If the action cannot be recorded first, it never runs. An unclear outcome is logged with its cause, since a human must look into it. */
 export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, perform: (eventId: string) => Promise<WriteOutcome<T>>): Promise<T> {
     const admission = await gate.begin(action);
     if (admission.status === "denied") throw new AgentActionError(admission.code, DENIAL_MESSAGES[admission.code]);
@@ -33,12 +33,13 @@ export async function runAuditedAction<T>(gate: AgentGate, action: AgentAction, 
     await settle(gate, admission.eventId, settlementOf(outcome, action.spend !== undefined));
     if (outcome.kind === "applied") return outcome.result;
     if (outcome.kind === "refused") throw publicError(outcome.error);
+    console.error("Agent action outcome is unknown", { eventId: admission.eventId }, outcome.error);
     throw new AgentActionError("outcome_unknown", DENIAL_MESSAGES.outcome_unknown);
 }
 
 /** The audit settlement of an outcome; only a money action keeps its result, for replay. */
 function settlementOf(outcome: WriteOutcome<unknown>, keepResult: boolean): Settlement {
-    if (outcome.kind === "applied") return { outcome: "succeeded", ...(keepResult ? { result: outcome.result } : {}) };
+    if (outcome.kind === "applied") return { outcome: "succeeded", result: keepResult ? outcome.result : undefined };
     if (outcome.kind === "refused") return { outcome: "failed", errorCode: publicError(outcome.error).code };
     return { outcome: "unknown", errorCode: publicError(outcome.error).code };
 }

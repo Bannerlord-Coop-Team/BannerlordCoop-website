@@ -15,7 +15,7 @@ const admissionSchema = z.discriminatedUnion("status", [
 ]);
 const overviewSchema = z.object({
     agents: z.array(principalSchema.extend({
-        name: z.string(), createdBy: z.uuid(), spendLimitMicrocents: z.number(), spentMicrocents: z.number(), revokedAt: z.string().nullable(),
+        name: z.string(), createdBy: z.uuid(), spendLimitMicrocents: z.number(), spentMicrocents: z.number(),
         status: z.enum(["active", "expired", "revoked", "issuer_not_admin"]),
     })),
     events: z.array(z.object({

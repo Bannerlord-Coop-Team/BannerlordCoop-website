@@ -17,6 +17,7 @@ create table public.website_agents (
     expires_at timestamptz not null,
     revoked_by uuid,
     revoked_at timestamptz,
+    -- One minute of slack: created_at and expires_at read the clock separately.
     check (expires_at > created_at and expires_at <= created_at + interval '90 days 1 minute'),
     check ((revoked_by is null) = (revoked_at is null)),
     check (case when 'vps.order' = any(scopes) then spend_limit_microcents between 1 and 100000000000 else spend_limit_microcents = 0 end)
@@ -123,7 +124,7 @@ create function public.website_agent_overview() returns jsonb language sql stabl
     select jsonb_build_object(
         'agents', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'scopes', a.scopes,
                 'spendLimitMicrocents', a.spend_limit_microcents, 'spentMicrocents', public.website_agent_spent(a.id),
-                'createdBy', a.created_by, 'expiresAt', a.expires_at, 'revokedAt', a.revoked_at,
+                'createdBy', a.created_by, 'expiresAt', a.expires_at,
                 'status', case when a.revoked_at is not null then 'revoked' when a.expires_at <= clock_timestamp() then 'expired'
                     when not public.website_agent_is_admin(a.created_by) then 'issuer_not_admin' else 'active' end) order by a.created_at desc)
             from public.website_agents a), '[]'::jsonb),
@@ -155,21 +156,16 @@ begin
     if (select count(*) from public.website_agent_events where agent_id = a.id and started_at > clock_timestamp() - interval '1 minute') >= 30
         then return jsonb_build_object('status', 'denied', 'code', 'rate_limited'); end if;
 
-    if not p_scope = any(a.scopes) then denial := 'scope_missing'; end if;
-
-    if denial is null and p_idempotency_key is not null then
-        select * into previous from public.website_agent_events
-            where agent_id = a.id and idempotency_key = p_idempotency_key and outcome <> 'failed';
-    end if;
+    select * into previous from public.website_agent_events
+        where agent_id = a.id and idempotency_key = p_idempotency_key and outcome <> 'failed';
     if previous.id is not null and (previous.action <> p_action or previous.request <> p_request)
         then return jsonb_build_object('status', 'denied', 'code', 'idempotency_key_reused'); end if;
     if previous.id is not null and previous.outcome = 'succeeded'
         then return jsonb_build_object('status', 'replay', 'result', previous.result); end if;
     if previous.id is not null then return jsonb_build_object('status', 'denied', 'code', 'outcome_unknown'); end if;
 
-    if denial is null and p_amount_microcents is not null and public.website_agent_spent(a.id) + p_amount_microcents > a.spend_limit_microcents
-        then denial := 'spend_limit_exceeded'; end if;
-
+    denial := case when not p_scope = any(a.scopes) then 'scope_missing'
+        when public.website_agent_spent(a.id) + p_amount_microcents > a.spend_limit_microcents then 'spend_limit_exceeded' end;
     insert into public.website_agent_events(agent_id, action, request, idempotency_key, amount_microcents, outcome, error_code, finished_at)
         values(a.id, p_action, p_request, p_idempotency_key, p_amount_microcents, case when denial is null then 'started' else 'failed' end,
             denial, case when denial is null then null else clock_timestamp() end)

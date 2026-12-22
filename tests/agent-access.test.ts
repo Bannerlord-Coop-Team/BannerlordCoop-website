@@ -58,12 +58,15 @@ function rpcClient(db: Database): Pick<SupabaseClient, "rpc"> {
     return { rpc } as unknown as Pick<SupabaseClient, "rpc">;
 }
 
-/** A VPS Manager stand-in offering one plan, at a stale price unless refreshed, and recording each order it is sent. */
+/** A VPS Manager stand-in offering one plan, cheaper in another region and at a stale price unless refreshed, and recording each order it is sent. */
 function fakeManager(createOrder?: AgentVpsManager["createOrder"]) {
     const sent: { name: string; key: string; reason?: string }[] = [];
     const vps = {
         listProviders: async () => ({ items: [] }),
-        listPlans: async (_providerId: string, refresh: boolean) => ({ items: [{ planId: "vps-6", regionId: "EU", price: { amountMicrocents: refresh ? PRICE : STALE_PRICE, currency: "USD" } }] }),
+        listPlans: async (_providerId: string, refresh: boolean) => ({ items: [
+            { planId: "vps-6", regionId: "US", price: { amountMicrocents: STALE_PRICE, currency: "USD" } },
+            { planId: "vps-6", regionId: "EU", price: { amountMicrocents: refresh ? PRICE : STALE_PRICE, currency: "USD" } },
+        ] }),
         createOrder: async (...[providerId, order, key]: Parameters<AgentVpsManager["createOrder"]>) => {
             sent.push({ name: order.name, key, reason: order.reason });
             return createOrder ? createOrder(providerId, order, key) : { order: { orderRef: `ref-${order.name}` } };
@@ -144,9 +147,9 @@ test("only an administrator's own session can issue or revoke a key, and an auto
     }
 });
 
-test("a key cannot be issued without a bounded expiry or, for ordering, a spend limit", async (t) => {
+test("a key cannot be issued without a bounded expiry or, for ordering, a bounded spend limit", async (t) => {
     const { db } = await setup(t);
-    for (const invalid of [{ expiresInDays: -1 }, { expiresInDays: 91 }, { spendLimitMicrocents: 0 }, { scopes: ["vps.read"] as const, spendLimitMicrocents: 1 }]) {
+    for (const invalid of [{ expiresInDays: -1 }, { expiresInDays: 91 }, { spendLimitMicrocents: 0 }, { spendLimitMicrocents: 100_000_000_001 }, { scopes: ["vps.read"] as const, spendLimitMicrocents: 1 }]) {
         await assert.rejects(issueKey(db, invalid), /23514/u);
     }
 });
@@ -219,6 +222,23 @@ test("a read-only key cannot order, and the refused attempt is audited", async (
     ]);
 });
 
+test("an action that can spend is refused unless it reserves money under an idempotency key", async (t) => {
+    const { db, gate, events } = await setup(t);
+    const { id } = await issueKey(db);
+    await assert.rejects(gate.begin({ agentId: id, name: "order_vps", scope: "vps.order", request: {} }), /22023/u);
+    assert.deepEqual(await events(), []);
+});
+
+test("one key's orders are never replayed to, or counted against, another key", async (t) => {
+    const { db, endpoint, sent } = await setup(t);
+    const request = order();
+    for (let count = 0; count < 2; count += 1) {
+        const { key } = await issueKey(db, { spendLimitMicrocents: PRICE });
+        assert.ok((await callTool(endpoint, key, "order_vps", request)).order);
+    }
+    assert.equal(new Set(sent.map(({ key }) => key)).size, 2);
+});
+
 test("a retried order replays its result and never reaches the vendor twice", async (t) => {
     const { db, endpoint, sent } = await setup(t);
     const { key, id } = await issueKey(db);
@@ -233,6 +253,7 @@ test("a retried order replays its result and never reaches the vendor twice", as
 
 test("an order with an unknown outcome is never resent and keeps its money reserved", async (t) => {
     const { db, endpoint, events, sent } = await setup(t, async () => { throw new VpsManagerError("timeout", "The VPS Manager did not answer in time."); });
+    t.mock.method(console, "error", () => undefined);
     const { key } = await issueKey(db, { spendLimitMicrocents: PRICE });
     const request = order();
     for (let attempt = 0; attempt < 2; attempt += 1) assert.equal((await callTool(endpoint, key, "order_vps", request)).error, "outcome_unknown");
@@ -242,10 +263,12 @@ test("an order with an unknown outcome is never resent and keeps its money reser
 });
 
 test("a key cannot order past its total spend limit, and a refused order gives its money back", async (t) => {
-    const refusedOnce = [new VpsManagerError("order_name_in_use", "That name is in use.")];
+    let refused = false;
     const { db, endpoint, sent } = await setup(t, async (_provider, { name }) => {
-        const refusal = refusedOnce.pop();
-        if (refusal) throw refusal;
+        if (!refused) {
+            refused = true;
+            throw new VpsManagerError("order_name_in_use", "That name is in use.");
+        }
         return { order: { orderRef: `ref-${name}` } } as never;
     });
     const { key } = await issueKey(db);
@@ -316,21 +339,27 @@ test("the admin page sees each key's status and spend, and what it did", async (
     ]);
 });
 
-test("an agent is limited to 30 actions a minute", async (t) => {
+test("each agent is limited to 30 actions a minute of its own", async (t) => {
     const { db, gate } = await setup(t);
     const { id } = await issueKey(db);
     const read = { agentId: id, name: "list_vps", scope: "vps.read" as const, request: {} };
     for (let count = 0; count < 30; count += 1) assert.equal((await gate.begin(read)).status, "started");
     assert.deepEqual(await gate.begin(read), { status: "denied", code: "rate_limited" });
+    assert.equal((await gate.begin({ ...read, agentId: (await issueKey(db)).id })).status, "started");
 });
 
 test("keys and audit events cannot be deleted or rewritten, even by the table owner", async (t) => {
-    const { db, endpoint } = await setup(t);
-    const { key } = await issueKey(db);
+    const { db, endpoint, gate } = await setup(t);
+    const { key, id } = await issueKey(db);
+    const revoked = await issueKey(db);
+    await createAgentKeyAdmin(rpcClient(db)).revoke({ userId: ADMIN, sessionId: SESSIONS.admin }, revoked.id);
     await callTool(endpoint, key, "list_vps_providers", {});
+    await gate.begin({ agentId: id, name: "list_vps", scope: "vps.read", request: {} });
     for (const statement of [
         "delete from public.website_agents", "update public.website_agents set expires_at = expires_at + interval '1 day'",
         "update public.website_agents set scopes = '{vps.read}', revoked_at = now(), revoked_by = created_by",
+        "update public.website_agents set revoked_at = null, revoked_by = null where revoked_at is not null",
+        "update public.website_agent_events set outcome = 'succeeded', finished_at = now(), action = 'other' where outcome = 'started'",
         "delete from public.website_agent_events", "update public.website_agent_events set outcome = 'failed'",
         "truncate public.website_agents, public.website_agent_events",
     ]) await assert.rejects(db.exec(statement), { code: "42501" }, statement);
