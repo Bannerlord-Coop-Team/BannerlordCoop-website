@@ -17,12 +17,19 @@ V1 (`/v1/device/*`, Discord OAuth, `install.cmd`) is unchanged and keeps running
 
 Approved when **any** adapter qualifies the account (`EntitlementAdapter.check(accountId)` answers `funded`, `unfunded` or `unavailable`):
 
-| Adapter | Source |
-|---|---|
-| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (same rule as the Discord role). Only the standard tier among the member's entitled tiers counts; members of higher tiers without it need the Discord role. A link made under 10 minutes ago that the role sync has not read yet is `unavailable`. |
-| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) A level whose `verifiedAt` is missing, unparsable or over 48 h old is `unavailable`, so nobody stays funded for ever once the sync stops. Without a level, only evidence with `paidAccessEndedAt` is a confirmed no, whatever its age; otherwise it is `unavailable`, because the sync also stores no level when it is uncertain. |
-| Discord roles | The account's single linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter). Only Discord's Unknown Member (10007) or Unknown User (10013) means not in the guild; any other error, Unknown Guild included, is a failed read. |
+| Adapter | Reads | `funded` | `unfunded` | `unavailable` |
+|---|---|---|---|---|
+| Patreon | `patreon_roles.memberships` where `website_user_id = accountId` | A membership is `eligible` | None is, and no link is unread | None is, and a link is unread |
+| Boosty | `membership_provider_heads` where `provider = 'boosty'` and `link_state = 'linked'` | A level verified at most 48 h ago | No linked head, or no level and a confirmed end | A level verified longer ago, or no level without a confirmed end |
+| Discord roles | Guild roles of the account's linked Discord identity | A nightly role | No nightly role, not in the guild, or not exactly one identity | Only as a failed read |
 
+- Patreon `eligible` is the Discord role's rule: only the standard tier among the entitled tiers counts; members of higher tiers without it need the Discord role.
+- A Patreon link is unread while it is under 10 minutes old and the role sync has not read it since it was made.
+- A Boosty level is a non-empty `evidence->'tierIds'`: any active paid level. `verification = 'qualifying'` is the hosting price minimum, too strict for nightly.
+- A Boosty level's age is its `verifiedAt`, too old when missing or unparsable, so nobody stays funded for ever once the sync stops.
+- A confirmed Boosty end is `paidAccessEndedAt`, whatever its age; without it no level proves nothing, because the sync also stores none when it is uncertain.
+- Nightly roles are staff, tester, Competition Winner and Patreon/Boosty/Afdian supporter.
+- Only Discord's Unknown Member (10007) or Unknown User (10013) means not in the guild; any other error, Unknown Guild included, or malformed reply is a failed read.
 - The first adapter that says yes decides, without waiting for the others.
 - No adapter qualifying while any adapter failed or was `unavailable` is `503 entitlement_unavailable`, never a denial: it parks no device and revokes nothing of that account's.
 - `approve` with the account's own funding unreadable is still `sponsored-approved` when a still-funded sponsor gives it a seat; otherwise it is that 503.
@@ -62,9 +69,9 @@ Headers: `x-nightly-website-key: <NIGHTLY_WEBSITE_KEY>` and `authorization: Bear
 - `sponsor_code` is issued as `^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`; a claim may send it in any case and padded, up to 128 characters.
 - `label` is the account's website display name from its auth metadata, at most 64 characters, or `null`. `created_at` is epoch seconds.
 - A funded account is its own sponsor. An unfunded account with a seat under a still-funded sponsor is `sponsored-approved` without a code.
-- Repeating `approve` or `claim` for a live device this account already got approved (lost reply, double click) answers the original outcome and changes nothing.
+- Repeating `approve` or `claim` for a live device this account already got approved (lost reply, double click) answers the original outcome and changes nothing. A `claim` for a device approved through the account's own funding redeemed no code, so it is `400 expired`.
 - A device parked by `approve` belongs to that account: `approve`, `decline` and `claim` from any other account are `400 expired`, also when two accounts race for it.
-- `invalid_sponsor_code` covers unknown, own and lapsed sponsors' codes. `already_sponsored` is a seat under another sponsor who is still funded.
+- `invalid_sponsor_code` covers unknown, own and lapsed sponsors' codes, and one replaced or withdrawn while the claim runs. `already_sponsored` is a seat under another sponsor who is still funded.
 - A sponsor found unfunded at a re-check loses their seats, sponsor code and issued download sessions. Re-checks happen when:
   - the sponsor uses a `/v2/sponsor/*` route;
   - a friend's claim or approval depends on them;

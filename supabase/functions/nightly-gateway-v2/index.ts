@@ -3,7 +3,6 @@ import pg from "npm:pg@8.16.3";
 import { createBotGuildMemberLookup } from "../_shared/nightly/discord.ts";
 import { logToStderr } from "../_shared/nightly/log.ts";
 import { createPostgresGatewayDatabase } from "../_shared/nightly/postgres-pool.ts";
-import { createAccountLabels } from "../_shared/nightly-v2/account-labels.ts";
 import { BoostyAdapter, DiscordRolesAdapter, Entitlements, PatreonAdapter } from "../_shared/nightly-v2/entitlements.ts";
 import { createNightlyGatewayV2Handler } from "../_shared/nightly-v2/gateway.ts";
 import { createWebsiteAuthenticator } from "../_shared/nightly-v2/website-auth.ts";
@@ -37,7 +36,6 @@ Deno.serve(createNightlyGatewayV2Handler({
         serviceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
         fetch: fetcher,
     }),
-    accountLabels: createAccountLabels(database),
     entitlements: new Entitlements([
         new PatreonAdapter(database),
         new BoostyAdapter(database),

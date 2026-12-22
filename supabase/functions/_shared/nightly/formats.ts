@@ -33,6 +33,16 @@ export function isDeviceId(value: unknown): value is string {
     return typeof value === "string" && DEVICE_ID_PATTERN.test(value);
 }
 
+/** A well-formed `/sponsorship/claim` body: a device session ID and a plausibly sized sponsor code. */
+type ClaimRequest = { device_id: string; sponsor_code: string };
+
+/** Whether a website body is a well-formed sponsorship claim. */
+export function isValidClaimRequest(body: Record<string, unknown>): body is Record<string, unknown> & ClaimRequest {
+    const { device_id: deviceId, sponsor_code: sponsorCode } = body;
+    return isDeviceId(deviceId)
+        && typeof sponsorCode === "string" && sponsorCode.length <= MAXIMUM_SPONSOR_CODE_LENGTH;
+}
+
 /** Whether a value is a website account id. */
 export function isAccountId(value: unknown): value is string {
     return typeof value === "string" && ACCOUNT_ID_PATTERN.test(value);

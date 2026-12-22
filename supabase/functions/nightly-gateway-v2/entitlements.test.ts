@@ -161,7 +161,6 @@ test("Discord roles qualify an account with exactly one linked Discord identity 
     for (const id of [supporter, friend, twoIdentities, none]) answers.push(await discord.check(id));
     assert.deepEqual(answers, ["funded", "unfunded", "unfunded", "unfunded"]);
     assert.equal(script.calls[0]!.headers.get("authorization"), `Bot ${BOT_TOKEN}`);
-    assert.throws(() => createBotGuildMemberLookup("short", fetch), /^Error: nightly_gateway_configuration_invalid: discord\.botToken$/u);
 });
 
 test("only Discord's Unknown Member or Unknown User means not in the guild; any other 404, like a removed bot's Unknown Guild, is a failed read", async () => {
@@ -179,6 +178,11 @@ test("only Discord's Unknown Member or Unknown User means not in the guild; any 
         await assert.rejects(lookup("987654321098765432"), (error) => error instanceof GatewayError
             && error.upstream?.upstream_status === 404 && error.upstream.upstream_code === code, String(code));
     }
+});
+
+test("a successful Discord reply holding JSON null is a failed read, never an account outside the guild", async () => {
+    const lookup = createBotGuildMemberLookup(BOT_TOKEN, discordFetch(discordScript({ botFailure: () => Response.json(null) })));
+    await assert.rejects(lookup("987654321098765432"), (error) => error instanceof GatewayError && error.code === "discord_response_invalid");
 });
 
 /** An adapter with a fixed answer, or one that fails with the given error. */

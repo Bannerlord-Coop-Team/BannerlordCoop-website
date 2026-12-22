@@ -25,7 +25,7 @@ function authenticatorOver(replies: Record<string, () => Response>) {
 async function portalReply(authenticate: WebsiteAuthenticator, log: (event: Record<string, unknown>) => void = noLog) {
     const handler = createNightlyGatewayV2Handler({
         websiteKey: WEBSITE_KEY, authenticate, log, entitlements: new Entitlements([], noLog),
-        database: failingDatabase(() => new Error("unexpected_query")), accountLabels: async () => new Map(),
+        database: failingDatabase(() => new Error("unexpected_query")),
     });
     const response = await handler(websiteRequest("/v2/sponsor/portal", {}, SUPPORTER));
     return { status: response.status, body: await body(response) };

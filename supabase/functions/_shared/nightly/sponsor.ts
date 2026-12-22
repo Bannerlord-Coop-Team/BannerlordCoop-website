@@ -4,9 +4,8 @@ import { approveDevice, findClaimableDevice } from "./device.ts";
 import { revokeFriendDownloads, revokeFriendDownloadsUnder } from "./downloads.ts";
 import { assertSponsorEligible, revokeSponsorIfIneligible } from "./eligibility.ts";
 import {
-    isDeviceId,
     isDiscordSnowflake,
-    MAXIMUM_SPONSOR_CODE_LENGTH,
+    isValidClaimRequest,
     normalizeSponsorCode,
     SECRET_TOKEN_PATTERN,
 } from "./formats.ts";
@@ -22,16 +21,6 @@ type SupporterRow = { supporter_discord_user_id: string };
 
 /** How a claim changes the friend's seat: keep the claiming sponsor's, take a free one, or replace a revoked holder's. */
 type SeatPlan = { kind: "already-held" } | { kind: "free" } | { kind: "replace"; revokedHolderId: string };
-
-/** A well-formed `/sponsorship/claim` body: a device session ID and a plausibly sized sponsor code. */
-type ClaimRequest = { device_id: string; sponsor_code: string };
-
-/** Whether a website body is a well-formed sponsorship claim. */
-function isValidClaimRequest(body: Record<string, unknown>): body is Record<string, unknown> & ClaimRequest {
-    const { device_id: deviceId, sponsor_code: sponsorCode } = body;
-    return isDeviceId(deviceId)
-        && typeof sponsorCode === "string" && sponsorCode.length <= MAXIMUM_SPONSOR_CODE_LENGTH;
-}
 
 /**
  * `POST /sponsorship/claim`: spends a sponsor's seat on an awaiting device's Discord account and approves it. The

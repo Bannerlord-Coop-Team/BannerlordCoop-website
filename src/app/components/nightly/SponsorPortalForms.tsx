@@ -1,10 +1,10 @@
 "use client";
 
-import { NightlyErrorText } from "./NightlySupport";
+import { NightlyErrorText, NightlyFormError } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/action-result";
 import { useActionState } from "react";
-import { alertClass, primaryButtonClass, textButtonClass } from "./styles";
+import { primaryButtonClass, textButtonClass } from "./styles";
 
 export type CreateCodeAction = (state: CreateCodeState, form: FormData) => Promise<CreateCodeState>;
 
@@ -27,7 +27,7 @@ export function CreateSponsorCodeForm({ action, hasSeats, seatLimit }: {
                     Creating a new code disables the previous one. Existing sponsored accounts keep access.
                 </p>
             </form>
-            {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
+            <NightlyFormError message={state.error} />
             {state.code !== null && (
                 <div role="status" className="mt-6 border border-gold/25 bg-background/70 px-5 py-5">
                     <p className="font-display text-2xl font-semibold text-foreground">Sponsor code created</p>

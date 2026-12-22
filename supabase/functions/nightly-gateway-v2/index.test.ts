@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { createBotGuildMemberLookup } from "../_shared/nightly/discord.ts";
+import { SPONSORED_ACCOUNT_LIMIT } from "../_shared/nightly/policy.ts";
 import { sha256 } from "../_shared/nightly/tokens.ts";
-import { createGatewayDatabase, NOW, rows, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import { Entitlements } from "../_shared/nightly-v2/entitlements.ts";
+import { createNightlyGatewayV2Handler } from "../_shared/nightly-v2/gateway.ts";
+import { BOT_TOKEN, failingDatabase, noLog, NOW, rows, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
 import {
     clearV2Tables,
+    createV2Database,
     FRIEND,
     installerRequest,
+    OTHER_FRIEND,
+    type ParkedDevice,
+    seedAccount,
+    seedDownload,
     seedSeat,
     seedSponsorCode,
     SPONSOR_CODE,
+    type StartedDevice,
     STRANGER,
     SUPPORTER,
     tableRows,
@@ -26,6 +36,12 @@ const FUNDING_REQUIRED = { status: 403, body: { error: "funding_required" } };
 const ALREADY_USED = { status: 409, body: { error: "already_used" } };
 const ENTITLEMENT_UNAVAILABLE = { status: 503, body: { error: "entitlement_unavailable" } };
 const SPONSORED = { status: 200, body: { outcome: "sponsored-approved" } };
+const INVALID_SPONSOR_CODE = { status: 400, body: { error: "invalid_sponsor_code" } };
+/** What `sponsorState` reads once a lone sponsor has been revoked. */
+const NOTHING_SPONSORED = { seats: [], codes: [], downloads: [] };
+const STRANGER_CODE = "STRA-NGER-CDEF";
+
+type Gateway = ReturnType<typeof v2Gateway>;
 
 let database: PGlite;
 
@@ -44,11 +60,19 @@ async function sponsoredFriend() {
     return { ...world, device };
 }
 
-/** Gives a sponsor ten friends, the most the contract allows. */
+/** The id of one of many further accounts. */
+function numberedAccount(number: number): string {
+    return `44444444-4444-4444-8444-${number.toString().padStart(12, "0")}`;
+}
+
+/** Gives a sponsor the most friends the contract allows. */
 async function fillSeats(sponsorId: string): Promise<void> {
-    for (let seat = 0; seat < 10; seat++) {
-        await seedSeat(database, sponsorId, `44444444-4444-4444-8444-${seat.toString().padStart(12, "0")}`);
-    }
+    for (let seat = 0; seat < SPONSORED_ACCOUNT_LIMIT; seat++) await seedSeat(database, sponsorId, numberedAccount(seat));
+}
+
+/** Has SUPPORTER take FRIEND's seat away. */
+function removeFriend(gateway: Gateway) {
+    return gateway.website(SUPPORTER, "/v2/sponsor/remove", { account_id: FRIEND });
 }
 
 /** Reads who holds which seats, as `[sponsor, friend]` pairs. */
@@ -74,7 +98,29 @@ async function deviceState(userCode: string) {
     return state;
 }
 
-before(async () => { database = await createGatewayDatabase(); });
+/** Asserts that approving again repeats the account's outcome, is expired for others, and changes no device. */
+async function assertApprovalRepeats(gateway: Gateway, accountId: string, device: StartedDevice, original: object): Promise<void> {
+    const before = await tableRows(database, "device_sessions");
+    assert.deepEqual(await gateway.approve(accountId, device), original);
+    assert.deepEqual(await gateway.approve(STRANGER, device), EXPIRED);
+    assert.deepEqual(await tableRows(database, "device_sessions"), before);
+}
+
+/** Asserts that FRIEND claiming again repeats sponsored-approved, is expired for others, and changes no device, seat or code. */
+async function assertClaimRepeats(gateway: Gateway, device: ParkedDevice): Promise<void> {
+    const before = [await tableRows(database, "device_sessions"), await sponsorState()];
+    assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED);
+    assert.deepEqual(await gateway.claim(STRANGER, device), EXPIRED);
+    assert.deepEqual([await tableRows(database, "device_sessions"), await sponsorState()], before);
+}
+
+/** Asserts that a claim is refused for its sponsor code, and leaves the device waiting for another one. */
+async function assertCodeRefused(gateway: Gateway, accountId: string, device: ParkedDevice, code: string): Promise<void> {
+    assert.deepEqual(await gateway.claim(accountId, device, code), INVALID_SPONSOR_CODE, code);
+    assert.deepEqual(await deviceState(device.userCode), { status: "awaiting-sponsor", account_id: accountId }, code);
+}
+
+before(async () => { database = await createV2Database(); });
 after(async () => { await database.close(); });
 beforeEach(async () => { await clearV2Tables(database); });
 
@@ -142,13 +188,9 @@ test("approving a live code again after this account's approval committed repeat
         script.duringFundingCheck = async () => assert.deepEqual(await gateway.approve(accountId, device), original);
         assert.deepEqual(await gateway.approve(accountId, device), original, "the slower request of a double click");
 
-        for (const state of ["approved", "consumed"]) {
-            if (state === "consumed") assert.equal((await gateway.poll(device)).status, 200);
-            const before = await tableRows(database, "device_sessions");
-            assert.deepEqual(await gateway.approve(accountId, device), original, state);
-            assert.deepEqual(await gateway.approve(STRANGER, device), EXPIRED, state);
-            assert.deepEqual(await tableRows(database, "device_sessions"), before, state);
-        }
+        await assertApprovalRepeats(gateway, accountId, device, original);
+        assert.equal((await gateway.poll(device)).status, 200);
+        await assertApprovalRepeats(gateway, accountId, device, original);
         script.now = NOW + 601;
         assert.deepEqual(await gateway.approve(accountId, device), EXPIRED, "an expired code");
     }
@@ -215,16 +257,19 @@ test("starting a device deletes sessions whose downloads have expired too, and k
     assert.deepEqual(await tableRows(database, "download_sessions", "expires_at"), [{ expires_at: NOW + 601 + 3600 }]);
 });
 
-test("a sponsor whose funding ended loses their seats, code and issued downloads at the friend's next sign-in", async () => {
+test("a sponsor whose funding ended loses their seats, code and issued downloads at the friend's next sign-in, and no other sponsor does", async () => {
+    await seedSeat(database, STRANGER, OTHER_FRIEND);
+    await seedSponsorCode(database, STRANGER, STRANGER_CODE);
+    await seedDownload(database, STRANGER, OTHER_FRIEND);
+    const others = await sponsorState();
     const { script, gateway, device } = await sponsoredFriend();
     assert.equal((await gateway.poll(device)).status, 200);
     script.funded.delete(SUPPORTER);
 
     const again = await gateway.approve(FRIEND, await gateway.startDevice());
     assert.deepEqual(again.body, { outcome: "needs-sponsor", device_id: again.body.device_id, previous_sponsor_revoked: true });
-    assert.deepEqual(await seats(), []);
-    assert.deepEqual(await rows(database, "select 1 from nightly_gateway_v2.sponsor_codes"), []);
-    assert.deepEqual(await tableRows(database, "download_sessions"), []);
+    assert.deepEqual([others.seats.length, others.codes.length, others.downloads.length], [1, 1, 1]);
+    assert.deepEqual(await sponsorState(), others);
 });
 
 test("an approved device whose sponsor's funding ended before the poll is 403 funding_required", async () => {
@@ -235,17 +280,20 @@ test("an approved device whose sponsor's funding ended before the poll is 403 fu
     assert.deepEqual(await seats(), []);
 });
 
-test("a friend removed between approval and the poll, or during it, gets no token", async () => {
-    for (const removal of ["before the poll", "during the poll"]) {
-        await clearV2Tables(database);
-        const { script, gateway, device } = await sponsoredFriend();
-        const remove = () => gateway.website(SUPPORTER, "/v2/sponsor/remove", { account_id: FRIEND });
-        if (removal === "before the poll") await remove();
-        else script.duringFundingCheck = remove;
+test("a friend removed between approval and the poll gets no token", async () => {
+    const { gateway, device } = await sponsoredFriend();
+    await removeFriend(gateway);
 
-        assert.deepEqual(await gateway.poll(device), FUNDING_REQUIRED, removal);
-        assert.deepEqual(await tableRows(database, "download_sessions"), [], removal);
-    }
+    assert.deepEqual(await gateway.poll(device), FUNDING_REQUIRED);
+    assert.deepEqual(await tableRows(database, "download_sessions"), []);
+});
+
+test("a friend removed during the poll gets no token", async () => {
+    const { script, gateway, device } = await sponsoredFriend();
+    script.duringFundingCheck = () => removeFriend(gateway);
+
+    assert.deepEqual(await gateway.poll(device), FUNDING_REQUIRED);
+    assert.deepEqual(await tableRows(database, "download_sessions"), []);
 });
 
 test("a poll that loses the consuming update to a concurrent poll is 409 already_used and issues nothing", async () => {
@@ -274,15 +322,39 @@ test("claiming again after this account's claim committed repeats sponsored-appr
     script.beforeTransaction = async () => assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED);
     assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED, "the slower request of a double click");
 
-    for (const state of ["approved", "consumed"]) {
-        if (state === "consumed") assert.equal((await gateway.poll(device)).status, 200);
-        const before = [await tableRows(database, "device_sessions"), await sponsorState()];
-        assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED, state);
-        assert.deepEqual(await gateway.claim(STRANGER, device), EXPIRED, state);
-        assert.deepEqual([await tableRows(database, "device_sessions"), await sponsorState()], before, state);
-    }
+    await assertClaimRepeats(gateway, device);
+    assert.equal((await gateway.poll(device)).status, 200);
+    await assertClaimRepeats(gateway, device);
     script.now = NOW + 601;
     assert.deepEqual(await gateway.claim(FRIEND, device), EXPIRED, "an expired device");
+});
+
+test("claiming on a device approved through the account's own funding is 400 expired, since no code was redeemed", async () => {
+    await seedSponsorCode(database, SUPPORTER);
+    const { script, gateway } = gatewayWith(SUPPORTER);
+    const device = await gateway.parkDevice(FRIEND);
+    script.funded.add(FRIEND);
+    assert.deepEqual(await gateway.approve(FRIEND, device), APPROVED);
+
+    assert.deepEqual(await gateway.claim(FRIEND, device), EXPIRED);
+});
+
+test("a claim whose sponsor code is withdrawn or replaced meanwhile is 400 invalid_sponsor_code, spends no seat and leaves the device waiting", async () => {
+    await seedSponsorCode(database, SUPPORTER);
+    const { script, gateway } = gatewayWith(SUPPORTER);
+    const device = await gateway.parkDevice(FRIEND);
+    script.beforeTransaction = async () => {
+        script.funded.delete(SUPPORTER);
+        assert.deepEqual(await gateway.website(SUPPORTER, "/v2/sponsor/portal"), FUNDING_REQUIRED);
+    };
+    await assertCodeRefused(gateway, FRIEND, device, SPONSOR_CODE);
+    assert.deepEqual(await seats(), [], "withdrawn");
+
+    script.funded.add(SUPPORTER);
+    await seedSponsorCode(database, SUPPORTER);
+    script.beforeTransaction = async () => assert.equal((await gateway.website(SUPPORTER, "/v2/sponsor/code")).status, 200);
+    await assertCodeRefused(gateway, FRIEND, device, SPONSOR_CODE);
+    assert.deepEqual(await seats(), [], "replaced");
 });
 
 test("a claim whose device is declined meanwhile is 400 expired and spends no seat", async () => {
@@ -310,7 +382,7 @@ test("a claim whose existing seat is removed meanwhile takes the seat again rath
     const { script, gateway } = gatewayWith(SUPPORTER);
     const device = await gateway.parkDevice(FRIEND);
     await seedSeat(database, SUPPORTER, FRIEND);
-    script.beforeTransaction = () => gateway.website(SUPPORTER, "/v2/sponsor/remove", { account_id: FRIEND });
+    script.beforeTransaction = () => removeFriend(gateway);
 
     assert.deepEqual(await gateway.claim(FRIEND, device), SPONSORED);
     assert.deepEqual(await seats(), [[SUPPORTER, FRIEND]]);
@@ -324,11 +396,11 @@ test("unknown and lapsed sponsors' codes are 400 invalid_sponsor_code, leave the
     const before = await sponsorState();
     assert.deepEqual([before.seats.length, before.codes.length, before.downloads.length], [1, 1, 1]);
 
-    for (const [kind, code] of [["malformed", "nope"], ["unknown", "UNKN-UNKN-UNKN"], ["lapsed", SPONSOR_CODE]]) {
-        assert.deepEqual(await gateway.claim(STRANGER, device, code), { status: 400, body: { error: "invalid_sponsor_code" } }, kind);
-        assert.deepEqual(await deviceState(device.userCode), { status: "awaiting-sponsor", account_id: STRANGER }, kind);
-        assert.deepEqual(await sponsorState(), kind === "lapsed" ? { seats: [], codes: [], downloads: [] } : before, kind);
-    }
+    await assertCodeRefused(gateway, STRANGER, device, "nope");
+    await assertCodeRefused(gateway, STRANGER, device, "UNKN-UNKN-UNKN");
+    assert.deepEqual(await sponsorState(), before);
+    await assertCodeRefused(gateway, STRANGER, device, SPONSOR_CODE);
+    assert.deepEqual(await sponsorState(), NOTHING_SPONSORED);
 });
 
 test("an account funded after it was parked can't redeem its own code", async () => {
@@ -337,16 +409,17 @@ test("an account funded after it was parked can't redeem its own code", async ()
     const device = await gateway.parkDevice(FRIEND);
     script.funded.add(FRIEND);
 
-    assert.deepEqual(await gateway.claim(FRIEND, device), { status: 400, body: { error: "invalid_sponsor_code" } });
+    assert.deepEqual(await gateway.claim(FRIEND, device), INVALID_SPONSOR_CODE);
 });
 
-test("a claim on a sponsor whose ten seats are taken is 409 seats_full", async () => {
+test("a claim on a sponsor whose seats are all taken is 409 seats_full and leaves the device waiting for the friend", async () => {
     await seedSponsorCode(database, SUPPORTER);
     const { gateway } = gatewayWith(SUPPORTER);
     const device = await gateway.parkDevice(FRIEND);
     await fillSeats(SUPPORTER);
     assert.deepEqual(await gateway.claim(FRIEND, device), { status: 409, body: { error: "seats_full" } });
-    assert.equal((await seats()).length, 10);
+    assert.equal((await seats()).length, SPONSORED_ACCOUNT_LIMIT);
+    assert.deepEqual(await deviceState(device.userCode), { status: "awaiting-sponsor", account_id: FRIEND });
 });
 
 test("a seat under a lapsed sponsor moves to the new sponsor", async () => {
@@ -359,12 +432,31 @@ test("a seat under a lapsed sponsor moves to the new sponsor", async () => {
     assert.deepEqual(await seats(), [[SUPPORTER, FRIEND]]);
 });
 
-test("the sponsor portal lists labelled seats, and a new sponsor code replaces the previous one", async () => {
-    await seedSeat(database, SUPPORTER, FRIEND);
+test("the sponsor portal lists only this sponsor's seats, oldest first and labelled", async () => {
+    await seedSeat(database, SUPPORTER, FRIEND, NOW - 5);
+    await seedSeat(database, STRANGER, numberedAccount(0), NOW - 30);
+    await seedSeat(database, SUPPORTER, OTHER_FRIEND, NOW - 60);
     const { gateway } = gatewayWith(SUPPORTER);
 
     const portal = await gateway.website(SUPPORTER, "/v2/sponsor/portal");
-    assert.deepEqual(portal.body, { seats: [{ account_id: FRIEND, label: "Friend", created_at: NOW - 5 }], seat_limit: 10 });
+    assert.deepEqual(portal.body, {
+        seats: [{ account_id: OTHER_FRIEND, label: null, created_at: NOW - 60 }, { account_id: FRIEND, label: "Friend", created_at: NOW - 5 }],
+        seat_limit: SPONSORED_ACCOUNT_LIMIT,
+    });
+});
+
+test("a seat's label is the website's display name for the account, at most 64 characters, or null without one", async () => {
+    const metadata = [{ display_name: "  Chosen name ", full_name: "Discord name" }, { display_name: " ", name: "🐎".repeat(70) }, null];
+    for (const [index, profile] of metadata.entries()) {
+        await seedAccount(database, numberedAccount(index), profile);
+        await seedSeat(database, SUPPORTER, numberedAccount(index), NOW + index);
+    }
+    const portal = await gatewayWith(SUPPORTER).gateway.website(SUPPORTER, "/v2/sponsor/portal");
+    assert.deepEqual((portal.body.seats as { label: unknown }[]).map((seat) => seat.label), ["Chosen name", "🐎".repeat(64), null]);
+});
+
+test("a new sponsor code replaces the previous one", async () => {
+    const { gateway } = gatewayWith(SUPPORTER);
     const first = (await gateway.website(SUPPORTER, "/v2/sponsor/code")).body.sponsor_code as string;
     const second = (await gateway.website(SUPPORTER, "/v2/sponsor/code")).body.sponsor_code as string;
     assert.match(second, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/u);
@@ -372,27 +464,46 @@ test("the sponsor portal lists labelled seats, and a new sponsor code replaces t
     assert.notEqual(first, second);
 });
 
-test("every sponsor route is 403 funding_required for an unfunded account", async () => {
-    const { gateway } = gatewayWith(SUPPORTER);
+test("every sponsor route is 403 funding_required for a lapsed sponsor and ends their seats, code and downloads", async () => {
     for (const [path, payload] of [["/v2/sponsor/portal", {}], ["/v2/sponsor/code", {}], ["/v2/sponsor/remove", { account_id: STRANGER }]] as const) {
-        assert.deepEqual(await gateway.website(FRIEND, path, payload), FUNDING_REQUIRED, path);
+        await clearV2Tables(database);
+        const { script, gateway, device } = await sponsoredFriend();
+        assert.equal((await gateway.poll(device)).status, 200);
+        script.funded.delete(SUPPORTER);
+
+        assert.deepEqual(await gateway.website(SUPPORTER, path, payload), FUNDING_REQUIRED, path);
+        assert.deepEqual(await sponsorState(), NOTHING_SPONSORED, path);
     }
 });
 
-test("removing a seat ends that friend's downloads under this sponsor, never another sponsor's", async () => {
-    await seedSponsorCode(database, STRANGER, "STRA-NGER-CDEF");
+test("removing a seat ends that friend's downloads under this sponsor, never another friend's or another sponsor's", async () => {
+    await seedSponsorCode(database, STRANGER, STRANGER_CODE);
+    await seedSeat(database, SUPPORTER, OTHER_FRIEND);
+    await seedDownload(database, SUPPORTER, OTHER_FRIEND);
+    const kept = [await seats(), await tableRows(database, "download_sessions")];
     const { script, gateway, device } = await sponsoredFriend();
     assert.equal((await gateway.poll(device)).status, 200);
-    await gateway.website(SUPPORTER, "/v2/sponsor/remove", { account_id: FRIEND });
-    assert.deepEqual([await seats(), await tableRows(database, "download_sessions")], [[], []]);
+    assert.deepEqual(await removeFriend(gateway), { status: 200, body: { removed: true } });
+    assert.deepEqual([await seats(), await tableRows(database, "download_sessions")], kept);
 
     script.funded.add(STRANGER);
     const moved = await gateway.parkDevice(FRIEND);
-    await gateway.claim(FRIEND, moved, "STRA-NGER-CDEF");
+    await gateway.claim(FRIEND, moved, STRANGER_CODE);
     assert.equal((await gateway.poll(moved)).status, 200);
-    assert.deepEqual(await gateway.website(SUPPORTER, "/v2/sponsor/remove", { account_id: FRIEND }), { status: 200, body: { removed: true } });
-    assert.deepEqual(await seats(), [[STRANGER, FRIEND]]);
-    assert.deepEqual(await tableRows(database, "download_sessions", "sponsor_account_id::text"), [{ sponsor_account_id: STRANGER }]);
+    await removeFriend(gateway);
+    assert.deepEqual(await seats(), [[SUPPORTER, OTHER_FRIEND], [STRANGER, FRIEND]]);
+    assert.deepEqual(await tableRows(database, "download_sessions", "sponsor_account_id::text as sponsor, account_id::text as friend"),
+        [{ sponsor: SUPPORTER, friend: OTHER_FRIEND }, { sponsor: STRANGER, friend: FRIEND }]);
+});
+
+test("v2 refuses an implausible website key or bot token at boot", () => {
+    const options = {
+        database: failingDatabase(() => new Error("unexpected_query")), authenticate: async () => SUPPORTER,
+        entitlements: new Entitlements([], noLog), log: noLog,
+    };
+    assert.throws(() => createNightlyGatewayV2Handler({ ...options, websiteKey: WEBSITE_KEY.slice(0, 31) }),
+        /^Error: nightly_gateway_configuration_invalid: websiteKey$/u);
+    assert.throws(() => createBotGuildMemberLookup(BOT_TOKEN.slice(0, 49), fetch), /^Error: nightly_gateway_configuration_invalid: discord\.botToken$/u);
 });
 
 test("website routes need the website key, and unknown paths are 404", async () => {

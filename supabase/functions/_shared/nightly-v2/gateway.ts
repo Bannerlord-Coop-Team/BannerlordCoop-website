@@ -4,7 +4,6 @@ import { functionPath, GatewayError, readJsonObject } from "../nightly/http.ts";
 import type { GatewayLog } from "../nightly/log.ts";
 import { cryptoRandomBytes, type RandomBytes } from "../nightly/tokens.ts";
 import { assertWebsiteKey, requireWebsiteKey } from "../nightly/website-key.ts";
-import type { AccountLabels } from "./account-labels.ts";
 import { approveDevice, declineDevice } from "./approval.ts";
 import type { V2Context } from "./context.ts";
 import { createDeviceSession, pollDeviceSession } from "./device.ts";
@@ -40,7 +39,6 @@ export type NightlyGatewayV2Options = {
     database: GatewayDatabase;
     /** Which account a website request acts for; only the router uses it. */
     authenticate: WebsiteAuthenticator;
-    accountLabels: AccountLabels;
     entitlements: Entitlements;
     clock?: () => number;
     random?: RandomBytes;
@@ -53,7 +51,6 @@ export function createNightlyGatewayV2Handler(options: NightlyGatewayV2Options):
     const clock = options.clock ?? Date.now;
     const context: V2Context = {
         db: options.database,
-        accountLabels: options.accountLabels,
         entitlements: options.entitlements,
         now: () => Math.floor(clock() / 1000),
         random: options.random ?? cryptoRandomBytes,

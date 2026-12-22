@@ -7,10 +7,9 @@ import type { V2ActivateState, V2DeclineState } from "@/app/lib/nightly/v2-flows
 import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import { useActionState } from "react";
 import { LinkMembershipHelp, PreviousSponsorRevokedHelp } from "./NightlyNotes";
-import { NightlyErrorText } from "./NightlySupport";
+import { NightlyFormError } from "./NightlySupport";
 import { SponsorClaimForm } from "./SponsorClaimForm";
 import {
-    alertClass,
     finePrintClass,
     headingClass,
     ledeClass,
@@ -49,7 +48,7 @@ export function V2Activation({ userCode, approve, claim, decline }: {
                     Approve installer <span aria-hidden="true">&rarr;</span>
                 </LoadingButton>
             </form>
-            {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
+            <NightlyFormError message={state.error} />
             <p className={finePrintClass}>Access follows the memberships linked to your website account.</p>
         </>
     );
@@ -86,7 +85,7 @@ function V2DeclineForm({ action }: { action: (state: V2DeclineState, form: FormD
     return (
         <form action={formAction} className="mt-6">
             <LoadingButton className={textButtonClass} pendingText="Declining…">I don&rsquo;t have a sponsor</LoadingButton>
-            {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
+            <NightlyFormError message={state.error} />
         </form>
     );
 }

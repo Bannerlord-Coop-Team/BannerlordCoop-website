@@ -91,3 +91,13 @@ export async function findSponsorByCodeHash(queries: GatewayQueries, codeHash: s
     ));
     return code?.supporter_account_id ?? null;
 }
+
+/** Requires that this is still the sponsor's code, keeping it until the transaction ends; a replaced or withdrawn one is `400 invalid_sponsor_code`. */
+export async function requireCurrentCode(tx: GatewayQueries, sponsorId: string, codeHash: string): Promise<void> {
+    // FOR SHARE orders this with a concurrent replacement or withdrawal: one of the two waits for the other to commit.
+    const code = firstRow(await tx.query(
+        "SELECT 1 FROM nightly_gateway_v2.sponsor_codes WHERE supporter_account_id = $1 AND code_hash = $2 FOR SHARE",
+        [sponsorId, codeHash],
+    ));
+    if (code === null) throw new GatewayError(400, "invalid_sponsor_code");
+}

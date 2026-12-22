@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
 import type { GatewayDatabase } from "../_shared/nightly/database.ts";
 import { GatewayError } from "../_shared/nightly/http.ts";
-import type { GatewayLog } from "../_shared/nightly/log.ts";
 import { sha256 } from "../_shared/nightly/tokens.ts";
-import type { AccountLabels } from "../_shared/nightly-v2/account-labels.ts";
 import { type EntitlementAdapter, Entitlements } from "../_shared/nightly-v2/entitlements.ts";
 import { createNightlyGatewayV2Handler } from "../_shared/nightly-v2/gateway.ts";
 import type { WebsiteAuthenticator } from "../_shared/nightly-v2/website-auth.ts";
 import {
     body,
+    createGatewayDatabase,
     installerRequest as gatewayInstallerRequest,
     noLog,
     NOW,
@@ -19,18 +18,27 @@ import {
     websiteRequest as gatewayWebsiteRequest,
 } from "../nightly-gateway/test-harness.ts";
 
-// Shared fixtures for the nightly-gateway-v2 tests: scripted sign-in, labels and funding over the real migrations in PGlite,
+// Shared fixtures for the nightly-gateway-v2 tests: scripted sign-in and funding over the real migrations in PGlite,
 // and one-line installer and website steps.
 
 export const SUPPORTER = "11111111-1111-4111-8111-111111111111";
 export const FRIEND = "22222222-2222-4222-8222-222222222222";
 export const STRANGER = "33333333-3333-4333-8333-333333333333";
+export const OTHER_FRIEND = "66666666-6666-4666-8666-666666666666";
 export const SPONSOR_CODE = "ABCD-EFGH-JKLM";
 
 const FUNCTION_NAME = "nightly-gateway-v2";
 const V2_TABLES = ["download_sessions", "device_sessions", "sponsorships", "sponsor_codes"];
 
-/** Empties every v2 table between tests. */
+/** Creates a database with every gateway migration and the one Auth table v2 reads, stubbed, where only FRIEND has a name. */
+export async function createV2Database(): Promise<PGlite> {
+    const database = await createGatewayDatabase();
+    await database.exec("create schema auth; create table auth.users (id uuid primary key, raw_user_meta_data jsonb);");
+    await seedAccount(database, FRIEND, { display_name: "Friend" });
+    return database;
+}
+
+/** Empties every v2 table between tests; seeded accounts stay. */
 export async function clearV2Tables(database: PGlite): Promise<void> {
     await database.exec(`truncate ${V2_TABLES.map((table) => `nightly_gateway_v2.${table}`).join(", ")} cascade`);
 }
@@ -55,10 +63,6 @@ export type V2Script = {
     duringFundingCheck?: ConcurrentStep;
     /** Runs once, after the next transaction's preceding reads and before it begins. */
     beforeTransaction?: ConcurrentStep;
-    /** Replaces the scripted sign-in, whose bearer token is the account id itself. */
-    authenticate?: WebsiteAuthenticator;
-    /** Receives the gateway's log events; discarded unless a test reads them. */
-    log?: GatewayLog;
 };
 
 /** Signs in any account whose bearer token is its own id. */
@@ -67,9 +71,6 @@ const scriptedSignIn: WebsiteAuthenticator = async (authorization) => {
     if (accountId === undefined) throw new GatewayError(401, "authorization_expired");
     return accountId;
 };
-
-/** Labels where only FRIEND has a name. */
-const scriptedLabels: AccountLabels = async (ids) => new Map(ids.map((id) => [id, id === FRIEND ? "Friend" : null]));
 
 /** Runs a script's concurrent step once: it is cleared first, so requests it makes do not trigger it again. */
 async function runOnce(script: V2Script, point: "duringFundingCheck" | "beforeTransaction"): Promise<void> {
@@ -125,11 +126,10 @@ export function v2Gateway(database: PGlite, script: V2Script) {
     const handler = createNightlyGatewayV2Handler({
         websiteKey: WEBSITE_KEY,
         database: scriptedDatabase(database, script),
-        authenticate: script.authenticate ?? scriptedSignIn,
-        accountLabels: scriptedLabels,
+        authenticate: scriptedSignIn,
         entitlements: new Entitlements([scriptedFunding(script)], noLog),
         clock: () => (script.now ?? NOW) * 1000,
-        log: script.log ?? noLog,
+        log: noLog,
     });
     // Sends a request and decodes its reply.
     const send = async (request: Request): Promise<Reply> => {
@@ -163,6 +163,11 @@ export function v2Gateway(database: PGlite, script: V2Script) {
     };
 }
 
+/** Seeds a website account with its Auth profile metadata. */
+export async function seedAccount(database: PGlite, accountId: string, metadata: Record<string, unknown> | null): Promise<void> {
+    await database.query("insert into auth.users values ($1, $2)", [accountId, metadata]);
+}
+
 /** Seeds a sponsor's current code. */
 export async function seedSponsorCode(database: PGlite, sponsorId: string, code = SPONSOR_CODE): Promise<void> {
     await database.query("insert into nightly_gateway_v2.sponsor_codes (supporter_account_id, code_hash, updated_at) values ($1, $2, $3)",
@@ -170,6 +175,14 @@ export async function seedSponsorCode(database: PGlite, sponsorId: string, code 
 }
 
 /** Seeds one seat. */
-export async function seedSeat(database: PGlite, sponsorId: string, friendId: string): Promise<void> {
-    await database.query("insert into nightly_gateway_v2.sponsorships values ($1, $2, $3)", [sponsorId, friendId, NOW - 5]);
+export async function seedSeat(database: PGlite, sponsorId: string, friendId: string, createdAt = NOW - 5): Promise<void> {
+    await database.query("insert into nightly_gateway_v2.sponsorships values ($1, $2, $3)", [sponsorId, friendId, createdAt]);
+}
+
+/** Seeds a live download session issued to a friend under a sponsor. */
+export async function seedDownload(database: PGlite, sponsorId: string, friendId: string): Promise<void> {
+    await database.query(
+        "insert into nightly_gateway_v2.download_sessions (token_hash, account_id, sponsor_account_id, created_at, expires_at) values ($1, $2, $3, $4, $5)",
+        [await sha256(`${sponsorId} ${friendId}`), friendId, sponsorId, NOW - 5, NOW + 3595],
+    );
 }

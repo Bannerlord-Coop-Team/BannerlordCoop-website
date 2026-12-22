@@ -84,11 +84,13 @@ export function createDiscordApi(credentials: DiscordCredentials, fetchImplement
 
 /**
  * Creates the bot's guild-member lookup alone, for a gateway without Discord OAuth; it needs only the bot token.
- * Only Discord's Unknown Member or Unknown User is null: any other 404, like a guild the bot was removed from, is a gateway error.
+ * Only Discord's Unknown Member or Unknown User is null: any other 404, like a guild the bot was removed from, and a
+ * malformed reply, JSON `null` included, are gateway errors.
  */
 export function createBotGuildMemberLookup(botToken: string, fetchImplementation: typeof fetch): DiscordApi["botGuildMember"] {
     assertBotToken(botToken);
-    return (userId) => readBotGuildMember(userId, botToken, fetchImplementation, isUnknownMember);
+    const rest = new DiscordRest(fetchImplementation);
+    return (userId) => rest.memberIfPresent(botMemberPath(userId), `Bot ${botToken}`, isUnknownMember);
 }
 
 /** Reads Discord's public user profile with the bot credential. */
@@ -107,9 +109,11 @@ export async function readDiscordBotUser(userId: string, botToken: string, fetch
 // Talks to Discord's REST API with the application's credentials and the DiscordBot user agent.
 class DiscordHttpApi implements DiscordApi {
     private readonly redirectUri: string;
+    private readonly rest: DiscordRest;
 
-    constructor(private readonly credentials: DiscordCredentials, private readonly fetchImplementation: typeof fetch) {
+    constructor(private readonly credentials: DiscordCredentials, fetchImplementation: typeof fetch) {
         this.redirectUri = credentials.redirectUri ?? DEFAULT_DISCORD_REDIRECT_URI;
+        this.rest = new DiscordRest(fetchImplementation);
     }
 
     /** Builds the consent URL for the website's configured callback and the gateway's scopes. */
@@ -133,11 +137,11 @@ class DiscordHttpApi implements DiscordApi {
             client_id: this.credentials.clientId,
             client_secret: this.credentials.clientSecret,
         });
-        const { response, text } = await sendDiscord(this.fetchImplementation, DISCORD_TOKEN, {
+        const { response, text } = await this.rest.send(DISCORD_TOKEN, {
             method: "POST",
             headers: { "content-type": "application/x-www-form-urlencoded" },
             body: form,
-        }, MAXIMUM_TOKEN_RESPONSE_BYTES, AbortSignal.timeout(DISCORD_TIMEOUT_MS));
+        }, MAXIMUM_TOKEN_RESPONSE_BYTES);
         if (!response.ok) throw new GatewayError(502, "discord_authorization_failed", discordFailure(response, text));
         const token = parseJson(text);
         if (!isBearerWithRequiredScopes(token)) throw new GatewayError(502, "discord_response_invalid");
@@ -158,12 +162,12 @@ class DiscordHttpApi implements DiscordApi {
 
     /** Reads the signed-in user's guild membership, or null when they are not in the guild. */
     async currentMemberIfPresent(accessToken: string): Promise<DiscordMember | null> {
-        return readMemberIfPresent(this.memberPath(), `Bearer ${accessToken}`, this.fetchImplementation, isNotFound);
+        return this.rest.memberIfPresent(this.memberPath(), `Bearer ${accessToken}`, isNotFoundOrNull);
     }
 
     /** Looks up any guild member with the bot token, or null when they are not in the guild. */
     async botGuildMember(userId: string): Promise<DiscordMember | null> {
-        return readBotGuildMember(userId, this.credentials.botToken, this.fetchImplementation, isNotFound);
+        return this.rest.memberIfPresent(botMemberPath(userId), `Bot ${this.credentials.botToken}`, isNotFoundOrNull);
     }
 
     /** The current-user guild-member path for the Bannerlord Coop guild. */
@@ -173,16 +177,17 @@ class DiscordHttpApi implements DiscordApi {
 
     /** GETs a user-token endpoint; every failure, a 404 included, is a gateway error. */
     private async userGet(path: string, accessToken: string): Promise<unknown> {
-        return parseMemberReply(await getDiscord(path, `Bearer ${accessToken}`, this.fetchImplementation));
+        return parseMemberReply(await this.rest.get(path, `Bearer ${accessToken}`));
     }
 }
 
 /** Whether a Discord reply says the user is not in the guild. */
 type AbsenceRule = (reply: DiscordReply) => boolean;
 
-/** V1's rule: any 404 is an absent member. */
-function isNotFound({ response }: DiscordReply): boolean {
-    return response.status === 404;
+/** V1's rule: any 404 is an absent member, and so is a successful reply holding JSON `null`. */
+function isNotFoundOrNull({ response, text }: DiscordReply): boolean {
+    if (response.status === 404) return true;
+    return response.ok && parseJson(text) === null;
 }
 
 /** The strict rule: only a 404 with one of `ABSENT_MEMBER_CODES`, not Unknown Guild (10004) or a 404 without a code. */
@@ -190,26 +195,31 @@ function isUnknownMember({ response, text }: DiscordReply): boolean {
     return response.status === 404 && ABSENT_MEMBER_CODES.includes(discordFailure(response, text).upstream_code);
 }
 
-/** Looks up any guild member with the bot token, or null when `isAbsent` says they are not in the guild. */
-function readBotGuildMember(userId: string, botToken: string, fetchImplementation: typeof fetch, isAbsent: AbsenceRule): Promise<DiscordMember | null> {
-    return readMemberIfPresent(`/guilds/${DISCORD_GUILD_ID}/members/${userId}`, `Bot ${botToken}`, fetchImplementation, isAbsent);
+/** The bot's path for one member of the Bannerlord Coop guild. */
+function botMemberPath(userId: string): string {
+    return `/guilds/${DISCORD_GUILD_ID}/members/${userId}`;
 }
 
-/** Reads a guild member, or null when `isAbsent` says they are not in the guild; other failures are gateway errors. */
-async function readMemberIfPresent(path: string, authorization: string, fetchImplementation: typeof fetch, isAbsent: AbsenceRule): Promise<DiscordMember | null> {
-    const reply = await getDiscord(path, authorization, fetchImplementation);
-    if (isAbsent(reply)) return null;
-    const member = parseMemberReply(reply);
-    if (member === null) return null;
-    return requireRoles(member);
-}
+// Sends requests to Discord over one injected fetch, each bounded by the timeout; callers bring their own authorization.
+class DiscordRest {
+    constructor(private readonly fetchImplementation: typeof fetch) {}
 
-/** Sends an authorized REST GET bounded to a user or member body and the timeout. */
-function getDiscord(path: string, authorization: string, fetchImplementation: typeof fetch): Promise<DiscordReply> {
-    return sendDiscord(
-        fetchImplementation, `${DISCORD_API}${path}`, { headers: { authorization } }, MAXIMUM_MEMBER_RESPONSE_BYTES,
-        AbortSignal.timeout(DISCORD_TIMEOUT_MS),
-    );
+    /** Reads a guild member, or null when `isAbsent` says they are not in the guild; other failures are gateway errors. */
+    async memberIfPresent(path: string, authorization: string, isAbsent: AbsenceRule): Promise<DiscordMember | null> {
+        const reply = await this.get(path, authorization);
+        if (isAbsent(reply)) return null;
+        return requireRoles(parseMemberReply(reply));
+    }
+
+    /** Sends an authorized REST GET bounded to a user or member body. */
+    get(path: string, authorization: string): Promise<DiscordReply> {
+        return this.send(`${DISCORD_API}${path}`, { headers: { authorization } }, MAXIMUM_MEMBER_RESPONSE_BYTES);
+    }
+
+    /** Sends one Discord request with the user agent and the timeout, then reads its bounded, strict-UTF-8 body. */
+    send(url: string, request: DiscordRequest, maximumBytes: number): Promise<DiscordReply> {
+        return sendDiscord(this.fetchImplementation, url, request, maximumBytes, AbortSignal.timeout(DISCORD_TIMEOUT_MS));
+    }
 }
 
 /** Sends one Discord request with the user agent, then reads its bounded, strict-UTF-8 body. */

@@ -1,12 +1,12 @@
 "use client";
 
-import { NightlyErrorText } from "./NightlySupport";
+import { NightlyFormError } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import { useActionState, type ReactNode } from "react";
 import { MAXIMUM_SPONSOR_CODE_LENGTH } from "../../../../supabase/functions/_shared/nightly/formats";
-import { alertClass, primaryButtonClass } from "./styles";
+import { primaryButtonClass } from "./styles";
 
 /** The ruled "Have a sponsor?" label above the form. */
 const dividerLabelClass = "mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25";
@@ -40,7 +40,7 @@ export function SponsorClaimForm({ action, help }: { action: ClaimFormAction; he
                         Claim a seat <span aria-hidden="true">&rarr;</span>
                     </LoadingButton>
                 </div>
-                {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
+                <NightlyFormError message={state.error} />
                 <p id="sponsor-help" className="mt-3 text-xs leading-5 text-foreground-dim">{help}</p>
             </form>
         </>

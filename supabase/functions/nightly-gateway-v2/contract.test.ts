@@ -3,9 +3,9 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { CANONICAL_GATEWAY_ORIGIN } from "../../../nightly-gateway/src/origins.ts";
 import { createNightlyV2Client } from "../../../src/app/lib/nightly/v2-client.ts";
-import { body, createGatewayDatabase, noLog, NOW, value, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import { body, noLog, NOW, value, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
 import { workerInstaller } from "../nightly-gateway/worker-installer.ts";
-import { FRIEND, SUPPORTER, v2Gateway } from "./test-harness.ts";
+import { createV2Database, FRIEND, SUPPORTER, v2Gateway } from "./test-harness.ts";
 
 // Contract tests: the website's real v2 client and the real Worker's installer forwarding, each routed in-process to the
 // real v2 Edge handler over PGlite with the gateway migrations, so both sides of nightly-gateway/V2_CONTRACT.md are
@@ -25,7 +25,7 @@ function websiteAndGateway() {
     return { gateway, clientFor };
 }
 
-before(async () => { database = await createGatewayDatabase(); });
+before(async () => { database = await createV2Database(); });
 after(async () => { await database?.close(); });
 
 test("the website client drives approval, a sponsor claim, the sponsor portal and a decline against the v2 Edge handler", async () => {
