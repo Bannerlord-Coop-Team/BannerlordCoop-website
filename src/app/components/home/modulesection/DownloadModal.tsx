@@ -64,7 +64,7 @@ type DownloadModalProps = {
 
 /** Removes the hash that opened the modal so a reload stays closed and the same link can open it again. */
 function clearHash(hash: string | undefined) {
-    if (hash === undefined || window.location.hash !== hash) return;
+    if (window.location.hash !== hash) return;
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
@@ -78,9 +78,9 @@ export function DownloadModal({trigger = "section", detail, openOnHash} : Downlo
 
     useEffect(() => {
         if (openOnHash === undefined) return;
-        // Opens the modal for a shared link, both on page load and on a same-page hash change.
+        // Opens the modal while the URL has its hash and closes it when Back removes the hash.
         function followHash() {
-            if (window.location.hash === openOnHash) setIsOpen(true);
+            setIsOpen(window.location.hash === openOnHash);
         }
         followHash();
         window.addEventListener("hashchange", followHash);
@@ -100,7 +100,6 @@ export function DownloadModal({trigger = "section", detail, openOnHash} : Downlo
         function handleKeyDown(event: KeyboardEvent) {
             if (event.key === "Escape") {
                 setIsOpen(false);
-                clearHash(openOnHash);
                 return;
             }
 
@@ -129,14 +128,9 @@ export function DownloadModal({trigger = "section", detail, openOnHash} : Downlo
             document.body.style.overflow = previousOverflow;
             document.removeEventListener("keydown", handleKeyDown);
             openButton?.focus();
+            clearHash(openOnHash);
         };
     }, [isOpen, openOnHash]);
-
-    /** Closes the modal from its close button or backdrop. */
-    function closeModal() {
-        setIsOpen(false);
-        clearHash(openOnHash);
-    }
 
     const variant = triggerVariants[trigger];
 
@@ -163,7 +157,7 @@ export function DownloadModal({trigger = "section", detail, openOnHash} : Downlo
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
                     onMouseDown={(event) => {
                         if (event.currentTarget === event.target) {
-                            closeModal();
+                            setIsOpen(false);
                         }
                     }}
                 >
@@ -189,7 +183,7 @@ export function DownloadModal({trigger = "section", detail, openOnHash} : Downlo
                             <button
                                 ref={closeButtonRef}
                                 type="button"
-                                onClick={closeModal}
+                                onClick={() => setIsOpen(false)}
                                 className="absolute top-4 right-4 flex size-10 cursor-pointer items-center justify-center rounded-sm border border-white/15 text-foreground-muted transition-colors duration-300 hover:border-gold/50 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised sm:top-5 sm:right-5"
                                 aria-label={t("download.close")}
                             >

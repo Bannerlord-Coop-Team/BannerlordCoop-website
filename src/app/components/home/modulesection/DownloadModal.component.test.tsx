@@ -20,6 +20,9 @@ it("opens only the hash-linked modal from its link, and clears the hash on close
         window.history.replaceState(null, "", "#download");
         await act(async () => window.dispatchEvent(new HashChangeEvent("hashchange")));
         expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+        await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(window.location.hash).toBe("");
     } finally { await act(async () => root.unmount()); container.remove(); window.history.replaceState(null, "", "/"); }
 });
 

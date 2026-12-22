@@ -93,7 +93,7 @@ export async function Footer() {
 
                         <ul className="mt-5 space-y-3">
                             {navigationLinks.map((link) => {
-                                const Anchor = "native" in link ? "a" : Link;
+                                const Anchor = link.native ? "a" : Link;
                                 return (
                                     <li key={link.label}>
                                         <Anchor
