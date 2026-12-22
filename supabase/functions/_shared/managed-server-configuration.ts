@@ -1,3 +1,6 @@
+import { advancedStartCatalog } from './advanced-start-catalog.ts';
+import { advancedStartDefaults, hasStartOverrides, isValidStartValue, type AdvancedStart } from './advanced-start.ts';
+
 export const MANAGED_DIFFICULTY_LEVELS = ['VeryEasy', 'Easy', 'Realistic'] as const;
 export type ManagedDifficultyLevel = (typeof MANAGED_DIFFICULTY_LEVELS)[number];
 
@@ -71,18 +74,22 @@ export interface ManagedModOptionsConfiguration extends CatalogModOptions {
   warSails: boolean;
 }
 
+export interface ManagedModConfiguration {
+  advancedStart: AdvancedStart;
+  voice: ManagedVoiceConfiguration;
+  difficulty: ManagedDifficultyConfiguration;
+  modOptions: ManagedModOptionsConfiguration;
+}
+
 export interface ManagedServerConfiguration {
   schemaVersion: 1;
   serverConfig: ManagedServerProcessConfiguration;
-  modConfig: {
-    voice: ManagedVoiceConfiguration;
-    difficulty: ManagedDifficultyConfiguration;
-    modOptions: ManagedModOptionsConfiguration;
-  };
+  modConfig: ManagedModConfiguration;
 }
 
-/** Gameplay settings as sent to another service: a catalog setting at its default is absent. */
-export type ManagedModConfigurationWire = Omit<ManagedServerConfiguration['modConfig'], 'modOptions'> & {
+/** Gameplay settings omit default catalog options and an all-default advanced start group on the wire. */
+export type ManagedModConfigurationWire = Omit<ManagedModConfiguration, 'advancedStart' | 'modOptions'> & {
+  advancedStart?: AdvancedStart;
   modOptions: Omit<ManagedModOptionsConfiguration, keyof CatalogModOptions> & Partial<CatalogModOptions>;
 };
 
@@ -129,6 +136,7 @@ export const DEFAULT_MANAGED_SERVER_CONFIGURATION: Readonly<ManagedServerConfigu
       traceBandits: false,
     },
     modConfig: {
+      advancedStart: advancedStartDefaults,
       voice: {
         mapFullVolumeDistance: 5,
         mapMaximumDistance: 20,
@@ -237,6 +245,7 @@ export function parseManagedServerConfiguration(
     'traceBandits',
   ], messages);
   const modConfig = requireCompatibleRecord(value.modConfig, ['difficulty', 'modOptions'], {
+    advancedStart: advancedStartDefaults,
     voice: DEFAULT_MANAGED_SERVER_CONFIGURATION.modConfig.voice,
   }, messages);
   const difficulty = requireExactRecord(modConfig.difficulty, [
@@ -292,6 +301,7 @@ export function parseManagedServerConfiguration(
       traceBandits: requireBoolean(serverConfig.traceBandits, messages),
     },
     modConfig: {
+      advancedStart: parseAdvancedStart(modConfig.advancedStart, messages),
       voice: {
         mapFullVolumeDistance: requireVoiceDistance(modConfig.voice, 'mapFullVolumeDistance', messages),
         mapMaximumDistance: requireVoiceDistance(modConfig.voice, 'mapMaximumDistance', messages),
@@ -368,10 +378,11 @@ function isCatalogDefault(key: string, value: unknown): boolean {
 
 // Returns gameplay settings in the form sent to another service. Catalog settings at their defaults are omitted, so
 // a peer that predates one still accepts the request.
-export function wireModConfiguration(modConfig: ManagedServerConfiguration['modConfig']): ManagedModConfigurationWire {
-  const modOptions = Object.fromEntries(Object.entries(modConfig.modOptions)
-    .filter(([key, value]) => !isCatalogDefault(key, value)));
-  return { ...modConfig, modOptions: modOptions as ManagedModConfigurationWire['modOptions'] };
+export function wireModConfiguration({ advancedStart, modOptions: options, ...settings }: ManagedModConfiguration): ManagedModConfigurationWire {
+  const modOptions = Object.fromEntries(Object.entries(options)
+    .filter(([key, value]) => !isCatalogDefault(key, value))) as ManagedModConfigurationWire['modOptions'];
+  if (!hasStartOverrides(advancedStart)) return { ...settings, modOptions };
+  return { advancedStart, ...settings, modOptions };
 }
 
 export function cloneManagedServerConfiguration(
@@ -382,6 +393,15 @@ export function cloneManagedServerConfiguration(
 
 export function canonicalManagedServerConfiguration(value: ManagedServerConfiguration): string {
   return JSON.stringify(parseManagedServerConfiguration(value));
+}
+
+// Requires exactly the catalog's start choices, each within its catalog type and bounds.
+function parseAdvancedStart(value: unknown, messages: ManagedConfigurationMessages): AdvancedStart {
+  const settings = requireExactRecord(value, Object.keys(advancedStartDefaults), messages);
+  for (const option of advancedStartCatalog.options) {
+    if (!isValidStartValue(option, settings[option.key])) throw new Error(option.type === 'integer' ? messages.integer : messages.boolean);
+  }
+  return Object.fromEntries(advancedStartCatalog.options.map(({ key }) => [key, settings[key]])) as AdvancedStart;
 }
 
 // Requires the existing exact object shape with the selected diagnostic.

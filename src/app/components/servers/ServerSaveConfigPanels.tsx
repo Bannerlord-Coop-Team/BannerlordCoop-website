@@ -12,9 +12,9 @@ import type { ManagedServerConfiguration } from "../../../../supabase/functions/
 export { fileButtonClass } from "./server-file-styles";
 
 // Composes save and configuration panels with localized unavailable states.
-export function ServerSaveConfigPanels({ saveName, campaigns, configuration, configAccess, saveActions, configActions, saveNotice, configNotice, configStatus }: {
+export function ServerSaveConfigPanels({ saveName, campaigns, configuration, installedVersion, configAccess, saveActions, configActions, saveNotice, configNotice, configStatus }: {
     saveName?: string; campaigns?: ReactNode; configuration?: ManagedServerConfiguration; configAccess?: ConfigAccess; saveActions?: ReactNode; configActions?: ReactNode;
-    saveNotice?: ReactNode; configNotice?: ReactNode; configStatus?: ReactNode;
+    installedVersion?: string | null; saveNotice?: ReactNode; configNotice?: ReactNode; configStatus?: ReactNode;
 }) {
     const { t } = useTranslations("managed-server");
     return <div className="space-y-5">
@@ -37,7 +37,7 @@ export function ServerSaveConfigPanels({ saveName, campaigns, configuration, con
             </>}>
             {/* Import and export feedback sits directly under the buttons that started it. */}
             {configStatus && <div className="px-5 empty:hidden">{configStatus}</div>}
-            <ManagedServerConfigEditor configuration={configuration} access={configAccess} notice={configNotice} />
+            <ManagedServerConfigEditor configuration={configuration} installedVersion={installedVersion} access={configAccess} notice={configNotice} />
         </WorkspaceCard>
     </div>;
 }
