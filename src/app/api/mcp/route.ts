@@ -6,7 +6,7 @@ import { createHttpVpsManagerWrites } from "@/app/lib/vps-manager/http-writes";
 
 export const dynamic = "force-dynamic";
 
-/** Serves agent keys over MCP (docs/agent-access.md); without the website's own VPS Manager key, agent access is off. */
+/** Serves agents over MCP (docs/agent-access.md); without the website's own VPS Manager key, agent access is off. */
 export async function POST(request: Request): Promise<Response> {
     const managerKey = process.env.VPS_MANAGER_AGENT_KEY;
     if (!managerKey) return Response.json({ error: "agent_access_disabled" }, { status: 503 });

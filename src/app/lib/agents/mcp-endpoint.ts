@@ -48,6 +48,6 @@ function invalidKey(): OAuthError {
 
 /** Logs a check that failed to run, which the SDK would otherwise answer with a bare 500. */
 function logAndRethrow(error: unknown): never {
-    console.error("Agent key check failed", error);
+    console.error("Agent authentication failed to run", error);
     throw error;
 }

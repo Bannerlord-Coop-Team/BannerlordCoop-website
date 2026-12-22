@@ -66,9 +66,12 @@ begin
 end;
 $$;
 
--- Revokes an agent whose single-use secret was used twice: one of the two users stole it.
-create function public.website_agent_revoke_reused(p_agent_id uuid) returns void language sql security definer set search_path = '' as $$
+-- Revokes an agent whose single-use secret was used twice: one of the two users stole it. The Postgres logs say so once.
+create function public.website_agent_revoke_reused(p_agent_id uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
     update public.website_agents set revoked_at = clock_timestamp() where id = p_agent_id and revoked_at is null;
+    if found then raise warning 'website agent % revoked: a used code or refresh token came back', p_agent_id; end if;
+end;
 $$;
 
 -- Exchanges a code once for the first token pair; null when it is unknown, expired, used, or not this client's.
@@ -101,12 +104,13 @@ begin
     select * into t from public.website_agent_tokens where refresh_sha256 = p_old_refresh_sha256 for update;
     if t.agent_id is null or not exists(select 1 from public.website_agent_connections where agent_id = t.agent_id and client_id = p_client_id)
         then return null; end if;
-    if t.refreshed_at < clock_timestamp() - interval '30 seconds' then
+    if t.refreshed_at is not null and t.refreshed_at < clock_timestamp() - interval '30 seconds' then
         perform public.website_agent_revoke_reused(t.agent_id);
         return null;
     end if;
     select * into a from public.website_agents where id = t.agent_id;
     if public.website_agent_status(a) <> 'active' then return null; end if;
+    -- The 30 seconds count from the first use, so a repeat does not extend them.
     update public.website_agent_tokens set refreshed_at = coalesce(refreshed_at, clock_timestamp()) where refresh_sha256 = t.refresh_sha256;
     return public.website_agent_issue_tokens(a, p_access_sha256, p_refresh_sha256);
 end;

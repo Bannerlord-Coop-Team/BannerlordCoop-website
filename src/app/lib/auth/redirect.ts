@@ -45,9 +45,8 @@ export function getLoginUrl(next?: string): string {
 export function toSearchParams(params: Record<string, string | string[] | undefined>): URLSearchParams {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
-        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
-            query.append(key, item);
-        }
+        if (value === undefined) continue;
+        for (const item of [value].flat()) query.append(key, item);
     }
     return query;
 }

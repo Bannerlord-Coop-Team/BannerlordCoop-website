@@ -69,7 +69,8 @@ test("an agent that knows only the endpoint URL can find the sign-in", async (t)
     const server = await agentDiscoveryResponse(new Request(new URL("/.well-known/oauth-authorization-server", issuer))).json();
     assert.equal(server.issuer, issuer);
     assert.deepEqual([server.authorization_endpoint, server.token_endpoint], [`${ORIGIN}/admin/agents/connect`, `${ORIGIN}/api/oauth/token`]);
-    // Claude Code, claude.ai and Codex skip registration only when both are advertised.
+    // Clients refuse a server that does not advertise PKCE. Claude Code, claude.ai and Codex skip registration only when the other two are advertised.
+    assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
     assert.ok(server.client_id_metadata_document_supported && server.token_endpoint_auth_methods_supported.includes("none"));
 });
 
@@ -136,6 +137,7 @@ test("an access token lasts at most an hour, and the whole connection ends when 
     const { db, approve, exchange, refresh, isAccepted } = await setup(t);
     const tokens = await exchange(await approve());
     assert.ok(tokens.expires_in > 3500 && tokens.expires_in <= 3600);
+    assert.equal(await isAccepted(tokens.refresh_token), false, "a refresh token, which outlives the hour, opens nothing itself");
     await db.exec("update public.website_agent_tokens set access_expires_at = now() - interval '1 second'");
     assert.equal(await isAccepted(tokens.access_token), false);
 

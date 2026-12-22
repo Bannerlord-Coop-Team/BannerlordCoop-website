@@ -74,6 +74,12 @@ it("connects nothing for a member who posts the form without being an administra
     expect(mocks.rpc).not.toHaveBeenCalled();
 });
 
+it("an approval the database refuses returns an error and sends the client no code", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: "42501" } });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await answerConnection({}, form("approve"))).toEqual({ error: expect.stringContaining("not connected") });
+});
+
 it("returns an approved client a code whose hash alone is stored, and a denied one only the refusal", async () => {
     const approved = await redirectOf(answerConnection({}, form("approve")));
     const code = approved.searchParams.get("code")!;

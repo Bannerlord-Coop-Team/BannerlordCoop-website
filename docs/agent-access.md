@@ -41,6 +41,7 @@ AI agents do scoped admin work through an MCP server at `POST /api/mcp`. An admi
 
 - The administrator check runs in the page, in the approval action and again in SQL, which also refuses password and impersonated sessions.
 - `/api/mcp` itself must answer anyone with a 401, or a client could not find the sign-in. It shows no tools or data before a valid token.
+- An agent revoked for a secret used twice shows as `revoked` at `/admin/agents`; the reason is a warning with its id in the Postgres logs.
 - Each approval is a new agent. Connecting again leaves the earlier one until it expires or is revoked.
 
 ## Scopes and tools
@@ -62,7 +63,7 @@ Both scopes: at most 30 actions a minute per agent.
 
 ## Keys
 
-- `bcweb_` plus 256 random bits, shown once. Only its SHA-256 is stored, and no API role can read the tables.
+- `bcweb_` plus 256 random bits, as codes and tokens are too, but shown once to the administrator. Only its SHA-256 is stored, and no API role can read the tables.
 - Expiry 1–90 days, required. A spend limit of $1–$1,000 is required with `vps.order`.
 - Issued only from an administrator's own session. SQL refuses impersonated sessions and password sessions, since people sign in by Google, Discord or email code.
 - Refused from the next request on when revoked, expired, or when the issuer loses `Admin`. Regaining the role revives keys that are neither revoked nor expired.
