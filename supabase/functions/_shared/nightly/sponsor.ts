@@ -4,7 +4,7 @@ import { approveDevice, findClaimableDevice } from "./device.ts";
 import { revokeFriendDownloads, revokeFriendDownloadsUnder } from "./downloads.ts";
 import { assertSponsorEligible, revokeSponsorIfIneligible } from "./eligibility.ts";
 import {
-    DEVICE_ID_PATTERN,
+    isDeviceId,
     isDiscordSnowflake,
     MAXIMUM_SPONSOR_CODE_LENGTH,
     normalizeSponsorCode,
@@ -29,7 +29,7 @@ type ClaimRequest = { device_id: string; sponsor_code: string };
 /** Whether a website body is a well-formed sponsorship claim. */
 function isValidClaimRequest(body: Record<string, unknown>): body is Record<string, unknown> & ClaimRequest {
     const { device_id: deviceId, sponsor_code: sponsorCode } = body;
-    return typeof deviceId === "string" && DEVICE_ID_PATTERN.test(deviceId)
+    return isDeviceId(deviceId)
         && typeof sponsorCode === "string" && sponsorCode.length <= MAXIMUM_SPONSOR_CODE_LENGTH;
 }
 

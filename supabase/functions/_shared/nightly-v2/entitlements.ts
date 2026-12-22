@@ -1,3 +1,4 @@
+import { boostyPaidAccess } from "../boosty-evidence.ts";
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { unexpectedCause } from "../nightly/failures.ts";
 import { isDiscordSnowflake } from "../nightly/formats.ts";
@@ -15,19 +16,47 @@ export interface EntitlementAdapter {
     qualifies(accountId: string): Promise<boolean>;
 }
 
+/** What funding sources say about an account; "unavailable" is no yes while at least one could not be read. */
+export type FundingAnswer = "funded" | "unfunded" | "unavailable";
+
+/** Refuses to act on an unknown answer: `503 entitlement_unavailable`, never a denial. */
+export function assertFundingKnown(answer: FundingAnswer): void {
+    if (answer === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
+}
+
+/** The answer of all sources together: any yes wins, then any unreadable source. */
+function combine(answers: readonly FundingAnswer[]): FundingAnswer {
+    if (answers.includes("funded")) return "funded";
+    return answers.includes("unavailable") ? "unavailable" : "unfunded";
+}
+
 /** Asks every adapter at once; qualifies when any does, and never denies while a source could not be read. */
 export class Entitlements {
     constructor(private readonly adapters: readonly EntitlementAdapter[], private readonly log: GatewayLog) {}
 
     /** True when any adapter qualifies; `503 entitlement_unavailable` when none does and at least one failed. */
     async qualifies(accountId: string): Promise<boolean> {
-        const results = await Promise.allSettled(this.adapters.map((adapter) => adapter.qualifies(accountId)));
-        results.forEach((result, index) => {
-            if (result.status === "rejected") this.logFailure(this.adapters[index]!.name, result.reason);
-        });
-        if (results.some((result) => result.status === "fulfilled" && result.value)) return true;
-        if (results.some((result) => result.status === "rejected")) throw new GatewayError(503, "entitlement_unavailable");
-        return false;
+        const answer = await this.check(accountId);
+        assertFundingKnown(answer);
+        return answer === "funded";
+    }
+
+    /** The adapters' combined answer, given at the first yes without waiting for slower adapters. */
+    check(accountId: string): Promise<FundingAnswer> {
+        const answers = this.adapters.map((adapter) => this.ask(adapter, accountId));
+        const combined = Promise.all(answers).then(combine);
+        const firstYes = answers.map((answer) => answer.then((given) => given === "funded" ? given : combined));
+        return Promise.race([combined, ...firstYes]);
+    }
+
+    /** One adapter's answer; a failure is logged and becomes "unavailable", so this never rejects. */
+    private async ask(adapter: EntitlementAdapter, accountId: string): Promise<FundingAnswer> {
+        try {
+            return await adapter.qualifies(accountId) ? "funded" : "unfunded";
+        } catch (error) {
+            this.logFailure(adapter.name, error);
+            return "unavailable";
+        }
     }
 
     /** Logs why one source could not be read, with safe codes only. */
@@ -61,16 +90,14 @@ export class BoostyAdapter implements EntitlementAdapter {
 
     /** Whether the account's linked Boosty head lists a paid level; throws while a loss is not yet confirmed. */
     async qualifies(accountId: string): Promise<boolean> {
-        const head = firstRow(await this.db.query<{ has_level: boolean; loss_confirmed: boolean }>(
-            `SELECT evidence->'tierIds'->0 IS NOT NULL AS has_level, evidence->>'paidAccessEndedAt' IS NOT NULL AS loss_confirmed
-             FROM public.membership_provider_heads WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'`,
+        const head = firstRow(await this.db.query<{ evidence: unknown }>(
+            "SELECT evidence FROM public.membership_provider_heads WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'",
             [accountId],
         ));
         if (head === null) return false;
-        if (head.has_level) return true;
-        // The sync also lists no level when it is merely uncertain; only paidAccessEndedAt marks a confirmed loss.
-        if (!head.loss_confirmed) throw new Error("boosty_evidence_unconfirmed");
-        return false;
+        const access = boostyPaidAccess(head.evidence);
+        if (access === "uncertain") throw new Error("boosty_evidence_unconfirmed");
+        return access === "active";
     }
 }
 

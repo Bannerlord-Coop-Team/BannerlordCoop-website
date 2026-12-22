@@ -1,4 +1,4 @@
-import { ACCOUNT_ID_PATTERN, DEVICE_ID_PATTERN, MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode, SPONSOR_CODE_PATTERN } from "../nightly/formats.ts";
+import { isAccountId, isDeviceId, MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode, SPONSOR_CODE_PATTERN } from "../nightly/formats.ts";
 import { GatewayError, json } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { randomSponsorCode, sha256 } from "../nightly/tokens.ts";
@@ -15,14 +15,13 @@ import { findSeatHolder, findSponsorByCodeHash, listSeats, removeSeat, replaceSp
  */
 export async function claimSponsorship(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
     const { device_id: deviceId, sponsor_code: sponsorCode } = body;
-    if (typeof deviceId !== "string" || !DEVICE_ID_PATTERN.test(deviceId)) throw new GatewayError(400, "invalid_request");
+    if (!isDeviceId(deviceId)) throw new GatewayError(400, "invalid_request");
     if (typeof sponsorCode !== "string" || sponsorCode.length > MAXIMUM_SPONSOR_CODE_LENGTH) throw new GatewayError(400, "invalid_request");
     if (!(await isClaimableBy(context.db, deviceId, accountId, context.now()))) throw new GatewayError(400, "expired");
     const seat: Seat = { accountId, sponsorId: await fundedSponsorForCode(context, sponsorCode, accountId) };
-    const lapsedHolderId = await findLapsedHolder(context, seat);
+    await assertNotSponsoredElsewhere(context, seat);
     const now = context.now();
     await context.db.transaction(async (tx) => {
-        if (lapsedHolderId !== null) await removeSeat(tx, { accountId, sponsorId: lapsedHolderId });
         await takeSeat(tx, seat, now);
         await markApproved(tx, { deviceId, ...seat, now });
     });
@@ -55,7 +54,7 @@ export async function createSponsorCode(context: V2Context, accountId: string): 
 /** `POST /v2/sponsor/remove`: frees one of a funded sponsor's seats and ends that friend's downloads under them. */
 export async function removeSponsoredAccount(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
     const friendId = body.account_id;
-    if (typeof friendId !== "string" || !ACCOUNT_ID_PATTERN.test(friendId)) throw new GatewayError(400, "invalid_request");
+    if (!isAccountId(friendId)) throw new GatewayError(400, "invalid_request");
     await assertFunded(context, accountId);
     await context.db.transaction((tx) => removeSeat(tx, { accountId: friendId, sponsorId: accountId }));
     return json({ removed: true });
@@ -67,14 +66,15 @@ async function fundedSponsorForCode(context: V2Context, sponsorCode: string, acc
     if (!SPONSOR_CODE_PATTERN.test(normalized)) throw new GatewayError(400, "invalid_sponsor_code");
     const sponsorId = await findSponsorByCodeHash(context.db, await sha256(normalized));
     if (sponsorId === null || sponsorId === accountId) throw new GatewayError(400, "invalid_sponsor_code");
-    if (!(await revokeSponsorIfUnfunded(context, sponsorId))) throw new GatewayError(400, "invalid_sponsor_code");
+    const stillFunded = await revokeSponsorIfUnfunded(context, sponsorId);
+    if (!stillFunded) throw new GatewayError(400, "invalid_sponsor_code");
     return sponsorId;
 }
 
-/** The now revoked other sponsor whose seat the account held, or null; one who is still funded is `409 already_sponsored`. */
-async function findLapsedHolder(context: V2Context, wanted: Seat): Promise<string | null> {
+/** Refuses an account seated under another still-funded sponsor (`409 already_sponsored`); a lapsed one is revoked, freeing the seat. */
+async function assertNotSponsoredElsewhere(context: V2Context, wanted: Seat): Promise<void> {
     const holderId = await findSeatHolder(context.db, wanted.accountId);
-    if (holderId === null || holderId === wanted.sponsorId) return null;
-    if (await revokeSponsorIfUnfunded(context, holderId)) throw new GatewayError(409, "already_sponsored");
-    return holderId;
+    if (holderId === null || holderId === wanted.sponsorId) return;
+    const stillFunded = await revokeSponsorIfUnfunded(context, holderId);
+    if (stillFunded) throw new GatewayError(409, "already_sponsored");
 }

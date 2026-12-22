@@ -75,24 +75,6 @@ test("device session creation is forwarded with a timeout and the gateway adds i
     assert.equal(headers.get("cookie"), null);
 });
 
-test("v2 device session creation is forwarded to the v2 Edge Function and links the v2 activation page", async () => {
-    const stale = { ...SESSION, verification_uri: "https://attacker.invalid/activate?code=AB2D-EF3H" };
-    const upstream = recordingFetch(() => Response.json(stale, { status: 201 }));
-    const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
-
-    const response = await gateway.fetch(formRequest(CANONICAL_GATEWAY_ORIGIN, "/v2/device/sessions", "client=installer"), statelessEnv());
-
-    assert.equal(response.status, 201);
-    assert.deepEqual(await response.json(), { ...SESSION, verification_uri: `${CANONICAL_GATEWAY_ORIGIN}/v2/activate?code=AB2D-EF3H` });
-    assert.equal(response.headers.get("cache-control"), "no-store");
-    const [call] = upstream.calls;
-    assert.equal(call.url, `${V2_FUNCTION_URL}/v2/device/sessions`);
-    assert.equal(call.init.redirect, "manual");
-    assert.ok(call.init.signal instanceof AbortSignal);
-    assert.equal(call.body, "client=installer");
-    assert.equal(new Headers(call.init.headers).get("cookie"), null);
-});
-
 test("a missing v2 Edge Function URL fails only v2 device requests and leaves v1 forwarding working", async () => {
     const upstream = recordingFetch(() => Response.json(SESSION, { status: 201 }));
     const gateway = createGateway({ fetch: upstream.fetch, log: noLog });

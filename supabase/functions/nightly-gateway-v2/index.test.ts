@@ -6,6 +6,7 @@ import { createGatewayDatabase, NOW, rows, WEBSITE_KEY } from "../nightly-gatewa
 import {
     clearV2Tables,
     FRIEND,
+    installerRequest,
     seedSeat,
     seedSponsorCode,
     SPONSOR_CODE,
@@ -39,6 +40,13 @@ async function sponsoredFriend() {
     const device = await world.gateway.parkDevice(FRIEND);
     assert.deepEqual(await world.gateway.claim(FRIEND, device), SPONSORED);
     return { ...world, device };
+}
+
+/** Gives a sponsor ten friends, the most the contract allows. */
+async function fillSeats(sponsorId: string): Promise<void> {
+    for (let seat = 0; seat < 10; seat++) {
+        await seedSeat(database, sponsorId, `44444444-4444-4444-8444-${seat.toString().padStart(12, "0")}`);
+    }
 }
 
 /** Reads who holds which seats, as `[sponsor, friend]` pairs. */
@@ -249,10 +257,16 @@ test("a seat held under another still-funded sponsor is 409 already_sponsored; t
     assert.equal((await gateway.claim(FRIEND, device)).body.error, "already_sponsored");
 
     await database.query("delete from nightly_gateway_v2.sponsorships");
-    for (let seat = 0; seat < 10; seat++) {
-        await seedSeat(database, SUPPORTER, `44444444-4444-4444-8444-${seat.toString().padStart(12, "0")}`);
-    }
+    await fillSeats(SUPPORTER);
     assert.deepEqual(await gateway.claim(FRIEND, device), { status: 409, body: { error: "seats_full" } });
+});
+
+test("the database itself refuses a sponsor's eleventh seat", async () => {
+    await fillSeats(SUPPORTER);
+    await seedSeat(database, SUPPORTER, FRIEND);
+    const held = await seats();
+    assert.equal(held.length, 10);
+    assert.ok(!held.some(([, friend]) => friend === FRIEND));
 });
 
 test("a seat under a lapsed sponsor moves to the new sponsor", async () => {
@@ -303,9 +317,45 @@ test("website routes need the website key, and unknown paths are 404", async () 
     assert.equal((await gateway.website(SUPPORTER, "/v2/nope")).status, 404);
 });
 
+test("malformed input is 400 invalid_request, or invalid_code for a user code", async () => {
+    const { gateway } = gatewayWith(SUPPORTER);
+    const id = "55555555-5555-4555-8555-555555555555";
+    const cases: [path: string, payload: unknown, error: string][] = [
+        ["/v2/device/approve", {}, "invalid_code"],
+        ["/v2/device/approve", { user_code: "ABCD-EFG" }, "invalid_code"],
+        ["/v2/device/approve", [], "invalid_request"],
+        ["/v2/device/decline", {}, "invalid_request"],
+        ["/v2/device/decline", { device_id: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA" }, "invalid_request"],
+        ["/v2/sponsorship/claim", { device_id: "nope", sponsor_code: SPONSOR_CODE }, "invalid_request"],
+        ["/v2/sponsorship/claim", { device_id: id }, "invalid_request"],
+        ["/v2/sponsorship/claim", { device_id: id, sponsor_code: "A".repeat(129) }, "invalid_request"],
+        ["/v2/sponsor/portal", [], "invalid_request"],
+        ["/v2/sponsor/code", null, "invalid_request"],
+        ["/v2/sponsor/remove", { account_id: "nope" }, "invalid_request"],
+    ];
+    for (const [path, payload, error] of cases) {
+        assert.deepEqual(await gateway.website(SUPPORTER, path, payload), { status: 400, body: { error } }, `${path} ${JSON.stringify(payload)}`);
+    }
+    for (const form of ["", "device_code=short"]) {
+        assert.deepEqual(await gateway.send(installerRequest("/v2/device/token", form)), { status: 400, body: { error: "invalid_request" } }, form);
+    }
+});
+
+test("a friend whose own funding is unreadable is approved by a still-funded sponsor's seat, and is 503 under a lapsed one", async () => {
+    const { script, gateway } = gatewayWith(SUPPORTER);
+    script.unreadable = new Set([FRIEND]);
+    await seedSeat(database, SUPPORTER, FRIEND);
+    assert.deepEqual(await gateway.approve(FRIEND, await gateway.startDevice()), SPONSORED);
+
+    script.funded.delete(SUPPORTER);
+    const device = await gateway.startDevice();
+    assert.deepEqual(await gateway.approve(FRIEND, device), { status: 503, body: { error: "entitlement_unavailable" } });
+    assert.deepEqual(await deviceState(device.userCode), { status: "pending", account_id: null });
+});
+
 test("an unreadable funding source is 503 entitlement_unavailable, never a denial", async () => {
     const { script, gateway } = gatewayWith();
-    script.fundingFails = true;
+    script.unreadable = new Set([FRIEND]);
     const device = await gateway.startDevice();
     assert.deepEqual(await gateway.approve(FRIEND, device), { status: 503, body: { error: "entitlement_unavailable" } });
     assert.deepEqual(await deviceState(device.userCode), { status: "pending", account_id: null });

@@ -8,6 +8,11 @@ export function reportConfigInvalid(log: NightlyLogger, setting: NightlySetting)
     log({ event: "nightly_config_invalid", setting });
 }
 
+/** Logs that Supabase Auth could not say who is signed in, with the error's class name only. */
+export function reportAuthUnavailable(log: NightlyLogger, error: unknown): void {
+    log({ event: "nightly_v2_auth_unavailable", error: errorName(error) });
+}
+
 /** Logs a call that got no response (network error or timeout) with the error's class name only. */
 export function reportUnreachable(log: NightlyLogger, path: string, error: unknown): void {
     log({ event: "nightly_function_unreachable", path, error: errorName(error) });

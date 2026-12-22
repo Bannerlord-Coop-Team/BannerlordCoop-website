@@ -13,9 +13,11 @@ const MAXIMUM_OAUTH_CODE_LENGTH = 512;
 export const MAXIMUM_SPONSOR_CODE_LENGTH = 128;
 const LOWERCASE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 /** Device session ids are lowercase RFC 4122 UUIDs. */
-export const DEVICE_ID_PATTERN = LOWERCASE_UUID_PATTERN;
+const DEVICE_ID_PATTERN = LOWERCASE_UUID_PATTERN;
 /** Website account ids (v2) are `auth.users.id`, lowercase UUIDs. */
-export const ACCOUNT_ID_PATTERN = LOWERCASE_UUID_PATTERN;
+const ACCOUNT_ID_PATTERN = LOWERCASE_UUID_PATTERN;
+/** Longest website display name (v2) a sponsor sees, in Unicode code points. */
+export const MAXIMUM_ACCOUNT_LABEL_LENGTH = 64;
 /** A Discord user id (snowflake). */
 const DISCORD_SNOWFLAKE_PATTERN = /^\d{17,20}$/u;
 /** Header carrying the shared secret on every website-to-Edge-Function request. */
@@ -24,6 +26,21 @@ export const WEBSITE_KEY_HEADER = "x-nightly-website-key";
 /** Whether a value is a Discord snowflake ID string. */
 export function isDiscordSnowflake(value: unknown): value is string {
     return typeof value === "string" && DISCORD_SNOWFLAKE_PATTERN.test(value);
+}
+
+/** Whether a value is a device session id. */
+export function isDeviceId(value: unknown): value is string {
+    return typeof value === "string" && DEVICE_ID_PATTERN.test(value);
+}
+
+/** Whether a value is a website account id. */
+export function isAccountId(value: unknown): value is string {
+    return typeof value === "string" && ACCOUNT_ID_PATTERN.test(value);
+}
+
+/** Whether a value is a non-empty account label within the limit, counted in code points as the Edge Function cuts it. */
+export function isAccountLabel(value: unknown): value is string {
+    return typeof value === "string" && value.length > 0 && Array.from(value).length <= MAXIMUM_ACCOUNT_LABEL_LENGTH;
 }
 
 /** Whether an OAuth callback carries a non-empty, bounded Discord authorization code and a well-formed gateway state. */

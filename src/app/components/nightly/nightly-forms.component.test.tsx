@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { GENERIC_ERROR_MESSAGE } from "@/app/lib/nightly/messages";
-import type { ClaimFormState, CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
+import type { ClaimFormState, CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/action-result";
 import { SponsorClaimForm } from "./SponsorClaimForm";
 import { SponsorPortal } from "./SponsorPortal";
 

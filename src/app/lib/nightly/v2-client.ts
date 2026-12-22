@@ -1,7 +1,12 @@
-import { ACCOUNT_ID_PATTERN, DEVICE_ID_PATTERN, SPONSOR_CODE_PATTERN } from "../../../../supabase/functions/_shared/nightly/formats";
+import {
+    isAccountId,
+    isAccountLabel,
+    isDeviceId,
+    SPONSOR_CODE_PATTERN,
+} from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
 import type { NightlyLogger } from "./diagnostics";
-import { isValidUsername, seatDate } from "./formats";
+import { seatDate } from "./formats";
 import { createFunctionCall, isRecord, type NightlyFetch, type NightlyResult } from "./function-call";
 
 // The website side of nightly access v2 (nightly-gateway/V2_CONTRACT.md "Website routes").
@@ -49,16 +54,6 @@ export function createNightlyV2Client(
     };
 }
 
-/** Whether a reply's or form's value is a device session id. */
-export function isDeviceId(value: unknown): value is string {
-    return typeof value === "string" && DEVICE_ID_PATTERN.test(value);
-}
-
-/** Whether a reply's or form's value is a website account id. */
-export function isAccountId(value: unknown): value is string {
-    return typeof value === "string" && ACCOUNT_ID_PATTERN.test(value);
-}
-
 /** Validates the three `/v2/device/approve` outcomes. */
 function decodeApproveOutcome(body: unknown): V2ApproveOutcome | undefined {
     if (!isRecord(body)) return undefined;
@@ -79,7 +74,7 @@ function decodeV2Portal(body: unknown): V2PortalData | undefined {
     const seats: V2Seat[] = [];
     for (const row of body.seats) {
         if (!isRecord(row) || !isAccountId(row.account_id)) return undefined;
-        seats.push({ accountId: row.account_id, label: isValidUsername(row.label) ? row.label : null, createdAt: seatDate(row.created_at) });
+        seats.push({ accountId: row.account_id, label: isAccountLabel(row.label) ? row.label : null, createdAt: seatDate(row.created_at) });
     }
     return { seats, seatLimit: body.seat_limit };
 }

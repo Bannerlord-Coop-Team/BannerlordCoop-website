@@ -1,10 +1,16 @@
 import { getLoginRedirect } from "../auth/redirect";
-import { normalizeUserCode, USER_CODE_PATTERN } from "../../../../supabase/functions/_shared/nightly/formats";
-import { usableSponsorCode, type ActionResult, type ClaimFormState, type CreateCodeState, type RemoveSeatState } from "./flows";
+import {
+    isAccountId,
+    isDeviceId,
+    normalizeUserCode,
+    USER_CODE_PATTERN,
+} from "../../../../supabase/functions/_shared/nightly/formats";
+import type { ActionResult, ClaimFormState, CreateCodeState, RemoveSeatState } from "./action-result";
+import { usableSponsorCode } from "./formats";
 import { GENERIC_ERROR_MESSAGE, INVALID_INSTALLER_CODE_MESSAGE } from "./messages";
 import { SPONSORED_APPROVED_PATH, type PageSearchParams } from "./query-flags";
 import { redirectPlan } from "./redirect-plan";
-import { isAccountId, isDeviceId, type NightlyV2Client, type V2PortalData } from "./v2-client";
+import type { NightlyV2Client, V2PortalData } from "./v2-client";
 import { nightlyV2ErrorMessage } from "./v2-messages";
 
 // Decisions behind the /nightly/v2 pages and actions; Next.js wiring stays in the pages, so these run in plain tests.

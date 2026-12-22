@@ -1,5 +1,5 @@
 import {
-    DEVICE_ID_PATTERN,
+    isDeviceId,
     isDiscordSnowflake,
     SPONSOR_CODE_PATTERN,
 } from "../../../../supabase/functions/_shared/nightly/formats";
@@ -13,7 +13,7 @@ export type PendingClaim = { deviceId: string; username: string; previousSponsor
 
 /** Validates untrusted claim fields into a pending claim; null when the device id or username is malformed. */
 export function toPendingClaim(deviceId: unknown, username: unknown, previousSponsorRevoked: unknown): PendingClaim | null {
-    if (typeof deviceId !== "string" || !DEVICE_ID_PATTERN.test(deviceId)) return null;
+    if (!isDeviceId(deviceId)) return null;
     if (!isValidUsername(username)) return null;
     return { deviceId, username, previousSponsorRevoked: previousSponsorRevoked === true };
 }

@@ -34,6 +34,8 @@ Apply the `nightly_gateway_v2` migration (with `SELECT` on `download_sessions` f
 download token is a 500 instead of a 401. A bad `NIGHTLY_V2_FUNCTION_URL` fails only
 the v2 device routes.
 
+### Nightly access v1 (Discord)
+
 The installer script is intentionally public. It carries no Discord, R2, or
 shared download secret. Every install or update starts a new device session,
 opens Discord OAuth in the user's browser, and receives a short-lived bearer
@@ -59,6 +61,8 @@ role. Keep it out of public website role lists and promotional copy.
 This controls the official installer and download paths. A person who has
 legitimately received the archive bytes can still copy those bytes; client-side
 software cannot prevent that.
+
+### Installer scripts
 
 The gateway serves the double-clickable Windows launcher at `/install.cmd`,
 the Linux launcher at `/install.sh`, and the underlying public installers at

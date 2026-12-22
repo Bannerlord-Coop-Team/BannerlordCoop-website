@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 import type { BoostySubscriber } from "../_shared/boosty-api.ts";
 import { decideBoostyEvidence } from "../_shared/boosty-evidence.ts";
@@ -140,4 +141,15 @@ test("every failed source is logged with its cause, whether another source quali
     const denied = new Entitlements([...failures, source("no", false)], (event) => logs.push(event)).qualifies(STRANGER);
     await assert.rejects(denied, (error) => error instanceof GatewayError && error.status === 503 && error.code === "entitlement_unavailable");
     assert.deepEqual(logs, expected);
+});
+
+test("a yes answers while another source is still pending, whose later failure is still logged", { timeout: 5_000 }, async () => {
+    let fail!: (error: Error) => void;
+    const slow: EntitlementAdapter = { name: "discord-roles", qualifies: () => new Promise((_, reject) => { fail = reject; }) };
+    const logs: Record<string, unknown>[] = [];
+    assert.equal(await new Entitlements([slow, source("patreon", true)], (event) => logs.push(event)).qualifies(FRIEND), true);
+
+    fail(new Error("discord_unreachable"));
+    await nextTurn();
+    assert.deepEqual(logs, [{ event: "nightly_v2_entitlement_source_failed", adapter: "discord-roles", cause: "Error", message: "discord_unreachable" }]);
 });

@@ -1,6 +1,6 @@
 "use server";
 
-import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
+import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/action-result";
 import { SEAT_ACCOUNT_FIELD } from "@/app/lib/nightly/form-fields";
 import { createV2CodeActionResult, removeV2SeatActionResult } from "@/app/lib/nightly/v2-flows";
 import { carryOut } from "../../action-effects";

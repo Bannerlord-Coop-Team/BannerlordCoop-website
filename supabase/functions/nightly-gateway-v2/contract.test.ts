@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { CANONICAL_GATEWAY_ORIGIN } from "../../../nightly-gateway/src/origins.ts";
 import { createNightlyV2Client } from "../../../src/app/lib/nightly/v2-client.ts";
-import { createGatewayDatabase, noLog, NOW, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import { body, createGatewayDatabase, noLog, NOW, WEBSITE_KEY, workerInstaller } from "../nightly-gateway/test-harness.ts";
 import { FRIEND, SUPPORTER, v2Gateway } from "./test-harness.ts";
 
-// Contract tests: the website's real v2 client routed in-process to the real v2 Edge handler over PGlite with the
-// gateway migrations, so both sides of nightly-gateway/V2_CONTRACT.md "Website routes" are checked together.
+// Contract tests: the website's real v2 client and the real Worker's installer forwarding, each routed in-process to the
+// real v2 Edge handler over PGlite with the gateway migrations, so both sides of nightly-gateway/V2_CONTRACT.md are
+// checked together.
 
 const FUNCTION_URL = "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway-v2";
 const OK = { ok: true, value: null };
@@ -63,4 +65,20 @@ test("the website client tells a wrong website key from a rejected user token", 
     const { clientFor } = websiteAndGateway();
     assert.deepEqual(await clientFor(SUPPORTER, "x".repeat(48)).sponsorPortal(), { ok: false, status: 401, code: "unauthorized" });
     assert.deepEqual(await clientFor("not-a-session").sponsorPortal(), { ok: false, status: 401, code: "authorization_expired" });
+});
+
+test("an installer gets exactly the contract's session through the Worker, then polls 428 authorization_pending", async () => {
+    const { gateway } = websiteAndGateway();
+    const { post, logs } = await workerInstaller(gateway.handler, { NIGHTLY_V2_FUNCTION_URL: FUNCTION_URL });
+    const created = await post(CANONICAL_GATEWAY_ORIGIN, "/v2/device/sessions", "client=installer");
+    const session = await body(created);
+    const { device_code: deviceCode, user_code: userCode, ...rest } = session;
+    assert.equal(created.status, 201);
+    assert.match(deviceCode as string, /^[A-Za-z0-9_-]{43}$/u);
+    assert.match(userCode as string, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/u);
+    assert.deepEqual(rest, { expires_in: 600, interval: 3, verification_uri: `https://nightly.bannerlordcoop.com/v2/activate?code=${userCode as string}` });
+
+    const polled = await post(CANONICAL_GATEWAY_ORIGIN, "/v2/device/token", `device_code=${deviceCode as string}`);
+    assert.deepEqual([polled.status, await body(polled)], [428, { error: "authorization_pending" }]);
+    assert.deepEqual(logs, [], "the Worker logged no forwarding failure");
 });

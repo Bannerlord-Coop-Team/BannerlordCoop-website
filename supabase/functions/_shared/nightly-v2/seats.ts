@@ -1,7 +1,7 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { GatewayError } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
-import { revokeDownloadsUnder } from "./downloads.ts";
+import { revokeDownloadsForSponsor, revokeDownloadsUnder } from "./downloads.ts";
 
 // The single owner of nightly_gateway_v2.sponsorships and sponsor_codes: seats and sponsor codes.
 
@@ -69,10 +69,12 @@ export async function removeSeat(tx: GatewayQueries, seat: Seat): Promise<void> 
     await revokeDownloadsUnder(tx, seat);
 }
 
-/** Frees every seat a sponsor gives and withdraws their sponsor code. */
-export async function deleteSeatsAndCode(tx: GatewayQueries, sponsorId: string): Promise<void> {
+/** Frees every seat a sponsor gives, withdraws their code and ends all download sessions issued under them. */
+export async function revokeSponsor(tx: GatewayQueries, sponsorId: string): Promise<void> {
+    // Seats before downloads: a token issue holding a seat (`requireSeat`) commits first, so its download is deleted too.
     await tx.query("DELETE FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1", [sponsorId]);
     await tx.query("DELETE FROM nightly_gateway_v2.sponsor_codes WHERE supporter_account_id = $1", [sponsorId]);
+    await revokeDownloadsForSponsor(tx, sponsorId);
 }
 
 /** Replaces a sponsor's code hash, so only the newest code redeems. */

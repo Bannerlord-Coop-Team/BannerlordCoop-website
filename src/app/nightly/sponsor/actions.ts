@@ -1,13 +1,8 @@
 "use server";
 
+import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/action-result";
 import { readSponsorCookie } from "@/app/lib/nightly/cookies";
-import {
-    createCodeActionResult,
-    removeSeatActionResult,
-    type CreateCodeState,
-    type RemoveSeatState,
-    type SponsorActionRequest,
-} from "@/app/lib/nightly/flows";
+import { createCodeActionResult, removeSeatActionResult, type SponsorActionRequest } from "@/app/lib/nightly/flows";
 import { SEAT_USER_FIELD } from "@/app/lib/nightly/form-fields";
 import { getNightlyClient } from "@/app/lib/nightly/server";
 import { cookies } from "next/headers";

@@ -1,7 +1,7 @@
 "use client";
 
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
-import type { ClaimFormState } from "@/app/lib/nightly/flows";
+import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import type { V2ActivateState, V2DeclineState } from "@/app/lib/nightly/v2-flows";
 import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
@@ -9,7 +9,16 @@ import { useActionState } from "react";
 import { LinkMembershipHelp } from "./NightlyNotes";
 import { NightlyErrorText } from "./NightlySupport";
 import { SponsorClaimForm } from "./SponsorClaimForm";
-import { alertClass, finePrintClass, headingClass, ledeClass, primaryButtonClass, textButtonClass } from "./styles";
+import {
+    alertClass,
+    dividerLabelClass,
+    finePrintClass,
+    headingClass,
+    ledeClass,
+    noticeClass,
+    primaryButtonClass,
+    textButtonClass,
+} from "./styles";
 
 export type V2ApproveAction = (state: V2ActivateState, form: FormData) => Promise<V2ActivateState>;
 export type V2ClaimAction = (deviceId: string, state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
@@ -60,11 +69,11 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
             <h1 className={headingClass}>One more step to <span className="text-crimson">ride.</span></h1>
             <p className={ledeClass}>This account has no linked membership or supporter role that includes nightly builds.</p>
             {previousSponsorRevoked && (
-                <p role="status" className="mt-6 max-w-2xl border-l-2 border-gold bg-gold/[0.06] px-4 py-3 text-sm leading-6 text-foreground-muted">
+                <p role="status" className={noticeClass}>
                     The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
                 </p>
             )}
-            <div className="mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25">
+            <div className={dividerLabelClass}>
                 Have a sponsor?
             </div>
             <SponsorClaimForm action={claim.bind(null, deviceId)} help={V2_SPONSOR_HELP} />

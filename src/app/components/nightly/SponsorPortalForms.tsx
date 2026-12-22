@@ -2,7 +2,7 @@
 
 import { NightlyErrorText } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
-import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
+import type { CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/action-result";
 import { useActionState } from "react";
 import { alertClass, primaryButtonClass, textButtonClass } from "./styles";
 

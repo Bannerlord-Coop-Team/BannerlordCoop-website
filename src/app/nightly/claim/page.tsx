@@ -2,7 +2,7 @@ import { NightlyCard } from "@/app/components/nightly/NightlyCard";
 import { PreviousSponsorRevokedHelp, SupportNote } from "@/app/components/nightly/NightlyNotes";
 import { NightlyError } from "@/app/components/nightly/NightlyStatus";
 import { SponsorClaimForm } from "@/app/components/nightly/SponsorClaimForm";
-import { headingClass, ledeClass } from "@/app/components/nightly/styles";
+import { dividerLabelClass, headingClass, ledeClass } from "@/app/components/nightly/styles";
 import { readClaimCookie } from "@/app/lib/nightly/cookies";
 import { INSTALLER_AUTHORIZATION_EXPIRED_MESSAGE } from "@/app/lib/nightly/messages";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
@@ -33,7 +33,7 @@ export default async function SponsorClaimPage() {
                 This Discord account does not currently have a qualifying {QUALIFYING_ROLES_TEXT} role.
             </p>
             {claim.previousSponsorRevoked && <PreviousSponsorRevokedHelp />}
-            <div className="mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25">
+            <div className={dividerLabelClass}>
                 Have a sponsor?
             </div>
             <SponsorClaimForm action={claimSponsorSeat} />

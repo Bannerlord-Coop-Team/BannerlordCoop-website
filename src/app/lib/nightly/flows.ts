@@ -1,9 +1,7 @@
-import {
-    isDiscordSnowflake,
-    MAXIMUM_SPONSOR_CODE_LENGTH,
-    normalizeSponsorCode,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { isDiscordSnowflake } from "../../../../supabase/functions/_shared/nightly/formats";
+import type { ActionRedirect, ActionResult, ClaimFormState, CreateCodeState, RemoveSeatState } from "./action-result";
 import { isEligibilityRejection, type NightlyClient, type PendingClaim, type SponsorPortalData } from "./client";
+import { usableSponsorCode } from "./formats";
 import { isSessionRejection } from "./function-call";
 import {
     GENERIC_ERROR_MESSAGE,
@@ -12,7 +10,7 @@ import {
     ROLE_REQUIRED_MESSAGE,
 } from "./messages";
 import { SESSION_EXPIRED_PATH, SPONSORED_APPROVED_PATH } from "./query-flags";
-import { clearedClaimCookie, clearedSponsorCookie, redirectPlan, type RedirectPlan } from "./redirect-plan";
+import { clearedClaimCookie, clearedSponsorCookie, redirectPlan } from "./redirect-plan";
 
 /** What `GET /nightly/sponsor` renders for the current cookie and portal response. */
 export type PortalView =
@@ -20,18 +18,6 @@ export type PortalView =
     | { kind: "seats"; data: SponsorPortalData }
     | { kind: "ineligible"; message: string }
     | { kind: "error"; message: string };
-
-/** Form state of the sponsor-code claim form. */
-export type ClaimFormState = { error: string | null };
-/** Form state of the create-code form; the code is shown once. */
-export type CreateCodeState = { code: string | null; error: string | null };
-/** Form state of a remove-seat form. */
-export type RemoveSeatState = { error: string | null };
-
-/** A server action's redirect: set the plan's cookies, then send the browser to its location. */
-export type ActionRedirect = { redirect: RedirectPlan };
-/** What a server action carries out: re-render its form with a state, or follow a redirect plan. */
-export type ActionResult<State> = { state: State } | ActionRedirect;
 
 /** What the claim action read from Next before deciding: the origin verdict and the decoded claim cookie. */
 export type ClaimActionRequest = { sameOrigin: boolean; claim: PendingClaim | null };
@@ -98,12 +84,4 @@ export async function removeSeatActionResult(
     if (result.ok) return { redirect: redirectPlan("/nightly/sponsor") };
     if (isSessionRejection(result)) return SESSION_EXPIRED_RESULT;
     return { state: { error: nightlyErrorMessage("sponsor-remove", result.code) } };
-}
-
-/** Normalizes a submitted sponsor code with the Edge Function's bounds; null when it is missing, blank or too long. */
-export function usableSponsorCode(value: unknown): string | null {
-    if (typeof value !== "string" || value.length > MAXIMUM_SPONSOR_CODE_LENGTH) return null;
-    const code = normalizeSponsorCode(value);
-    if (code.length === 0) return null;
-    return code;
 }

@@ -1,7 +1,6 @@
 import { GatewayError } from "../nightly/http.ts";
 import type { V2Context } from "./context.ts";
-import { revokeDownloadsForSponsor } from "./downloads.ts";
-import { deleteSeatsAndCode } from "./seats.ts";
+import { revokeSponsor } from "./seats.ts";
 
 // Re-checking a sponsor's funding, and revoking one whose funding ended.
 
@@ -11,11 +10,7 @@ import { deleteSeatsAndCode } from "./seats.ts";
  */
 export async function revokeSponsorIfUnfunded(context: V2Context, sponsorId: string): Promise<boolean> {
     if (await context.entitlements.qualifies(sponsorId)) return true;
-    await context.db.transaction(async (tx) => {
-        // Seats before downloads: a token issue holding a seat (`requireSeat`) commits first, so its download is deleted too.
-        await deleteSeatsAndCode(tx, sponsorId);
-        await revokeDownloadsForSponsor(tx, sponsorId);
-    });
+    await context.db.transaction((tx) => revokeSponsor(tx, sponsorId));
     return false;
 }
 

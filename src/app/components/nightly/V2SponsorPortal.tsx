@@ -10,14 +10,19 @@ export function V2SponsorPortal({ data, createCode, removeSeat }: {
     removeSeat: RemoveSeatAction;
 }) {
     return (
-        <SponsorPortalLayout
-            lede="Create a code for friends to enter when their installer asks for a sponsor. Their access lasts while your account keeps a linked membership."
-            used={data.seats.length}
-            seatLimit={data.seatLimit}
-            createCode={createCode}
-        >
-            {data.seats.map((seat) => <V2SeatRow key={seat.accountId} seat={seat} removeSeat={removeSeat} />)}
-        </SponsorPortalLayout>
+        <>
+            <SponsorPortalLayout
+                lede="Create a code for friends to enter when their installer asks for a sponsor. Their access lasts while your account keeps a linked membership."
+                used={data.seats.length}
+                seatLimit={data.seatLimit}
+                createCode={createCode}
+            >
+                {data.seats.map((seat) => <V2SeatRow key={seat.accountId} seat={seat} removeSeat={removeSeat} />)}
+            </SponsorPortalLayout>
+            <p className="mt-3 text-xs leading-5 text-foreground-dim">
+                A removed friend can use your current code again until you create a new one.
+            </p>
+        </>
     );
 }
 

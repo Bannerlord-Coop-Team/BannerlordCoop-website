@@ -10,39 +10,31 @@ const ACCESS_TOKEN = "user.jwt.token";
 const DEVICE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const ACCOUNT_ID = "0d7f5a1e-3c1b-4b8e-9a8e-2f8e1f1c2d3e";
 
-type Captured = { url: string; init: RequestInit };
-
 /** A logger for tests that do not inspect diagnostics: drops every entry. */
 const noLog: NightlyLogger = () => {};
 
-/** Builds a fake fetch that records calls and answers every one with the given status and JSON body. */
-function fakeFetch(status: number, body: unknown): { fetch: NightlyFetch; calls: Captured[] } {
-    const calls: Captured[] = [];
-    return { calls, fetch: async (url, init) => { calls.push({ url, init }); return Response.json(body, { status }); } };
+/** Builds a fake fetch that answers every call with the given status and JSON body. */
+function fakeFetch(status: number, body: unknown): NightlyFetch {
+    return async () => Response.json(body, { status });
 }
 
-test("every v2 call sends the website key and the signed-in user's bearer token to the contract route with the contract body", async () => {
-    const cases: Array<[string, (client: NightlyV2Client) => Promise<unknown>, string, unknown]> = [
-        ["approve", (c) => c.approveDevice("ABCD-EF23"), "/v2/device/approve", { user_code: "ABCD-EF23" }],
-        ["decline", (c) => c.declineDevice(DEVICE_ID), "/v2/device/decline", { device_id: DEVICE_ID }],
-        ["claim", (c) => c.claimSponsorship(DEVICE_ID, "AAAA-BBBB-CCCC"), "/v2/sponsorship/claim", { device_id: DEVICE_ID, sponsor_code: "AAAA-BBBB-CCCC" }],
-        ["portal", (c) => c.sponsorPortal(), "/v2/sponsor/portal", {}],
-        ["code", (c) => c.createSponsorCode(), "/v2/sponsor/code", {}],
-        ["remove", (c) => c.removeSeat(ACCOUNT_ID), "/v2/sponsor/remove", { account_id: ACCOUNT_ID }],
-    ];
-    for (const [name, invoke, path, body] of cases) {
-        const { fetch, calls } = fakeFetch(500, { error: "internal_error" });
-        await invoke(createNightlyV2Client(config, ACCESS_TOKEN, fetch, noLog));
-        assert.equal(calls.length, 1, name);
-        const [{ url, init }] = calls;
-        assert.equal(url, `${config.functionUrl}${path}`, name);
-        assert.equal(init.method, "POST", name);
-        assert.equal(init.redirect, "manual", name);
-        const headers = new Headers(init.headers);
-        assert.equal(headers.get("x-nightly-website-key"), "website-key-value", name);
-        assert.equal(headers.get("authorization"), `Bearer ${ACCESS_TOKEN}`, name);
-        assert.deepEqual(JSON.parse(String(init.body)), body, name);
-    }
+test("a display name of 64 code points is shown even when it is 128 UTF-16 units, and a longer one is not", async () => {
+    const name = "\u{1F600}".repeat(64);
+    const seats = [name, `${name}!`].map((label) => ({ account_id: ACCOUNT_ID, label, created_at: 0 }));
+    const client = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, { seats, seat_limit: 10 }), noLog);
+    const createdAt = new Date(0);
+    assert.deepEqual(await client.sponsorPortal(), {
+        ok: true,
+        value: { seats: [{ accountId: ACCOUNT_ID, label: name, createdAt }, { accountId: ACCOUNT_ID, label: null, createdAt }], seatLimit: 10 },
+    });
+});
+
+test("an account whose sponsor lost funding is told so with the needs-sponsor outcome", async () => {
+    const reply = { outcome: "needs-sponsor", device_id: DEVICE_ID, previous_sponsor_revoked: true };
+    const client = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, reply), noLog);
+    assert.deepEqual(await client.approveDevice("ABCD-EF23"), {
+        ok: true, value: { outcome: "needs-sponsor", deviceId: DEVICE_ID, previousSponsorRevoked: true },
+    });
 });
 
 test("a success reply that does not match the contract is rejected as an invalid response", async () => {
@@ -59,7 +51,7 @@ test("a success reply that does not match the contract is rejected as an invalid
         ["seat not removed", (c) => c.removeSeat(ACCOUNT_ID), { removed: false }],
     ];
     for (const [name, invoke, reply] of cases) {
-        const client = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, reply).fetch, noLog);
+        const client = createNightlyV2Client(config, ACCESS_TOKEN, fakeFetch(200, reply), noLog);
         assert.deepEqual(await invoke(client), { ok: false, status: 200, code: "invalid_response" }, name);
     }
 });

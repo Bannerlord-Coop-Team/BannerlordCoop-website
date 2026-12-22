@@ -19,11 +19,15 @@ Approved when **any** adapter qualifies the account (`EntitlementAdapter.qualifi
 
 | Adapter | Source |
 |---|---|
-| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (standard tier, same rule as the Discord role) |
+| Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (standard tier, same rule as the Discord role). Open: a higher tier counts only if Patreon also lists the standard tier for its members, which is unverified; otherwise it needs the Discord role. |
 | Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) Without a level, only evidence with `paidAccessEndedAt` is a confirmed no; otherwise the source counts as unreadable (`boosty_evidence_unconfirmed`), because the sync also stores no level when it is uncertain. |
 | Discord roles | The account's single linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter) |
 
-No adapter qualifying while any adapter errored is `503 entitlement_unavailable`, never a denial, and deletes nothing. Each failed adapter is logged as `nightly_v2_entitlement_source_failed` with its name and cause. Afdian has no stored funding status yet and is covered by its Discord role.
+- The first adapter that says yes decides, without waiting for the others.
+- No adapter qualifying while any adapter errored is `503 entitlement_unavailable`, never a denial: it parks no device and revokes nothing of that account's.
+- `approve` with the account's own funding unreadable is still `sponsored-approved` when a still-funded sponsor gives it a seat; otherwise it is that 503.
+- Each failed adapter is logged as `nightly_v2_entitlement_source_failed` with its name and cause.
+- Afdian has no stored funding status yet and is covered by its Discord role.
 
 ## Installer routes (Worker forwards from `https://nightly.bannerlordcoop.com`, unauthenticated)
 

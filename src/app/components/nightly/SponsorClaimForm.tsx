@@ -2,7 +2,7 @@
 
 import { NightlyErrorText } from "./NightlySupport";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
-import type { ClaimFormState } from "@/app/lib/nightly/flows";
+import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
 import { useActionState, type ReactNode } from "react";

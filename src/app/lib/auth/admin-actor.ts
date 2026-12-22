@@ -1,18 +1,14 @@
-import { isAuthApiError, isAuthSessionMissingError, type AuthError, type User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 import { cache } from "react";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { hasImpersonationSelection } from "./impersonation-selection";
+import { isSignedOutAuthError } from "./signed-out-error";
 
 /** Hands the site viewer to the navbar's own lookup, used while impersonating because the effective viewer is the target. */
 export const NAVBAR_LOOKUP = "navbar-lookup";
 
 /** `siteViewer` is the known site viewer, or `NAVBAR_LOOKUP` when the navbar must resolve its own (impersonated) viewer. */
 export type AdminNavigationIdentity = { actor: User | null; siteViewer: { user: User | null } | typeof NAVBAR_LOOKUP };
-
-/** Auth errors that mean no usable session, as opposed to an outage or rate limit. */
-function isSignedOutAuthError(error: AuthError) {
-    return isAuthSessionMissingError(error) || (isAuthApiError(error) && error.status < 500 && error.status !== 429);
-}
 
 /**
  * Resolves the original (non-impersonated) signed-in user once per request. A missing session or a rejected token

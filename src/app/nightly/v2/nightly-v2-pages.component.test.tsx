@@ -64,4 +64,5 @@ it("v2 sponsor page needs sign-in, points an unfunded account to the account pag
     expect(portal.querySelector("img")).toBeNull();
     expect(portal.querySelector("li strong")?.textContent).toBe("<img src=x onerror=alert(1)>");
     expect(portal.querySelector<HTMLInputElement>('input[name="account_id"]')?.value).toBe(ACCOUNT_ID);
+    expect(portal.textContent).toContain("A removed friend can use your current code again until you create a new one.");
 });

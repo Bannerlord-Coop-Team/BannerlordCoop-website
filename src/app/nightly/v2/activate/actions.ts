@@ -1,6 +1,6 @@
 "use server";
 
-import type { ClaimFormState } from "@/app/lib/nightly/flows";
+import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { SPONSOR_CODE_FIELD, USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import {
     approveActionResult,

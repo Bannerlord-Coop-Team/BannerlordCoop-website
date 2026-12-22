@@ -1,12 +1,10 @@
 import { displayNameFrom } from "../account-display-name.ts";
 import type { GatewayQueries } from "../nightly/database.ts";
+import { MAXIMUM_ACCOUNT_LABEL_LENGTH } from "../nightly/formats.ts";
 import { GatewayError } from "../nightly/http.ts";
 import { authenticateWebsiteUser, WebsiteUnauthorized } from "../session-context.ts";
 
 // The website-account side of v2: which account a website request acts for, and how accounts are named to sponsors.
-
-/** Longest display name sent to a sponsor, in characters. */
-const MAXIMUM_LABEL_LENGTH = 64;
 
 /** Resolves the acting account and display names; injected so routes stay free of Auth and SQL details. */
 export interface AccountDirectory {
@@ -57,5 +55,5 @@ async function labels(db: GatewayQueries, accountIds: readonly string[]): Promis
 function labelFrom(metadata: Record<string, unknown>): string | null {
     const name = displayNameFrom(metadata);
     if (name === null) return null;
-    return Array.from(name).slice(0, MAXIMUM_LABEL_LENGTH).join("");
+    return Array.from(name).slice(0, MAXIMUM_ACCOUNT_LABEL_LENGTH).join("");
 }

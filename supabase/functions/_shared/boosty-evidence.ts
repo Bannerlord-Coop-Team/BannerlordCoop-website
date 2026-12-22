@@ -1,6 +1,6 @@
 // Boosty evidence rules. These decide control-plane removals (the CP treats nonqualifying with
 // a recent paidAccessEndedAt as confirmed loss), so every uncertain case stays non-loss.
-import { sha256 } from "./membership.ts";
+import { record, sha256 } from "./membership.ts";
 import { BOOSTY_POLICY_VERSION } from "./funding-provider.ts";
 import type { BoostySubscriber } from "./boosty-api.ts";
 import type { BoostyPolicy } from "./boosty-policy.ts";
@@ -36,6 +36,13 @@ function classify(policy: BoostyPolicy, head: LinkedBoostyHead, subscriber: Boos
     if (subscriber.price < policy.minimumPrice) return outcome("nonqualifying", subscriber.price > 0 ? [subscriber.levelId] : [], null, polledAt);
     // A future offTime is a cancelled subscription whose paid period runs until then.
     return outcome("qualifying", [subscriber.levelId], offTime !== null && Date.parse(offTime) > Date.parse(polledAt) ? offTime : null);
+}
+
+/** Reads stored evidence back: a listed level is active paid access at any price; without one, only paidAccessEndedAt confirms the end. */
+export function boostyPaidAccess(evidence: unknown): "active" | "ended" | "uncertain" {
+    if (!record(evidence)) return "uncertain";
+    if (Array.isArray(evidence.tierIds) && evidence.tierIds.length > 0) return "active";
+    return typeof evidence.paidAccessEndedAt === "string" ? "ended" : "uncertain";
 }
 
 /** Decides one head's evidence; `nextPayTime` is never read, only a cancelled subscription's offTime. */

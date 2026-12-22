@@ -35,7 +35,8 @@ type ConcurrentStep = () => Promise<unknown>;
 export type V2Script = {
     /** Accounts the scripted funding source qualifies; tests remove a sponsor to model a lapse. */
     funded: Set<string>;
-    fundingFails?: boolean;
+    /** Accounts whose funding source can't be read. */
+    unreadable?: Set<string>;
     /** Epoch seconds, NOW unless a test moves it. */
     now?: number;
     /** Runs once, while the next funding check is under way. */
@@ -69,7 +70,7 @@ function scriptedFunding(script: V2Script): EntitlementAdapter {
         name: "scripted",
         qualifies: async (accountId) => {
             await runOnce(script, "duringFundingCheck");
-            if (script.fundingFails) throw new Error("source_down");
+            if (script.unreadable?.has(accountId)) throw new Error("source_down");
             return script.funded.has(accountId);
         },
     };
@@ -131,7 +132,7 @@ export function v2Gateway(database: PGlite, script: V2Script) {
         assert.equal(started.status, 201);
         return { deviceCode: started.body.device_code as string, userCode: started.body.user_code as string };
     };
-    // Signs an unfunded account in on the website for a device's user code.
+    // Signs an account in on the website for a device's user code.
     const approve = (accountId: string, device: StartedDevice) => website(accountId, "/v2/device/approve", { user_code: device.userCode });
     return {
         handler, send, website, startDevice, approve,

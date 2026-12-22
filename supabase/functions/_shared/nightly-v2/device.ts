@@ -1,20 +1,22 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
-import { DEVICE_ID_PATTERN, normalizeUserCode, SECRET_TOKEN_PATTERN, USER_CODE_PATTERN } from "../nightly/formats.ts";
+import { isDeviceId, normalizeUserCode, SECRET_TOKEN_PATTERN, USER_CODE_PATTERN } from "../nightly/formats.ts";
 import { GatewayError, json, readForm } from "../nightly/http.ts";
 import { DEVICE_POLL_INTERVAL_SECONDS, DEVICE_SESSION_SECONDS, DOWNLOAD_SESSION_SECONDS } from "../nightly/policy.ts";
 import { randomToken, randomUserCode, randomUuid, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
 import { insertDownloadSession } from "./downloads.ts";
 import { assertFunded, revokeSponsorIfUnfunded } from "./eligibility.ts";
+import { assertFundingKnown } from "./entitlements.ts";
 import { findSeatHolder, requireSeat } from "./seats.ts";
 
 // The single owner of nightly_gateway_v2.device_sessions: the installer's device routes, the website's approve and
 // decline routes, and the device queries the sponsorship claim needs.
 
-/** The device_sessions columns these routes read. */
-type DeviceRow = { id: string; status: string; account_id: string | null; sponsor_account_id: string | null; expires_at: number };
-
-const DEVICE_COLUMNS = "id::text AS id, status, account_id::text AS account_id, sponsor_account_id::text AS sponsor_account_id, expires_at";
+// Which live devices an account may act on. Every query using these passes $1 = account id and $2 = now.
+/** A live device waiting for a sponsor code redeemed by this account. */
+const PARKED_FOR_ACCOUNT = "(expires_at >= $2 AND status = 'awaiting-sponsor' AND account_id = $1)";
+/** A live device this account may sign in: still pending, or already parked for it. */
+const OPEN_TO_ACCOUNT = `((expires_at >= $2 AND status = 'pending') OR ${PARKED_FOR_ACCOUNT})`;
 
 /** Most expired device sessions one new session deletes, so a backlog never slows a sign-in noticeably. */
 const PURGE_BATCH_SIZE = 100;
@@ -37,8 +39,9 @@ export async function createDeviceSession(context: V2Context): Promise<Response>
 export async function pollDeviceSession(context: V2Context, request: Request): Promise<Response> {
     const deviceSecret = (await readForm(request)).get("device_code");
     if (deviceSecret === null || !SECRET_TOKEN_PATTERN.test(deviceSecret)) throw new GatewayError(400, "invalid_request");
-    const row = firstRow(await context.db.query<DeviceRow>(
-        `SELECT ${DEVICE_COLUMNS} FROM nightly_gateway_v2.device_sessions WHERE device_secret_hash = $1`,
+    const row = firstRow(await context.db.query<{ id: string; status: string; sponsor_account_id: string | null; expires_at: number }>(
+        `SELECT id::text AS id, status, sponsor_account_id::text AS sponsor_account_id, expires_at
+         FROM nightly_gateway_v2.device_sessions WHERE device_secret_hash = $1`,
         [await sha256(deviceSecret)],
     ));
     const now = context.now();
@@ -54,30 +57,31 @@ export async function pollDeviceSession(context: V2Context, request: Request): P
 export async function approveDevice(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
     const userCode = typeof body.user_code === "string" ? normalizeUserCode(body.user_code) : "";
     if (!USER_CODE_PATTERN.test(userCode)) throw new GatewayError(400, "invalid_code");
-    const device = await findApprovableDevice(context.db, userCode, accountId, context.now());
-    if (device === null) throw new GatewayError(400, "expired");
-    if (await context.entitlements.qualifies(accountId)) {
-        await markApproved(context.db, { deviceId: device.id, accountId, sponsorId: accountId, now: context.now() });
+    const deviceId = await findOpenDevice(context.db, userCode, accountId, context.now());
+    if (deviceId === null) throw new GatewayError(400, "expired");
+    const ownFunding = await context.entitlements.check(accountId);
+    if (ownFunding === "funded") {
+        await markApproved(context.db, { deviceId, accountId, sponsorId: accountId, now: context.now() });
         return json({ outcome: "approved" });
     }
     const holderId = await findSeatHolder(context.db, accountId);
     const holderQualifies = holderId !== null && await revokeSponsorIfUnfunded(context, holderId);
     if (holderQualifies) {
-        await markApproved(context.db, { deviceId: device.id, accountId, sponsorId: holderId, now: context.now() });
+        await markApproved(context.db, { deviceId, accountId, sponsorId: holderId, now: context.now() });
         return json({ outcome: "sponsored-approved" });
     }
-    await parkAwaitingSponsor(context.db, { deviceId: device.id, accountId, now: context.now() });
-    return json({ outcome: "needs-sponsor", device_id: device.id, previous_sponsor_revoked: holderId !== null });
+    assertFundingKnown(ownFunding);
+    await parkAwaitingSponsor(context.db, { deviceId, accountId, now: context.now() });
+    return json({ outcome: "needs-sponsor", device_id: deviceId, previous_sponsor_revoked: holderId !== null });
 }
 
 /** `POST /v2/device/decline`: the account has no sponsor code, so the installer's next poll is `403 funding_required`. */
 export async function declineDevice(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
     const deviceId = body.device_id;
-    if (typeof deviceId !== "string" || !DEVICE_ID_PATTERN.test(deviceId)) throw new GatewayError(400, "invalid_request");
+    if (!isDeviceId(deviceId)) throw new GatewayError(400, "invalid_request");
     const declined = await context.db.query(
-        `UPDATE nightly_gateway_v2.device_sessions SET status = 'declined'
-         WHERE id = $1 AND account_id = $2 AND status = 'awaiting-sponsor' AND expires_at >= $3`,
-        [deviceId, accountId, context.now()],
+        `UPDATE nightly_gateway_v2.device_sessions SET status = 'declined' WHERE id = $3 AND ${PARKED_FOR_ACCOUNT}`,
+        [accountId, context.now(), deviceId],
     );
     if (declined.rowCount !== 1) throw new GatewayError(400, "expired");
     return json({ outcome: "declined" });
@@ -85,16 +89,11 @@ export async function declineDevice(context: V2Context, accountId: string, body:
 
 /** Whether a device session awaits a sponsor code for this account and has not expired. */
 export async function isClaimableBy(queries: GatewayQueries, deviceId: string, accountId: string, now: number): Promise<boolean> {
-    const device = firstRow(await queries.query<DeviceRow>(
-        `SELECT ${DEVICE_COLUMNS} FROM nightly_gateway_v2.device_sessions WHERE id = $1`,
-        [deviceId],
-    ));
-    return device !== null && device.expires_at >= now && isParkedFor(device, accountId);
-}
-
-/** Whether a device session waits for a sponsor code redeemed by this account. */
-function isParkedFor(device: DeviceRow, accountId: string): boolean {
-    return device.status === "awaiting-sponsor" && device.account_id === accountId;
+    const parked = await queries.query(
+        `SELECT 1 FROM nightly_gateway_v2.device_sessions WHERE id = $3 AND ${PARKED_FOR_ACCOUNT}`,
+        [accountId, now, deviceId],
+    );
+    return firstRow(parked) !== null;
 }
 
 /** Whom a waiting device is approved for: an account and its sponsor (itself when funded). */
@@ -104,23 +103,20 @@ type DeviceApproval = { deviceId: string; accountId: string; sponsorId: string; 
 export async function markApproved(queries: GatewayQueries, { deviceId, accountId, sponsorId, now }: DeviceApproval): Promise<void> {
     const approved = await queries.query(
         `UPDATE nightly_gateway_v2.device_sessions
-         SET status = 'approved', account_id = $1, sponsor_account_id = $2, authorized_at = $3
-         WHERE id = $4 AND status IN ('pending', 'awaiting-sponsor') AND expires_at >= $3
-           AND (account_id IS NULL OR account_id = $1)`,
-        [accountId, sponsorId, now, deviceId],
+         SET status = 'approved', account_id = $1, authorized_at = $2, sponsor_account_id = $4
+         WHERE id = $3 AND ${OPEN_TO_ACCOUNT}`,
+        [accountId, now, deviceId, sponsorId],
     );
     if (approved.rowCount !== 1) throw new GatewayError(400, "expired");
 }
 
-/** The live device a user code names, when it is still pending or already waits for this same account. */
-async function findApprovableDevice(queries: GatewayQueries, userCode: string, accountId: string, now: number): Promise<DeviceRow | null> {
-    const device = firstRow(await queries.query<DeviceRow>(
-        `SELECT ${DEVICE_COLUMNS} FROM nightly_gateway_v2.device_sessions WHERE user_code = $1`,
-        [userCode],
+/** The id of the device a user code names, when this account may still sign it in. */
+async function findOpenDevice(queries: GatewayQueries, userCode: string, accountId: string, now: number): Promise<string | null> {
+    const device = firstRow(await queries.query<{ id: string }>(
+        `SELECT id::text AS id FROM nightly_gateway_v2.device_sessions WHERE user_code = $3 AND ${OPEN_TO_ACCOUNT}`,
+        [accountId, now, userCode],
     ));
-    if (device === null || device.expires_at < now) return null;
-    if (device.status !== "pending" && !isParkedFor(device, accountId)) return null;
-    return device;
+    return device?.id ?? null;
 }
 
 /** Binds a pending device to the signed-in account to wait for a sponsor code; a lost race is `400 expired`. */
@@ -130,9 +126,8 @@ async function parkAwaitingSponsor(
 ): Promise<void> {
     const parked = await queries.query(
         `UPDATE nightly_gateway_v2.device_sessions SET status = 'awaiting-sponsor', account_id = $1
-         WHERE id = $2 AND expires_at >= $3
-           AND (status = 'pending' OR (status = 'awaiting-sponsor' AND account_id = $1))`,
-        [accountId, deviceId, now],
+         WHERE id = $3 AND ${OPEN_TO_ACCOUNT}`,
+        [accountId, now, deviceId],
     );
     if (parked.rowCount !== 1) throw new GatewayError(400, "expired");
 }
