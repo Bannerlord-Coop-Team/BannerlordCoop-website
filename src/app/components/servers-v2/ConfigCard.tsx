@@ -5,7 +5,7 @@ import { Download, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
 import { useState } from "react";
 import { V2_CONFIG_FILES, type V2ConfigFile } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
-import { requestV2 } from "./client";
+import { requestV2, saveFile } from "./client";
 import { GameSettingsForm } from "./GameSettingsForm";
 import { buttonClass, inputClass, primaryButtonClass, segmentedButtonClass, segmentedGroupClass } from "./styles";
 import { ActionNotice, Card, Modal, NotAvailableYet, SaveBar } from "./ui";
@@ -100,12 +100,8 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         setWorking(false);
         if (texts === null) return;
         const present = V2_CONFIG_FILES.filter((file) => texts[file] !== "");
-        const url = URL.createObjectURL(new Blob([new Uint8Array(zipSync(Object.fromEntries(present.map((file) => [file, strToU8(texts[file])]))))], { type: "application/zip" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "BannerlordCoop-configuration.zip";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1_000);
+        const zip = new Uint8Array(zipSync(Object.fromEntries(present.map((file) => [file, strToU8(texts[file])]))));
+        saveFile("BannerlordCoop-configuration.zip", new Blob([zip], { type: "application/zip" }));
     }
 
     return <Card headingId="config-heading" icon={SlidersHorizontal} flush title={t("config.title")} description={t("config.description")} actions={<>

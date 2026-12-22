@@ -1,9 +1,10 @@
 "use client";
 
-import { BookOpen, Download, Ellipsis, FastForward, Pause, Play, Save, Terminal } from "lucide-react";
+import { BookOpen, Download, Ellipsis, FastForward, FileText, Pause, Play, Save, Terminal } from "lucide-react";
 import { useRef, useState } from "react";
 import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
+import { requestV2, saveFile } from "./client";
 import { CommandBrowser } from "./CommandBrowser";
 import { CommandField } from "./CommandField";
 import { ConsoleOutput } from "./ConsoleOutput";
@@ -83,13 +84,26 @@ function MoreMenu({ view }: { view: ServerView }) {
         if (window.confirm(t("update.confirm", { name: server.name }))) void view.operate("power", "update", { target_image_ref: server.release_channel });
     }
 
+    /** Saves what the game wrote so far, also after a crash, as a text file. */
+    async function downloadLog() {
+        menu.current!.open = false;
+        view.report("power", { text: t("log.loading") });
+        const log = await requestV2<{ text: string }>(server.server_guid, "log");
+        if (!log.ok) return view.report("power", log);
+        if (log.data.text === "") return view.report("power", { text: t("log.empty") });
+        view.clearNotice("power");
+        saveFile(`${server.name}-log-${new Date().toISOString().slice(0, 16).replace(":", "-")}.txt`, new Blob([log.data.text], { type: "text/plain" }));
+    }
+
+    const itemClass = "flex min-h-10 w-full items-center gap-2 rounded px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40";
     return <details ref={menu} className="absolute top-2 right-5 sm:relative sm:top-0 sm:right-0"
         onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) currentTarget.open = false; }}
         onKeyDown={({ key, currentTarget }) => { if (key === "Escape") currentTarget.open = false; }}>
         <summary aria-label={t("power.more")} title={t("power.more")} className={`${toolbarButtonClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}><Ellipsis aria-hidden="true" className="size-4" /></summary>
         {/* Focusable, because Safari does not focus a clicked button and the menu would close before the click. */}
         <div tabIndex={-1} className="absolute top-full right-0 z-30 mt-2 w-max rounded-md border border-white/15 bg-surface-raised p-1 shadow-xl outline-none">
-            <button type="button" disabled={!isReady(view.state)} onClick={update} className="flex min-h-10 w-full items-center gap-2 rounded px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40"><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
+            <button type="button" disabled={!isRunning(view.state) && !canStart(view.state)} onClick={downloadLog} className={itemClass}><FileText aria-hidden="true" className="size-4" />{t("log.download")}</button>
+            <button type="button" disabled={!isReady(view.state)} onClick={update} className={itemClass}><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
         </div>
     </details>;
 }

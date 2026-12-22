@@ -291,3 +291,25 @@ it("shows what the server uses of its own limits, and never a number for what is
     expect(page.text()).toContain("CPU—Memory—Disk—" + messages["resources.unknown"]);
     await page.unmount();
 });
+
+it("saves the log of a crashed server as a file, and says why when it cannot be read", async () => {
+    let log = () => Response.json({ text: "2026-12-22T17:35:17Z Unhandled exception\n" });
+    const crashed = displayStatus("EXITED");
+    const saved: { name: string; content: Blob }[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (content: Blob) => { saved.push({ name: "", content }); return "blob:log"; }, revokeObjectURL: () => undefined }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.at(-1)!.name = this.download; });
+    const page = await openPage((path) => path === "log" ? log() : answers({ "": server, status: crashed })(path), crashed);
+
+    await page.click("Download log");
+    expect(saved.map(({ name, content }) => [name.replace(/\d/gu, "0"), content.size])).toEqual([["Iron Vale-log-0000-00-00T00-00.txt", 41]]);
+
+    log = () => Response.json({ error_code: "HOST_UNREACHABLE" }, { status: 503 });
+    await page.click("Download log");
+    expect(page.alert()).toBe(messages["error.HOST_UNREACHABLE"]);
+    expect(saved).toHaveLength(1);
+
+    await page.say({ ...attached(displayStatus("HOST_UNREACHABLE")), console_attached: false });
+    expect(page.button("Download log").disabled).toBe(true);
+    click.mockRestore();
+    await page.unmount();
+});
