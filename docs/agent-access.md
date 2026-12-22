@@ -1,0 +1,92 @@
+# Agent access
+
+AI agents do scoped admin work with a key an administrator issues at `/admin/agents`, through an MCP server at `POST /api/mcp`. They never sign in to Supabase or hold the `Admin` role.
+
+## Decision
+
+| Option | Verdict | Why |
+| --- | --- | --- |
+| **Website-issued scoped keys + remote MCP server** | Chosen | One audited path with its own scopes, spend limit and revocation. MCP clients (Claude Code, Cursor) use it with a bearer header and discover the tools |
+| Agent keys calling the existing server actions and Edge Functions | Rejected | Those trust a Supabase JWT with `Admin`; accepting a second credential there widens every existing route |
+| Passing the VPS Manager's own `vpsm_` keys through the MCP server | Rejected | MCP forbids forwarding tokens issued for another service. Those keys have no spend limit, live price check, rate limit or read audit, and only cover VPSs |
+| MCP OAuth 2.1 now | Deferred | The token would be the administrator's Supabase session, so full `Admin`. Needed only for clients that cannot send a header, such as claude.ai connectors |
+
+MCP authorization is optional in the spec (2026-07-28), so a static bearer key is allowed. The endpoint keeps the rules that matter here: it accepts only tokens issued for it, answers 401 with `WWW-Authenticate`, and checks `Origin`.
+
+## Request path
+
+| Step | Code |
+| --- | --- |
+| Refuse foreign origins, authenticate the key, serve MCP (2025 and 2026-07-28 clients) | `src/app/lib/agents/mcp-endpoint.ts` |
+| Tools, input formats, live price check | `src/app/lib/agents/vps-tools.ts` |
+| Audit row before the action, settlement after it | `src/app/lib/agents/audited-action.ts` |
+| Liveness, scope, rate limit, idempotency, spend limit | `website_agent_begin` in `20261222120000_website_agent_access.sql` |
+| VPS Manager call with the website's own `read` + `order` manager key | `src/app/api/mcp/route.ts` |
+
+## Scopes and tools
+
+| Scope | Tools | Limits |
+| --- | --- | --- |
+| `vps.read` | `list_vps_providers`, `list_vps`, `list_vps_plans`, `list_vps_orders` | Cached manager reads only |
+| `vps.order` | `order_vps` | Spend limit, price check, idempotency key |
+| None | Cancel, reinstall, reboot, rescue, pay an invoice, roles, keys, Control Plane | Not reachable; see below |
+
+Both scopes: at most 30 actions a minute per key.
+
+### Human confirmation
+
+| Action | Confirmation | Why |
+| --- | --- | --- |
+| Order | Given in advance: the administrator sets the key's total spend limit | The manager already allowlists plans. The limit counts first terms only; renewals go on until a human cancels |
+| Pay, cancel, reinstall, reboot, rescue | Always a human at `/admin/vps` | The website refuses cancel and reinstall on CP-registered VPSs (TRM2) using the CP host list, which only an `Admin` session can read. Without that check an agent must not have them |
+
+## Keys
+
+- `bcweb_` plus 256 random bits, shown once. Only its SHA-256 is stored, and no API role can read the tables.
+- Expiry 1–90 days, required. A spend limit of $1–$1,000 is required with `vps.order`.
+- Issued only from an administrator's own session. SQL refuses impersonated sessions and password sessions, since people sign in by Google, Discord or email code.
+- Refused from the next request on when revoked, expired, or when the issuer loses `Admin`. Regaining the role revives keys that are neither revoked nor expired.
+- Lookup is by digest, so there is no secret comparison whose timing could leak the key.
+
+## Order outcomes
+
+| Outcome | Money and idempotency key | Agent sees |
+| --- | --- | --- |
+| `succeeded` | Held; a retry replays the stored result | The order |
+| `failed` (nothing was applied) | Released | The closed error code |
+| `unknown`, or `started` and never settled | Held; never resent | `outcome_unknown`: check the orders, involve a human |
+
+- `website_agent_events.id` is the manager's `Idempotency-Key`, and the event stores the manager's `auditEventId`, so the two audit logs join.
+- Manager audit rows show `agent:<website manager key id>` for every website agent; `/admin/agents` shows which one and who issued its key.
+
+## Threat model
+
+| Threat | Control | What remains |
+| --- | --- | --- |
+| Key leaks | Scopes, expiry, spend limit, instant revocation | Up to the remaining spend limit on allowlisted plans |
+| Agent is prompt-injected or careless | No destructive tools; price must match; one order per idempotency key | Unneeded orders within the limit |
+| Agent escalates to `Admin` or mints keys | The endpoint ignores cookies and JWTs; keys work nowhere else; no such tool | An agent that already holds an administrator's session |
+| Database read | Hashes only | Names, requests and amounts |
+| Website Worker compromised | The manager key has `read` and `order` only | The Worker already holds `SUPABASE_SECRET_KEY`, so this adds no new power |
+| Lost response or Worker killed mid-order | Row written first; unsettled counts as spent and is never resent | A human must check the vendor |
+| Audit tampering | Triggers refuse deletes and rewrites; no direct grants | A database superuser |
+| Key guessing, request floods | 256-bit keys; malformed keys never reach the database; per-key rate limit | Unknown-key floods cost one indexed read each; add a Cloudflare rate limit rule |
+
+## Rollout
+
+1. Apply `20261222120000_website_agent_access.sql` (new `public` tables and functions only).
+2. Create the website's own VPS Manager agent key as an administrator: `POST https://vps-manager.bannerlordcoop.com/v1/agents` with an `Idempotency-Key` header and `{"name":"website-mcp","scopes":["read","order"],"expiresInDays":365}`. Never give it `lifecycle` or `pay`. Renew it before it expires.
+3. `npx wrangler secret put VPS_MANAGER_AGENT_KEY`. Until it is set, `/api/mcp` answers 503; deleting it turns agent access off.
+4. Deploy the website, then add a Cloudflare rate limit rule for `/api/mcp`.
+5. Issue a `vps.read` key at `/admin/agents`, connect an agent, check the activity list, then issue an ordering key with a small limit.
+6. Retire the password-based `Admin` user agents sign in as. Production has only one password `Admin`, and `vps-renewal-alert` signs in as such a user, so move that function to another credential first or it stops working.
+
+Connect Claude Code through `.mcp.json`, which reads the key from an environment variable:
+
+```json
+{ "mcpServers": { "bannerlordcoop": {
+    "type": "http",
+    "url": "https://bannerlordcoop.com/api/mcp",
+    "headers": { "Authorization": "Bearer ${BANNERLORDCOOP_AGENT_KEY}" }
+} } }
+```
