@@ -5,6 +5,24 @@ import { LocalizationProvider } from "@/app/lib/localization/client";
 import common from "@/app/lib/localization/dictionaries/en/common.json";
 import { DownloadModal } from "./DownloadModal";
 
+it("opens only the hash-linked modal from its link, and clears the hash on close so the link works again", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    window.history.replaceState(null, "", "/?source=keep#download");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<LocalizationProvider locale="en" messages={{ common }}><DownloadModal trigger="hero" /><DownloadModal openOnHash="#download" /></LocalizationProvider>));
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+        await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click());
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(window.location.search + window.location.hash).toBe("?source=keep");
+        window.history.replaceState(null, "", "#download");
+        await act(async () => window.dispatchEvent(new HashChangeEvent("hashchange")));
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    } finally { await act(async () => root.unmount()); container.remove(); window.history.replaceState(null, "", "/"); }
+});
+
 it("uses only common messages outside home and keeps direct downloads in the tab and preserves dialog keyboard behavior", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     const container = document.createElement("div");

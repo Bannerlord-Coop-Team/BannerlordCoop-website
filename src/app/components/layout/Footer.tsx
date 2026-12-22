@@ -18,6 +18,8 @@ const navigationLinks = [
     {
         label: "download.trigger",
         href: "/#download",
+        // A native anchor fires `hashchange`, which opens the download modal; next/link does not.
+        native: true,
     },
     {
         label: "nav.hosting",
@@ -90,16 +92,19 @@ export async function Footer() {
                         </p>
 
                         <ul className="mt-5 space-y-3">
-                            {navigationLinks.map((link) => (
-                                <li key={link.label}>
-                                    <Link
-                                        href={link.href}
-                                        className="font-sans text-sm text-foreground-muted transition-colors duration-300 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-4 focus-visible:ring-offset-background"
-                                    >
-                                        {t(link.label)}
-                                    </Link>
-                                </li>
-                            ))}
+                            {navigationLinks.map((link) => {
+                                const Anchor = "native" in link ? "a" : Link;
+                                return (
+                                    <li key={link.label}>
+                                        <Anchor
+                                            href={link.href}
+                                            className="font-sans text-sm text-foreground-muted transition-colors duration-300 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+                                        >
+                                            {t(link.label)}
+                                        </Anchor>
+                                    </li>
+                                );
+                            })}
                         </ul>
                     </nav>
 

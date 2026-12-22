@@ -58,15 +58,34 @@ type DownloadModalProps = {
     trigger?: keyof typeof triggerVariants;
     /** Optional subtitle under the trigger label, already localized by the caller. */
     detail?: string;
+    /** URL hash that opens this modal. Give it to one instance per page so only one dialog opens. */
+    openOnHash?: string;
+}
+
+/** Removes the hash that opened the modal so a reload stays closed and the same link can open it again. */
+function clearHash(hash: string | undefined) {
+    if (hash === undefined || window.location.hash !== hash) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
 /** Presents common download messages even when opened by Navbar outside the home route. */
-export function DownloadModal({trigger = "section", detail} : DownloadModalProps) {
+export function DownloadModal({trigger = "section", detail, openOnHash} : DownloadModalProps) {
     const { t } = useTranslations("common");
     const [isOpen, setIsOpen] = useState(false);
     const dialogRef = useRef<HTMLDivElement>(null);
     const openButtonRef = useRef<HTMLButtonElement>(null);
     const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (openOnHash === undefined) return;
+        // Opens the modal for a shared link, both on page load and on a same-page hash change.
+        function followHash() {
+            if (window.location.hash === openOnHash) setIsOpen(true);
+        }
+        followHash();
+        window.addEventListener("hashchange", followHash);
+        return () => window.removeEventListener("hashchange", followHash);
+    }, [openOnHash]);
 
     useEffect(() => {
         if (!isOpen) {
@@ -81,6 +100,7 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
         function handleKeyDown(event: KeyboardEvent) {
             if (event.key === "Escape") {
                 setIsOpen(false);
+                clearHash(openOnHash);
                 return;
             }
 
@@ -110,7 +130,13 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
             document.removeEventListener("keydown", handleKeyDown);
             openButton?.focus();
         };
-    }, [isOpen]);
+    }, [isOpen, openOnHash]);
+
+    /** Closes the modal from its close button or backdrop. */
+    function closeModal() {
+        setIsOpen(false);
+        clearHash(openOnHash);
+    }
 
     const variant = triggerVariants[trigger];
 
@@ -137,7 +163,7 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
                     onMouseDown={(event) => {
                         if (event.currentTarget === event.target) {
-                            setIsOpen(false);
+                            closeModal();
                         }
                     }}
                 >
@@ -163,7 +189,7 @@ export function DownloadModal({trigger = "section", detail} : DownloadModalProps
                             <button
                                 ref={closeButtonRef}
                                 type="button"
-                                onClick={() => setIsOpen(false)}
+                                onClick={closeModal}
                                 className="absolute top-4 right-4 flex size-10 cursor-pointer items-center justify-center rounded-sm border border-white/15 text-foreground-muted transition-colors duration-300 hover:border-gold/50 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised sm:top-5 sm:right-5"
                                 aria-label={t("download.close")}
                             >
