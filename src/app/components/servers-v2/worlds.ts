@@ -8,11 +8,16 @@ const WORLD = ".sav";
 /** At each save the game keeps the two before it, as `<world>.backup1` and `<world>.backup2`. */
 const AUTOSAVE = /^(.+)\.backup[12]$/u;
 
+/** What the API calls the save a file belongs to. */
+function saveOf(file: V2File): string {
+    return file.file_name.replace(/\.[^.]+$/u, "");
+}
+
 /** Groups the save files the API lists into worlds, each with its autosaves. */
 export function groupWorlds(files: readonly V2File[]): World[] {
     const worlds = new Map<string, V2File[]>();
     for (const file of files) {
-        const save = file.file_name.replace(/\.[^.]+$/u, "");
+        const save = saveOf(file);
         const name = AUTOSAVE.exec(save)?.[1] ?? save;
         worlds.set(name, [...worlds.get(name) ?? [], file]);
     }
@@ -24,9 +29,9 @@ export function isWhole({ name, files }: World): boolean {
     return files.some((file) => file.file_name === name + WORLD);
 }
 
-/** Whether the server plays this world from its next start. */
-export function isSelected(world: World): boolean {
-    return world.files.some((file) => file.selected);
+/** Whether the server plays this world itself, not one of its autosaves, from its next start. */
+export function isSelected({ name, files }: World): boolean {
+    return files.some((file) => file.selected && saveOf(file) === name);
 }
 
 /** The autosaves of every world, newest first. */

@@ -1,13 +1,12 @@
 "use client";
 
-import { LifeBuoy, Moon, Server, Truck } from "lucide-react";
+import { Moon, Server, Truck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { V2MoveDestination } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, type V2Result } from "./client";
-import { useDateTime } from "./format";
 import { buttonClass, inputClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, Modal } from "./ui";
+import { ActionNotice, Card, DialogActions, Modal } from "./ui";
 import { isAsleep, isReady, type ServerView } from "./use-server";
 
 /** Puts the server to sleep, or moves it to another machine. */
@@ -68,32 +67,8 @@ function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }
             {region !== undefined && <label className="block">{t("move.region")}<select value={region} onChange={(event) => setChosen(event.target.value)} className={`${inputClass} mt-2`}>{regions.map(({ region_code, free_slots }) =>
                 <option key={region_code} value={region_code} disabled={free_slots === 0}>{`${region_code} · ${t("move.free", { count: free_slots })}`}</option>)}</select></label>}
         </div>
-        <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
-            <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
+        <DialogActions onCancel={onClose}>
             <button type="button" disabled={region === undefined || !isReady(view.state)} onClick={move} className={primaryButtonClass}>{t("move.confirm")}</button>
-        </div>
+        </DialogActions>
     </Modal>;
-}
-
-/** Brings a server whose machine is gone back on another one, from its newest backup. */
-export function RecoverServer({ view }: { view: ServerView }) {
-    const { t } = useTranslations("server-v2");
-    const when = useDateTime();
-    const { server, backups, notices } = view.state;
-    const [asking, setAsking] = useState(false);
-    const newest = backups?.at(0);
-
-    /** Confirms what is lost before the recovery starts. */
-    async function recover(date: string) {
-        if (!window.confirm(t("recover.confirm", { name: server.name, date }))) return;
-        setAsking(true);
-        await view.operate("recover", "recover");
-        setAsking(false);
-    }
-
-    return <div className="mt-2 space-y-2">
-        <p>{t(backups?.length === 0 ? "recover.noBackup" : "recover.help")}</p>
-        {newest && <button type="button" disabled={asking} onClick={() => recover(when(newest.created_at))} className={buttonClass}><LifeBuoy aria-hidden="true" className="size-4" />{t("recover.button")}</button>}
-        {notices.recover?.code === "PLACEMENT_CONFLICT" ? <p role="alert" className="text-red-300">{t("recover.tooEarly")}</p> : <ActionNotice view={view} place="recover" />}
-    </div>;
 }

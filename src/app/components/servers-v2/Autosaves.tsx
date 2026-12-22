@@ -3,7 +3,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { useDateTime } from "./format";
 import { buttonClass, emptyClass, listClass } from "./styles";
 import { useSaves } from "./use-saves";
-import { isReady, isRunning, type ServerView } from "./use-server";
+import { isReady, type ServerView } from "./use-server";
 import { listAutosaves, type Autosave } from "./worlds";
 
 /** The earlier saves the game itself keeps on the server, each of which can be played as a campaign of its own. */
@@ -12,12 +12,11 @@ export function Autosaves({ view, blocked }: { view: ServerView; /** Why files a
     const when = useDateTime();
     const { files, loading, load } = useSaves(view, "backups");
     const ready = isReady(view.state);
-    const autosaves = files && listAutosaves(files);
+    const autosaves = blocked || files === null ? null : listAutosaves(files);
 
     /** Plays an autosave after a warning. The game may have saved since the list was made, which gives each autosave another name. */
     async function play({ world, savedAt }: Autosave) {
-        const interruption = isRunning(view.state) ? `\n\n${t("campaigns.interrupts")}` : "";
-        if (!window.confirm(t("autosaves.confirm", { name: world, date: when(savedAt) }) + interruption)) return;
+        if (!window.confirm(t("autosaves.confirm", { name: world, date: when(savedAt) }) + view.interruption)) return;
         view.clearNotice("backups");
         const saved = await load();
         if (saved === null) return;
@@ -33,9 +32,9 @@ export function Autosaves({ view, blocked }: { view: ServerView; /** Why files a
         </div>
         <p className="text-sm leading-6 text-foreground-muted">{t("autosaves.help")}</p>
         {blocked && <p className={emptyClass}>{blocked}</p>}
-        {!blocked && autosaves === null && loading && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
-        {!blocked && autosaves?.length === 0 && <p className={emptyClass}>{t("autosaves.empty")}</p>}
-        {!blocked && autosaves !== null && autosaves.length > 0 && <ul className={listClass}>{autosaves.map((autosave) => <li key={autosave.saveName} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        {!blocked && files === null && loading && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
+        {autosaves?.length === 0 && <p className={emptyClass}>{t("autosaves.empty")}</p>}
+        {autosaves !== null && autosaves.length > 0 && <ul className={listClass}>{autosaves.map((autosave) => <li key={autosave.saveName} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
                 <p className="text-sm font-medium break-words">{autosave.world}</p>
                 <p className="mt-1 text-sm text-foreground-muted">{when(autosave.savedAt)}{autosave.day !== null && ` · ${t("autosaves.day", { day: number(autosave.day) })}`}</p>

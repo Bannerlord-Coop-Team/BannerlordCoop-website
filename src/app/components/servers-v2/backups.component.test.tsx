@@ -1,35 +1,16 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { V2Backup, V2DisplayStatus, V2File } from "@/app/lib/control-plane-v2/contract";
-import { displayStatus, FakeSocket, render, server } from "./page.test-utils";
-import { ServerPage } from "./ServerPage";
+import type { V2Backup, V2File } from "@/app/lib/control-plane-v2/contract";
+import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
+import { FakeSocket, openPage, server } from "./page.test-utils";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); FakeSocket.opened = []; });
 
 const save = (file_name: string, saved_at: string, campaign_day: number): V2File => ({ file_name, size_bytes: 1, selected: false, saved_at, campaign_day });
 const backup: V2Backup = { backup_id: "b1", prefix: "rolling", uncompressed_size_bytes: 1, sha256: "", created_at: "2026-12-22T10:00:00Z", expires_at: null, skipped_entries: 0, saves: ["Summer", "Winter"] };
 
-/** Opens the Backups tab against an API that answers by path; returns what was asked of it besides reading. */
-async function openBackups(answers: Record<string, unknown>, kind: V2DisplayStatus["kind"] = "RUNNING", { isOwner = true, view = server } = {}) {
-    const asked: unknown[] = [];
-    const replies: Record<string, unknown> = { "": view, status: displayStatus(kind), backups: [], saves: [], ...answers };
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    vi.stubGlobal("WebSocket", FakeSocket);
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-        const path = url.split("/").slice(5).join("/");
-        if (init?.method !== "GET") asked.push([path, init?.body && JSON.parse(String(init.body))]);
-        return Response.json(replies[path] ?? {});
-    }));
-    const page = await render(<ServerPage server={view} status={displayStatus(kind)} isOwner={isOwner} initialTab="backups" />);
-    await act(async () => FakeSocket.opened[0].say({ type: "status", console_attached: true, server: displayStatus(kind) }));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
-    const text = () => page.container.textContent!;
-    const click = (name: string, at = 0) => act(async () => [...page.container.querySelectorAll("button")].filter(({ textContent }) => textContent === name)[at].click());
-    return { ...page, asked, replies, text, click };
-}
-
 it("loads the autosave the viewer chose, also when the game has saved and renamed it meanwhile", async () => {
-    const page = await openBackups({ saves: [save("March.backup1.sav", "2026-12-22T11:00:00Z", 12), save("March.backup2.sav", "2026-12-22T10:00:00Z", 9)] });
+    const page = await openPage("backups", "RUNNING", { answers: { saves: [save("March.backup1.sav", "2026-12-22T11:00:00Z", 12), save("March.backup2.sav", "2026-12-22T10:00:00Z", 9)] } });
     expect(page.text()).toMatch(/Campaign day 12[^]*Campaign day 9/u);
     page.replies.saves = [save("March.backup1.sav", "2026-12-22T12:00:00Z", 15), save("March.backup2.sav", "2026-12-22T11:00:00Z", 12)];
 
@@ -41,7 +22,7 @@ it("loads the autosave the viewer chose, also when the game has saved and rename
 });
 
 it("does not load another autosave when the game has replaced the chosen one", async () => {
-    const page = await openBackups({ saves: [save("March.backup2.sav", "2026-12-22T10:00:00Z", 9)] });
+    const page = await openPage("backups", "RUNNING", { answers: { saves: [save("March.backup2.sav", "2026-12-22T10:00:00Z", 9)] } });
     page.replies.saves = [save("March.backup2.sav", "2026-12-22T11:00:00Z", 12)];
     await page.click("Load autosave");
     expect(page.asked).toEqual([]);
@@ -52,25 +33,29 @@ it("does not load another autosave when the game has replaced the chosen one", a
 it("downloads a backup of a sleeping server from the link the API signs, and warns of the password in it", async () => {
     const followed: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { followed.push(this.href); });
-    const page = await openBackups({ backups: [backup], "backups/b1/download": { url: "https://files.example/backup" } }, "OFFLOADED");
+    const page = await openPage("backups", "OFFLOADED", { answers: { backups: [backup], "backups/b1/download": { url: "https://files.example/backup" } } });
     await page.click("Download");
     expect(followed).toEqual(["https://files.example/backup"]);
     expect(page.text()).toContain("also contains the game password");
     await page.unmount();
 });
 
-it("still offers the backups of a deleted server, only to its owner and only to download", async () => {
+it("still offers the backups of a deleted server, only to its owner and only to download, and says so when it cannot list them", async () => {
     const view = { ...server, deleted_at: "2026-12-22T12:00:00Z" };
-    const owner = await openBackups({ backups: [backup] }, "DELETED", { view });
+    const owner = await openPage("backups", "DELETED", { answers: { backups: [backup] }, view });
     expect([...owner.container.querySelectorAll("li button")].map(({ textContent }) => textContent)).toEqual(["Download"]);
     await owner.unmount();
-    const maintainer = await openBackups({ backups: [backup] }, "DELETED", { view, isOwner: false });
+    const maintainer = await openPage("backups", "DELETED", { answers: { backups: [backup] }, view, isOwner: false });
     expect(maintainer.text()).toContain("There is nothing to manage here right now.");
     await maintainer.unmount();
+    const failed = await openPage("backups", "DELETED", { failing: ["backups"], view });
+    expect(failed.text()).toContain(messages["error.UNAVAILABLE"]);
+    expect(failed.text()).not.toContain("There is nothing to manage here");
+    await failed.unmount();
 });
 
 it("restores a backup with the campaign the viewer chose among those it holds", async () => {
-    const page = await openBackups({ backups: [backup] });
+    const page = await openPage("backups", "RUNNING", { answers: { backups: [backup] } });
     await page.click("Restore");
     const choice = page.container.querySelector<HTMLSelectElement>("dialog select")!;
     expect([...choice.options].map(({ value }) => value)).toEqual(["Summer", "Winter"]);
@@ -82,7 +67,7 @@ it("restores a backup with the campaign the viewer chose among those it holds", 
 });
 
 it("restores an older backup, which names no campaigns, with the one played then", async () => {
-    const page = await openBackups({ backups: [{ ...backup, saves: [] }] });
+    const page = await openPage("backups", "RUNNING", { answers: { backups: [{ ...backup, saves: [] }] } });
     await page.click("Restore");
     expect(page.container.querySelector("dialog")!.textContent).toContain("the campaign it played when the backup was taken");
     await page.click("Restore backup");

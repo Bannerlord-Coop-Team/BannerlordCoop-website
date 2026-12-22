@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, Copy, X, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { buttonClass, primaryButtonClass, saveButtonClass } from "./styles";
 import { useFileSize } from "./format";
@@ -100,7 +100,8 @@ export function Modal({ title, danger = false, onClose, children }: { title: str
     const { t } = useTranslations("server-v2");
     const dialog = useRef<HTMLDialogElement>(null);
     const id = useId();
-    useEffect(() => {
+    // A layout effect closes the dialog while it is still in the page, which gives the focus back to the button that opened it.
+    useLayoutEffect(() => {
         const element = dialog.current!;
         element.showModal();
         return () => element.close();
@@ -113,4 +114,13 @@ export function Modal({ title, danger = false, onClose, children }: { title: str
             {children}
         </div>
     </dialog>;
+}
+
+/** The buttons below a dialog: Cancel, then the one that goes ahead. */
+export function DialogActions({ onCancel, children }: { onCancel: () => void; children: ReactNode }) {
+    const { t } = useTranslations("server-v2");
+    return <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
+        <button type="button" onClick={onCancel} className={buttonClass}>{t("dialog.cancel")}</button>
+        {children}
+    </div>;
 }

@@ -84,7 +84,7 @@ export type V2Backup = {
 export type V2MoveDestination = { region_code: string; free_slots: number };
 
 /** One file of a save; `selected` marks those of the campaign the server plays from its next start.
- * When a world was saved, and how many days into its campaign, is null for other files and when it cannot be read. */
+ * `saved_at` and `campaign_day`, the days since the campaign began, are null for files other than a `.sav` and when unreadable. */
 export type V2File = { file_name: string; size_bytes: number; selected: boolean; saved_at: string | null; campaign_day: number | null };
 
 /** An uploaded mod by its module id, in load order; `failed` marks the one that last kept the game from running. */

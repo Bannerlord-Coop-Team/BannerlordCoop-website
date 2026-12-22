@@ -33,7 +33,7 @@ export function ServerPage({ server: initialServer, status: initialStatus, isOwn
     // A server whose installation failed is deleted, so this is where its owner reads why.
     if (server.deleted_at !== null) return <WorkspaceShell name={server.name} tab="console" locked
         banner={<><ServerBanners view={view} /><OperationNotice view={view} operations={["install"]} /></>}>
-        {isOwner && backups !== null && backups.length > 0 ? <DeletedServerBackups view={view} backups={backups} />
+        {isOwner && backups?.length !== 0 ? <DeletedServerBackups view={view} />
             : <p className="rounded-lg border border-white/10 bg-surface p-5 text-sm text-foreground-muted">{t("problem.nothing")}</p>}
     </WorkspaceShell>;
 

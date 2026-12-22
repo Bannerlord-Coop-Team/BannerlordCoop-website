@@ -1,8 +1,11 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { V2DisplayStatus, V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { vi } from "vitest";
+import type { V2DisplayStatus, V2ErrorCode, V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
+import { ServerPage } from "./ServerPage";
+import type { Tab } from "./tabs";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // jsdom has neither of these.
@@ -47,4 +50,26 @@ export class FakeSocket {
     say(message: object) { this.onmessage?.({ data: JSON.stringify(message) }); }
     get requests() { return this.sent.map((data) => JSON.parse(data)).filter(({ type }) => type !== "received"); }
     drop(reason = "") { this.readyState = 3; this.onclose?.({ reason }); }
+}
+
+type Api = { /** What a read of each path returns. */ answers?: Record<string, unknown>; /** Paths whose read fails. */ failing?: string[]; /** Why every action is refused. */ refusal?: V2ErrorCode; view?: V2ServerView; isOwner?: boolean; isMaintainer?: boolean };
+
+/** Opens a tab of a server in the given state; `asked` collects what the page asks of the API besides reading, and `replies` may change what it reads next. */
+export async function openPage(tab: Tab, kind: V2DisplayStatus["kind"], { answers, failing = [], refusal, view = server, isOwner = true, isMaintainer = false }: Api = {}) {
+    const asked: unknown[] = [];
+    const replies: Record<string, unknown> = { "": view, status: displayStatus(kind), backups: [], saves: [], ...answers };
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+        const path = url.split("/").slice(5).join("/");
+        if (failing.includes(path)) return Response.json({ error_code: "UNAVAILABLE" }, { status: 503 });
+        if (init.method === "GET") return Response.json(replies[path] ?? {});
+        asked.push([path, init.body && JSON.parse(String(init.body))]);
+        return refusal ? Response.json({ error_code: refusal }, { status: 409 }) : Response.json({});
+    }));
+    const page = await render(<ServerPage server={view} status={displayStatus(kind)} isOwner={isOwner} isMaintainer={isMaintainer} initialTab={tab} />);
+    await act(async () => FakeSocket.opened.at(-1)!.say({ type: "status", console_attached: true, server: displayStatus(kind) }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+    const button = (name: string) => [...page.container.querySelectorAll("button")].find(({ textContent }) => textContent === name);
+    return { ...page, asked, replies, button, click: (name: string) => act(async () => button(name)!.click()), text: () => page.container.textContent! };
 }

@@ -6,7 +6,7 @@ import { isFinalCode, type V2CrashNotice, type V2DisplayStatus, type V2ErrorCode
 import { useTranslations } from "@/app/lib/localization/client";
 import { useCrashReason } from "./CrashHistory";
 import { useDateTime } from "./format";
-import { RecoverServer } from "./MachineCard";
+import { RecoverServer } from "./RecoverServer";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
 import { isRunning, type ServerView } from "./use-server";

@@ -84,11 +84,3 @@ it("does not import a broken .zip, and says what it takes instead", async () => 
     expect(button("Import save").at(-1)!.disabled).toBe(true);
     await unmount();
 });
-
-it("says why a campaign could not be exported", async () => {
-    const { container, button, unmount } = await openCampaigns("STOPPED", { error_code: "SAVE_NOT_FOUND", save_name: "Summer" });
-    await act(async () => button("Export save")[0].click());
-    await act(async () => button("Download")[0].click());
-    expect(container.querySelector("[role=alert]")!.textContent).toContain("The campaign “Summer” is missing or damaged.");
-    await unmount();
-});

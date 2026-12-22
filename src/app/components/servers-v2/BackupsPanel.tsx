@@ -8,7 +8,7 @@ import { Autosaves } from "./Autosaves";
 import { useDateTime, useFileSize } from "./format";
 import { OperationNotice } from "./Notices";
 import { buttonClass, dangerButtonClass, emptyClass, inputClass, listClass, primaryButtonClass } from "./styles";
-import { ActionNotice, Card, Modal } from "./ui";
+import { ActionNotice, Card, DialogActions, Modal } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
 /** The backups tab: the game's autosaves, and backups to take and restore. */
@@ -33,13 +33,15 @@ export function BackupsPanel({ view, blocked }: { view: ServerView; /** Why file
     </Card>;
 }
 
-/** The backups a deleted server's owner can still download. */
-export function DeletedServerBackups({ view, backups }: { view: ServerView; backups: readonly V2Backup[] }) {
+/** The backups a deleted server's owner can still download, or why they cannot be listed. */
+export function DeletedServerBackups({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
+    const { backups, notices } = view.state;
     return <Card headingId="retained-heading" icon={Database} title={t("backups.retained")}>
         <div className="space-y-3">
             <ActionNotice view={view} place="backups" />
-            <BackupList view={view} backups={backups} />
+            {backups === null && !notices.backups && <p role="status" className={emptyClass}>{t("backups.loading")}</p>}
+            {backups !== null && <BackupList view={view} backups={backups} />}
         </div>
     </Card>;
 }
@@ -92,9 +94,8 @@ function RestoreDialog({ view, backup, onClose }: { view: ServerView; backup: V2
             {saveName === undefined ? <p>{t("backups.restorePlayed")}</p>
                 : <label className="block">{t("backups.restoreSave")}<select value={saveName} onChange={(event) => setSaveName(event.target.value)} className={`${inputClass} mt-2`}>{backup.saves.map((name) => <option key={name}>{name}</option>)}</select></label>}
         </div>
-        <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
-            <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
+        <DialogActions onCancel={onClose}>
             <button type="button" disabled={!isReady(view.state)} onClick={restore} className={dangerButtonClass}>{t("backups.restoreNow")}</button>
-        </div>
+        </DialogActions>
     </Modal>;
 }

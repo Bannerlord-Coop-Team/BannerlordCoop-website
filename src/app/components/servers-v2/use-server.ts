@@ -60,6 +60,14 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         setState(latest.current);
     }, []);
 
+    /** Shows what came of an action. */
+    const report = useCallback((place: NoticePlace, result: ActionResult) => {
+        const notice = "code" in result
+            ? { error: true, code: result.code, text: t(`error.${result.code}`, { name: result.saveName ?? "" }) }
+            : { error: result.error ?? false, code: null, text: result.text };
+        apply({ notices: { ...latest.current.notices, [place]: { ...notice, at: Date.now() } } });
+    }, [apply, t]);
+
     /** Loads what a status leaves out: the server view and its backups. */
     const reload = useCallback(async (status: V2DisplayStatus) => {
         const current = { status, at: Date.now() };
@@ -70,8 +78,9 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         // The next status then loads both again.
         if (!server.ok || !loaded.ok) load.current = null;
         if (loaded.ok) apply({ backups: loaded.data });
+        else report("backups", loaded);
         apply(server.ok ? { server: server.data, problem: null } : { problem: server.code });
-    }, [apply, serverGuid]);
+    }, [apply, report, serverGuid]);
 
     /** Applies the server's new status; after a real change, and every minute, the rest is loaded again too. */
     const follow = useCallback(async (status: V2DisplayStatus) => {
@@ -93,14 +102,6 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     }, [apply, follow, serverGuid]);
 
     const live = useLive(serverGuid, follow, refresh);
-
-    /** Shows what came of an action. */
-    const report = useCallback((place: NoticePlace, result: ActionResult) => {
-        const notice = "code" in result
-            ? { error: true, code: result.code, text: t(`error.${result.code}`, { name: result.saveName ?? "" }) }
-            : { error: result.error ?? false, code: null, text: result.text };
-        apply({ notices: { ...latest.current.notices, [place]: { ...notice, at: Date.now() } } });
-    }, [apply, t]);
 
     /** Takes away how the last action in one part of the page went. */
     const clearNotice = useCallback((place: NoticePlace) => {
@@ -141,6 +142,9 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
     /** Starts, stops or restarts the game. */
     const power = useCallback((action: PowerAction, place: NoticePlace = "power") => act(place, action, action, t(`power.${action}Done`)), [act, t]);
 
+    /** What the viewer agrees to, behind a question, before a running game restarts into another campaign. */
+    const interruption = isRunning(state) ? `\n\n${t("campaigns.interrupts")}` : "";
+
     /** Restarts the game into another of its campaigns, or into a new one. */
     const playCampaign = useCallback((kind: "select" | "new", name: string) =>
         act("campaigns", "restart", `campaign/${kind}`, t("campaigns.plays", { name }), { save_name: name }), [act, t]);
@@ -158,7 +162,7 @@ export function useServer(initial: { server: V2ServerView; status: V2DisplayStat
         report(place, { text: t("download.started") });
     }, [clearNotice, report, serverGuid, t]);
 
-    return { state, live, report, setServer, operate, power, playCampaign, playAutosave, download, clearNotice };
+    return { state, live, report, setServer, operate, power, interruption, playCampaign, playAutosave, download, clearNotice };
 }
 
 export type ServerView = ReturnType<typeof useServer>;

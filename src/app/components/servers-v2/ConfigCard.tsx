@@ -8,7 +8,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, saveFile } from "./client";
 import { GameSettingsForm } from "./GameSettingsForm";
 import { buttonClass, inputClass, primaryButtonClass, segmentedButtonClass, segmentedGroupClass } from "./styles";
-import { ActionNotice, Card, Modal, NotAvailableYet, SaveBar } from "./ui";
+import { ActionNotice, Card, DialogActions, Modal, NotAvailableYet, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
 type ConfigFile = (typeof V2_CONFIG_FILES)[number];
@@ -139,9 +139,8 @@ function ImportConfigDialog({ onClose, onImport }: { onClose: () => void; onImpo
             <p className="text-sm leading-6 text-foreground-muted">{t("config.importHelp", { file })}</p>
             <label className="block text-sm">{t("config.choose")}<input type="file" accept=".json" onChange={(event) => setUpload(event.target.files?.[0] ?? null)} className={`${inputClass} mt-2 file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} /></label>
         </div>
-        <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-white/10 pt-4">
-            <button type="button" onClick={onClose} className={buttonClass}>{t("dialog.cancel")}</button>
+        <DialogActions onCancel={onClose}>
             <button type="button" disabled={upload === null} onClick={() => onImport(file, upload!)} className={primaryButtonClass}>{t("config.import")}</button>
-        </div>
+        </DialogActions>
     </Modal>;
 }
