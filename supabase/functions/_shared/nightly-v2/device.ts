@@ -1,10 +1,12 @@
-import { firstRow, type GatewayQueries, isUniqueViolation } from "../nightly/database.ts";
+import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { DEVICE_ID_PATTERN, normalizeUserCode, SECRET_TOKEN_PATTERN, USER_CODE_PATTERN } from "../nightly/formats.ts";
 import { GatewayError, json, readForm } from "../nightly/http.ts";
 import { DEVICE_POLL_INTERVAL_SECONDS, DEVICE_SESSION_SECONDS, DOWNLOAD_SESSION_SECONDS } from "../nightly/policy.ts";
 import { randomToken, randomUserCode, randomUuid, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
-import { findSeatHolder, insertDownloadSession, sponsorStillQualifies } from "./seats.ts";
+import { insertDownloadSession } from "./downloads.ts";
+import { assertFunded, revokeSponsorIfUnfunded } from "./eligibility.ts";
+import { findSeatHolder, requireSeat } from "./seats.ts";
 
 // The single owner of nightly_gateway_v2.device_sessions: the installer's device routes, the website's approve and
 // decline routes, and the device queries the sponsorship claim needs.
@@ -14,11 +16,15 @@ type DeviceRow = { id: string; status: string; account_id: string | null; sponso
 
 const DEVICE_COLUMNS = "id::text AS id, status, account_id::text AS account_id, sponsor_account_id::text AS sponsor_account_id, expires_at";
 
-/** `POST /v2/device/sessions`: starts a pending device session; the Worker adds `verification_uri`. */
+/** Most expired device sessions one new session deletes, so a backlog never slows a sign-in noticeably. */
+const PURGE_BATCH_SIZE = 100;
+
+/** `POST /v2/device/sessions`: purges old sessions, then starts a pending one; the Worker adds `verification_uri`. */
 export async function createDeviceSession(context: V2Context): Promise<Response> {
     const deviceSecret = randomToken(context.random);
     const userCode = randomUserCode(context.random);
     const now = context.now();
+    await purgeExpiredDeviceSessions(context.db, now);
     await context.db.query(
         `INSERT INTO nightly_gateway_v2.device_sessions (id, device_secret_hash, user_code, status, created_at, expires_at)
          VALUES ($1, $2, $3, 'pending', $4, $5)`,
@@ -40,7 +46,7 @@ export async function pollDeviceSession(context: V2Context, request: Request): P
     if (row.status === "pending" || row.status === "awaiting-sponsor") throw new GatewayError(428, "authorization_pending");
     if (row.status === "declined") throw new GatewayError(403, "funding_required");
     if (row.status !== "approved" || row.sponsor_account_id === null) throw new GatewayError(409, "already_used");
-    if (!(await sponsorStillQualifies(context, row.sponsor_account_id))) throw new GatewayError(403, "funding_required");
+    await assertFunded(context, row.sponsor_account_id);
     return issueDownloadToken(context, row.id, now);
 }
 
@@ -51,16 +57,16 @@ export async function approveDevice(context: V2Context, accountId: string, body:
     const device = await findApprovableDevice(context.db, userCode, accountId, context.now());
     if (device === null) throw new GatewayError(400, "expired");
     if (await context.entitlements.qualifies(accountId)) {
-        await markApproved(context.db, device.id, accountId, accountId, context.now());
+        await markApproved(context.db, { deviceId: device.id, accountId, sponsorId: accountId, now: context.now() });
         return json({ outcome: "approved" });
     }
     const holderId = await findSeatHolder(context.db, accountId);
-    const holderQualifies = holderId !== null && await sponsorStillQualifies(context, holderId);
+    const holderQualifies = holderId !== null && await revokeSponsorIfUnfunded(context, holderId);
     if (holderQualifies) {
-        await markApproved(context.db, device.id, accountId, holderId, context.now());
+        await markApproved(context.db, { deviceId: device.id, accountId, sponsorId: holderId, now: context.now() });
         return json({ outcome: "sponsored-approved" });
     }
-    await parkAwaitingSponsor(context.db, device.id, accountId);
+    await parkAwaitingSponsor(context.db, { deviceId: device.id, accountId, now: context.now() });
     return json({ outcome: "needs-sponsor", device_id: device.id, previous_sponsor_revoked: holderId !== null });
 }
 
@@ -83,15 +89,24 @@ export async function isClaimableBy(queries: GatewayQueries, deviceId: string, a
         `SELECT ${DEVICE_COLUMNS} FROM nightly_gateway_v2.device_sessions WHERE id = $1`,
         [deviceId],
     ));
-    return device !== null && device.status === "awaiting-sponsor" && device.account_id === accountId && device.expires_at >= now;
+    return device !== null && device.expires_at >= now && isParkedFor(device, accountId);
 }
 
-/** Marks a waiting device approved for an account under a sponsor (itself when funded); a lost race is `400 expired`. */
-export async function markApproved(queries: GatewayQueries, deviceId: string, accountId: string, sponsorId: string, now: number): Promise<void> {
+/** Whether a device session waits for a sponsor code redeemed by this account. */
+function isParkedFor(device: DeviceRow, accountId: string): boolean {
+    return device.status === "awaiting-sponsor" && device.account_id === accountId;
+}
+
+/** Whom a waiting device is approved for: an account and its sponsor (itself when funded). */
+type DeviceApproval = { deviceId: string; accountId: string; sponsorId: string; now: number };
+
+/** Marks a pending device, or one parked for this account, approved; a lost race is `400 expired`. */
+export async function markApproved(queries: GatewayQueries, { deviceId, accountId, sponsorId, now }: DeviceApproval): Promise<void> {
     const approved = await queries.query(
         `UPDATE nightly_gateway_v2.device_sessions
          SET status = 'approved', account_id = $1, sponsor_account_id = $2, authorized_at = $3
-         WHERE id = $4 AND status IN ('pending', 'awaiting-sponsor') AND expires_at >= $3`,
+         WHERE id = $4 AND status IN ('pending', 'awaiting-sponsor') AND expires_at >= $3
+           AND (account_id IS NULL OR account_id = $1)`,
         [accountId, sponsorId, now, deviceId],
     );
     if (approved.rowCount !== 1) throw new GatewayError(400, "expired");
@@ -104,21 +119,42 @@ async function findApprovableDevice(queries: GatewayQueries, userCode: string, a
         [userCode],
     ));
     if (device === null || device.expires_at < now) return null;
-    if (device.status === "pending") return device;
-    return device.status === "awaiting-sponsor" && device.account_id === accountId ? device : null;
+    if (device.status !== "pending" && !isParkedFor(device, accountId)) return null;
+    return device;
 }
 
-/** Binds the device to the signed-in account and waits for a sponsor code. */
-async function parkAwaitingSponsor(queries: GatewayQueries, deviceId: string, accountId: string): Promise<void> {
+/** Binds a pending device to the signed-in account to wait for a sponsor code; a lost race is `400 expired`. */
+async function parkAwaitingSponsor(
+    queries: GatewayQueries,
+    { deviceId, accountId, now }: { deviceId: string; accountId: string; now: number },
+): Promise<void> {
+    const parked = await queries.query(
+        `UPDATE nightly_gateway_v2.device_sessions SET status = 'awaiting-sponsor', account_id = $1
+         WHERE id = $2 AND expires_at >= $3
+           AND (status = 'pending' OR (status = 'awaiting-sponsor' AND account_id = $1))`,
+        [accountId, deviceId, now],
+    );
+    if (parked.rowCount !== 1) throw new GatewayError(400, "expired");
+}
+
+/**
+ * Deletes a batch of device sessions that expired more than a download lifetime ago. Their download sessions cascade
+ * and have expired too, since a token is only issued before its device session expires.
+ */
+async function purgeExpiredDeviceSessions(queries: GatewayQueries, now: number): Promise<void> {
+    // ARRAY(...) runs the locking subquery exactly once, so LIMIT bounds the batch.
     await queries.query(
-        "UPDATE nightly_gateway_v2.device_sessions SET status = 'awaiting-sponsor', account_id = $1 WHERE id = $2",
-        [accountId, deviceId],
+        `DELETE FROM nightly_gateway_v2.device_sessions WHERE id = ANY(ARRAY(
+            SELECT id FROM nightly_gateway_v2.device_sessions WHERE expires_at < $1
+            ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED
+         ))`,
+        [now - DOWNLOAD_SESSION_SECONDS, PURGE_BATCH_SIZE],
     );
 }
 
 /**
  * Consumes the approved session and inserts its download session in one transaction. The consuming UPDATE row-locks
- * the session, so a concurrent poll finds it consumed; either loss is `409 already_used`.
+ * the session, so a concurrent poll finds it consumed (`409 already_used`); a removed seat rolls it all back.
  */
 async function issueDownloadToken(context: V2Context, deviceId: string, now: number): Promise<Response> {
     const accessToken = randomToken(context.random);
@@ -131,16 +167,9 @@ async function issueDownloadToken(context: V2Context, deviceId: string, now: num
             [deviceId],
         ));
         if (device === null) throw new GatewayError(409, "already_used");
-        await insertDownloadSession(tx, {
-            tokenHash, deviceId, accountId: device.account_id, sponsorId: device.sponsor_account_id,
-            createdAt: now, expiresAt: now + DOWNLOAD_SESSION_SECONDS,
-        });
-    }).catch(rethrowUniqueViolationAsAlreadyUsed);
+        const seat = { accountId: device.account_id, sponsorId: device.sponsor_account_id };
+        if (seat.sponsorId !== seat.accountId) await requireSeat(tx, seat);
+        await insertDownloadSession(tx, { tokenHash, deviceId, ...seat, createdAt: now, expiresAt: now + DOWNLOAD_SESSION_SECONDS });
+    });
     return json({ access_token: accessToken, token_type: "Bearer", expires_in: DOWNLOAD_SESSION_SECONDS });
-}
-
-/** A download session already issued for this device is the same `409 already_used`. */
-function rethrowUniqueViolationAsAlreadyUsed(error: unknown): never {
-    if (isUniqueViolation(error)) throw new GatewayError(409, "already_used");
-    throw error;
 }

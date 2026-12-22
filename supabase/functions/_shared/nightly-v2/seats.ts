@@ -1,16 +1,15 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { GatewayError } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
-import type { V2Context } from "./context.ts";
+import { revokeDownloadsUnder } from "./downloads.ts";
 
-// The single owner of nightly_gateway_v2.sponsorships, sponsor_codes and download_sessions: seats, sponsor codes,
-// download sessions, and revoking a sponsor whose funding ended.
+// The single owner of nightly_gateway_v2.sponsorships and sponsor_codes: seats and sponsor codes.
+
+/** One seat: the account holding it and the sponsor giving it. */
+export type Seat = { accountId: string; sponsorId: string };
 
 /** One seat as the sponsor portal lists it. */
 export type SeatRow = { sponsored_account_id: string; created_at: number };
-
-/** The download session a consumed device session issues. */
-export type NewDownloadSession = { tokenHash: string; deviceId: string; accountId: string; sponsorId: string; createdAt: number; expiresAt: number };
 
 /** Returns the sponsor whose seat an account holds, or null when nobody sponsors it. */
 export async function findSeatHolder(queries: GatewayQueries, accountId: string): Promise<string | null> {
@@ -31,29 +30,49 @@ export async function listSeats(queries: GatewayQueries, sponsorId: string): Pro
     return seats.rows;
 }
 
-/** Gives the account a seat under the sponsor; a full sponsor is `409 seats_full`. */
-export async function takeSeat(queries: GatewayQueries, accountId: string, sponsorId: string, now: number): Promise<void> {
+/**
+ * Makes sure the account holds a seat under the sponsor, taking a free one unless it already does. A seat under
+ * another sponsor is `409 already_sponsored`; a full sponsor is `409 seats_full`.
+ */
+export async function takeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat, now: number): Promise<void> {
     // The enforce_sponsorship_limit trigger also skips the insert at the limit, serializing concurrent claims.
-    const inserted = await queries.query(
+    const inserted = await tx.query(
         `INSERT INTO nightly_gateway_v2.sponsorships (supporter_account_id, sponsored_account_id, created_at)
          SELECT $1, $2, $3
          WHERE (SELECT COUNT(*) FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1) < $4
          ON CONFLICT DO NOTHING`,
         [sponsorId, accountId, now, SPONSORED_ACCOUNT_LIMIT],
     );
-    if (inserted.rowCount !== 1) throw new GatewayError(409, "seats_full");
+    if (inserted.rowCount === 1) return;
+    const holderId = await findSeatHolder(tx, accountId);
+    if (holderId === sponsorId) return;
+    throw new GatewayError(409, holderId === null ? "seats_full" : "already_sponsored");
+}
+
+/** Requires that a seat still exists, keeping it until the transaction ends; a removed seat is `403 funding_required`. */
+export async function requireSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat): Promise<void> {
+    // FOR SHARE orders this with a concurrent removal: one of the two waits for the other to commit.
+    const seat = firstRow(await tx.query(
+        "SELECT 1 FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1 AND sponsored_account_id = $2 FOR SHARE",
+        [sponsorId, accountId],
+    ));
+    if (seat === null) throw new GatewayError(403, "funding_required");
 }
 
 /** Frees one seat and ends the friend's download sessions issued under that sponsor. */
-export async function removeSeat(tx: GatewayQueries, sponsorId: string, accountId: string): Promise<void> {
+export async function removeSeat(tx: GatewayQueries, seat: Seat): Promise<void> {
+    // Seat before downloads: a token issue holding the seat (`requireSeat`) commits first, so its download is deleted too.
     await tx.query(
         "DELETE FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1 AND sponsored_account_id = $2",
-        [sponsorId, accountId],
+        [seat.sponsorId, seat.accountId],
     );
-    await tx.query(
-        "DELETE FROM nightly_gateway_v2.download_sessions WHERE account_id = $1 AND sponsor_account_id = $2",
-        [accountId, sponsorId],
-    );
+    await revokeDownloadsUnder(tx, seat);
+}
+
+/** Frees every seat a sponsor gives and withdraws their sponsor code. */
+export async function deleteSeatsAndCode(tx: GatewayQueries, sponsorId: string): Promise<void> {
+    await tx.query("DELETE FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1", [sponsorId]);
+    await tx.query("DELETE FROM nightly_gateway_v2.sponsor_codes WHERE supporter_account_id = $1", [sponsorId]);
 }
 
 /** Replaces a sponsor's code hash, so only the newest code redeems. */
@@ -72,30 +91,4 @@ export async function findSponsorByCodeHash(queries: GatewayQueries, codeHash: s
         [codeHash],
     ));
     return code?.supporter_account_id ?? null;
-}
-
-/** Records a download session; a second session for the same device is PostgreSQL's unique_violation. */
-export async function insertDownloadSession(tx: GatewayQueries, session: NewDownloadSession): Promise<void> {
-    await tx.query(
-        `INSERT INTO nightly_gateway_v2.download_sessions
-            (token_hash, device_session_id, account_id, sponsor_account_id, created_at, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [session.tokenHash, session.deviceId, session.accountId, session.sponsorId, session.createdAt, session.expiresAt],
-    );
-}
-
-/** Re-checks a sponsor's funding; one whose funding ended loses their seats, code and issued download sessions. */
-export async function sponsorStillQualifies(context: V2Context, sponsorId: string): Promise<boolean> {
-    if (await context.entitlements.qualifies(sponsorId)) return true;
-    await context.db.transaction(async (tx) => {
-        await tx.query("DELETE FROM nightly_gateway_v2.download_sessions WHERE sponsor_account_id = $1", [sponsorId]);
-        await tx.query("DELETE FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1", [sponsorId]);
-        await tx.query("DELETE FROM nightly_gateway_v2.sponsor_codes WHERE supporter_account_id = $1", [sponsorId]);
-    });
-    return false;
-}
-
-/** Throws `403 funding_required` unless the account still qualifies (revoking it as a sponsor when it does not). */
-export async function assertFunded(context: V2Context, accountId: string): Promise<void> {
-    if (!(await sponsorStillQualifies(context, accountId))) throw new GatewayError(403, "funding_required");
 }

@@ -20,10 +20,10 @@ Approved when **any** adapter qualifies the account (`EntitlementAdapter.qualifi
 | Adapter | Source |
 |---|---|
 | Patreon | `patreon_roles.memberships.eligible` where `website_user_id = accountId` (standard tier, same rule as the Discord role) |
-| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) |
+| Boosty | `membership_provider_heads` where `provider = 'boosty'`, `link_state = 'linked'` and `evidence->'tierIds'` is non-empty: any active paid level. (`verification = 'qualifying'` is the hosting price minimum, too strict for nightly.) Without a level, only evidence with `paidAccessEndedAt` is a confirmed no; otherwise the source counts as unreadable (`boosty_evidence_unconfirmed`), because the sync also stores no level when it is uncertain. |
 | Discord roles | The account's single linked Discord identity has a nightly role in the guild (staff, tester, Competition Winner, Patreon/Boosty/Afdian supporter) |
 
-No adapter qualifying while any adapter errored is `503 entitlement_unavailable`, never a denial. Afdian has no stored funding status yet and is covered by its Discord role.
+No adapter qualifying while any adapter errored is `503 entitlement_unavailable`, never a denial, and deletes nothing. Each failed adapter is logged as `nightly_v2_entitlement_source_failed` with its name and cause. Afdian has no stored funding status yet and is covered by its Discord role.
 
 ## Installer routes (Worker forwards from `https://nightly.bannerlordcoop.com`, unauthenticated)
 
@@ -36,7 +36,8 @@ Same wire shapes as v1, form-encoded requests, snake_case JSON replies.
 
 - `user_code`: `^[A-Z2-9]{4}-[A-Z2-9]{4}$`. `device_code` and `access_token`: `^[A-Za-z0-9_-]{43}$`.
 - The Worker rewrites `verification_uri` to `https://nightly.bannerlordcoop.com/v2/activate?code=<user_code>`, which 302s to `https://bannerlordcoop.com/nightly/v2/activate?code=<user_code>`.
-- `403 funding_required` is returned once the website declined the session (see `/v2/device/decline`).
+- `403 funding_required` is returned once the website declined the session (see `/v2/device/decline`), or when the approving sponsor is no longer funded or removed the account's seat before the poll.
+- Creating a session first deletes up to 100 device sessions, with their download sessions, that expired more than 3600 s ago.
 - The access token is a download token: the Worker accepts it on `GET /v1/manifests/release` and `/v1/artifacts/*` by looking up `sha256(token)` in `nightly_gateway_v2.download_sessions` after `nightly_gateway.download_sessions`. Lifetime 3600 s.
 
 ## Website routes (Next.js server only)
@@ -52,10 +53,12 @@ Headers: `x-nightly-website-key: <NIGHTLY_WEBSITE_KEY>` and `authorization: Bear
 | `POST /v2/sponsor/code` | `{}` | `200 {sponsor_code}` (shown once, replaces the previous one) · `403 funding_required` |
 | `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `403 funding_required` |
 
-- Any route: `401 unauthorized` (missing/invalid website key or user token), `503 entitlement_unavailable`.
-- `label` is the account's display name from its auth metadata, or `null`. `created_at` is epoch seconds.
+- Any route: `401 unauthorized` (missing or wrong website key), `401 authorization_expired` (missing or rejected user token), `400 invalid_request` (malformed body), `503 entitlement_unavailable`, `500 internal_error` (any unexpected failure, such as an Auth outage).
+- `device_id` and `account_id` are lowercase UUIDs: `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`.
+- `sponsor_code` is issued as `^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$`; a claim may send it in any case and padded, up to 128 characters.
+- `label` is the account's website display name from its auth metadata, at most 64 characters, or `null`. `created_at` is epoch seconds.
 - A funded account is its own sponsor. An unfunded account with a seat under a still-funded sponsor is `sponsored-approved` without a code.
-- A device parked by `approve` belongs to that account: `decline` and `claim` from any other account are `400 expired`.
+- A device parked by `approve` belongs to that account: `approve`, `decline` and `claim` from any other account are `400 expired`, also when two accounts race for it.
 - `invalid_sponsor_code` covers unknown, own and lapsed sponsors' codes. `already_sponsored` is a seat under another sponsor who is still funded.
 - A sponsor found unfunded at any re-check loses their seats, sponsor code and issued download sessions.
 

@@ -93,26 +93,6 @@ test("v2 device session creation is forwarded to the v2 Edge Function and links 
     assert.equal(new Headers(call.init.headers).get("cookie"), null);
 });
 
-test("v2 device token polling passes every contract status through from the v2 Edge Function", async () => {
-    const outcomes = [
-        { status: 200, body: { access_token: "a".repeat(43), token_type: "Bearer", expires_in: 3600 } },
-        { status: 428, body: { error: "authorization_pending" } },
-        { status: 403, body: { error: "funding_required" } },
-        { status: 503, body: { error: "entitlement_unavailable" } },
-    ];
-    for (const outcome of outcomes) {
-        const upstream = recordingFetch(() => Response.json(outcome.body, { status: outcome.status }));
-        const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
-        const response = await gateway.fetch(
-            formRequest(LEGACY_GATEWAY_ORIGIN, "/v2/device/token", `device_code=${"d".repeat(43)}`),
-            statelessEnv(FUNCTION_URL, `${V2_FUNCTION_URL}/`),
-        );
-        assert.equal(response.status, outcome.status);
-        assert.deepEqual(await response.json(), outcome.body);
-        assert.equal(upstream.calls[0].url, `${V2_FUNCTION_URL}/v2/device/token`);
-    }
-});
-
 test("a missing v2 Edge Function URL fails only v2 device requests and leaves v1 forwarding working", async () => {
     const upstream = recordingFetch(() => Response.json(SESSION, { status: 201 }));
     const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
@@ -159,24 +139,25 @@ test("session responses without a created, valid user code are passed through un
 });
 
 test("device token polling passes every status through without an activation link", async () => {
-    const outcomes = [
+    const outcomes: Array<{ status: number; body: Record<string, unknown>; path?: string; functionUrl?: string }> = [
         { status: 200, body: { access_token: "a".repeat(43), token_type: "Bearer", expires_in: 3600 } },
         { status: 428, body: { error: "authorization_pending" } },
         { status: 403, body: { error: "supporter_role_required" } },
         { status: 409, body: { error: "already_used" } },
         { status: 502, body: { error: "discord_membership_required", upstream_status: 403, upstream_code: 50001 } },
+        { status: 403, body: { error: "funding_required" }, path: "/v2/device/token", functionUrl: V2_FUNCTION_URL },
     ];
-    for (const outcome of outcomes) {
+    for (const { path = "/v1/device/token", functionUrl = FUNCTION_URL, ...outcome } of outcomes) {
         const upstream = recordingFetch(() => Response.json(outcome.body, { status: outcome.status }));
         const gateway = createGateway({ fetch: upstream.fetch, log: noLog });
         const response = await gateway.fetch(
-            formRequest(LEGACY_GATEWAY_ORIGIN, "/v1/device/token", `device_code=${"d".repeat(43)}`),
-            statelessEnv(`${FUNCTION_URL}/`),
+            formRequest(LEGACY_GATEWAY_ORIGIN, path, `device_code=${"d".repeat(43)}`),
+            statelessEnv(`${FUNCTION_URL}/`, `${V2_FUNCTION_URL}/`),
         );
         assert.equal(response.status, outcome.status);
         assert.deepEqual(await response.json(), outcome.body);
         assert.equal(response.headers.get("cache-control"), "no-store");
-        assert.equal(upstream.calls[0].url, `${FUNCTION_URL}/v1/device/token`);
+        assert.equal(upstream.calls[0].url, `${functionUrl}${path}`);
     }
 });
 

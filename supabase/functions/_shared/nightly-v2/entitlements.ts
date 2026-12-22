@@ -1,4 +1,5 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
+import { unexpectedCause } from "../nightly/failures.ts";
 import { isDiscordSnowflake } from "../nightly/formats.ts";
 import { GatewayError } from "../nightly/http.ts";
 import type { GatewayLog } from "../nightly/log.ts";
@@ -21,11 +22,18 @@ export class Entitlements {
     /** True when any adapter qualifies; `503 entitlement_unavailable` when none does and at least one failed. */
     async qualifies(accountId: string): Promise<boolean> {
         const results = await Promise.allSettled(this.adapters.map((adapter) => adapter.qualifies(accountId)));
+        results.forEach((result, index) => {
+            if (result.status === "rejected") this.logFailure(this.adapters[index]!.name, result.reason);
+        });
         if (results.some((result) => result.status === "fulfilled" && result.value)) return true;
-        const failed = this.adapters.filter((_, index) => results[index]!.status === "rejected").map((adapter) => adapter.name);
-        if (failed.length === 0) return false;
-        this.log({ event: "nightly_v2_entitlement_unavailable", adapters: failed });
-        throw new GatewayError(503, "entitlement_unavailable");
+        if (results.some((result) => result.status === "rejected")) throw new GatewayError(503, "entitlement_unavailable");
+        return false;
+    }
+
+    /** Logs why one source could not be read, with safe codes only. */
+    private logFailure(adapter: string, error: unknown): void {
+        const cause = error instanceof GatewayError ? { error: error.code, ...error.upstream } : unexpectedCause(error);
+        this.log({ event: "nightly_v2_entitlement_source_failed", adapter, ...cause });
     }
 }
 
@@ -37,7 +45,11 @@ export class PatreonAdapter implements EntitlementAdapter {
 
     /** Whether any Patreon membership linked to the account is currently eligible. */
     async qualifies(accountId: string): Promise<boolean> {
-        return exists(this.db, "SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible", accountId);
+        const eligible = await this.db.query(
+            "SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible LIMIT 1",
+            [accountId],
+        );
+        return firstRow(eligible) !== null;
     }
 }
 
@@ -47,15 +59,18 @@ export class BoostyAdapter implements EntitlementAdapter {
 
     constructor(private readonly db: GatewayQueries) {}
 
-    /** Whether the account's Boosty head is linked and lists a paid level (lapsed, paused or banned heads list none). */
+    /** Whether the account's linked Boosty head lists a paid level; throws while a loss is not yet confirmed. */
     async qualifies(accountId: string): Promise<boolean> {
-        return exists(
-            this.db,
-            `SELECT 1 FROM public.membership_provider_heads
-             WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'
-               AND jsonb_typeof(evidence->'tierIds') = 'array' AND jsonb_array_length(evidence->'tierIds') > 0`,
-            accountId,
-        );
+        const head = firstRow(await this.db.query<{ has_level: boolean; loss_confirmed: boolean }>(
+            `SELECT evidence->'tierIds'->0 IS NOT NULL AS has_level, evidence->>'paidAccessEndedAt' IS NOT NULL AS loss_confirmed
+             FROM public.membership_provider_heads WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'`,
+            [accountId],
+        ));
+        if (head === null) return false;
+        if (head.has_level) return true;
+        // The sync also lists no level when it is merely uncertain; only paidAccessEndedAt marks a confirmed loss.
+        if (!head.loss_confirmed) throw new Error("boosty_evidence_unconfirmed");
+        return false;
     }
 }
 
@@ -85,9 +100,4 @@ export class DiscordRolesAdapter implements EntitlementAdapter {
         const discordUserId = identities.rows[0]!.provider_id;
         return isDiscordSnowflake(discordUserId) ? discordUserId : null;
     }
-}
-
-/** Whether a one-parameter `SELECT 1 ...` finds a row. */
-async function exists(db: GatewayQueries, sql: string, accountId: string): Promise<boolean> {
-    return firstRow(await db.query(`${sql} LIMIT 1`, [accountId])) !== null;
 }

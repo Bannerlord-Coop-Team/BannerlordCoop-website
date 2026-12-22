@@ -1,14 +1,13 @@
-import { DEVICE_ID_PATTERN, MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode, SPONSOR_CODE_PATTERN } from "../nightly/formats.ts";
+import { ACCOUNT_ID_PATTERN, DEVICE_ID_PATTERN, MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode, SPONSOR_CODE_PATTERN } from "../nightly/formats.ts";
 import { GatewayError, json } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { randomSponsorCode, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
 import { isClaimableBy, markApproved } from "./device.ts";
-import { assertFunded, findSeatHolder, findSponsorByCodeHash, listSeats, removeSeat, replaceSponsorCode, sponsorStillQualifies, takeSeat } from "./seats.ts";
+import { assertFunded, revokeSponsorIfUnfunded } from "./eligibility.ts";
+import { findSeatHolder, findSponsorByCodeHash, listSeats, removeSeat, replaceSponsorCode, type Seat, takeSeat } from "./seats.ts";
 
 // The website's v2 sponsorship routes: redeeming a sponsor code for an awaiting device, and the funded sponsor's portal.
-
-const ACCOUNT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /**
  * `POST /v2/sponsorship/claim`: spends a funded sponsor's seat on the signed-in account and approves its awaiting device.
@@ -19,15 +18,13 @@ export async function claimSponsorship(context: V2Context, accountId: string, bo
     if (typeof deviceId !== "string" || !DEVICE_ID_PATTERN.test(deviceId)) throw new GatewayError(400, "invalid_request");
     if (typeof sponsorCode !== "string" || sponsorCode.length > MAXIMUM_SPONSOR_CODE_LENGTH) throw new GatewayError(400, "invalid_request");
     if (!(await isClaimableBy(context.db, deviceId, accountId, context.now()))) throw new GatewayError(400, "expired");
-    const sponsorId = await fundedSponsorForCode(context, sponsorCode, accountId);
-    const holderId = await findSeatHolder(context.db, accountId);
-    if (holderId !== null && holderId !== sponsorId && await sponsorStillQualifies(context, holderId)) {
-        throw new GatewayError(409, "already_sponsored");
-    }
+    const seat: Seat = { accountId, sponsorId: await fundedSponsorForCode(context, sponsorCode, accountId) };
+    const lapsedHolderId = await findLapsedHolder(context, seat);
     const now = context.now();
     await context.db.transaction(async (tx) => {
-        if (holderId !== sponsorId) await takeSeat(tx, accountId, sponsorId, now);
-        await markApproved(tx, deviceId, accountId, sponsorId, now);
+        if (lapsedHolderId !== null) await removeSeat(tx, { accountId, sponsorId: lapsedHolderId });
+        await takeSeat(tx, seat, now);
+        await markApproved(tx, { deviceId, ...seat, now });
     });
     return json({ outcome: "sponsored-approved" });
 }
@@ -60,7 +57,7 @@ export async function removeSponsoredAccount(context: V2Context, accountId: stri
     const friendId = body.account_id;
     if (typeof friendId !== "string" || !ACCOUNT_ID_PATTERN.test(friendId)) throw new GatewayError(400, "invalid_request");
     await assertFunded(context, accountId);
-    await context.db.transaction((tx) => removeSeat(tx, accountId, friendId));
+    await context.db.transaction((tx) => removeSeat(tx, { accountId: friendId, sponsorId: accountId }));
     return json({ removed: true });
 }
 
@@ -70,6 +67,14 @@ async function fundedSponsorForCode(context: V2Context, sponsorCode: string, acc
     if (!SPONSOR_CODE_PATTERN.test(normalized)) throw new GatewayError(400, "invalid_sponsor_code");
     const sponsorId = await findSponsorByCodeHash(context.db, await sha256(normalized));
     if (sponsorId === null || sponsorId === accountId) throw new GatewayError(400, "invalid_sponsor_code");
-    if (!(await sponsorStillQualifies(context, sponsorId))) throw new GatewayError(400, "invalid_sponsor_code");
+    if (!(await revokeSponsorIfUnfunded(context, sponsorId))) throw new GatewayError(400, "invalid_sponsor_code");
     return sponsorId;
+}
+
+/** The now revoked other sponsor whose seat the account held, or null; one who is still funded is `409 already_sponsored`. */
+async function findLapsedHolder(context: V2Context, wanted: Seat): Promise<string | null> {
+    const holderId = await findSeatHolder(context.db, wanted.accountId);
+    if (holderId === null || holderId === wanted.sponsorId) return null;
+    if (await revokeSponsorIfUnfunded(context, holderId)) throw new GatewayError(409, "already_sponsored");
+    return holderId;
 }
