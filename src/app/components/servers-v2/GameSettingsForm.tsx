@@ -33,7 +33,7 @@ export function GameSettingsForm({ draft, disabled, onChange }: { draft: ConfigT
 /** A setting that is on or off. */
 function SwitchField({ setting, value, onChange }: FieldProps) {
     const { t } = useTranslations("server-v2");
-    return <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} className="mt-1 accent-gold" />{t(`setting.${setting.key}`)}</label>;
+    return <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} className="mt-1 accent-gold" />{t(`setting.${setting.key}`)}{value === undefined && ` (${t("setting.fromCampaign")})`}</label>;
 }
 
 /** A number or a choice, with the reason below it when the game would not take it. */
@@ -49,6 +49,7 @@ function ValueField({ setting, value, onChange }: FieldProps) {
     return <div className="text-sm">
         <label>{t(`setting.${setting.key}`)}{setting.type === "choice"
             ? <select {...shared} value={String(value)} onChange={(event) => onChange(event.target.value)}>
+                {value === undefined && <option disabled value="undefined">{t("setting.fromCampaign")}</option>}
                 {invalid && <option disabled>{String(value)}</option>}
                 {setting.choices.map((choice, index) => <option key={choice} value={choice}>{t(`choice.${setting.names?.[index] ?? choice}`)}</option>)}
             </select>

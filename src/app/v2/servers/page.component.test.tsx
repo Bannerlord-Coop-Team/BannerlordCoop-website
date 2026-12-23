@@ -3,7 +3,7 @@ import { AuthApiError } from "@supabase/supabase-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "198.51.100.7" }), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-forwarded-for": "192.0.2.1", "cf-connecting-ip": "198.51.100.7" }), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerViewer: async () => { throw new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"); } }));
 import ServersRoute from "./page";
 

@@ -344,6 +344,7 @@
   "setting.whole": "Introduza um número inteiro de {min} a {max}.",
   "setting.notNegative": "Introduza um número igual ou superior a 0, com ponto para as casas decimais.",
   "setting.chooseOne": "O jogo não conhece este valor. Escolha um da lista.",
+  "setting.fromCampaign": "como na campanha",
   "setting.autosaveMinutes": "Intervalo da gravação automática em minutos (0 = nunca)",
   "setting.traceTick": "Rastrear ciclos (diagnóstico)",
   "setting.tracePublish": "Rastrear publicação (diagnóstico)",

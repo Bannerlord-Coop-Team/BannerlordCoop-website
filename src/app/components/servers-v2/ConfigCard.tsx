@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { V2_CONFIG_FILES, type V2ConfigFile } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, saveFile } from "./client";
-import { invalidSettings, readConfig, type ConfigFile, type ConfigTexts } from "./game-settings";
+import { invalidSettings, readConfig, type ConfigFile, type ConfigTexts, type GameSetting } from "./game-settings";
 import { GameSettingsForm, useSettingProblem } from "./GameSettingsForm";
 import { RestartOffer } from "./RestartOffer";
 import { buttonClass, inputClass, primaryButtonClass, segmentedButtonClass, segmentedGroupClass } from "./styles";
@@ -26,7 +26,6 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     const [working, setWorking] = useState(false);
     const [waiting, setWaiting] = useState(false);
     const changed = V2_CONFIG_FILES.filter((file) => draft?.[file] !== saved?.[file]);
-    const problem = useSettingProblem();
     const invalid = saved && draft ? invalidSettings(saved, draft) : [];
     const unreadable = changed.filter((file) => readConfig(draft![file]) === null);
     const canSave = invalid.length === 0 && unreadable.length === 0;
@@ -70,33 +69,33 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         return () => clearTimeout(timer);
     }, [load, missing, ready]);
 
-    /** Writes one file, over the text it `replaces` or over whatever is there; the host refuses a server config the game could not read. */
-    async function write(file: ConfigFile, content: string, replaces?: string): Promise<boolean> {
-        const result = await requestV2(serverGuid, `config/${file}`, "PUT", { content, replaces });
-        if (result.ok) return true;
-        report("config", { error: true, text: `${file}: ${t(result.code === "INVALID_REQUEST" ? "config.invalid" : `error.${result.code}`, { name: result.saveName ?? "" })}` });
-        return false;
+    /** Writes one file, over the text it `replaces` or over whatever is there, and returns what the host made of it; null when it was refused. */
+    async function write(file: ConfigFile, content: string, replaces?: string): Promise<string | null> {
+        const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`, "PUT", { content, replaces });
+        if (!result.ok) {
+            report("config", { error: true, text: `${file}: ${t(result.code === "INVALID_REQUEST" ? "config.invalid" : `error.${result.code}`, { name: result.saveName ?? "" })}` });
+            return null;
+        }
+        setWaiting(true);
+        return result.data.content;
     }
 
     /** Saves every changed file, stopping at the first refusal, which keeps its edits. */
     async function save() {
         setWorking(true);
         clearNotice("config");
-        const [current, edited] = [{ ...saved! }, { ...draft! }];
-        let written = 0;
+        const current = { ...saved! };
+        const edited = { ...draft! };
         for (const file of changed) {
-            if (!await write(file, edited[file], current[file])) break;
-            written++;
-            if (written === changed.length) report("config", { text: t("config.saved") });
-            // Read again, because the host may have written the text in another form; failing that, the reason replaces "saved".
-            const text = await read(file) ?? edited[file];
+            const text = await write(file, edited[file], current[file]);
+            if (text === null) break;
             current[file] = text;
             edited[file] = text;
+            if (file === changed.at(-1)) report("config", { text: t("config.saved") });
         }
         setSaved(current);
         setDraft(edited);
         setWorking(false);
-        if (written > 0) setWaiting(true);
     }
 
     /** Replaces one file with an uploaded one; unsaved edits to the other stay. */
@@ -104,16 +103,12 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         setImporting(false);
         setWorking(true);
         clearNotice("config");
-        if (await write(file, await upload.text())) {
-            setWaiting(true);
-            report("config", { text: t("config.saved") });
-            const text = await read(file);
-            if (text !== null) {
-                setSaved((texts) => texts && { ...texts, [file]: text });
-                setDraft((texts) => texts && { ...texts, [file]: text });
-            }
-        }
+        const text = await write(file, await upload.text());
         setWorking(false);
+        if (text === null) return;
+        setSaved((texts) => texts && { ...texts, [file]: text });
+        setDraft((texts) => texts && { ...texts, [file]: text });
+        report("config", { text: t("config.saved") });
     }
 
     /** Downloads both files as one ZIP. */
@@ -145,15 +140,24 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
             {waiting && <div className="mb-4"><RestartOffer view={view} place="config" onRestarted={() => setWaiting(false)} /></div>}
             {draft === null && working && <p role="status" className="text-sm text-foreground-muted">{t("config.loading")}</p>}
             {mode === "form" && draft !== null && <GameSettingsForm draft={draft} disabled={!ready || working} onChange={setDraft} />}
-            {mode === "json" && unreadable.map((file) => <p key={file} role="alert" className="mb-2 text-sm leading-6 text-red-300">{t("config.unreadable", { file })}</p>)}
-            {mode === "json" && invalid.map((setting) => <p key={setting.key} role="alert" className="mb-2 text-sm leading-6 text-red-300">{setting.key}: {problem(setting)}</p>)}
-            {mode === "json" && draft !== null && <p className="mb-4 text-xs leading-5 text-foreground-muted">{t("config.passwordHidden")}</p>}
-            {mode === "json" && draft !== null && V2_CONFIG_FILES.map((file) => <label key={file} className="mb-4 block text-xs text-foreground-muted">{file}
-                <textarea value={draft[file]} disabled={!ready || working} spellCheck={false} onChange={(event) => setDraft({ ...draft, [file]: event.target.value })} className="mt-2 min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50" /></label>)}
+            {mode === "json" && draft !== null && <JsonEditor draft={draft} unreadable={unreadable} invalid={invalid} disabled={!ready || working} onChange={setDraft} />}
         </div>
         <SaveBar buttonsAlways dirty={changed.length > 0} saving={working} disabled={!ready || !canSave} hint={canSave ? changed.join(", ") : t("config.fix")} saveLabel={t("config.save")} onDiscard={() => setDraft(saved)} onSave={save} />
         {importing && <ImportConfigDialog onClose={() => setImporting(false)} onImport={importFile} />}
     </Card>;
+}
+
+/** The text of both files, below what the game would not take of it. */
+function JsonEditor({ draft, unreadable, invalid, disabled, onChange }: { draft: ConfigTexts; unreadable: ConfigFile[]; invalid: GameSetting[]; disabled: boolean; onChange: (draft: ConfigTexts) => void }) {
+    const { t } = useTranslations("server-v2");
+    const problem = useSettingProblem();
+    return <>
+        {unreadable.map((file) => <p key={file} role="alert" className="mb-2 text-sm leading-6 text-red-300">{t("config.unreadable", { file })}</p>)}
+        {invalid.map((setting) => <p key={setting.key} role="alert" className="mb-2 text-sm leading-6 text-red-300">{setting.key}: {problem(setting)}</p>)}
+        <p className="mb-4 text-xs leading-5 text-foreground-muted">{t("config.passwordHidden")}</p>
+        {V2_CONFIG_FILES.map((file) => <label key={file} className="mb-4 block text-xs text-foreground-muted">{file}
+            <textarea value={draft[file]} disabled={disabled} spellCheck={false} onChange={(event) => onChange({ ...draft, [file]: event.target.value })} className="mt-2 min-h-64 w-full resize-y rounded-md border border-white/15 bg-background px-3 py-2.5 font-mono text-sm leading-7 text-foreground focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-50" /></label>)}
+    </>;
 }
 
 /** Picks which config file to replace and with what. */

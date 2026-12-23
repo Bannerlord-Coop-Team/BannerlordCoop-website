@@ -344,6 +344,7 @@
   "setting.whole": "{min}～{max} の整数を入力してください。",
   "setting.notNegative": "0 以上の数値を入力してください。小数点にはピリオドを使います。",
   "setting.chooseOne": "ゲームはこの値を認識しません。リストから選んでください。",
+  "setting.fromCampaign": "キャンペーンの設定のまま",
   "setting.autosaveMinutes": "オートセーブの間隔（分、0 = しない）",
   "setting.traceTick": "ティックのトレース（診断）",
   "setting.tracePublish": "配信処理のトレース（診断）",

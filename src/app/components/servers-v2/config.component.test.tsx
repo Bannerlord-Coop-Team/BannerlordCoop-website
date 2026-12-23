@@ -54,6 +54,31 @@ it("says beside the field why the game would not take a value, and saves nothing
     await unmount();
 });
 
+it("leaves alone what was wrong before and what is not in the file", async () => {
+    const { field, asked, button, click, unmount } = await openConfig({ answers: { ...ANSWERS, "config/mod-config.json": { content: '{ "modOptions": { "battleSize": 5000 } }' } } });
+    expect(field<HTMLSelectElement>("setting.battleDeath").selectedOptions[0].textContent).toBe(messages["setting.fromCampaign"]);
+    await type(field("setting.autosaveMinutes"), "9");
+    expect(button("Save config")!.disabled).toBe(false);
+    await click("Save config");
+    expect(asked).toMatchObject([["config/server-config.json", {}]]);
+    await unmount();
+});
+
+it("keeps unsaved changes to one file while the other is imported", async () => {
+    const { container, field, click, asked, unmount } = await openConfig();
+    await type(field("setting.battleSize"), "600");
+    await click("Import config");
+    const dialog = container.querySelector("dialog")!;
+    const upload = dialog.querySelector<HTMLInputElement>('input[type="file"]')!;
+    // jsdom's own File cannot be read as text.
+    Object.defineProperty(upload, "files", { value: [{ text: async () => '{ "port": 27102 }' }] });
+    await act(async () => upload.dispatchEvent(new Event("change", { bubbles: true })));
+    await act(async () => { [...dialog.querySelectorAll("button")].find(({ textContent }) => textContent === "Import config")!.click(); await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(asked).toEqual([["config/server-config.json", { content: '{ "port": 27102 }' }]]);
+    expect(field<HTMLInputElement>("setting.battleSize").value).toBe("600");
+    await unmount();
+});
+
 it("does not save a file the game would drop as a whole", async () => {
     const { container, asked, button, click, text, unmount } = await openConfig();
     await click("JSON");

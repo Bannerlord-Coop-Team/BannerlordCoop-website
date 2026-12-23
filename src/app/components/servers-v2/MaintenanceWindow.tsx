@@ -11,7 +11,7 @@ export function timeOfDay(instant: string | null, timeZone: string): string {
 }
 
 /** What the API takes for a picked time, such as "03:00"; an empty one turns the window off. */
-export function maintenanceAt(time: string, timeZone: string) {
+export function maintenanceRequest(time: string, timeZone: string) {
     return time === "" ? { hour: null } : { hour: Number.parseInt(time, 10), time_zone: timeZone };
 }
 

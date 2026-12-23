@@ -23,7 +23,8 @@ export default async function ServersRoute({ searchParams }: { searchParams: Pro
     const [{ page: asked }, requestHeaders, locale, viewer] = await Promise.all([searchParams, headers(), getLocale(), readViewer()]);
     const page = typeof asked === "string" && /^[1-9]\d{0,2}$/u.test(asked) ? Number(asked) : 1;
     const [open, mine, messages] = await Promise.all([
-        listPublicV2Servers(page, requestHeaders.get("x-forwarded-for")).then(read<V2PublicServers>),
+        // Cloudflare names the visitor itself; a visitor can write the other header, which only other hosts correct.
+        listPublicV2Servers(page, requestHeaders.get("cf-connecting-ip") ?? requestHeaders.get("x-forwarded-for")).then(read<V2PublicServers>),
         viewer === null ? null : readMine(viewer.userId, viewer.accessToken),
         getMessages(["server-v2"], locale),
     ]);
@@ -50,5 +51,6 @@ async function readMine(userId: string, accessToken: string): Promise<V2Result<O
 
 /** What the API answered, or its error code. */
 async function read<T>(reply: Response): Promise<V2Result<T>> {
-    return reply.ok ? { ok: true, data: await reply.json() as T } : { ok: false, code: readErrorCode(await reply.json().catch(() => null)) };
+    if (!reply.ok) return { ok: false, code: readErrorCode(await reply.json().catch(() => null)) };
+    return { ok: true, data: await reply.json() as T };
 }

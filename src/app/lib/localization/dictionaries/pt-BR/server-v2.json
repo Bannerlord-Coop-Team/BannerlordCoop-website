@@ -344,6 +344,7 @@
   "setting.whole": "Digite um número inteiro de {min} a {max}.",
   "setting.notNegative": "Digite um número igual ou maior que 0, com ponto para os decimais.",
   "setting.chooseOne": "O jogo não conhece este valor. Escolha um da lista.",
+  "setting.fromCampaign": "como na campanha",
   "setting.autosaveMinutes": "Intervalo do salvamento automático em minutos (0 = nunca)",
   "setting.traceTick": "Rastrear ticks (diagnóstico)",
   "setting.tracePublish": "Rastrear publicação (diagnóstico)",

@@ -37,7 +37,7 @@ export function listMyV2Servers(accessToken: string): Promise<Response> {
     return fetchV2(v2Address("servers"), { headers: { authorization: `Bearer ${accessToken}` } });
 }
 
-/** One page of the public servers. The API limits each visitor by the address `forwardedFor` ends with, the one the site's own proxy saw. */
+/** One page of the public servers. The API limits each visitor by the address `forwardedFor` ends with. */
 export function listPublicV2Servers(page: number, forwardedFor: string | null): Promise<Response> {
     return fetchV2(v2Address(`public-servers?page=${page}`), { headers: forwardedFor === null ? {} : { "x-forwarded-for": forwardedFor } });
 }

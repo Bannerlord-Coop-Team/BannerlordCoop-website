@@ -344,6 +344,7 @@
   "setting.whole": "Enter a whole number from {min} to {max}.",
   "setting.notNegative": "Enter a number, 0 or higher, with a point before decimals.",
   "setting.chooseOne": "The game does not know this value. Choose one from the list.",
+  "setting.fromCampaign": "as in the campaign",
   "setting.autosaveMinutes": "Autosave interval in minutes (0 = never)",
   "setting.traceTick": "Trace ticks (diagnostics)",
   "setting.tracePublish": "Trace publishing (diagnostics)",

@@ -23,7 +23,7 @@ export function ServerLists({ mine, signInUrl, open, page }: ServerListsProps) {
             <MyServers mine={mine} signInUrl={signInUrl} />
         </Card>
         <Card headingId="public-servers" title={t("list.public")} description={t("list.publicHelp")}>
-            {open.ok ? <Rows empty={t("list.publicEmpty")}>{open.data.servers.map((server) => <PublicRow key={server.server_guid} server={server} />)}</Rows> : <ListProblem code={open.code} />}
+            <PublicServers open={open} />
             <Pages page={page} hasMore={open.ok && open.data.has_more} />
         </Card>
     </div></main>;
@@ -35,6 +35,13 @@ function MyServers({ mine, signInUrl }: Pick<ServerListsProps, "mine" | "signInU
     if (mine === null) return <Link href={signInUrl} className={buttonClass}>{t("list.signIn")}</Link>;
     if (!mine.ok) return <ListProblem code={mine.code} />;
     return <Rows empty={t("list.mineEmpty")}>{mine.data.map((server) => <OwnRow key={server.guid} server={server} />)}</Rows>;
+}
+
+/** One page of the public servers, or why it could not be loaded. */
+function PublicServers({ open }: Pick<ServerListsProps, "open">) {
+    const { t } = useTranslations("server-v2");
+    if (!open.ok) return <ListProblem code={open.code} />;
+    return <Rows empty={t("list.publicEmpty")}>{open.data.servers.map((server) => <PublicRow key={server.server_guid} server={server} />)}</Rows>;
 }
 
 /** The rows of a list, or that there are none. */

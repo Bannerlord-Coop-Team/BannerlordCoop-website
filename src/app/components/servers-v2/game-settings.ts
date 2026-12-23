@@ -4,16 +4,17 @@ import type { V2_CONFIG_FILES } from "@/app/lib/control-plane-v2/contract";
 export type ConfigFile = (typeof V2_CONFIG_FILES)[number];
 export type ConfigTexts = Record<ConfigFile, string>;
 
-/** What the game takes for a setting, and what it uses when its file does not have it. */
+/** What the game takes for a setting, and what it uses when its file does not have it; without an `initial`, the campaign then keeps its own. */
 type Kind =
-    | { type: "switch"; initial: boolean }
-    | { type: "choice"; initial: string; choices: readonly string[]; /** How the game names them, where it is not by their value. */ names?: readonly string[] }
+    | { type: "switch"; initial?: boolean }
+    | { type: "choice"; initial?: string; choices: readonly string[]; /** How the game names them, where it is not by their value. */ names?: readonly string[] }
     | { type: "number"; initial: number; whole: boolean; min: number; max: number };
 export type GameSetting = Kind & { key: string; file: ConfigFile; /** The object that holds it; null at the top of the file. */ section: "difficulty" | "modOptions" | null };
 
 const on: Kind = { type: "switch", initial: true };
 const off: Kind = { type: "switch", initial: false };
-const level: Kind = { type: "choice", initial: "VeryEasy", choices: ["VeryEasy", "Easy", "Realistic"] };
+const onOrOff: Kind = { type: "switch" };
+const level: Kind = { type: "choice", choices: ["VeryEasy", "Easy", "Realistic"] };
 const namedLevel: Kind = { ...level, names: ["Normal", "Veteran", "Challenging"] };
 /** The largest whole number the game can read. */
 const LARGEST_WHOLE = 2_147_483_647;
@@ -34,7 +35,7 @@ export const SETTING_GROUPS = [
         id: "difficulty",
         settings: inside("mod-config.json", "difficulty", {
             playerReceivedDamage: level, playerTroopsReceivedDamage: level, combatAIDifficulty: namedLevel, recruitmentDifficulty: level, playerMapMovementSpeed: level,
-            stealthAndDisguiseDifficulty: namedLevel, persuasionSuccessChance: level, clanMemberDeathChance: level, battleDeath: level, birthAndDeath: on, autoAllocateClanMemberPerks: off,
+            stealthAndDisguiseDifficulty: namedLevel, persuasionSuccessChance: level, clanMemberDeathChance: level, battleDeath: level, birthAndDeath: onOrOff, autoAllocateClanMemberPerks: onOrOff,
         }),
     },
     {
@@ -76,12 +77,13 @@ function pathOf(config: Json, { key, section }: GameSetting): string[] {
     return [holder, spelling(config[holder], key)];
 }
 
-/** The value a file gives a setting, or the game's own one; numbers and names may be spelled as the game also takes them. */
+/** The value a file gives a setting, or the game's own one; undefined when only the campaign knows it. Numbers and names may be spelled as the game also takes them. */
 export function valueOf(config: Json, setting: GameSetting): unknown {
     const found = pathOf(config, setting).reduce<unknown>((holder, key) => isObject(holder) ? holder[key] : undefined, config);
     // The dedicated server drops its whole file, password included, over one value of another type; the mod is less strict.
     if (setting.file === "server-config.json" && found !== undefined) return found;
     const value = found ?? setting.initial;
+    if (value === undefined) return undefined;
     const text = String(value).toLowerCase();
     if (setting.type === "choice") return setting.choices.find((choice) => choice.toLowerCase() === text) ?? value;
     if (setting.type === "switch") return ["true", "false"].includes(text) ? text === "true" : value;
@@ -93,8 +95,9 @@ export function toNumber(text: string): number | string {
     return text.trim() === "" || !Number.isFinite(Number(text)) ? text : Number(text);
 }
 
-/** Whether the game takes a value for a setting. */
+/** Whether the game takes a value for a setting, or none. */
 export function isValid(setting: GameSetting, value: unknown): boolean {
+    if (value === undefined) return true;
     if (setting.type === "switch") return typeof value === "boolean";
     if (setting.type === "choice") return setting.choices.some((choice) => choice === value);
     return typeof value === "number" && value >= setting.min && value <= setting.max && (!setting.whole || Number.isInteger(value));
@@ -109,10 +112,13 @@ export function withValue(text: string, setting: GameSetting, value: unknown): s
 
 /** The settings whose new value the game would not take; a value that was already there is not the viewer's mistake. */
 export function invalidSettings(saved: ConfigTexts, draft: ConfigTexts): GameSetting[] {
-    return SETTING_GROUPS.flatMap(({ settings }) => settings).filter((setting) => {
-        const [before, now] = [readConfig(saved[setting.file]), readConfig(draft[setting.file])];
-        if (now === null) return false;
-        const value = valueOf(now, setting);
-        return !isValid(setting, value) && (before === null || valueOf(before, setting) !== value);
+    return SETTING_GROUPS.flatMap(({ settings }) => {
+        const before = readConfig(saved[settings[0].file]);
+        const now = readConfig(draft[settings[0].file]);
+        if (now === null) return [];
+        return settings.filter((setting) => {
+            const value = valueOf(now, setting);
+            return !isValid(setting, value) && (before === null || valueOf(before, setting) !== value);
+        });
     });
 }
