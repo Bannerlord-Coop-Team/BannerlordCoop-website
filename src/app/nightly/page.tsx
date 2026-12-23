@@ -49,8 +49,8 @@ export default function NightlyAccessPage() {
                 ))}
             </ol>
             <p className="mt-6 text-sm leading-6 text-foreground-muted">
-                The Windows installer isn&rsquo;t signed yet, so Windows may say it protected your PC. If you downloaded it from this
-                page, choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+                Windows may still warn you while the installer is new. If it does, choose <strong>More info</strong>, check that the
+                publisher is <strong>Bannerlord Coop LLC</strong>, then choose <strong>Run anyway</strong>.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <a className={primaryButtonClass} href={WINDOWS_INSTALLER_URL}>
