@@ -42,6 +42,9 @@ export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /*
     </>;
 }
 
+/** What the viewer chose instead of the current value, or null when that is nothing new. */
+const changedFrom = <T,>(current: T, chosen: T | null) => chosen === current ? null : chosen;
+
 /** The searchable settings form with its save bar. */
 function ServerSettingsCard({ view }: { view: ServerView }) {
     const { t } = useTranslations("server-v2");
@@ -55,12 +58,12 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     const [windowTime, setWindowTime] = useState<string | null>(null);
     const [channel, setChannel] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const newName = name !== null && name.trim() !== server.name ? name.trim() : null;
-    const newVisibility = visibility !== null && visibility !== server.visibility ? visibility : null;
+    const newName = changedFrom(server.name, name?.trim() ?? null);
+    const newVisibility = changedFrom(server.visibility, visibility);
     const timeZone = useTimeZone();
     const currentWindow = timeOfDay(server.maintenance_at, timeZone);
-    const newWindow = windowTime !== null && windowTime !== currentWindow ? windowTime : null;
-    const newChannel = channel !== null && channel !== server.release_channel ? channel : null;
+    const newWindow = changedFrom(currentWindow, windowTime);
+    const newChannel = changedFrom(server.release_channel, channel);
     /** The changes the API applies at once; each has an address of its own. */
     const changes: { path: string; body: object; saved: () => void }[] = [];
     if (newName !== null) changes.push({ path: "name", body: { name: newName }, saved: () => setName(null) });

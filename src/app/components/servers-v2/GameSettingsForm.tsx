@@ -18,11 +18,11 @@ export function GameSettingsForm({ draft, disabled, onChange }: { draft: ConfigT
             onChange={(value) => onChange({ ...draft, [setting.file]: withValue(draft[setting.file], setting, value) })} />;
     }
 
-    return <fieldset disabled={disabled} className="min-w-0 space-y-6">{SETTING_GROUPS.map(({ id, settings }) => {
-        const config = readConfig(draft[settings[0].file]);
+    return <fieldset disabled={disabled} className="min-w-0 space-y-6">{SETTING_GROUPS.map(({ id, file, settings }) => {
+        const config = readConfig(draft[file]);
         return <fieldset key={id} className="min-w-0">
             <legend className="text-sm font-semibold">{t(`setting.group.${id}`)}</legend>
-            {config === null ? <p role="alert" className="mt-3 text-sm leading-6 text-red-300">{t("config.unreadable", { file: settings[0].file })}</p> : <>
+            {config === null ? <p role="alert" className="mt-3 text-sm leading-6 text-red-300">{t("config.unreadable", { file })}</p> : <>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">{settings.filter(({ type }) => type !== "switch").map((setting) => field(setting, config))}</div>
                 <div className="mt-4 grid gap-x-6 gap-y-3 rounded-md border border-white/10 bg-white/[0.02] p-4 sm:grid-cols-2">{settings.filter(({ type }) => type === "switch").map((setting) => field(setting, config))}</div>
             </>}
@@ -41,22 +41,32 @@ function ValueField({ setting, value, onChange }: FieldProps) {
     const { t } = useTranslations("server-v2");
     const problem = useSettingProblem();
     const id = useId();
-    // What is being typed, so "0." does not become "0" under the viewer's fingers.
-    const [typed, setTyped] = useState<string | null>(null);
     const invalid = !isValid(setting, value);
-    const shared = { className: `${inputClass} mt-2`, "aria-invalid": invalid, "aria-describedby": invalid ? id : undefined };
+    const shared = { value, onChange, className: `${inputClass} mt-2`, "aria-invalid": invalid, "aria-describedby": invalid ? id : undefined };
 
     return <div className="text-sm">
-        <label>{t(`setting.${setting.key}`)}{setting.type === "choice"
-            ? <select {...shared} value={String(value)} onChange={(event) => onChange(event.target.value)}>
-                {value === undefined && <option disabled value="undefined">{t("setting.fromCampaign")}</option>}
-                {invalid && <option disabled>{String(value)}</option>}
-                {setting.choices.map((choice, index) => <option key={choice} value={choice}>{t(`choice.${setting.names?.[index] ?? choice}`)}</option>)}
-            </select>
-            : <input {...shared} inputMode={setting.type === "number" && setting.whole ? "numeric" : "decimal"} value={typed ?? String(value)} onBlur={() => setTyped(null)}
-                onChange={(event) => { setTyped(event.target.value); onChange(toNumber(event.target.value)); }} />}</label>
+        <label>{t(`setting.${setting.key}`)}{setting.type === "choice" ? <ChoiceInput {...shared} setting={setting} /> : <NumberInput {...shared} />}</label>
         {invalid && <p id={id} role="alert" className="mt-1 text-xs leading-5 text-red-300">{problem(setting)}</p>}
     </div>;
+}
+
+type InputProps = Omit<FieldProps, "setting"> & { className: string; "aria-invalid": boolean; "aria-describedby"?: string };
+
+/** The choices of a setting; one the game would not take, or that is up to the campaign, shows but cannot be picked. */
+function ChoiceInput({ setting, value, onChange, ...shared }: InputProps & { setting: Extract<GameSetting, { type: "choice" }> }) {
+    const { t } = useTranslations("server-v2");
+    return <select {...shared} value={String(value)} onChange={(event) => onChange(event.target.value)}>
+        {value === undefined && <option disabled value="undefined">{t("setting.fromCampaign")}</option>}
+        {shared["aria-invalid"] && <option disabled>{String(value)}</option>}
+        {setting.choices.map((choice, index) => <option key={choice} value={choice}>{t(`choice.${setting.names?.[index] ?? choice}`)}</option>)}
+    </select>;
+}
+
+/** A number, shown as it is being typed, so "0." does not become "0" under the viewer's fingers. */
+function NumberInput({ value, onChange, ...shared }: InputProps) {
+    const [typed, setTyped] = useState<string | null>(null);
+    return <input {...shared} inputMode="decimal" value={typed ?? String(value)} onBlur={() => setTyped(null)}
+        onChange={(event) => { setTyped(event.target.value); onChange(toNumber(event.target.value)); }} />;
 }
 
 /** Says what the game takes for a setting. */

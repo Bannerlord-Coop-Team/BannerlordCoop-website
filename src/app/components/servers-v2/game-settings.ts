@@ -21,26 +21,26 @@ const LARGEST_WHOLE = 2_147_483_647;
 const whole = (initial: number, min = 0, max = LARGEST_WHOLE): Kind => ({ type: "number", initial, whole: true, min, max });
 const multiplier = (initial: number): Kind => ({ type: "number", initial, whole: false, min: 0, max: Number.MAX_VALUE });
 
-/** Says where a group of settings lives. */
-const inside = (file: ConfigFile, section: GameSetting["section"], settings: Record<string, Kind>): GameSetting[] =>
-    Object.entries(settings).map(([key, kind]) => ({ ...kind, key, file, section }));
+/** The settings of one group, which all live in one file. */
+const inside = (file: ConfigFile, section: GameSetting["section"], settings: Record<string, Kind>): { file: ConfigFile; settings: GameSetting[] } =>
+    ({ file, settings: Object.entries(settings).map(([key, kind]) => ({ ...kind, key, file, section })) });
 
 /**
  * The settings of the dedicated server and the Coop mod that the form shows; its files hold more, which stay as they are.
  * Copied from ServerConfigData.cs (BannerlordCoop.DedicatedServer) and ModConfigData.cs (BannerlordCoop): change them here when they change there.
  */
 export const SETTING_GROUPS = [
-    { id: "server", settings: inside("server-config.json", null, { autosaveMinutes: whole(5), traceTick: off, tracePublish: off, traceBandits: off }) },
+    { id: "server", ...inside("server-config.json", null, { autosaveMinutes: whole(5), traceTick: off, tracePublish: off, traceBandits: off }) },
     {
         id: "difficulty",
-        settings: inside("mod-config.json", "difficulty", {
+        ...inside("mod-config.json", "difficulty", {
             playerReceivedDamage: level, playerTroopsReceivedDamage: level, combatAIDifficulty: namedLevel, recruitmentDifficulty: level, playerMapMovementSpeed: level,
             stealthAndDisguiseDifficulty: namedLevel, persuasionSuccessChance: level, clanMemberDeathChance: level, battleDeath: level, birthAndDeath: onOrOff, autoAllocateClanMemberPerks: onOrOff,
         }),
     },
     {
         id: "gameplay",
-        settings: inside("mod-config.json", "modOptions", {
+        ...inside("mod-config.json", "modOptions", {
             battleSize: whole(1_000, 200, 1_000),
             goldFoodInfluenceChangeInBattles: { type: "choice", initial: "Disabled", choices: ["Disabled", "OneDayMax", "Enabled"] },
             playerBattleAiJoinWindowHours: whole(6), wandererLimit: whole(32), playerKingdomClanTierRequired: whole(4, 0, 6),
@@ -112,9 +112,9 @@ export function withValue(text: string, setting: GameSetting, value: unknown): s
 
 /** The settings whose new value the game would not take; a value that was already there is not the viewer's mistake. */
 export function invalidSettings(saved: ConfigTexts, draft: ConfigTexts): GameSetting[] {
-    return SETTING_GROUPS.flatMap(({ settings }) => {
-        const before = readConfig(saved[settings[0].file]);
-        const now = readConfig(draft[settings[0].file]);
+    return SETTING_GROUPS.flatMap(({ file, settings }) => {
+        const before = readConfig(saved[file]);
+        const now = readConfig(draft[file]);
         if (now === null) return [];
         return settings.filter((setting) => {
             const value = valueOf(now, setting);

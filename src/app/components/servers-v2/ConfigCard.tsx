@@ -91,8 +91,8 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
             if (text === null) break;
             current[file] = text;
             edited[file] = text;
-            if (file === changed.at(-1)) report("config", { text: t("config.saved") });
         }
+        if (changed.every((file) => edited[file] === current[file])) report("config", { text: t("config.saved") });
         setSaved(current);
         setDraft(edited);
         setWorking(false);
