@@ -115,6 +115,9 @@ export function isFinalCode(code: string | null): code is (typeof FINAL_CODES)[n
 /** Text of a config file. `password_set` comes only with `server-config.json`, whose text leaves the join password out. */
 export type V2ConfigFile = { content: string; password_set?: boolean };
 
+/** Longest server name (`NameRequest.MaxLength`). */
+export const V2_MAX_NAME_LENGTH = 64;
+
 /** Longest join password the game takes (`PasswordRequest.MaxLength`). */
 export const V2_MAX_PASSWORD_LENGTH = 128;
 

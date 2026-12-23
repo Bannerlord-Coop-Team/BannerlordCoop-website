@@ -1,5 +1,4 @@
 {
-  "notAvailable": "Not available yet",
   "page.title": "Manage Server",
   "page.allServers": "All servers",
   "page.sections": "Server workspace",
@@ -201,6 +200,8 @@
   "settings.search": "Search settings",
   "settings.noMatch": "No settings match your search.",
   "settings.name": "Server name",
+  "settings.nameHelp": "What this website calls the server. The game doesn’t show it.",
+  "settings.nameEmpty": "Enter a name.",
   "settings.channel": "Release channel",
   "settings.version": "Installed version",
   "settings.versionUnknown": "Known once the server has been installed.",

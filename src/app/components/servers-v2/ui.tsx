@@ -29,17 +29,6 @@ export function Card({ headingId, title, icon: Icon, description, actions, dange
     </section>;
 }
 
-/** Disables controls that Control Plane V2 cannot serve yet and says so above them.
- * Every such control on the page sits inside this component. */
-export function NotAvailableYet({ children }: { children: ReactNode }) {
-    const { t } = useTranslations("server-v2");
-    const id = useId();
-    return <div>
-        <p id={id} className="mb-2 text-xs leading-5 text-foreground-muted">{t("notAvailable")}</p>
-        <fieldset disabled aria-describedby={id} className="min-w-0">{children}</fieldset>
-    </div>;
-}
-
 /** How long a button shows that it copied. */
 const FEEDBACK_MILLISECONDS = 2_000;
 

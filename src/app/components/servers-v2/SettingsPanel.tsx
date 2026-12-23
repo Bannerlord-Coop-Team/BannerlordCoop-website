@@ -2,7 +2,7 @@
 
 import { Globe2, LockKeyhole, Search, Settings2 } from "lucide-react";
 import { useState } from "react";
-import type { V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { V2_MAX_NAME_LENGTH, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { CrashHistory } from "./CrashHistory";
@@ -12,7 +12,7 @@ import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
 import { inputClass, noticeClass } from "./styles";
-import { ActionNotice, Card, CopyButton, NotAvailableYet, SaveBar } from "./ui";
+import { ActionNotice, Card, CopyButton, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
 /** The release channels the website offers; a server on another tag also keeps its own. */
@@ -48,26 +48,33 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     const ready = isReady(view.state);
     const [search, setSearch] = useState("");
     // Null while unchanged, so the form keeps following the server.
+    const [name, setName] = useState<string | null>(null);
     const [visibility, setVisibility] = useState<V2ServerView["visibility"] | null>(null);
     const [channel, setChannel] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const newName = name !== null && name.trim() !== server.name ? name.trim() : null;
     const newVisibility = visibility !== null && visibility !== server.visibility ? visibility : null;
     const newChannel = channel !== null && channel !== server.release_channel ? channel : null;
-    const discard = () => { setVisibility(null); setChannel(null); };
+    /** The changes the API applies at once; each has an address of its own. */
+    const changes = [
+        ...(newName === null ? [] : [{ path: "name", body: { name: newName }, saved: () => setName(null) }]),
+        ...(newVisibility === null ? [] : [{ path: "visibility", body: { visibility: newVisibility }, saved: () => setVisibility(null) }]),
+    ];
+    const discard = () => { setName(null); setVisibility(null); setChannel(null); };
 
-    /** Saves the visibility, then switches the channel, which reinstalls the server. */
+    /** Saves the changes that apply at once, then switches the channel, which reinstalls the server. */
     async function save() {
         if (newVisibility === "public" && !window.confirm(t("visibility.publicConfirm"))) return;
         setSaving(true);
         view.clearNotice("settings");
-        if (newVisibility !== null) {
-            const result = await requestV2<V2ServerView>(server.server_guid, "visibility", "PUT", { visibility: newVisibility });
+        for (const { path, body, saved } of changes) {
+            const result = await requestV2<V2ServerView>(server.server_guid, path, "PUT", body);
             if (!result.ok) {
                 setSaving(false);
                 return view.report("settings", result);
             }
             view.setServer(result.data);
-            setVisibility(null);
+            saved();
         }
         const accepted = newChannel === null || await view.operate("settings", "update", { target_image_ref: newChannel });
         setSaving(false);
@@ -76,7 +83,13 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
 
     const chosen = visibility ?? server.visibility;
     const rows = [
-        { id: "name", label: t("settings.name"), text: "", control: <NotAvailableYet><input aria-label={t("settings.name")} defaultValue={server.name} className={inputClass} /></NotAvailableYet> },
+        {
+            id: "name", label: t("settings.name"), text: server.name,
+            control: <>
+                <input aria-label={t("settings.name")} aria-invalid={newName === ""} aria-describedby="name-help" maxLength={V2_MAX_NAME_LENGTH} disabled={saving} value={name ?? server.name} onChange={(event) => setName(event.target.value)} className={inputClass} />
+                <p id="name-help" className={`mt-1 text-xs leading-5 ${newName === "" ? "text-red-300" : "text-foreground-muted"}`}>{t(newName === "" ? "settings.nameEmpty" : "settings.nameHelp")}</p>
+            </>,
+        },
         {
             id: "visibility", label: t("visibility.label"), text: `${t("visibility.private")} ${t("visibility.public")}`,
             control: <div role="radiogroup" aria-label={t("visibility.label")} className="grid gap-2 sm:grid-cols-2">{VISIBILITIES.map(({ value, icon: Icon }) =>
@@ -109,7 +122,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
             {shown.map(({ id, label, control }) => <div key={id} className="grid gap-2 px-5 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6"><div className="text-sm font-medium sm:pt-2.5">{label}</div><div className="max-w-xl min-w-0">{control}</div></div>)}
             {shown.length === 0 && <p role="status" className="px-5 py-6 text-center text-sm text-foreground-muted">{t("settings.noMatch")}</p>}
         </div>
-        <SaveBar dirty={newVisibility !== null || newChannel !== null} saving={saving} disabled={newChannel !== null && !ready} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
+        <SaveBar dirty={changes.length > 0 || newChannel !== null} saving={saving} disabled={newName === "" || (newChannel !== null && !ready)} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
             <ActionNotice view={view} place="settings" className="mt-2" />
         </SaveBar>
     </Card>;
