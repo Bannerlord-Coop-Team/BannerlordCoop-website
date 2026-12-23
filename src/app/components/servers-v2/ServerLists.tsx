@@ -12,10 +12,10 @@ import { Card, CopyButton } from "./ui";
 
 /** A server the viewer owns or manages. */
 export type OwnServer = { guid: string; name: string; isOwner: boolean; isDeleted: boolean };
-type ServerListsProps = { /** Null while signed out. */ mine: V2Result<OwnServer[]> | null; signInUrl: string; open: V2Result<V2PublicServers>; /** The page of public servers shown, from 1. */ page: number };
+type ServerListsProps = { /** Null while signed out. */ mine: V2Result<OwnServer[]> | null; signInUrl: string; publicServers: V2Result<V2PublicServers>; /** The page of public servers shown, from 1. */ page: number };
 
 /** The viewer's own servers above the public ones, which anyone sees. */
-export function ServerLists({ mine, signInUrl, open, page }: ServerListsProps) {
+export function ServerLists({ mine, signInUrl, publicServers, page }: ServerListsProps) {
     const { t } = useTranslations("server-v2");
     return <main className="min-h-svh bg-background"><div className="site-container space-y-5 py-5 sm:py-6">
         <h1 className="font-display text-2xl font-semibold sm:text-4xl">{t("list.title")}</h1>
@@ -23,8 +23,8 @@ export function ServerLists({ mine, signInUrl, open, page }: ServerListsProps) {
             <MyServers mine={mine} signInUrl={signInUrl} />
         </Card>
         <Card headingId="public-servers" title={t("list.public")} description={t("list.publicHelp")}>
-            <PublicServers open={open} />
-            <Pages page={page} hasMore={open.ok && open.data.has_more} />
+            <PublicServers publicServers={publicServers} />
+            <Pages page={page} hasMore={publicServers.ok && publicServers.data.has_more} />
         </Card>
     </div></main>;
 }
@@ -38,10 +38,10 @@ function MyServers({ mine, signInUrl }: Pick<ServerListsProps, "mine" | "signInU
 }
 
 /** One page of the public servers, or why it could not be loaded. */
-function PublicServers({ open }: Pick<ServerListsProps, "open">) {
+function PublicServers({ publicServers }: Pick<ServerListsProps, "publicServers">) {
     const { t } = useTranslations("server-v2");
-    if (!open.ok) return <ListProblem code={open.code} />;
-    return <Rows empty={t("list.publicEmpty")}>{open.data.servers.map((server) => <PublicRow key={server.server_guid} server={server} />)}</Rows>;
+    if (!publicServers.ok) return <ListProblem code={publicServers.code} />;
+    return <Rows empty={t("list.publicEmpty")}>{publicServers.data.servers.map((server) => <PublicRow key={server.server_guid} server={server} />)}</Rows>;
 }
 
 /** The rows of a list, or that there are none. */

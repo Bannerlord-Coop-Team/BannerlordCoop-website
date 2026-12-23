@@ -42,7 +42,7 @@ it("shows each setting as the game reads it, and changes only that one in its fi
 
 it("says beside the field why the game would not take a value, and saves nothing until it is corrected", async () => {
     const { field, asked, button, text, unmount } = await openConfig();
-    for (const wrong of ["", "ten", "2.5", "-1"]) {
+    for (const wrong of ["", "ten", "2.5", "-1", "2147483648"]) {
         await type(field("setting.autosaveMinutes"), wrong);
         expect(field("setting.autosaveMinutes").getAttribute("aria-invalid")).toBe("true");
         expect(button("Save config")!.disabled).toBe(true);

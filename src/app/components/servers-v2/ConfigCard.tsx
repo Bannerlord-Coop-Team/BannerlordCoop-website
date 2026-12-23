@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { V2_CONFIG_FILES, type V2ConfigFile } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, saveFile } from "./client";
-import { invalidSettings, readConfig, type ConfigFile, type ConfigTexts, type GameSetting } from "./game-settings";
+import { invalidSettings, readConfig, type ConfigFileName, type ConfigTexts, type GameSetting } from "./game-settings";
 import { GameSettingsForm, useSettingProblem } from "./GameSettingsForm";
 import { RestartOffer } from "./RestartOffer";
 import { buttonClass, inputClass, primaryButtonClass, segmentedButtonClass, segmentedGroupClass } from "./styles";
@@ -64,7 +64,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     }, [load, missing, ready]);
 
     /** Writes one file, over the text it `replaces` or over whatever is there, and returns what the host made of it; null when it was refused. */
-    async function write(file: ConfigFile, content: string, replaces?: string): Promise<string | null> {
+    async function write(file: ConfigFileName, content: string, replaces?: string): Promise<string | null> {
         const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`, "PUT", { content, replaces });
         if (!result.ok) {
             report("config", { error: true, text: `${file}: ${t(result.code === "INVALID_REQUEST" ? "config.invalid" : `error.${result.code}`, { name: result.saveName ?? "" })}` });
@@ -93,7 +93,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     }
 
     /** Replaces one file with an uploaded one; unsaved edits to the other stay. */
-    async function importFile(file: ConfigFile, upload: File) {
+    async function importFile(file: ConfigFileName, upload: File) {
         setImporting(false);
         setWorking(true);
         clearNotice("config");
@@ -144,7 +144,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
 }
 
 /** The text of both files, below what the game would not take of it. */
-function JsonEditor({ draft, unreadable, invalid, disabled, onChange }: { draft: ConfigTexts; unreadable: ConfigFile[]; invalid: GameSetting[]; disabled: boolean; onChange: (draft: ConfigTexts) => void }) {
+function JsonEditor({ draft, unreadable, invalid, disabled, onChange }: { draft: ConfigTexts; unreadable: ConfigFileName[]; invalid: GameSetting[]; disabled: boolean; onChange: (draft: ConfigTexts) => void }) {
     const { t } = useTranslations("server-v2");
     const problem = useSettingProblem();
     return <>
@@ -157,13 +157,13 @@ function JsonEditor({ draft, unreadable, invalid, disabled, onChange }: { draft:
 }
 
 /** Picks which config file to replace and with what. */
-function ImportConfigDialog({ onClose, onImport }: { onClose: () => void; onImport: (file: ConfigFile, upload: File) => void }) {
+function ImportConfigDialog({ onClose, onImport }: { onClose: () => void; onImport: (file: ConfigFileName, upload: File) => void }) {
     const { t } = useTranslations("server-v2");
-    const [file, setFile] = useState<ConfigFile>(V2_CONFIG_FILES[0]);
+    const [file, setFile] = useState<ConfigFileName>(V2_CONFIG_FILES[0]);
     const [upload, setUpload] = useState<File | null>(null);
     return <Modal title={t("config.importTitle")} onClose={onClose}>
         <div className="mt-5 space-y-4">
-            <label className="block text-sm font-semibold">{t("config.which")}<select value={file} onChange={(event) => setFile(event.target.value as ConfigFile)} className={`${inputClass} mt-2`}>{V2_CONFIG_FILES.map((name) => <option key={name}>{name}</option>)}</select></label>
+            <label className="block text-sm font-semibold">{t("config.which")}<select value={file} onChange={(event) => setFile(event.target.value as ConfigFileName)} className={`${inputClass} mt-2`}>{V2_CONFIG_FILES.map((name) => <option key={name}>{name}</option>)}</select></label>
             <p className="text-sm leading-6 text-foreground-muted">{t("config.importHelp", { file })}</p>
             <label className="block text-sm">{t("config.choose")}<input type="file" accept=".json" onChange={(event) => setUpload(event.target.files?.[0] ?? null)} className={`${inputClass} mt-2 file:mr-3 file:border-0 file:bg-gold/10 file:px-3 file:py-2 file:text-gold`} /></label>
         </div>
