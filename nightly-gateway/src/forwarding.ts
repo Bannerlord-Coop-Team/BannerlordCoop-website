@@ -1,15 +1,8 @@
 import { GatewayError, decodeUtf8, json, readBoundedBytes, type UpstreamFetch } from "./http";
 
-/** One relayed device-API route: the Worker var naming its Edge Function and, for session creation, its activation page. */
-export type DeviceRoute = { functionSetting: "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL"; activatePath: string | null };
-
-// V1 (Discord OAuth) and v2 (website account) run side by side, each on its own Edge Function.
-const DEVICE_ROUTES: Readonly<Record<string, DeviceRoute>> = Object.freeze({
-    "/v1/device/sessions": { functionSetting: "NIGHTLY_FUNCTION_URL", activatePath: "/activate" },
-    "/v1/device/token": { functionSetting: "NIGHTLY_FUNCTION_URL", activatePath: null },
-    "/v2/device/sessions": { functionSetting: "NIGHTLY_V2_FUNCTION_URL", activatePath: "/v2/activate" },
-    "/v2/device/token": { functionSetting: "NIGHTLY_V2_FUNCTION_URL", activatePath: null },
-});
+/** The activation page each gateway version's new device session links to. */
+const ACTIVATE_PATHS: Readonly<Record<string, string>> = Object.freeze({ "/v1/device/sessions": "/activate", "/v2/device/sessions": "/v2/activate" });
+export const FORWARDED_DEVICE_PATHS: readonly string[] = Object.freeze([...Object.keys(ACTIVATE_PATHS), "/v1/device/token", "/v2/device/token"]);
 
 const MAXIMUM_DEVICE_REQUEST_BYTES = 4 * 1024;
 const MAXIMUM_DEVICE_RESPONSE_BYTES = 16 * 1024;
@@ -17,16 +10,8 @@ const DEVICE_FORWARD_TIMEOUT_MS = 10_000;
 const USER_CODE = /^[A-Z2-9]{4}-[A-Z2-9]{4}$/;
 const MISROUTED_STATUS = 404;
 
-/**
- * Where one installer call is relayed: its Edge Function URL, the gateway origin the installer used, and the activation
- * page a created session links to (null when the route creates no session).
- */
-export type DeviceForwardTarget = { url: string; origin: string; activatePath: string | null };
-
-// Returns the relayed device-API route for a path, or null when the Worker does not forward it.
-export function deviceRouteFor(path: string): DeviceRoute | null {
-    return Object.hasOwn(DEVICE_ROUTES, path) ? DEVICE_ROUTES[path] : null;
-}
+/** Where one installer call is relayed: the device-API path, its Edge Function URL, and the gateway origin the installer used. */
+export type DeviceForwardTarget = { path: string; url: string; origin: string };
 
 // Builds the Edge Function URL for one device-API path from the configured function base URL.
 // Throws when the configured base is not a plain https URL, so a bad deploy fails loudly.
@@ -56,7 +41,7 @@ export async function forwardDeviceRequest(
     const upstream = await callFunction(request, target.url, body, upstreamFetch);
     assertFunctionReply(upstream);
     const payload = await readUpstreamJson(upstream);
-    return json(withVerificationUri(payload, target, upstream.status), upstream.status);
+    return json(withVerificationUri(payload, target.path, upstream.status, target.origin), upstream.status);
 }
 
 // Sends the bounded body to the Edge Function with only the headers it needs; any network failure or timeout is a 502.
@@ -75,7 +60,7 @@ async function callFunction(request: Request, url: string, body: Uint8Array, ups
 }
 
 // Refuses an upstream 404 or redirect as a logged 502: the Worker forwards only known device paths and never follows
-// redirects, so either means the route's function URL var names the wrong function, project or host.
+// redirects, so either means the version's function URL names the wrong function, project or host.
 function assertFunctionReply(response: Response): void {
     const status = response.status;
     const redirecting = status >= 300 && status < 400;
@@ -104,12 +89,13 @@ async function readUpstreamJson(response: Response): Promise<unknown> {
     throw new GatewayError(502, "function_response_invalid", { upstreamStatus });
 }
 
-// Adds the route's activation link on the installer's gateway host to a successfully created device session.
+// Adds the activation link on the installer's gateway host to a successfully created device session.
 // Every other response is returned unchanged.
-function withVerificationUri(payload: unknown, target: DeviceForwardTarget, status: number): unknown {
-    if (target.activatePath === null || status !== 201) return payload;
+function withVerificationUri(payload: unknown, path: string, status: number, origin: string): unknown {
+    const activatePath = ACTIVATE_PATHS[path];
+    if (activatePath === undefined || status !== 201) return payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return payload;
     const userCode = (payload as Record<string, unknown>).user_code;
     if (typeof userCode !== "string" || !USER_CODE.test(userCode)) return payload;
-    return { ...payload, verification_uri: `${target.origin}${target.activatePath}?code=${encodeURIComponent(userCode)}` };
+    return { ...payload, verification_uri: `${origin}${activatePath}?code=${encodeURIComponent(userCode)}` };
 }

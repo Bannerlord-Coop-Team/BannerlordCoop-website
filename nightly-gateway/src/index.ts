@@ -1,6 +1,6 @@
 import { serveArtifact } from "./artifacts";
 import { openHyperdriveDatabase, type GatewayDatabase, type RequestEnv } from "./database";
-import { deviceFunctionUrl, deviceRouteFor, forwardDeviceRequest } from "./forwarding";
+import { FORWARDED_DEVICE_PATHS, deviceFunctionUrl, forwardDeviceRequest } from "./forwarding";
 import { GatewayError, json, safeErrorCode, type GatewayLog, type UpstreamFetch } from "./http";
 import { serveManifest } from "./manifests";
 import { PUBLIC_MANUAL_SERVER_ORIGIN, resolveGatewayOrigin } from "./origins";
@@ -102,12 +102,11 @@ async function route(request: Request, env: Env, dependencies: ResolvedDependenc
     const url = new URL(request.url);
     const redirect = websiteRedirectFor(request.method, url);
     if (redirect !== null) return redirectResponse(redirect.location, redirect.status);
-    const deviceRoute = request.method === "POST" ? deviceRouteFor(url.pathname) : null;
-    if (deviceRoute !== null) {
+    if (request.method === "POST" && FORWARDED_DEVICE_PATHS.includes(url.pathname)) {
         return forwardDeviceRequest(request, {
-            url: deviceFunctionUrl(env[deviceRoute.functionSetting], url.pathname),
+            path: url.pathname,
+            url: deviceFunctionUrl(url.pathname.startsWith("/v2/") ? env.NIGHTLY_V2_FUNCTION_URL : env.NIGHTLY_FUNCTION_URL, url.pathname),
             origin: resolveGatewayOrigin(url),
-            activatePath: deviceRoute.activatePath,
         }, dependencies.fetch);
     }
     const database = await dependencies.openDatabase(env);

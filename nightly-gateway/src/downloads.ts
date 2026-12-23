@@ -46,21 +46,13 @@ export async function authorizeDownload(request: Request, database: GatewayQuery
         }
         return { kind: "pin", buildId: pinSession.build_id };
     }
-    const session = await findNightlySession(database, tokenHash);
-    if (session === null || session.expires_at < now) throw new GatewayError(401, "authorization_expired");
-    return { kind: "nightly" };
-}
-
-// Finds a token's nightly session: v1 (Discord) first, v2 (website account) only when v1 has no row for it.
-async function findNightlySession(database: GatewayQuery, tokenHash: string): Promise<{ expires_at: number } | null> {
-    const v1Session = firstRow(await database.query<{ expires_at: number }>(
+    const row = firstRow(await database.query<{ expires_at: number }>(
         "SELECT expires_at FROM nightly_gateway.download_sessions WHERE token_hash = $1",
         [tokenHash],
-    ));
-    if (v1Session !== null) return v1Session;
-    const v2Session = firstRow(await database.query<{ expires_at: number }>(
+    )) ?? firstRow(await database.query<{ expires_at: number }>(
         "SELECT expires_at FROM nightly_gateway_v2.download_sessions WHERE token_hash = $1",
         [tokenHash],
     ));
-    return v2Session;
+    if (row === null || row.expires_at < now) throw new GatewayError(401, "authorization_expired");
+    return { kind: "nightly" };
 }
