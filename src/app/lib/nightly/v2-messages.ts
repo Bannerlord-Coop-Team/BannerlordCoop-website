@@ -1,11 +1,9 @@
 import { GENERIC_ERROR_MESSAGE } from "./messages";
 
 // Afdian counts only through its supporter role on Discord.
-const LINKABLE_MEMBERSHIP = "a Patreon or Boosty membership";
-/** What gives an account nightly access. */
-export const FUNDING_SOURCES_TEXT = `${LINKABLE_MEMBERSHIP} or a Discord supporter role (Afdian supporters included)`;
+const FUNDING_SOURCES_TEXT = "a Patreon or Boosty membership or a Discord supporter role (Afdian supporters included)";
 /** What an account without a funding source does about it; the caller adds the next step. */
-export const LINK_FUNDING_TEXT = `Link ${LINKABLE_MEMBERSHIP}, or the Discord account that has your supporter role (Afdian supporters included), on your account page`;
+export const LINK_FUNDING_TEXT = "Link Patreon or Boosty, or Discord if you have a supporter role there";
 export const FUNDING_REQUIRED_MESSAGE = `Sharing nightly access needs ${FUNDING_SOURCES_TEXT} linked to your account.`;
 export const INVALID_INSTALLER_CODE_MESSAGE = "That installer code is invalid.";
 

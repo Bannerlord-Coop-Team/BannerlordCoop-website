@@ -24,10 +24,7 @@ export function V2SponsorPortal({ data, createCode, removeSeat }: {
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                     <h1 className={headingClass}>Your <span className="text-crimson">warband.</span></h1>
-                    <p className={ledeClass}>
-                        Create a code for friends to enter when their installer asks for a sponsor. Their access lasts while your
-                        account keeps a linked membership.
-                    </p>
+                    <p className={ledeClass}>Create a code for friends to enter in the installer.</p>
                 </div>
                 <div className="inline-flex shrink-0 items-center gap-3 self-start border border-gold/25 bg-gold/[0.04] px-4 py-3 lg:self-auto" aria-label={`${used} of ${data.seatLimit} seats used`}>
                     <strong className="font-display text-4xl leading-none text-gold">{used}</strong>
@@ -38,13 +35,11 @@ export function V2SponsorPortal({ data, createCode, removeSeat }: {
             <section className="mt-10" aria-labelledby="seat-heading">
                 <h2 id="seat-heading" className="border-b border-gold/25 pb-3 font-label text-sm font-semibold uppercase tracking-[0.17em] text-foreground">Sponsored accounts</h2>
                 <ul className="divide-y divide-white/10 border-b border-white/10">
-                    {used === 0 && <li className="py-6 text-sm text-foreground-dim">No seats claimed yet. Create a sponsor code and send it to a friend you trust.</li>}
+                    {used === 0 && <li className="py-6 text-sm text-foreground-dim">No seats claimed yet.</li>}
                     {data.seats.map((seat) => <V2SeatRow key={seat.accountId} seat={seat} removeSeat={removeSeat} />)}
                 </ul>
             </section>
-            <p className="mt-3 text-xs leading-5 text-foreground-dim">
-                A removed friend can use your current code again until you create a new one.
-            </p>
+            {used > 0 && <p className="mt-3 text-xs leading-5 text-foreground-dim">To keep a removed friend out, create a new code.</p>}
         </>
     );
 }

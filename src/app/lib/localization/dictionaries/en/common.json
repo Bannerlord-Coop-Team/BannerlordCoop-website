@@ -51,7 +51,7 @@
   "download.or": "or",
   "download.recommended": "Recommended",
   "download.installer.name": "Guided Installer",
-  "download.installer.description": "Windows: installs and updates the mod and the dedicated server, public or nightly. Linux: nightly builds. Nightly is for supporters, testers and their sponsored friends.",
+  "download.installer.description": "Windows: installs and updates the mod and the dedicated server, public or nightly. Linux: nightly builds.",
   "download.steam.name": "Steam Workshop",
   "download.steam.description": "Subscribe and receive updates through Steam.",
   "download.nexus.name": "Nexus Mods",

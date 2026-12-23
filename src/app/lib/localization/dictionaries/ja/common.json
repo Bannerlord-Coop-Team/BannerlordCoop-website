@@ -51,7 +51,7 @@
   "download.or": "または",
   "download.recommended": "おすすめ",
   "download.installer.name": "ガイド付きインストーラー",
-  "download.installer.description": "Windows：Modと専用サーバーをインストール・更新します（公開版またはナイトリービルド）。Linux：ナイトリービルドのみ。ナイトリービルドは支援者、Tester、およびスポンサー枠のフレンド向けです。",
+  "download.installer.description": "Windows：Modと専用サーバーをインストール・更新します（公開版またはナイトリービルド）。Linux：ナイトリービルドのみ。",
   "download.steam.name": "Steam Workshop",
   "download.steam.description": "サブスクライブして、Steam経由で更新を受け取りましょう。",
   "download.nexus.name": "Nexus Mods",

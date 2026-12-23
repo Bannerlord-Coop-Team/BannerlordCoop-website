@@ -51,7 +51,7 @@
   "download.or": "ou",
   "download.recommended": "Recommandé",
   "download.installer.name": "Installateur guidé",
-  "download.installer.description": "Windows : installe et met à jour le mod et le serveur dédié, en version publique ou nocturne. Linux : versions nocturnes. Les versions nocturnes sont réservées aux Supporters, aux Testers et à leurs amis parrainés.",
+  "download.installer.description": "Windows : installe et met à jour le mod et le serveur dédié, en version publique ou nocturne. Linux : versions nocturnes.",
   "download.steam.name": "Atelier Steam",
   "download.steam.description": "Abonnez-vous et recevez les mises à jour via Steam.",
   "download.nexus.name": "Nexus Mods",

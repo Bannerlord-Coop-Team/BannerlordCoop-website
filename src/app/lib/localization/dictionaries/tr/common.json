@@ -51,7 +51,7 @@
   "download.or": "veya",
   "download.recommended": "Önerilen",
   "download.installer.name": "Rehberli yükleyici",
-  "download.installer.description": "Windows: modu ve özel sunucuyu genel veya gecelik sürümle kurar ve günceller. Linux: gecelik sürümler. Gecelik sürümler destekçiler, test kullanıcıları ve sponsor oldukları arkadaşları içindir.",
+  "download.installer.description": "Windows: modu ve özel sunucuyu genel veya gecelik sürümle kurar ve günceller. Linux: gecelik sürümler.",
   "download.steam.name": "Steam Workshop",
   "download.steam.description": "Abone olun ve güncellemeleri Steam üzerinden alın.",
   "download.nexus.name": "Nexus Mods",
