@@ -179,7 +179,7 @@ Server-only base URL of the `nightly-gateway` Supabase Edge Function that backs 
 
 ### `NIGHTLY_V2_FUNCTION_URL`
 
-Server-only base URL of the `nightly-gateway-v2` Edge Function behind the `/nightly/v2/*` pages (activation and the sponsor portal behind website sign-in); see `nightly-gateway/V2_CONTRACT.md`. Same rules and `wrangler.jsonc` `vars` placement as `NIGHTLY_FUNCTION_URL`; an invalid value fails only the v2 pages closed.
+Server-only base URL of the `nightly-gateway-v2` Edge Function behind the `/nightly/v2/*` pages; see `nightly-gateway/V2_CONTRACT.md`. Same rules as `NIGHTLY_FUNCTION_URL`.
 
 ### `NIGHTLY_WEBSITE_KEY`
 
