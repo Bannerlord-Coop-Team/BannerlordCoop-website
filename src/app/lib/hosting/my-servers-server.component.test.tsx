@@ -766,6 +766,7 @@ it.each([
 
 it.each([
     { name: "cold sleeper", operationState: "suspended", observedGameState: "stopped", desiredState: "running", allowedActions: ["start", "stop"], subscriptionHold: null },
+    { name: "native sleeper", operationState: "suspended", observedGameState: "unknown", desiredState: "running", allowedActions: ["start", "stop"], subscriptionHold: null },
     { name: "grace hold", operationState: "suspended", observedGameState: "stopped", desiredState: "stopped", allowedActions: [], subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
     { name: "admin hold", operationState: "suspended", observedGameState: "stopped", desiredState: "stopped", allowedActions: [], subscriptionHold: null },
     { name: "running", operationState: "running", observedGameState: "running", desiredState: "running", allowedActions: ["stop", "restart-game"], subscriptionHold: null },
@@ -781,6 +782,7 @@ it.each([
 it.each([
     { observedGameState: "running", subscriptionHold: null },
     { observedGameState: "stopped", subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
+    { observedGameState: "unknown", subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
 ])("disables combined sleeper actions outside the cold-sleep context %j", async context => {
     vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), {
         ...summary, operationState: "suspended", ...context,
