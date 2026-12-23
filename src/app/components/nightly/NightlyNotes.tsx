@@ -1,4 +1,4 @@
-import { WINDOWS_INSTALLER_FILENAME, WINDOWS_INSTALLER_URL } from "@/app/lib/nightly/links";
+import { WINDOWS_INSTALLER_URL } from "@/app/lib/nightly/links";
 import { QUALIFYING_ROLES_TEXT } from "../../../../supabase/functions/_shared/nightly/policy";
 import type { ReactNode } from "react";
 import { primaryButtonClass, secondaryButtonClass } from "./styles";
@@ -32,13 +32,13 @@ export function SponsorCodeHelp() {
         <HelpPanel
             title="Have a sponsor code?"
             action={(
-                <a className={`${secondaryButtonClass} shrink-0`} href={WINDOWS_INSTALLER_URL} download={WINDOWS_INSTALLER_FILENAME}>
+                <a className={`${secondaryButtonClass} shrink-0`} href={WINDOWS_INSTALLER_URL}>
                     Download installer <span aria-hidden="true">&darr;</span>
                 </a>
             )}
         >
-            Codes are redeemed through the installer. Run it, sign in with your own Discord account, then enter the code on
-            the &ldquo;One more step&rdquo; page.
+            Codes are redeemed through the installer. Run it, choose Nightly, sign in with your own account, then enter the
+            code on the &ldquo;One more step&rdquo; page.
         </HelpPanel>
     );
 }

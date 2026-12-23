@@ -26,10 +26,10 @@ type V2Script = {
 export type Reply = { status: number; body: Record<string, unknown> };
 type StartedDevice = { deviceCode: string; userCode: string };
 
-/** Creates a database with every gateway migration and a stub of the one Auth table the routes read. */
+/** Creates a database with every gateway migration and a stub of the Auth tables the routes read. */
 export async function createV2Database(): Promise<PGlite> {
     const database = await createGatewayDatabase();
-    await database.exec("create schema auth; create table auth.users (id uuid primary key, raw_user_meta_data jsonb);");
+    await database.exec("create schema auth; create table auth.users (id uuid primary key, raw_user_meta_data jsonb); create table auth.identities (user_id uuid, provider text, provider_id text);");
     return database;
 }
 

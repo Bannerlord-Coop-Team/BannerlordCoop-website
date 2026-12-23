@@ -38,10 +38,38 @@ export async function requireSeat(tx: GatewayQueries, { accountId, sponsorId }: 
     if (seat === null) throw new GatewayError(403, "funding_required");
 }
 
-/** Frees one seat and ends the downloads issued to that friend under this sponsor. */
+/**
+ * Gives an account the seat its linked Discord holds in v1, and returns that sponsor; null when there is none to carry over,
+ * or the sponsor has no website account, is unfunded or full. The v1 seat stays, for the Linux installer.
+ */
+export async function carryOverV1Seat(context: V2Context, accountId: string): Promise<string | null> {
+    const seat = firstRow(await context.db.query<{ sponsor_id: string }>(
+        `SELECT sponsor.user_id::text AS sponsor_id FROM auth.identities AS friend
+         JOIN nightly_gateway.sponsorships AS v1 ON v1.sponsored_discord_user_id = friend.provider_id
+         JOIN auth.identities AS sponsor ON sponsor.provider = 'discord' AND sponsor.provider_id = v1.supporter_discord_user_id
+         WHERE friend.provider = 'discord' AND friend.user_id = $1 AND sponsor.user_id <> friend.user_id LIMIT 1`,
+        [accountId],
+    ));
+    if (seat === null || !(await revokeSponsorIfUnfunded(context, seat.sponsor_id))) return null;
+    try {
+        await context.db.transaction((tx) => takeSeat(tx, { accountId, sponsorId: seat.sponsor_id }, context.now()));
+    } catch (error) {
+        if (error instanceof GatewayError) return null;
+        throw error;
+    }
+    return seat.sponsor_id;
+}
+
+/** Frees one seat, in v1 too so it can't carry over again, and ends the downloads issued to that friend under this sponsor. */
 export async function removeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat): Promise<void> {
     await tx.query(
         "DELETE FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1 AND sponsored_account_id = $2",
+        [sponsorId, accountId],
+    );
+    await tx.query(
+        `DELETE FROM nightly_gateway.sponsorships USING auth.identities AS sponsor, auth.identities AS friend
+         WHERE sponsor.provider = 'discord' AND sponsor.user_id = $1 AND supporter_discord_user_id = sponsor.provider_id
+           AND friend.provider = 'discord' AND friend.user_id = $2 AND sponsored_discord_user_id = friend.provider_id`,
         [sponsorId, accountId],
     );
     await tx.query(

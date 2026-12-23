@@ -52,12 +52,13 @@ function params(values: Record<string, string> = {}) {
     return { searchParams: Promise.resolve(values) };
 }
 
-it("landing page links the installers on the gateway host and the sponsor portal", () => {
+it("landing page links both installers and both sponsor portals", () => {
     const view = render(<NightlyAccessPage />);
     const hrefs = [...view.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
-        "https://nightly.bannerlordcoop.com/install.cmd",
+        "/download/installer",
         "https://nightly.bannerlordcoop.com/install.sh",
+        "/nightly/v2/sponsor",
         "/nightly/sponsor",
         "https://discord.gg/bannerlordcoop",
     ]);

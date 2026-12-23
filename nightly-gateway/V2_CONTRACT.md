@@ -22,6 +22,7 @@ V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged besi
 - Adapters are asked in that order until one says `funded`. Without one, any `unavailable` makes the answer `503 entitlement_unavailable`, which denies and revokes nothing.
 - An account whose own funding is `unavailable` is still approved under a funded sponsor.
 - Afdian supporters qualify through their Discord role.
+- An unfunded account whose linked Discord holds a v1 seat gets the same seat under that sponsor's website account. Removing it in v2 removes both.
 
 ## Installer routes
 

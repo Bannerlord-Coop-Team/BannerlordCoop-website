@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
+import { seedGrant, seedSeat, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
 import { createV2Database, FRIEND, OTHER, type Reply, SPONSOR, v2Gateway } from "./test-harness.ts";
 
 // Who gets a download token, through the real routes over the real schema.
@@ -119,6 +119,24 @@ test("a friend removed by their sponsor gets no token, before a poll or during o
         assert.deepEqual(await poll(device), FUNDING_REQUIRED, moment);
         assert.deepEqual(await holdings(), { seats: 0, codes: 1, downloads: 0 }, moment);
     }
+});
+
+test("a friend's v1 seat carries over at their first sign-in, and removing it ends both", async () => {
+    const { script, start, approve, website, park, holdings } = await v2Gateway(database);
+    const [sponsorDiscord, friendDiscord] = ["987654321098765432", "123456789012345678"];
+    await database.query("insert into auth.identities values ($1, 'discord', $2), ($3, 'discord', $4)", [SPONSOR, sponsorDiscord, FRIEND, friendDiscord]);
+    await seedGrant(database, sponsorDiscord);
+    await seedSeat(database, sponsorDiscord, friendDiscord);
+
+    script.unreadable.add(SPONSOR);
+    assert.deepEqual(await approve(FRIEND, await start()), TRY_LATER);
+    script.unreadable.clear();
+    assert.deepEqual(await approve(FRIEND, await start()), SPONSORED);
+    assert.equal((await holdings())?.seats, 1);
+
+    await website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND });
+    await park(FRIEND);
+    assert.equal((await holdings())?.seats, 0);
 });
 
 test("another account can't approve, claim or decline a device, even when both sign in at once", async () => {
