@@ -1108,7 +1108,7 @@ export type FleetSummary = {
     agentHealthy: number;
     agentUnhealthyOrUnknown: number;
     crashLooping: number;
-    /** False while the control plane discards operator alerts; absent from older control planes. */
+    /** False while the control plane sends no operator alerts; absent from older control planes. */
     operatorAlertsEnabled?: boolean;
     lastReconciledAt: string | null;
     provider: {
