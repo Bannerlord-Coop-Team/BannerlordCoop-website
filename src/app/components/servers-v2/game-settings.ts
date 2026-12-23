@@ -24,7 +24,10 @@ const multiplier = (initial: number): Kind => ({ type: "number", initial, whole:
 const inside = (file: ConfigFile, section: GameSetting["section"], settings: Record<string, Kind>): GameSetting[] =>
     Object.entries(settings).map(([key, kind]) => ({ ...kind, key, file, section }));
 
-/** The settings of the dedicated server and the Coop mod that the form shows; its files hold more, which stay as they are. */
+/**
+ * The settings of the dedicated server and the Coop mod that the form shows; its files hold more, which stay as they are.
+ * Copied from ServerConfigData.cs (BannerlordCoop.DedicatedServer) and ModConfigData.cs (BannerlordCoop): change them here when they change there.
+ */
 export const SETTING_GROUPS = [
     { id: "server", settings: inside("server-config.json", null, { autosaveMinutes: whole(5), traceTick: off, tracePublish: off, traceBandits: off }) },
     {
@@ -57,13 +60,13 @@ const isObject = (value: unknown): value is Json => typeof value === "object" &&
 export function readConfig(text: string): Json | null {
     if (text.trim() === "") return {};
     const errors: ParseError[] = [];
-    const config: unknown = parse(text.replace(BYTE_ORDER_MARK, ""), errors, { allowTrailingComma: true });
+    const config: unknown = parse(text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text, errors, { allowTrailingComma: true });
     return errors.length === 0 && isObject(config) ? config : null;
 }
 
-/** The key as the file spells it: the game does not care about capitals. */
+/** The key as the file spells it: the game does not care about capitals, and takes the last of two. */
 function spelling(config: unknown, key: string): string {
-    return isObject(config) ? Object.keys(config).find((name) => name.toLowerCase() === key.toLowerCase()) ?? key : key;
+    return isObject(config) ? Object.keys(config).findLast((name) => name.toLowerCase() === key.toLowerCase()) ?? key : key;
 }
 
 /** Where a setting is in its file. */
@@ -75,7 +78,10 @@ function pathOf(config: Json, { key, section }: GameSetting): string[] {
 
 /** The value a file gives a setting, or the game's own one; numbers and names may be spelled as the game also takes them. */
 export function valueOf(config: Json, setting: GameSetting): unknown {
-    const value = pathOf(config, setting).reduce<unknown>((holder, key) => isObject(holder) ? holder[key] : undefined, config) ?? setting.initial;
+    const found = pathOf(config, setting).reduce<unknown>((holder, key) => isObject(holder) ? holder[key] : undefined, config);
+    // The dedicated server drops its whole file, password included, over one value of another type; the mod is less strict.
+    if (setting.file === "server-config.json" && found !== undefined) return found;
+    const value = found ?? setting.initial;
     const text = String(value).toLowerCase();
     if (setting.type === "choice") return setting.choices.find((choice) => choice.toLowerCase() === text) ?? value;
     if (setting.type === "switch") return ["true", "false"].includes(text) ? text === "true" : value;

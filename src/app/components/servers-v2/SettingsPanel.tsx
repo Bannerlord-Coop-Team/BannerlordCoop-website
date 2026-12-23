@@ -9,7 +9,7 @@ import { CrashHistory } from "./CrashHistory";
 import { DeleteServer } from "./DeleteServer";
 import { useTimeZone } from "./format";
 import { MachineCard } from "./MachineCard";
-import { MaintenanceWindow, timeOfDay } from "./MaintenanceWindow";
+import { MaintenanceWindow, maintenanceAt, timeOfDay } from "./MaintenanceWindow";
 import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
@@ -62,11 +62,10 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     const newWindow = windowTime !== null && windowTime !== currentWindow ? windowTime : null;
     const newChannel = channel !== null && channel !== server.release_channel ? channel : null;
     /** The changes the API applies at once; each has an address of its own. */
-    const changes = [
-        ...(newName === null ? [] : [{ path: "name", body: { name: newName }, saved: () => setName(null) }]),
-        ...(newVisibility === null ? [] : [{ path: "visibility", body: { visibility: newVisibility }, saved: () => setVisibility(null) }]),
-        ...(newWindow === null ? [] : [{ path: "maintenance", body: newWindow === "" ? { hour: null } : { hour: Number.parseInt(newWindow, 10), time_zone: timeZone }, saved: () => setWindowTime(null) }]),
-    ];
+    const changes: { path: string; body: object; saved: () => void }[] = [];
+    if (newName !== null) changes.push({ path: "name", body: { name: newName }, saved: () => setName(null) });
+    if (newVisibility !== null) changes.push({ path: "visibility", body: { visibility: newVisibility }, saved: () => setVisibility(null) });
+    if (newWindow !== null) changes.push({ path: "maintenance", body: maintenanceAt(newWindow, timeZone), saved: () => setWindowTime(null) });
     const discard = () => { setName(null); setVisibility(null); setWindowTime(null); setChannel(null); };
 
     /** Saves the changes that apply at once, then switches the channel, which reinstalls the server. */

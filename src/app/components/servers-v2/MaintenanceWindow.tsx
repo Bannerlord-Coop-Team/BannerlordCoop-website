@@ -10,6 +10,11 @@ export function timeOfDay(instant: string | null, timeZone: string): string {
     return instant === null ? "" : new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(instant));
 }
 
+/** What the API takes for a picked time, such as "03:00"; an empty one turns the window off. */
+export function maintenanceAt(time: string, timeZone: string) {
+    return time === "" ? { hour: null } : { hour: Number.parseInt(time, 10), time_zone: timeZone };
+}
+
 /** Picks the daily hour, in the viewer's time, in which new versions of the release channel are installed; empty is off. */
 export function MaintenanceWindow({ current, value, channel, disabled, onChange }: {
     /** The saved one; set in another time zone, it can begin between two hours. */ current: string; value: string; channel: string; disabled: boolean; onChange: (time: string) => void;

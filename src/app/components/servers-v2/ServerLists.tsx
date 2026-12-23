@@ -20,15 +20,21 @@ export function ServerLists({ mine, signInUrl, open, page }: ServerListsProps) {
     return <main className="min-h-svh bg-background"><div className="site-container space-y-5 py-5 sm:py-6">
         <h1 className="font-display text-2xl font-semibold sm:text-4xl">{t("list.title")}</h1>
         <Card headingId="my-servers" title={t("list.mine")}>
-            {mine === null ? <Link href={signInUrl} className={buttonClass}>{t("list.signIn")}</Link>
-                : mine.ok ? <Rows empty={t("list.mineEmpty")}>{mine.data.map((server) => <OwnRow key={server.guid} server={server} />)}</Rows>
-                    : <ListProblem code={mine.code} />}
+            <MyServers mine={mine} signInUrl={signInUrl} />
         </Card>
         <Card headingId="public-servers" title={t("list.public")} description={t("list.publicHelp")}>
             {open.ok ? <Rows empty={t("list.publicEmpty")}>{open.data.servers.map((server) => <PublicRow key={server.server_guid} server={server} />)}</Rows> : <ListProblem code={open.code} />}
             <Pages page={page} hasMore={open.ok && open.data.has_more} />
         </Card>
     </div></main>;
+}
+
+/** The viewer's own servers, a way to sign in, or why they could not be loaded. */
+function MyServers({ mine, signInUrl }: Pick<ServerListsProps, "mine" | "signInUrl">) {
+    const { t } = useTranslations("server-v2");
+    if (mine === null) return <Link href={signInUrl} className={buttonClass}>{t("list.signIn")}</Link>;
+    if (!mine.ok) return <ListProblem code={mine.code} />;
+    return <Rows empty={t("list.mineEmpty")}>{mine.data.map((server) => <OwnRow key={server.guid} server={server} />)}</Rows>;
 }
 
 /** The rows of a list, or that there are none. */

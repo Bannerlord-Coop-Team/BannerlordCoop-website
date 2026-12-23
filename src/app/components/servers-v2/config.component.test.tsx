@@ -27,10 +27,16 @@ it("shows each setting as the game reads it, and changes only that one in its fi
 
     await type(field("setting.battleSize"), "600");
     const content = MOD_CONFIG.replace("400", "600");
-    replies["config/mod-config.json"] = { content };
+    const rewritten = content.replace("// mine", "");
+    replies["config/mod-config.json"] = { content: rewritten };
     await click("Save config");
     expect(asked).toEqual([["config/mod-config.json", { content, replaces: MOD_CONFIG }]]);
     expect(text()).toContain(messages["restart.needed"]);
+
+    // The next change is made to what the host really wrote.
+    await type(field("setting.battleSize"), "700");
+    await click("Save config");
+    expect(asked[1]).toEqual(["config/mod-config.json", { content: rewritten.replace("600", "700"), replaces: rewritten }]);
     await unmount();
 });
 
@@ -44,6 +50,22 @@ it("says beside the field why the game would not take a value, and saves nothing
     expect(text()).toContain("Enter a whole number from 0 to 2,147,483,647.");
     await type(field("setting.autosaveMinutes"), "0");
     expect(button("Save config")!.disabled).toBe(false);
+    expect(asked).toEqual([]);
+    await unmount();
+});
+
+it("does not save a file the game would drop as a whole", async () => {
+    const { container, asked, button, click, text, unmount } = await openConfig();
+    await click("JSON");
+    const [server, mod] = container.querySelectorAll("textarea");
+    for (const [editor, wrong] of [[server, '{ "traceTick": "true" }'], [server, '{ "autosaveMinutes": null }'], [mod, `// first\n${MOD_CONFIG}`], [mod, "{"]] as const) {
+        const before = editor.value;
+        await type(editor, wrong);
+        expect(button("Save config")!.disabled).toBe(true);
+        await type(editor, before);
+    }
+    await type(mod, "{");
+    expect(text()).toContain("mod-config.json is not valid JSON");
     expect(asked).toEqual([]);
     await unmount();
 });

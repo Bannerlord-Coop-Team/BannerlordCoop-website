@@ -31,8 +31,8 @@ export async function render(element: ReactNode) {
 }
 
 /** Types into a field as a viewer does, so React notices. */
-export async function type(field: HTMLInputElement, text: string) {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+export async function type(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
     await act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
 }
 

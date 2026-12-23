@@ -21,17 +21,17 @@ it("renames the server, also while it sleeps, and refuses an empty name beside t
 
 it("sets the maintenance window in the viewer's local time, and says when a pinned version leaves nothing to install", async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Kolkata" } as Intl.ResolvedDateTimeFormatOptions);
-    const page = await openPage("settings", "RUNNING", { view: { ...server, maintenance_at: "2026-12-22T21:30:00Z" }, answers: { maintenance: { ...server, maintenance_at: null } } });
+    const page = await openPage("settings", "RUNNING", { view: { ...server, maintenance_at: "2026-12-22T21:30:00Z" }, answers: { maintenance: { ...server, maintenance_at: "2026-12-22T23:30:00Z" } } });
     const pick = page.container.querySelector<HTMLSelectElement>('select[aria-label="Maintenance window"]')!;
     const choose = (field: HTMLSelectElement, value: string) => act(async () => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(pick.selectedOptions[0].textContent).toBe("3:00 AM");
 
     await choose(pick, "05:00");
     await page.click("Save settings");
-    await choose(pick, "05:00");
-    await choose(pick, "");
-    expect(page.asked).toEqual([["maintenance", { hour: 5, time_zone: "Asia/Kolkata" }]]);
     expect(page.button("Save settings")).toBeUndefined();
+    await choose(pick, "");
+    await page.click("Save settings");
+    expect(page.asked).toEqual([["maintenance", { hour: 5, time_zone: "Asia/Kolkata" }], ["maintenance", { hour: null }]]);
     expect(page.text()).not.toContain("nothing to install");
     await page.unmount();
 
