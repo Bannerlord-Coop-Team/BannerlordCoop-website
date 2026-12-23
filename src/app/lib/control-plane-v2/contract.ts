@@ -31,6 +31,11 @@ export type V2ServerView = {
     crash_notices: V2CrashNotice[];
 };
 
+/** What anyone may know of a public server; `external_port` is null while it sleeps. */
+export type V2PublicServer = { server_guid: string; name: string; region_code: string; sleeping: boolean; password_set: boolean; external_port: number | null };
+/** One page of the public servers; `has_more` says that another follows. */
+export type V2PublicServers = { servers: V2PublicServer[]; has_more: boolean };
+
 export type V2LastOperation = {
     kind: V2Operation;
     finished_at: string;

@@ -20,7 +20,7 @@ export function WorkspaceShell({ name, state, address, banner, tab, locked = fal
 }) {
     const { t } = useTranslations("server-v2");
     return <main className="min-h-svh bg-background"><div className="site-container py-5 sm:py-6">
-        <Link href="/servers" className="inline-flex items-center gap-2 text-sm text-foreground-muted hover:text-gold"><ArrowLeft className="size-4" aria-hidden="true" />{t("page.allServers")}</Link>
+        <Link href="/v2/servers" className="inline-flex items-center gap-2 text-sm text-foreground-muted hover:text-gold"><ArrowLeft className="size-4" aria-hidden="true" />{t("page.allServers")}</Link>
         <header className="mt-4 mb-4">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2"><h1 className="min-w-0 font-display text-2xl font-semibold break-words sm:text-4xl">{name}</h1>{state}</div>
