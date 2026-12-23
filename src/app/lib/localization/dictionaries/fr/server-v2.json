@@ -182,7 +182,7 @@
   "config.saved": "Configuration enregistrée.",
   "config.fix": "Certaines valeurs ne sont pas valides. Corrigez-les pour enregistrer.",
   "config.passwordHidden": "Le mot de passe du jeu n’est pas affiché ici. Vous pouvez le changer sous « Paramètres ».",
-  "config.invalid": "Le serveur n’a pas pu lire ce fichier. Vérifiez que c’est du JSON valide, puis enregistrez à nouveau.",
+  "config.invalid": "Le jeu ne pourrait pas lire ce fichier. Vérifiez que c’est du JSON valide et que chaque valeur est du bon type, puis enregistrez à nouveau.",
   "config.unreadable": "{file} n'est pas un JSON valide, ses paramètres ne peuvent donc pas être affichés. Corrigez-le dans l'éditeur JSON.",
   "config.importTitle": "Importer la configuration",
   "config.which": "Quel fichier importez-vous ?",

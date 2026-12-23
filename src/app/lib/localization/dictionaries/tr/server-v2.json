@@ -182,7 +182,7 @@
   "config.saved": "Yapılandırma kaydedildi.",
   "config.fix": "Bazı değerler geçerli değil. Kaydetmek için düzeltin.",
   "config.passwordHidden": "Oyun parolası burada gösterilmez. \"Ayarlar\" bölümünde değiştirebilirsin.",
-  "config.invalid": "Sunucu bu dosyayı okuyamadı. Geçerli JSON olduğunu kontrol edip yeniden kaydet.",
+  "config.invalid": "Oyun bu dosyayı okuyamaz. Geçerli JSON olduğunu ve her değerin doğru türde olduğunu kontrol edip yeniden kaydet.",
   "config.unreadable": "{file} geçerli bir JSON değil, bu yüzden ayarları gösterilemiyor. Dosyayı JSON düzenleyicisinde düzeltin.",
   "config.importTitle": "Yapılandırmayı içe aktar",
   "config.which": "Hangi dosyayı içe aktarıyorsun?",

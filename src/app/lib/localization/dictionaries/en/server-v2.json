@@ -182,7 +182,7 @@
   "config.saved": "Configuration saved.",
   "config.fix": "Some values are not valid. Correct them to save.",
   "config.passwordHidden": "The join password is not shown here. You can change it under Settings.",
-  "config.invalid": "The server could not read this file. Check that it is valid JSON, then save again.",
+  "config.invalid": "The game could not read this file. Check that it is valid JSON and that every value has the right type, then save again.",
   "config.unreadable": "{file} is not valid JSON, so its settings cannot be shown. Correct it in the JSON editor.",
   "config.importTitle": "Import configuration",
   "config.which": "Which file are you importing?",

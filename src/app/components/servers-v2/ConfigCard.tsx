@@ -31,26 +31,20 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
     const canSave = invalid.length === 0 && unreadable.length === 0;
     const { report, clearNotice } = view;
 
-    /** Reads one file; one that does not exist yet reads as empty. Null when the API refused. */
-    const read = useCallback(async (file: ConfigFile): Promise<string | null> => {
-        const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`);
-        if (result.ok) return result.data.content;
-        if (result.code === "NOT_FOUND") return "";
-        // As a text, because it stays true until the files are read again, also once the server can be reached.
-        report("config", { error: true, text: t(`error.${result.code}`) });
-        return null;
-    }, [report, serverGuid, t]);
-
-    /** Reads both files, or null. */
+    /** Reads both files; one that does not exist yet reads as empty. Null when the API refused. */
     const readAll = useCallback(async (): Promise<ConfigTexts | null> => {
         const texts = {} as ConfigTexts;
         for (const file of V2_CONFIG_FILES) {
-            const text = await read(file);
-            if (text === null) return null;
-            texts[file] = text;
+            const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`);
+            if (!result.ok && result.code !== "NOT_FOUND") {
+                // As a text, because it stays true until the files are read again, also once the server can be reached.
+                report("config", { error: true, text: t(`error.${result.code}`) });
+                return null;
+            }
+            texts[file] = result.ok ? result.data.content : "";
         }
         return texts;
-    }, [read]);
+    }, [report, serverGuid, t]);
 
     /** Loads the files into the editor, dropping unsaved edits. */
     const load = useCallback(async () => {
@@ -106,8 +100,10 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         const text = await write(file, await upload.text());
         setWorking(false);
         if (text === null) return;
-        setSaved((texts) => texts && { ...texts, [file]: text });
-        setDraft((texts) => texts && { ...texts, [file]: text });
+        // The files could not be read before; this may have repaired them.
+        if (saved === null || draft === null) return load();
+        setSaved({ ...saved, [file]: text });
+        setDraft({ ...draft, [file]: text });
         report("config", { text: t("config.saved") });
     }
 

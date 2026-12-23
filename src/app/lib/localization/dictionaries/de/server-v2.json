@@ -182,7 +182,7 @@
   "config.saved": "Konfiguration gespeichert.",
   "config.fix": "Einige Werte sind ungültig. Korrigiere sie, um zu speichern.",
   "config.passwordHidden": "Das Spielpasswort wird hier nicht angezeigt. Du kannst es unter „Einstellungen“ ändern.",
-  "config.invalid": "Der Server konnte diese Datei nicht lesen. Prüfe, ob sie gültiges JSON ist, und speichere erneut.",
+  "config.invalid": "Das Spiel könnte diese Datei nicht lesen. Prüfe, ob sie gültiges JSON ist und jeder Wert den richtigen Typ hat, und speichere erneut.",
   "config.unreadable": "{file} ist kein gültiges JSON, deshalb können die Einstellungen darin nicht angezeigt werden. Korrigiere die Datei im JSON-Editor.",
   "config.importTitle": "Konfiguration importieren",
   "config.which": "Welche Datei importierst du?",

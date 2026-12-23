@@ -182,7 +182,7 @@
   "config.saved": "Configuração salva.",
   "config.fix": "Alguns valores não são válidos. Corrija-os para salvar.",
   "config.passwordHidden": "A senha do jogo não aparece aqui. Você pode alterá-la em \"Configurações\".",
-  "config.invalid": "O servidor não conseguiu ler este arquivo. Verifique se é um JSON válido e salve novamente.",
+  "config.invalid": "O jogo não conseguiria ler este arquivo. Verifique se é um JSON válido e se cada valor tem o tipo certo e salve novamente.",
   "config.unreadable": "{file} não é um JSON válido, por isso suas configurações não podem ser mostradas. Corrija-o no editor JSON.",
   "config.importTitle": "Importar configuração",
   "config.which": "Qual arquivo você está importando?",

@@ -182,7 +182,7 @@
   "config.saved": "配置已保存。",
   "config.fix": "有些值无效。请更正后再保存。",
   "config.passwordHidden": "此处不显示游戏密码。你可以在“设置”中更改。",
-  "config.invalid": "服务器无法读取此文件。请检查它是否为有效的 JSON，然后重新保存。",
+  "config.invalid": "游戏无法读取此文件。请检查它是否为有效的 JSON，以及每个值的类型是否正确，然后重新保存。",
   "config.unreadable": "{file} 不是有效的 JSON，因此无法显示其中的设置。请在 JSON 编辑器中更正。",
   "config.importTitle": "导入配置",
   "config.which": "要导入哪个文件？",

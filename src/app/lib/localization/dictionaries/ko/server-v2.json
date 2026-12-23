@@ -182,7 +182,7 @@
   "config.saved": "설정을 저장했습니다.",
   "config.fix": "올바르지 않은 값이 있습니다. 고쳐야 저장할 수 있습니다.",
   "config.passwordHidden": "게임 비밀번호는 여기에 표시되지 않습니다. \"설정\"에서 바꿀 수 있습니다.",
-  "config.invalid": "서버가 이 파일을 읽지 못했습니다. 올바른 JSON인지 확인하고 다시 저장하세요.",
+  "config.invalid": "게임이 이 파일을 읽을 수 없습니다. 올바른 JSON이고 모든 값의 형식이 맞는지 확인하고 다시 저장하세요.",
   "config.unreadable": "{file}이(가) 올바른 JSON이 아니어서 설정을 표시할 수 없습니다. JSON 편집기에서 고치세요.",
   "config.importTitle": "설정 가져오기",
   "config.which": "어떤 파일을 가져오나요?",
