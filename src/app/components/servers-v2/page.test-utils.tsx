@@ -14,7 +14,7 @@ Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) 
 /** A server of the signed-in owner as the API returns it. */
 export const server: V2ServerView = {
     server_guid: "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10", user_id: "owner", name: "Iron Vale", region_code: "eu", visibility: "private", release_channel: "stable", image_digest: null,
-    slot_id: "slot-1", public_ipv4: null, external_port: 7210, grace_started_at: null, deleted_at: null, crash_notices: [],
+    slot_id: "slot-1", public_ipv4: null, external_port: 7210, grace_started_at: null, deleted_at: null, maintenance_at: null, crash_notices: [],
 };
 
 /** A status of the given kind with nothing else to tell but `change`. */

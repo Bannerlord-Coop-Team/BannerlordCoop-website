@@ -7,7 +7,9 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2 } from "./client";
 import { CrashHistory } from "./CrashHistory";
 import { DeleteServer } from "./DeleteServer";
+import { useTimeZone } from "./format";
 import { MachineCard } from "./MachineCard";
+import { MaintenanceWindow, timeOfDay } from "./MaintenanceWindow";
 import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
@@ -50,17 +52,22 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     // Null while unchanged, so the form keeps following the server.
     const [name, setName] = useState<string | null>(null);
     const [visibility, setVisibility] = useState<V2ServerView["visibility"] | null>(null);
+    const [windowTime, setWindowTime] = useState<string | null>(null);
     const [channel, setChannel] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const newName = name !== null && name.trim() !== server.name ? name.trim() : null;
     const newVisibility = visibility !== null && visibility !== server.visibility ? visibility : null;
+    const timeZone = useTimeZone();
+    const currentWindow = timeOfDay(server.maintenance_at, timeZone);
+    const newWindow = windowTime !== null && windowTime !== currentWindow ? windowTime : null;
     const newChannel = channel !== null && channel !== server.release_channel ? channel : null;
     /** The changes the API applies at once; each has an address of its own. */
     const changes = [
         ...(newName === null ? [] : [{ path: "name", body: { name: newName }, saved: () => setName(null) }]),
         ...(newVisibility === null ? [] : [{ path: "visibility", body: { visibility: newVisibility }, saved: () => setVisibility(null) }]),
+        ...(newWindow === null ? [] : [{ path: "maintenance", body: newWindow === "" ? { hour: null } : { hour: Number.parseInt(newWindow, 10), time_zone: timeZone }, saved: () => setWindowTime(null) }]),
     ];
-    const discard = () => { setName(null); setVisibility(null); setChannel(null); };
+    const discard = () => { setName(null); setVisibility(null); setWindowTime(null); setChannel(null); };
 
     /** Saves the changes that apply at once, then switches the channel, which reinstalls the server. */
     async function save() {
@@ -104,6 +111,10 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
                 <select aria-label={t("settings.channel")} value={channel ?? server.release_channel} disabled={!ready || saving} onChange={(event) => setChannel(event.target.value)} className={inputClass}>{[...new Set([server.release_channel, ...CHANNELS])].map((value) => <option key={value} value={value}>{channelLabel(value)}</option>)}</select>
                 {newChannel !== null && <p className={`mt-3 ${noticeClass}`}>{t("settings.channelHelp")}</p>}
             </>,
+        },
+        {
+            id: "maintenance", label: t("settings.maintenance"), text: "",
+            control: <MaintenanceWindow current={currentWindow} value={windowTime ?? currentWindow} channel={channel ?? server.release_channel} disabled={saving} onChange={setWindowTime} />,
         },
         {
             id: "version", label: t("settings.version"), text: server.image_digest ?? "",

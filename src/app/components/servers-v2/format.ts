@@ -4,10 +4,15 @@ import { useTranslations } from "@/app/lib/localization/client";
 const subscribe = () => () => undefined;
 const viewerTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-/** Formats dates with a zone label: in UTC on the server and while hydrating, then in the viewer's time zone. */
+/** The viewer's time zone, but UTC on the server and while hydrating. */
+export function useTimeZone(): string {
+    return useSyncExternalStore(subscribe, viewerTimeZone, () => "UTC");
+}
+
+/** Formats dates with a zone label, in the viewer's time zone. */
 export function useDateTime() {
     const { date } = useTranslations("server-v2");
-    const timeZone = useSyncExternalStore(subscribe, viewerTimeZone, () => "UTC");
+    const timeZone = useTimeZone();
     return (value: string | number) => date(value, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone });
 }
 
