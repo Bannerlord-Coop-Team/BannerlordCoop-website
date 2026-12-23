@@ -44,7 +44,7 @@ export class Entitlements {
     }
 }
 
-/** Patreon supporters: the role sync's standard-tier check, or the account's own evidence of any $20+ tier. */
+/** Patreon supporters on any paid tier: the role sync's standard-tier check, or the account's own evidence. */
 export class PatreonAdapter implements EntitlementAdapter {
     readonly name = "patreon";
 
@@ -54,6 +54,9 @@ export class PatreonAdapter implements EntitlementAdapter {
      * The sync clears `eligible` even for a loss it distrusts, but then keeps the evidence `qualifying`. A patron it
      * hasn't read since they linked, or whose lost tier needs review, can't tell. Someone who never was a patron has no
      * membership row, so a link without one can't tell for 10 minutes only; the sync's recovery cron runs every 5.
+     *
+     * The evidence is about hosting, so a patron below $20 is `nonqualifying` there, with the paid tier still listed. A
+     * $20+ tier listed as `nonqualifying` was refunded or declined.
      */
     async check(accountId: string): Promise<FundingAnswer> {
         const evidence = firstRow(await this.db.query<{ funded: boolean; uncertain: boolean }>(
@@ -67,7 +70,15 @@ export class PatreonAdapter implements EntitlementAdapter {
              )
              SELECT
                 EXISTS (SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible)
-                    OR EXISTS (SELECT 1 FROM head WHERE evidence->>'verification' = 'qualifying') AS funded,
+                    OR EXISTS (SELECT 1 FROM head WHERE evidence->>'verification' = 'qualifying')
+                    OR EXISTS (
+                        SELECT 1 FROM head
+                        WHERE evidence->>'verification' = 'nonqualifying' AND evidence->>'paidAccessEndedAt' IS NOT NULL
+                          AND evidence->'tierIds' <> '[]' AND NOT EXISTS (
+                            SELECT 1 FROM patreon_roles.sync_state, jsonb_array_elements(evidence->'tierIds') AS tier
+                            WHERE allocation_policy->'qualifyingTierIds' @> tier
+                          )
+                    ) AS funded,
                 EXISTS (
                     SELECT 1 FROM link WHERE CASE WHEN is_member
                         THEN read_at IS NULL OR read_at < linked_at OR EXISTS (

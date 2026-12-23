@@ -49,10 +49,11 @@ before(async () => {
 });
 after(async () => { await database?.close(); });
 
-test("Patreon funds any $20+ tier, keeps a patron whose loss the sync distrusts, and can't tell about a patron it hasn't read", async () => {
+test("Patreon funds any paid tier, keeps a patron whose loss the sync distrusts, and can't tell about a patron it hasn't read", async () => {
     let lastPatreonId = 7000;
     // An account that linked Patreon, and whose membership the sync read, so many minutes ago (null: never), with its evidence.
     const linked = (linkedAgo: number | null, readAgo: number | null, eligible = false, verification?: string, tierIds: string[] = []) => async () => {
+        const paidAccessEndedAt = verification === "nonqualifying" ? "2026-12-01T00:00:00.000Z" : null;
         const [id, patreonId] = [await account(), String(lastPatreonId += 1)];
         if (linkedAgo !== null) {
             await database.query("insert into public.patreon_accounts(user_id, patreon_user_id, linked_at) values ($1, $2, now() - make_interval(mins => $3))",
@@ -60,7 +61,7 @@ test("Patreon funds any $20+ tier, keeps a patron whose loss the sync distrusts,
         }
         if (verification !== undefined) {
             await database.query(`insert into public.membership_heads(account_id, patreon_user_id, link_generation, revision, link_state, evidence)
-                values ($1, $2, 1, 1, 'linked', public.membership_empty_evidence() || $3::jsonb)`, [id, patreonId, JSON.stringify({ verification, tierIds })]);
+                values ($1, $2, 1, 1, 'linked', public.membership_empty_evidence() || $3::jsonb)`, [id, patreonId, JSON.stringify({ verification, tierIds, paidAccessEndedAt })]);
         }
         if (linkedAgo === null || readAgo === null) return id;
         // A read from before the link doesn't name this account yet.
@@ -68,6 +69,8 @@ test("Patreon funds any $20+ tier, keeps a patron whose loss the sync distrusts,
             values (gen_random_uuid(), $1, $2, $3, now() - make_interval(mins => $4))`, [patreonId, readAgo > linkedAgo ? null : id, eligible, readAgo]);
         return id;
     };
+    await database.query("insert into patreon_roles.sync_state(campaign_id, tier_id, allocation_policy) values ('1', '20', $1)",
+        [JSON.stringify({ qualifyingTierIds: ["20", "50"] })]);
     await assertAnswers(new PatreonAdapter(singleConnectionDatabase(database)), [
         ["no link", linked(null, null), "unfunded"],
         ["eligible", linked(60, 5, true), "funded"],
@@ -77,7 +80,10 @@ test("Patreon funds any $20+ tier, keeps a patron whose loss the sync distrusts,
         ["just linked and read, not eligible", linked(9, 5), "unfunded"],
         ["linked 11 minutes ago, never a patron", linked(11, null, false, "review_required"), "unfunded"],
         ["linked 11 minutes ago, a patron last read before", linked(11, 20), "unavailable"],
-        ["a loss the sync withheld, or a higher tier", linked(60, 5, false, "qualifying", ["28995952"]), "funded"],
+        ["a loss the sync withheld, or a higher tier", linked(60, 5, false, "qualifying", ["50"]), "funded"],
+        ["a paid tier below $20", linked(60, 5, false, "nonqualifying", ["5"]), "funded"],
+        ["the free tier", linked(60, 5, false, "review_required", ["1"]), "unfunded"],
+        ["a refunded or declined $20 tier", linked(60, 5, false, "nonqualifying", ["20"]), "unfunded"],
         ["a patron whose missing tier needs review", linked(60, 5, false, "review_required"), "unavailable"],
         ["a confirmed loss", linked(60, 5, false, "nonqualifying"), "unfunded"],
     ]);
