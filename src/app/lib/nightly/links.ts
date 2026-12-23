@@ -1,6 +1,6 @@
 /** Canonical nightly gateway host (contract §1/§6); the Linux installer and R2 downloads live there, not on the website. */
 export const NIGHTLY_GATEWAY_ORIGIN = "https://nightly.bannerlordcoop.com";
-/** Same-origin route to the newest signed Windows installer, for public and nightly builds. */
+/** Same-origin route to the newest Windows installer, for public and nightly builds. */
 export const WINDOWS_INSTALLER_URL = "/download/installer";
 export const LINUX_INSTALLER_URL = `${NIGHTLY_GATEWAY_ORIGIN}/install.sh`;
 /** Saved filename for the Linux download; it matches the gateway's Content-Disposition header. */
