@@ -56,7 +56,7 @@ it("says beside the field why the game would not take a value, and saves nothing
 
 it("leaves alone what was wrong before and what is not in the file", async () => {
     const { field, asked, button, click, unmount } = await openConfig({ answers: { ...ANSWERS, "config/mod-config.json": { content: '{ "modOptions": { "battleSize": 5000 } }' } } });
-    expect(field<HTMLSelectElement>("setting.battleDeath").selectedOptions[0].textContent).toBe(messages["setting.fromCampaign"]);
+    expect(field<HTMLSelectElement>("setting.battleDeath").selectedOptions[0].textContent).toBe(messages["setting.notInFile"]);
     await type(field("setting.autosaveMinutes"), "9");
     expect(button("Save config")!.disabled).toBe(false);
     await click("Save config");

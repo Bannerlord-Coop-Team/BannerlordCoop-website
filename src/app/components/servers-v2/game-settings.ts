@@ -4,7 +4,7 @@ import type { V2_CONFIG_FILES } from "@/app/lib/control-plane-v2/contract";
 export type ConfigFile = (typeof V2_CONFIG_FILES)[number];
 export type ConfigTexts = Record<ConfigFile, string>;
 
-/** What the game takes for a setting, and what it uses when its file does not have it; without an `initial`, the campaign then keeps its own. */
+/** What the game takes for a setting, and what it uses when its file does not have it; without an `initial`, that depends on the campaign and the mod. */
 type Kind =
     | { type: "switch"; initial?: boolean }
     | { type: "choice"; initial?: string; choices: readonly string[]; /** How the game names them, where it is not by their value. */ names?: readonly string[] }
@@ -77,17 +77,18 @@ function pathOf(config: Json, { key, section }: GameSetting): string[] {
     return [holder, spelling(config[holder], key)];
 }
 
-/** The value a file gives a setting, or the game's own one; undefined when only the campaign knows it. Numbers and names may be spelled as the game also takes them. */
+/** The value a file gives a setting, or the game's own one; undefined when that is not known here. Numbers and names may be spelled as the game also takes them. */
 export function valueOf(config: Json, setting: GameSetting): unknown {
     const found = pathOf(config, setting).reduce<unknown>((holder, key) => isObject(holder) ? holder[key] : undefined, config);
-    // The dedicated server drops its whole file, password included, over one value of another type; the mod is less strict.
+    if (setting.type === "number" && typeof found === "string") return toNumber(found);
+    // The dedicated server drops its whole file, password included, over any other value of the wrong type; the mod is less strict.
     if (setting.file === "server-config.json" && found !== undefined) return found;
     const value = found ?? setting.initial;
     if (value === undefined) return undefined;
     const text = String(value).toLowerCase();
     if (setting.type === "choice") return setting.choices.find((choice) => choice.toLowerCase() === text) ?? value;
     if (setting.type === "switch") return ["true", "false"].includes(text) ? text === "true" : value;
-    return typeof value === "string" ? toNumber(value) : value;
+    return value;
 }
 
 /** The number a text means, or the text itself when it is none. */

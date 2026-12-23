@@ -37,7 +37,7 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         for (const file of V2_CONFIG_FILES) {
             const result = await requestV2<V2ConfigFile>(serverGuid, `config/${file}`);
             if (!result.ok && result.code !== "NOT_FOUND") {
-                // As a text, because it stays true until the files are read again, also once the server can be reached.
+                // Without its code: a notice with one goes away when the server changes, and the files are still not loaded then.
                 report("config", { error: true, text: t(`error.${result.code}`) });
                 return null;
             }

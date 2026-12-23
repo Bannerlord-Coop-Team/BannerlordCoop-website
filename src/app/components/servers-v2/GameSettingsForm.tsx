@@ -33,7 +33,7 @@ export function GameSettingsForm({ draft, disabled, onChange }: { draft: ConfigT
 /** A setting that is on or off. */
 function SwitchField({ setting, value, onChange }: FieldProps) {
     const { t } = useTranslations("server-v2");
-    return <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} className="mt-1 accent-gold" />{t(`setting.${setting.key}`)}{value === undefined && ` (${t("setting.fromCampaign")})`}</label>;
+    return <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} className="mt-1 accent-gold" />{t(`setting.${setting.key}`)}{value === undefined && ` (${t("setting.notInFile")})`}</label>;
 }
 
 /** A number or a choice, with the reason below it when the game would not take it. */
@@ -52,12 +52,12 @@ function ValueField({ setting, value, onChange }: FieldProps) {
 
 type InputProps = Omit<FieldProps, "setting"> & { className: string; "aria-invalid": boolean; "aria-describedby"?: string };
 
-/** The choices of a setting; one the game would not take, or that is up to the campaign, shows but cannot be picked. */
+/** The choices of a setting; one the game would not take, or none at all, shows but cannot be picked. */
 function ChoiceInput({ setting, value, onChange, ...shared }: InputProps & { setting: Extract<GameSetting, { type: "choice" }> }) {
     const { t } = useTranslations("server-v2");
     return <select {...shared} value={String(value)} onChange={(event) => onChange(event.target.value)}>
-        {value === undefined && <option disabled value="undefined">{t("setting.fromCampaign")}</option>}
-        {shared["aria-invalid"] && <option disabled>{String(value)}</option>}
+        {value === undefined && <option disabled value="undefined">{t("setting.notInFile")}</option>}
+        {!isValid(setting, value) && <option disabled>{String(value)}</option>}
         {setting.choices.map((choice, index) => <option key={choice} value={choice}>{t(`choice.${setting.names?.[index] ?? choice}`)}</option>)}
     </select>;
 }

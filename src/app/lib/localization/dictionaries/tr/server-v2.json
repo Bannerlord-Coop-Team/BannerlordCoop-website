@@ -340,7 +340,7 @@
   "setting.whole": "{min} ile {max} arasında bir tam sayı girin.",
   "setting.notNegative": "0 veya daha büyük bir sayı girin; ondalıklar için nokta kullanın.",
   "setting.chooseOne": "Oyun bu değeri tanımıyor. Listeden birini seçin.",
-  "setting.fromCampaign": "seferdeki gibi",
+  "setting.notInFile": "dosyada ayarlanmamış",
   "setting.autosaveMinutes": "Otomatik kayıt aralığı, dakika (0 = hiçbir zaman)",
   "setting.traceTick": "Tick izleme (tanılama)",
   "setting.tracePublish": "Yayın izleme (tanılama)",

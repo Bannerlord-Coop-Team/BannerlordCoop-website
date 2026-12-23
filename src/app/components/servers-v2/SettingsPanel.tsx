@@ -56,6 +56,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
     const [channel, setChannel] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const newName = changedFrom(server.name, name?.trim() ?? null);
+    const nameMissing = newName === "";
     const newVisibility = changedFrom(server.visibility, visibility);
     const newChannel = changedFrom(server.release_channel, channel);
     /** The changes the API applies at once; each has an address of its own. */
@@ -88,8 +89,8 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         {
             id: "name", label: t("settings.name"), text: server.name,
             control: <>
-                <input aria-label={t("settings.name")} aria-invalid={newName === ""} aria-describedby="name-help" maxLength={V2_MAX_NAME_LENGTH} disabled={saving} value={name ?? server.name} onChange={(event) => setName(event.target.value)} className={inputClass} />
-                <p id="name-help" className={`mt-1 text-xs leading-5 ${newName === "" ? "text-red-300" : "text-foreground-muted"}`}>{t(newName === "" ? "settings.nameEmpty" : "settings.nameHelp")}</p>
+                <input aria-label={t("settings.name")} aria-invalid={nameMissing} aria-describedby="name-help" maxLength={V2_MAX_NAME_LENGTH} disabled={saving} value={name ?? server.name} onChange={(event) => setName(event.target.value)} className={inputClass} />
+                <p id="name-help" className={`mt-1 text-xs leading-5 ${nameMissing ? "text-red-300" : "text-foreground-muted"}`}>{t(nameMissing ? "settings.nameEmpty" : "settings.nameHelp")}</p>
             </>,
         },
         {
@@ -124,7 +125,7 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
             {shown.map(({ id, label, control }) => <div key={id} className="grid gap-2 px-5 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6"><div className="text-sm font-medium sm:pt-2.5">{label}</div><div className="max-w-xl min-w-0">{control}</div></div>)}
             {shown.length === 0 && <p role="status" className="px-5 py-6 text-center text-sm text-foreground-muted">{t("settings.noMatch")}</p>}
         </div>
-        <SaveBar dirty={changes.length > 0 || newChannel !== null} saving={saving} disabled={newName === "" || (newChannel !== null && !ready)} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
+        <SaveBar dirty={changes.length > 0 || newChannel !== null} saving={saving} disabled={nameMissing || (newChannel !== null && !ready)} hint={t("settings.saveHint")} saveLabel={t("settings.save")} onDiscard={discard} onSave={save}>
             <ActionNotice view={view} place="settings" className="mt-2" />
         </SaveBar>
     </Card>;

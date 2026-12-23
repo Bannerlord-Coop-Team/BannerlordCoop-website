@@ -340,7 +340,7 @@
   "setting.whole": "Gib eine ganze Zahl von {min} bis {max} ein.",
   "setting.notNegative": "Gib eine Zahl ab 0 ein, mit Punkt als Dezimalzeichen.",
   "setting.chooseOne": "Das Spiel kennt diesen Wert nicht. Wähle einen aus der Liste.",
-  "setting.fromCampaign": "wie in der Kampagne",
+  "setting.notInFile": "in der Datei nicht gesetzt",
   "setting.autosaveMinutes": "Abstand der automatischen Speicherungen in Minuten (0 = nie)",
   "setting.traceTick": "Ticks nachverfolgen (Diagnose)",
   "setting.tracePublish": "Veröffentlichung nachverfolgen (Diagnose)",

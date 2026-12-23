@@ -340,7 +340,7 @@
   "setting.whole": "Введите целое число от {min} до {max}.",
   "setting.notNegative": "Введите число от 0 и выше; дробную часть отделяйте точкой.",
   "setting.chooseOne": "Игра не знает такого значения. Выберите из списка.",
-  "setting.fromCampaign": "как в кампании",
+  "setting.notInFile": "не задано в файле",
   "setting.autosaveMinutes": "Интервал автосохранения в минутах (0 = никогда)",
   "setting.traceTick": "Трассировка тактов (диагностика)",
   "setting.tracePublish": "Трассировка публикации (диагностика)",

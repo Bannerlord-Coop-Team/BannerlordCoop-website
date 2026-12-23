@@ -340,7 +340,7 @@
   "setting.whole": "Saisissez un nombre entier entre {min} et {max}.",
   "setting.notNegative": "Saisissez un nombre supérieur ou égal à 0, avec un point pour les décimales.",
   "setting.chooseOne": "Le jeu ne connaît pas cette valeur. Choisissez-en une dans la liste.",
-  "setting.fromCampaign": "comme dans la campagne",
+  "setting.notInFile": "non défini dans le fichier",
   "setting.autosaveMinutes": "Intervalle de sauvegarde automatique en minutes (0 = jamais)",
   "setting.traceTick": "Tracer les ticks (diagnostic)",
   "setting.tracePublish": "Tracer les publications (diagnostic)",

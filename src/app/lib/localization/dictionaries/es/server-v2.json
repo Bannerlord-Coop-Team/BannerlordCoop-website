@@ -340,7 +340,7 @@
   "setting.whole": "Introduce un número entero entre {min} y {max}.",
   "setting.notNegative": "Introduce un número igual o mayor que 0, con punto para los decimales.",
   "setting.chooseOne": "El juego no conoce este valor. Elige uno de la lista.",
-  "setting.fromCampaign": "como en la campaña",
+  "setting.notInFile": "no definido en el archivo",
   "setting.autosaveMinutes": "Intervalo de autoguardado en minutos (0 = nunca)",
   "setting.traceTick": "Registrar ciclos de simulación (diagnóstico)",
   "setting.tracePublish": "Registrar publicaciones (diagnóstico)",

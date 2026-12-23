@@ -340,7 +340,7 @@
   "setting.whole": "{min}에서 {max} 사이의 정수를 입력하세요.",
   "setting.notNegative": "0 이상의 숫자를 입력하세요. 소수점은 마침표로 적습니다.",
   "setting.chooseOne": "게임이 모르는 값입니다. 목록에서 고르세요.",
-  "setting.fromCampaign": "캠페인 설정 그대로",
+  "setting.notInFile": "파일에 설정되지 않음",
   "setting.autosaveMinutes": "자동 저장 간격(분, 0 = 안 함)",
   "setting.traceTick": "틱 추적(진단)",
   "setting.tracePublish": "게시 추적(진단)",
