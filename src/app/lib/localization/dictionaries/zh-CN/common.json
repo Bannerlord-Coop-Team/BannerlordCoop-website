@@ -51,7 +51,7 @@
   "download.or": "或",
   "download.recommended": "推荐",
   "download.installer.name": "向导式安装程序",
-  "download.installer.description": "Windows：安装并更新模组和专用服务器，可选公开版或每夜构建。Linux：每夜构建。每夜构建面向支持者、测试人员及其赞助的好友。",
+  "download.installer.description": "Windows：安装并更新模组和专用服务器，可选公开版或每夜构建。Linux：每夜构建。",
   "download.steam.name": "Steam Workshop",
   "download.steam.description": "通过 Steam 订阅并接收更新。",
   "download.nexus.name": "Nexus Mods",

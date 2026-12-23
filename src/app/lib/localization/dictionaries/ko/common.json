@@ -51,7 +51,7 @@
   "download.or": "또는",
   "download.recommended": "추천",
   "download.installer.name": "설치 도우미",
-  "download.installer.description": "Windows: 모드와 전용 서버를 공개 버전 또는 나이틀리 빌드로 설치하고 업데이트합니다. Linux: 나이틀리 빌드만 지원합니다. 나이틀리 빌드는 후원자, 테스터, 그리고 이들이 초대한 친구를 위한 것입니다.",
+  "download.installer.description": "Windows: 모드와 전용 서버를 공개 버전 또는 나이틀리 빌드로 설치하고 업데이트합니다. Linux: 나이틀리 빌드만 지원합니다.",
   "download.steam.name": "Steam Workshop",
   "download.steam.description": "Steam에서 구독하고 업데이트를 받으세요.",
   "download.nexus.name": "Nexus Mods",

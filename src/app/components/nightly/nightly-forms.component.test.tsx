@@ -114,7 +114,6 @@ it("portal creates a sponsor code and shows it once, or the error", async () => 
 
     await submit(form);
     expect(view.querySelector('[role="status"]')?.textContent).toContain("AB2C-DEF3-GH45");
-    expect(view.textContent).toContain("until your 10 seats are full");
 
     await submit(form);
     expect(view.querySelector('[role="status"]')).toBeNull();

@@ -2,13 +2,13 @@
 
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/flows";
-import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
+import { LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 import { HelpPanel } from "./NightlyNotes";
 import { NightlyErrorText } from "./NightlySupport";
 import { SponsorClaimForm } from "./SponsorClaimForm";
-import { alertClass, finePrintClass, headingClass, ledeClass, primaryButtonClass, secondaryButtonClass, textButtonClass } from "./styles";
+import { alertClass, headingClass, ledeClass, primaryButtonClass, secondaryButtonClass, textButtonClass } from "./styles";
 
 /** The approval panel's state: the prompt with any error, or the sponsor step for an account without funding. */
 export type V2ActivateState =
@@ -19,8 +19,6 @@ export type V2DeclineState = { error: string | null };
 type V2ApproveAction = (userCode: string) => Promise<V2ActivateState>;
 type V2ClaimAction = (deviceId: string, state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
 type V2DeclineAction = (deviceId: string) => Promise<V2DeclineState>;
-
-const V2_SPONSOR_HELP = `Your friend needs ${FUNDING_SOURCES_TEXT}, and an open seat. Access is checked again on every install and update.`;
 
 /** Asks the signed-in account to approve an installer code. It takes a click, so a link alone can't approve someone's installer. */
 export function V2Activation({ userCode, approve, claim, decline }: {
@@ -44,7 +42,6 @@ export function V2Activation({ userCode, approve, claim, decline }: {
                 </LoadingButton>
             </form>
             {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
-            <p className={finePrintClass}>Access follows the memberships linked to your website account.</p>
         </>
     );
 }
@@ -69,7 +66,7 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
             <div className="mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25">
                 Have a sponsor?
             </div>
-            <SponsorClaimForm action={claim.bind(null, deviceId)} help={V2_SPONSOR_HELP} />
+            <SponsorClaimForm action={claim.bind(null, deviceId)} />
             <form action={declineAction} className="mt-6">
                 <LoadingButton className={textButtonClass} pendingText="Declining…">I don&rsquo;t have a sponsor</LoadingButton>
                 {declined.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={declined.error} /></p>}
