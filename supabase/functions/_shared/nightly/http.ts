@@ -25,14 +25,6 @@ export function errorJson(error: GatewayError): Response {
     return json({ error: error.code, ...error.upstream }, error.status);
 }
 
-/** Strips the Edge Function prefix the runtime may include; paths outside the function are null. */
-export function functionPath(prefixes: readonly string[], pathname: string): string | null {
-    for (const prefix of prefixes) {
-        if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
-    }
-    return null;
-}
-
 /** Reads a small url-encoded installer form; oversized bodies are `413 request_too_large`. */
 export async function readForm(request: Request): Promise<URLSearchParams> {
     return new URLSearchParams(await readRequestText(request));

@@ -1,83 +1,48 @@
-import { boostyPaidAccess } from "../boosty-evidence.ts";
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
-import { unexpectedCause } from "../nightly/failures.ts";
-import { isDiscordSnowflake } from "../nightly/formats.ts";
+import { readGuildMember } from "../nightly/discord.ts";
+import { unexpectedCause } from "../nightly/gateway.ts";
 import { GatewayError } from "../nightly/http.ts";
 import type { GatewayLog } from "../nightly/log.ts";
 import { qualifiesForNightly } from "../nightly/policy.ts";
-import { patreonSupport } from "../patreon-role-evidence.ts";
 
-// Who may install nightly in v2: a website account qualifies when any funding source or Discord role says so.
-// Each source is an adapter over its own stored evidence, so adding a provider is one new class.
-
-/** What funding sources say about an account; "unavailable" is no yes while at least one could not tell. */
+/** Whether an account is funded; "unavailable" means the evidence can't tell yet, so nobody may be denied over it. */
 export type FundingAnswer = "funded" | "unfunded" | "unavailable";
 
-/** One source that can grant nightly access to a website account. */
+/** One source that can grant nightly access to a website account; a failed read may throw. */
 export interface EntitlementAdapter {
     readonly name: string;
-    /** This source's answer for the account: "unavailable" when its evidence can't tell yet; throws when it can't be read. */
     check(accountId: string): Promise<FundingAnswer>;
 }
 
-/** Refuses to act on an unknown answer: `503 entitlement_unavailable`, never a denial. */
-export function assertFundingKnown(answer: FundingAnswer): void {
-    if (answer === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
-}
-
-/** The answer of all sources together: any yes wins, then any that could not tell. */
-function combine(answers: readonly FundingAnswer[]): FundingAnswer {
-    if (answers.includes("funded")) return "funded";
-    return answers.includes("unavailable") ? "unavailable" : "unfunded";
-}
-
-/** Resolves at the first "funded" answer, and never settles without one. */
-function firstYesOf(answers: readonly Promise<FundingAnswer>[]): Promise<FundingAnswer> {
-    return new Promise((resolve) => {
-        for (const answer of answers) void answer.then((given) => { if (given === "funded") resolve(given); });
-    });
-}
-
-/** Asks every adapter at once; qualifies when any does, and never denies while a source could not tell. */
+/** Every funding source together. */
 export class Entitlements {
+    /** Adapters are asked in order, so the cheapest come first. */
     constructor(private readonly adapters: readonly EntitlementAdapter[], private readonly log: GatewayLog) {}
 
-    /** True when any adapter says funded; `503 entitlement_unavailable` when none does and at least one could not tell. */
-    async qualifies(accountId: string): Promise<boolean> {
-        const answer = await this.check(accountId);
-        assertFundingKnown(answer);
-        return answer === "funded";
+    /** The first yes decides; without one, any source that failed or can't tell makes the answer "unavailable". */
+    async check(accountId: string): Promise<FundingAnswer> {
+        let answer: FundingAnswer = "unfunded";
+        for (const adapter of this.adapters) {
+            const given = await this.ask(adapter, accountId);
+            if (given === "funded") return given;
+            if (given === "unavailable") answer = given;
+        }
+        return answer;
     }
 
-    /** The adapters' combined answer, given at the first yes without waiting for slower adapters. */
-    check(accountId: string): Promise<FundingAnswer> {
-        const answers = this.adapters.map((adapter) => this.ask(adapter, accountId));
-        const firstYes = firstYesOf(answers);
-        const combined = Promise.all(answers).then(combine);
-        return Promise.race([firstYes, combined]);
-    }
-
-    /** One adapter's answer, logged when "unavailable"; a failed read is logged and becomes that, so this never rejects. */
+    /** One adapter's answer; a failed read is "unavailable". Either way the log names the source that couldn't tell. */
     private async ask(adapter: EntitlementAdapter, accountId: string): Promise<FundingAnswer> {
         try {
             const answer = await adapter.check(accountId);
             if (answer === "unavailable") this.log({ event: "nightly_v2_entitlement_unconfirmed", adapter: adapter.name });
             return answer;
         } catch (error) {
-            this.logFailure(adapter.name, error);
+            const upstream = error instanceof GatewayError ? error.upstream : undefined;
+            this.log({ event: "nightly_v2_entitlement_source_failed", adapter: adapter.name, ...unexpectedCause(error), ...upstream });
             return "unavailable";
         }
     }
-
-    /** Logs why one source could not be read, with safe codes only. */
-    private logFailure(adapter: string, error: unknown): void {
-        const cause = error instanceof GatewayError ? { error: error.code, ...error.upstream } : unexpectedCause(error);
-        this.log({ event: "nightly_v2_entitlement_source_failed", adapter, ...cause });
-    }
 }
-
-/** What each answer of the Patreon role sync means for funding. */
-const PATREON_FUNDING = Object.freeze({ eligible: "funded", ineligible: "unfunded", unread: "unavailable" } as const);
 
 /** Patreon supporters: the standard-tier check the Patreon role sync stores per website account. */
 export class PatreonAdapter implements EntitlementAdapter {
@@ -85,57 +50,65 @@ export class PatreonAdapter implements EntitlementAdapter {
 
     constructor(private readonly db: GatewayQueries) {}
 
-    /** Whether any Patreon membership linked to the account is eligible; a new link still unread can't tell. */
+    /**
+     * A new link the role sync hasn't read yet can't tell, for at most 10 minutes: its recovery cron runs every 5, and
+     * someone who isn't a patron never gets a membership row.
+     */
     async check(accountId: string): Promise<FundingAnswer> {
-        return PATREON_FUNDING[await patreonSupport(this.db, accountId)];
+        const evidence = firstRow(await this.db.query<{ eligible: boolean; unread: boolean }>(
+            `SELECT
+                EXISTS (SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible) AS eligible,
+                EXISTS (
+                    SELECT 1 FROM public.patreon_accounts AS link
+                    WHERE link.user_id = $1 AND link.linked_at > now() - interval '10 minutes'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM patreon_roles.memberships AS membership
+                        WHERE membership.patreon_user_id = link.patreon_user_id AND membership.observed_at >= link.linked_at
+                      )
+                ) AS unread`,
+            [accountId],
+        ))!;
+        if (evidence.eligible) return "funded";
+        return evidence.unread ? "unavailable" : "unfunded";
     }
 }
 
-/** What each state of a linked Boosty subscription means for funding. */
-const BOOSTY_FUNDING = Object.freeze({ active: "funded", ended: "unfunded", uncertain: "unavailable" } as const);
+/** Longest a paid Boosty level counts after the sync last verified it, so a stopped sync funds nobody for ever. */
+const MAXIMUM_BOOSTY_AGE_MS = 48 * 3_600_000;
 
-/** Boosty supporters: a linked account whose latest evidence holds an active paid level, whatever its price. */
+/** Boosty supporters: a linked account whose stored evidence lists an active paid level, whatever its price. */
 export class BoostyAdapter implements EntitlementAdapter {
     readonly name = "boosty";
 
-    /** `clock` is wall-clock milliseconds, like Date.now. */
-    constructor(private readonly db: GatewayQueries, private readonly clock: () => number = Date.now) {}
+    constructor(private readonly db: GatewayQueries) {}
 
-    /** Whether the account's linked Boosty head lists a paid level; outdated evidence or an unconfirmed loss can't tell. */
+    /** The sync also stores no level when it is unsure, so only `paidAccessEndedAt` proves that a subscription ended. */
     async check(accountId: string): Promise<FundingAnswer> {
-        const head = firstRow(await this.db.query<{ evidence: unknown }>(
+        const head = firstRow(await this.db.query<{ evidence: { tierIds?: string[]; verifiedAt?: string; paidAccessEndedAt?: string } }>(
             "SELECT evidence FROM public.membership_provider_heads WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'",
             [accountId],
         ));
         if (head === null) return "unfunded";
-        return BOOSTY_FUNDING[boostyPaidAccess(head.evidence, this.clock())];
+        const { tierIds, verifiedAt, paidAccessEndedAt } = head.evidence;
+        if (tierIds?.length) return Date.now() - Date.parse(verifiedAt ?? "") <= MAXIMUM_BOOSTY_AGE_MS ? "funded" : "unavailable";
+        return paidAccessEndedAt ? "unfunded" : "unavailable";
     }
 }
 
-/** The bot's view of one guild member, null when they are not in the guild. */
-export type GuildMemberLookup = (discordUserId: string) => Promise<{ roles?: unknown } | null>;
-
-/** Discord roles: staff, testers, Competition Winners and provider supporter roles, via the account's linked Discord. */
+/** Discord roles: staff, testers, Competition Winners and supporter roles, through the account's linked Discord. */
 export class DiscordRolesAdapter implements EntitlementAdapter {
     readonly name = "discord-roles";
 
-    constructor(private readonly db: GatewayQueries, private readonly lookup: GuildMemberLookup) {}
+    constructor(private readonly db: GatewayQueries, private readonly botToken: string, private readonly fetchImplementation: typeof fetch) {}
 
-    /** Whether the account has exactly one linked Discord identity whose guild roles grant nightly access. */
+    /** Only an account with exactly one linked Discord identity can qualify. */
     async check(accountId: string): Promise<FundingAnswer> {
-        const discordUserId = await this.linkedDiscord(accountId);
-        if (discordUserId === null) return "unfunded";
-        return qualifiesForNightly(await this.lookup(discordUserId)) ? "funded" : "unfunded";
-    }
-
-    /** The account's Discord user id, or null when it has none or more than one. */
-    private async linkedDiscord(accountId: string): Promise<string | null> {
-        const identities = await this.db.query<{ provider_id: string }>(
+        const { rows: identities } = await this.db.query<{ provider_id: string }>(
             "SELECT provider_id FROM auth.identities WHERE user_id = $1 AND provider = 'discord' LIMIT 2",
             [accountId],
         );
-        if (identities.rows.length !== 1) return null;
-        const discordUserId = identities.rows[0]!.provider_id;
-        return isDiscordSnowflake(discordUserId) ? discordUserId : null;
+        if (identities.length !== 1) return "unfunded";
+        const member = await readGuildMember(identities[0]!.provider_id, this.botToken, this.fetchImplementation);
+        return qualifiesForNightly(member) ? "funded" : "unfunded";
     }
 }

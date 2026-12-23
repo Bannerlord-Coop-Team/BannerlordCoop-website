@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import {
@@ -220,19 +219,19 @@ export function gatewayHandler(database: PgliteQueries, script: DiscordScript, c
     return { handler, logs, pool };
 }
 
-/** An installer request as the Worker forwards it to a gateway version: the form body, with no extra headers. */
-export function installerRequest(path: string, form = "", functionName = "nightly-gateway"): Request {
+/** An installer request as the Worker forwards it: the installer's form body, with no extra headers. */
+export function installerRequest(path: string, form = ""): Request {
     const headers = new Headers({ "content-type": "application/x-www-form-urlencoded" });
-    return new Request(`https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/${functionName}${path}`, {
+    return new Request(`https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway${path}`, {
         method: "POST", headers, body: form,
     });
 }
 
 /** A website request with the shared key and a JSON body, addressed by the runtime's function-relative path. */
-export function websiteRequest(path: string, body: unknown, key: string | null = WEBSITE_KEY, functionName = "nightly-gateway"): Request {
+export function websiteRequest(path: string, body: unknown, key: string | null = WEBSITE_KEY): Request {
     const headers = new Headers({ "content-type": "application/json" });
     if (key !== null) headers.set("x-nightly-website-key", key);
-    return new Request(`http://localhost/${functionName}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    return new Request(`http://localhost/nightly-gateway${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 }
 
 /** Seeds a device session and returns its plaintext secret, user code and OAuth state. */
@@ -316,10 +315,4 @@ export async function rows<T>(database: PGlite, sql: string, values: unknown[] =
 /** Reads a response's JSON body. */
 export async function body(response: Response): Promise<Record<string, unknown>> {
     return await response.json() as Record<string, unknown>;
-}
-
-/** Unwraps a successful website client result, failing the test with the decoded failure otherwise. */
-export function value<T>(result: { ok: true; value: T } | { ok: false; status: number; code: string }): T {
-    if (!result.ok) assert.fail(`expected success, got ${result.status} ${result.code}`);
-    return result.value;
 }

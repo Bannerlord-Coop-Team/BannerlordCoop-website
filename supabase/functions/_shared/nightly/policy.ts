@@ -1,10 +1,7 @@
 // The single owner of the nightly-access policy: Discord roles, the seat limit and session lifetimes.
 // The values are part of the access contract; wire formats live in formats.ts. Dependency-free so Next.js can import it.
 
-/**
- * Seats each eligible member can sponsor. Both schemas' `enforce_sponsorship_limit` triggers hard-code this number, so
- * changing it needs a new migration.
- */
+/** Seats each eligible member can sponsor. */
 export const SPONSORED_ACCOUNT_LIMIT = 10;
 
 export const DISCORD_GUILD_ID = "709516043332354119";

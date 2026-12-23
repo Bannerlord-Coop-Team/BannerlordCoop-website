@@ -2,7 +2,7 @@ import type { GatewayDatabase } from "../nightly/database.ts";
 import type { RandomBytes } from "../nightly/tokens.ts";
 import type { Entitlements } from "./entitlements.ts";
 
-/** Everything a v2 route needs, built once at boot and injected so handlers stay free of platform globals. */
+/** What every v2 route works with, built once at boot. */
 export type V2Context = {
     db: GatewayDatabase;
     entitlements: Entitlements;

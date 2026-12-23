@@ -3,7 +3,7 @@ import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { isBearerToken, sha256 as workerSha256 } from "../../../nightly-gateway/src/primitives.ts";
 import { type ConnectionPool, pooledGatewayDatabase } from "../_shared/nightly/database.ts";
-import { assertDiscordCredentials, createDiscordApi } from "../_shared/nightly/discord.ts";
+import { assertDiscordCredentials } from "../_shared/nightly/discord.ts";
 import { createNightlyGatewayHandler } from "../_shared/nightly/gateway.ts";
 import { qualifiesForNightly } from "../_shared/nightly/policy.ts";
 import { sha256 } from "../_shared/nightly/tokens.ts";
@@ -555,12 +555,6 @@ test("invalid Discord payloads are discord_response_invalid", async () => {
     const another = await seedDevice(database, { suffix: "B" });
     const scope = await gatewayHandler(database, narrowScope).handler(websiteRequest("/oauth/complete", { code: "code", state: another.state }));
     assert.deepEqual([scope.status, await body(scope)], [502, { error: "discord_response_invalid" }]);
-});
-
-test("a successful Discord member reply holding JSON null is a user outside the guild", async () => {
-    const credentials = { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN };
-    const discord = createDiscordApi(credentials, async () => Response.json(null));
-    assert.deepEqual([await discord.currentMemberIfPresent("user-access-token"), await discord.botGuildMember(FRIEND)], [null, null]);
 });
 
 test("a Discord call that outlives its 8-second timeout is a logged 500 and leaves the session untouched", async (t) => {

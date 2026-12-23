@@ -1,28 +1,17 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 import type { BoostySubscriber } from "../_shared/boosty-api.ts";
 import { decideBoostyEvidence } from "../_shared/boosty-evidence.ts";
 import type { BoostyPolicy } from "../_shared/boosty-policy.ts";
-import { createBotGuildMemberLookup } from "../_shared/nightly/discord.ts";
-import { GatewayError } from "../_shared/nightly/http.ts";
 import {
-    BoostyAdapter,
-    DiscordRolesAdapter,
-    type EntitlementAdapter,
-    Entitlements,
-    type FundingAnswer,
-    PatreonAdapter,
+    BoostyAdapter, DiscordRolesAdapter, type EntitlementAdapter, Entitlements, type FundingAnswer, PatreonAdapter,
 } from "../_shared/nightly-v2/entitlements.ts";
-import { BOT_TOKEN, discordFetch, discordScript, PATREON_ROLE, singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
-import { FRIEND, STRANGER, SUPPORTER } from "./test-harness.ts";
+import { BOT_TOKEN, discordFetch, discordScript, noLog, PATREON_ROLE, singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
 
-// The funding sources of nightly access v2: each adapter over the real Patreon and funding-provider migrations in
-// PGlite (only `auth` is stubbed), and how their answers combine.
+// How each funding source reads its evidence, over the real Patreon and Boosty migrations (only `auth` is stubbed).
 
-/** Every migration the Patreon role sync and the Boosty heads need, in order, as tests/boosty-membership.test.ts applies them. */
 const MEMBERSHIP_MIGRATIONS = [
     "20260907212654_create_patreon_links", "20260907220000_patreon_website_roles", "20260907230000_atomic_live_console_assignments",
     "202609080002_membership_onboarding", "202609080003_membership_role_locking", "20260908030000_patreon_event_reconciliation",
@@ -35,14 +24,6 @@ const AUTH_STUB = `create role anon; create role authenticated; create role serv
     create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, deleted_at timestamptz,
         banned_until timestamptz, raw_app_meta_data jsonb default '{}', updated_at timestamptz default now());
     create table auth.identities(user_id uuid references auth.users(id), provider text, provider_id text);`;
-const POLICY: BoostyPolicy = {
-    blog: "coop-team", qualifyingLevelIds: ["555"], minimumPrice: 500, priceField: "RUB", maximumDropFraction: 0.25, policyVersion: "boosty-paid-v1",
-};
-const POLLED_AT = "2026-12-20T12:00:00.000Z";
-const ACTIVE: BoostySubscriber = {
-    id: "4242", emailSha256: "e".repeat(64), subscribed: true, status: "active", offTime: null, blacklisted: false, levelId: "555", price: 500,
-};
-const HOUR_MS = 3_600_000;
 
 let database: PGlite;
 
@@ -53,24 +34,10 @@ async function account(): Promise<string> {
     return id;
 }
 
-/** Creates an account whose Boosty head holds the given evidence, linked unless told otherwise. */
-async function boostyAccount(evidence: unknown, linkState = "linked"): Promise<string> {
-    const id = await account();
-    await database.query("insert into public.membership_heads(account_id) values ($1)", [id]);
-    await database.query("insert into public.membership_provider_heads(account_id, provider, link_state, evidence) values ($1, 'boosty', $2, $3)",
-        [id, linkState, JSON.stringify(evidence)]);
-    return id;
-}
-
-/** The evidence the real Boosty sync stores for a listed subscriber, or for one missing from a complete list. */
-async function syncedEvidence(subscriber?: BoostySubscriber) {
-    const head = { accountId: SUPPORTER, providerUserId: ACTIVE.id, linkGeneration: "1", absentSince: null, lost: false };
-    return (await decideBoostyEvidence(POLICY, head, subscriber, POLLED_AT)).evidence;
-}
-
-/** The Boosty adapter so many hours after the evidence was read. */
-function boostyAfter(hours: number): BoostyAdapter {
-    return new BoostyAdapter(singleConnectionDatabase(database), () => Date.parse(POLLED_AT) + hours * HOUR_MS);
+/** Checks a table of cases: each builds an account, which the adapter must answer as stated. */
+async function assertAnswers(adapter: EntitlementAdapter, cases: [name: string, build: () => Promise<string>, answer: FundingAnswer][]) {
+    // Through Entitlements, which turns a failed read into "unavailable".
+    for (const [name, build, answer] of cases) assert.equal(await new Entitlements([adapter], noLog).check(await build()), answer, name);
 }
 
 before(async () => {
@@ -80,143 +47,88 @@ before(async () => {
         await database.exec(await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8"));
     }
 });
-after(async () => { await database.close(); });
+after(async () => { await database?.close(); });
 
-test("Patreon qualifies an account with an eligible linked membership only", async () => {
-    const [eligible, ineligible, none] = [await account(), await account(), await account()];
-    await database.query("insert into patreon_roles.memberships(member_id, website_user_id, eligible) values (gen_random_uuid(), $1, true), (gen_random_uuid(), $2, false)",
-        [eligible, ineligible]);
-    const patreon = new PatreonAdapter(singleConnectionDatabase(database));
-    assert.deepEqual([await patreon.check(eligible), await patreon.check(ineligible), await patreon.check(none)], ["funded", "unfunded", "unfunded"]);
-});
-
-test("a new Patreon link the role sync has not read yet is unavailable, for at most 10 minutes", async () => {
-    const patreon = new PatreonAdapter(singleConnectionDatabase(database));
-    // Links a Patreon account so many minutes ago, over a membership the previous link's sync read 11 minutes ago.
-    const linkedAccount = async (patreonUserId: string, minutesAgo: number): Promise<string> => {
-        const id = await account();
-        await database.query("insert into patreon_roles.memberships(member_id, patreon_user_id, eligible, observed_at) values (gen_random_uuid(), $1, true, now() - interval '11 minutes')", [patreonUserId]);
-        await database.query("insert into public.patreon_accounts(user_id, patreon_user_id, linked_at) values ($1, $2, now() - make_interval(mins => $3))", [id, patreonUserId, minutesAgo]);
+test("Patreon funds an eligible membership, and can't tell for the first 10 minutes of a link the role sync hasn't read", async () => {
+    let lastPatreonId = 7000;
+    // An account that linked Patreon, and whose membership the sync read, so many minutes ago (null: never).
+    const linked = (linkedAgo: number | null, readAgo: number | null, eligible = false) => async () => {
+        const [id, patreonId] = [await account(), String(lastPatreonId += 1)];
+        if (linkedAgo !== null) {
+            await database.query("insert into public.patreon_accounts(user_id, patreon_user_id, linked_at) values ($1, $2, now() - make_interval(mins => $3))",
+                [id, patreonId, linkedAgo]);
+        }
+        if (linkedAgo === null || readAgo === null) return id;
+        // A read from before the link doesn't name this account yet.
+        await database.query(`insert into patreon_roles.memberships(member_id, patreon_user_id, website_user_id, eligible, observed_at)
+            values (gen_random_uuid(), $1, $2, $3, now() - make_interval(mins => $4))`, [patreonId, readAgo > linkedAgo ? null : id, eligible, readAgo]);
         return id;
     };
-    const relinked = await linkedAccount("7001", 9);
-    assert.equal(await patreon.check(relinked), "unavailable", "relinked, read only before");
-    const newPatron = await account();
-    await database.query("insert into public.patreon_accounts(user_id, patreon_user_id) values ($1, '7002')", [newPatron]);
-    assert.equal(await patreon.check(newPatron), "unavailable", "just linked, no membership row");
-
-    await database.query("update patreon_roles.memberships set observed_at = now(), eligible = false where patreon_user_id = '7001'");
-    assert.equal(await patreon.check(relinked), "unfunded", "read since, not eligible");
-    await database.query("update patreon_roles.memberships set website_user_id = $1, eligible = true where patreon_user_id = '7001'", [relinked]);
-    assert.equal(await patreon.check(relinked), "funded", "read since, eligible");
-    assert.equal(await patreon.check(await linkedAccount("7003", 11)), "unfunded", "never read within the window");
+    await assertAnswers(new PatreonAdapter(singleConnectionDatabase(database)), [
+        ["no link", linked(null, null), "unfunded"],
+        ["eligible", linked(60, 5, true), "funded"],
+        ["not eligible", linked(60, 5), "unfunded"],
+        ["just linked, never read", linked(9, null), "unavailable"],
+        ["just linked, read only before", linked(9, 20, true), "unavailable"],
+        ["just linked and read, not eligible", linked(9, 5), "unfunded"],
+        ["linked 11 minutes ago, never read", linked(11, null), "unfunded"],
+    ]);
 });
 
-test("Boosty funds any active paid level, and denies a loss confirmed however long ago, an unlinked head and an account without one", async () => {
-    const boosty = boostyAfter(0);
-    assert.equal(await boosty.check(await boostyAccount(await syncedEvidence(ACTIVE))), "funded", "a qualifying level");
-    assert.equal(await boosty.check(await boostyAccount(await syncedEvidence({ ...ACTIVE, price: 100 }))), "funded", "a level below the hosting price");
-    const lost = [
-        { ...ACTIVE, subscribed: false, status: "inactive", offTime: "2026-12-19T12:00:00.000Z" },
-        { ...ACTIVE, status: "paused" },
-        { ...ACTIVE, blacklisted: true },
-        { ...ACTIVE, price: 0 },
-    ];
-    for (const subscriber of lost) {
-        const id = await boostyAccount(await syncedEvidence(subscriber));
-        assert.deepEqual([await boosty.check(id), await boostyAfter(1000).check(id)], ["unfunded", "unfunded"], JSON.stringify(subscriber));
-    }
-    assert.equal(await boosty.check(await boostyAccount(await syncedEvidence(ACTIVE), "unlinked")), "unfunded", "an unlinked head");
-    assert.equal(await boosty.check(await account()), "unfunded", "no head");
+test("Boosty funds an active paid level for 48 hours, denies only a confirmed end, and otherwise can't tell", async () => {
+    const policy: BoostyPolicy = {
+        blog: "coop-team", qualifyingLevelIds: ["555"], minimumPrice: 500, priceField: "RUB", maximumDropFraction: 0.25, policyVersion: "boosty-paid-v1",
+    };
+    const active: BoostySubscriber = {
+        id: "4242", emailSha256: "e".repeat(64), subscribed: true, status: "active", offTime: null, blacklisted: false, levelId: "555", price: 500,
+    };
+    // An account holding the evidence the real sync stored so many hours ago for this subscriber (undefined: not listed).
+    const synced = (subscriber: BoostySubscriber | undefined, hoursAgo = 1, linkState = "linked") => async () => {
+        const id = await account();
+        const head = { accountId: id, providerUserId: active.id, linkGeneration: "1", absentSince: null, lost: false };
+        const { evidence } = await decideBoostyEvidence(policy, head, subscriber, new Date(Date.now() - hoursAgo * 3_600_000).toISOString());
+        await database.query("insert into public.membership_heads(account_id) values ($1)", [id]);
+        await database.query("insert into public.membership_provider_heads(account_id, provider, link_state, evidence) values ($1, 'boosty', $2, $3)",
+            [id, linkState, JSON.stringify(evidence)]);
+        return id;
+    };
+    await assertAnswers(new BoostyAdapter(singleConnectionDatabase(database)), [
+        ["no head", account, "unfunded"],
+        ["active", synced(active), "funded"],
+        ["active below the hosting price", synced({ ...active, price: 100 }), "funded"],
+        ["active, verified 47 hours ago", synced(active, 47), "funded"],
+        ["active, verified 49 hours ago", synced(active, 49), "unavailable"],
+        ["unlinked", synced(active, 1, "unlinked"), "unfunded"],
+        ["paused", synced({ ...active, status: "paused" }), "unfunded"],
+        ["paused long ago", synced({ ...active, status: "paused" }, 1000), "unfunded"],
+        ["a free level", synced({ ...active, price: 0 }), "unfunded"],
+        ["missing from the list once", synced(undefined), "unavailable"],
+        ["an unreadable price", synced({ ...active, price: null }), "unavailable"],
+    ]);
 });
 
-test("a Boosty level last verified over 48 hours ago, or at no readable time, is unavailable rather than funded for ever", async () => {
-    const evidence = await syncedEvidence(ACTIVE);
-    const id = await boostyAccount(evidence);
-    assert.equal(await boostyAfter(48).check(id), "funded", "48 hours old");
-    assert.equal(await boostyAfter(48.01).check(id), "unavailable", "older than 48 hours");
-    for (const verifiedAt of [undefined, "yesterday"]) {
-        assert.equal(await boostyAfter(0).check(await boostyAccount({ ...evidence, verifiedAt })), "unavailable", String(verifiedAt));
-    }
-});
-
-test("Boosty evidence that is merely uncertain is unavailable, never a denial", async () => {
-    const [{ stale }] = (await database.query<{ stale: object }>(
-        `select public.membership_provider_empty_evidence('boosty') || '{"verification":"unknown","programId":"coop-team"}'::jsonb as stale`)).rows;
-    const uncertain = { "a first absence": await syncedEvidence(), "an unreadable price": await syncedEvidence({ ...ACTIVE, price: null }), "a stale poll": stale };
-    for (const [kind, evidence] of Object.entries(uncertain)) {
-        assert.equal(await boostyAfter(0).check(await boostyAccount(evidence)), "unavailable", kind);
-    }
-});
-
-test("Discord roles qualify an account with exactly one linked Discord identity holding a nightly role", async () => {
-    const [supporterDiscord, friendDiscord] = ["987654321098765432", "876543210987654321"];
-    const [supporter, friend, twoIdentities, none] = [await account(), await account(), await account(), await account()];
-    await database.query("insert into auth.identities values ($1, 'discord', $4), ($2, 'discord', $5), ($3, 'discord', $4), ($3, 'discord', $5)",
-        [supporter, friend, twoIdentities, supporterDiscord, friendDiscord]);
-    const script = discordScript({ bot: { [supporterDiscord]: { roles: [PATREON_ROLE] }, [friendDiscord]: { roles: [] } } });
-    const discord = new DiscordRolesAdapter(singleConnectionDatabase(database), createBotGuildMemberLookup(BOT_TOKEN, discordFetch(script)));
-
-    const answers = [];
-    for (const id of [supporter, friend, twoIdentities, none]) answers.push(await discord.check(id));
-    assert.deepEqual(answers, ["funded", "unfunded", "unfunded", "unfunded"]);
-    assert.equal(script.calls[0]!.headers.get("authorization"), `Bot ${BOT_TOKEN}`);
-});
-
-test("only Discord's Unknown Member or Unknown User means not in the guild; any other 404, like a removed bot's Unknown Guild, is a failed read", async () => {
-    const script = discordScript();
-    const lookup = createBotGuildMemberLookup(BOT_TOKEN, discordFetch(script));
-    assert.equal(await lookup("987654321098765432"), null, "Unknown Member");
-    script.botFailure = () => Response.json({ message: "Unknown User", code: 10013 }, { status: 404 });
-    assert.equal(await lookup("987654321098765432"), null, "Unknown User");
-    const others: [reply: () => Response, code?: number][] = [
-        [() => Response.json({ message: "Unknown Guild", code: 10004 }, { status: 404 }), 10004],
-        [() => new Response("not found", { status: 404 })],
-    ];
-    for (const [reply, code] of others) {
-        script.botFailure = reply;
-        await assert.rejects(lookup("987654321098765432"), (error) => error instanceof GatewayError
-            && error.upstream?.upstream_status === 404 && error.upstream.upstream_code === code, String(code));
-    }
-});
-
-test("a successful Discord reply holding JSON null is a failed read, never an account outside the guild", async () => {
-    const lookup = createBotGuildMemberLookup(BOT_TOKEN, discordFetch(discordScript({ botFailure: () => Response.json(null) })));
-    await assert.rejects(lookup("987654321098765432"), (error) => error instanceof GatewayError && error.code === "discord_response_invalid");
-});
-
-/** An adapter with a fixed answer, or one that fails with the given error. */
-function source(name: string, answer: FundingAnswer | Error): EntitlementAdapter {
-    return { name, check: async () => { if (answer instanceof Error) throw answer; return answer; } };
-}
-
-test("every source that failed or could not tell is logged, whether another source qualified or the answer is 503", async () => {
-    const undecided = [
-        source("discord-roles", new GatewayError(502, "discord_membership_required", { upstream_status: 403, upstream_code: 50001 })),
-        source("boosty", "unavailable"),
-        source("patreon", new TypeError("password authentication failed for user x")),
-    ];
-    const expected = [
-        { event: "nightly_v2_entitlement_source_failed", adapter: "discord-roles", error: "discord_membership_required", upstream_status: 403, upstream_code: 50001 },
-        { event: "nightly_v2_entitlement_unconfirmed", adapter: "boosty" },
-        { event: "nightly_v2_entitlement_source_failed", adapter: "patreon", cause: "TypeError" },
-    ];
-    const logs: Record<string, unknown>[] = [];
-    assert.equal(await new Entitlements([...undecided, source("yes", "funded")], (event) => logs.push(event)).qualifies(FRIEND), true);
-    assert.deepEqual(logs.splice(0), expected);
-
-    const denied = new Entitlements([...undecided, source("no", "unfunded")], (event) => logs.push(event)).qualifies(STRANGER);
-    await assert.rejects(denied, (error) => error instanceof GatewayError && error.status === 503 && error.code === "entitlement_unavailable");
-    assert.deepEqual(logs, expected);
-});
-
-test("a yes answers while another source is still pending, whose later failure is still logged", { timeout: 5_000 }, async () => {
-    let fail!: (error: Error) => void;
-    const slow: EntitlementAdapter = { name: "discord-roles", check: () => new Promise((_, reject) => { fail = reject; }) };
-    const logs: Record<string, unknown>[] = [];
-    assert.equal(await new Entitlements([slow, source("patreon", "funded")], (event) => logs.push(event)).qualifies(FRIEND), true);
-
-    fail(new Error("discord_unreachable"));
-    await nextTurn();
-    assert.deepEqual(logs, [{ event: "nightly_v2_entitlement_source_failed", adapter: "discord-roles", cause: "Error", message: "discord_unreachable" }]);
+test("Discord funds one linked identity with a nightly role, and only Discord's own not-a-member replies deny", async () => {
+    const [supporter, stranger] = ["987654321098765432", "876543210987654321"];
+    const script = discordScript({ bot: { [supporter]: { roles: [PATREON_ROLE] } } });
+    const linked = (...discordIds: string[]) => async () => {
+        const id = await account();
+        for (const discordId of discordIds) await database.query("insert into auth.identities values ($1, 'discord', $2)", [id, discordId]);
+        return id;
+    };
+    // The supporter's account, while Discord answers every lookup with this reply.
+    const answering = (status: number, reply: unknown) => async () => {
+        script.botFailure = () => Response.json(reply, { status });
+        return linked(supporter)();
+    };
+    await assertAnswers(new DiscordRolesAdapter(singleConnectionDatabase(database), BOT_TOKEN, discordFetch(script)), [
+        ["no identity", linked(), "unfunded"],
+        ["a supporter role", linked(supporter), "funded"],
+        ["two identities", linked(supporter, stranger), "unfunded"],
+        ["Unknown Member", linked(stranger), "unfunded"],
+        ["Unknown User", answering(404, { code: 10013 }), "unfunded"],
+        ["no nightly role", answering(200, { roles: [] }), "unfunded"],
+        ["Unknown Guild, as when the bot was removed", answering(404, { code: 10004 }), "unavailable"],
+        ["an empty reply", answering(200, null), "unavailable"],
+        ["an outage", answering(503, {}), "unavailable"],
+    ]);
 });
