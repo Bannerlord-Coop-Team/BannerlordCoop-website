@@ -21,11 +21,13 @@ export function MaintenanceWindow({ current, value, channel, disabled, onChange 
 }) {
     const { t, date } = useTranslations("server-v2");
     const times = [...new Set([...HOURS, current])].filter((time) => time !== "").sort();
+    // These are the viewer's times already: any day, read and written in UTC, only puts them in their language.
+    const label = (time: string) => date(`2026-01-01T${time}Z`, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
     const isPinned = /(?:^|@)sha256:/u.test(channel);
     return <>
         <select aria-label={t("settings.maintenance")} aria-describedby="maintenance-help" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className={inputClass}>
             <option value="">{t("settings.maintenanceOff")}</option>
-            {times.map((time) => <option key={time} value={time}>{date(`2026-01-01T${time}Z`, { hour: "numeric", minute: "2-digit", timeZone: "UTC" })}</option>)}
+            {times.map((time) => <option key={time} value={time}>{label(time)}</option>)}
         </select>
         <p id="maintenance-help" className="mt-1 text-xs leading-5 text-foreground-muted">{t(isPinned ? "settings.maintenancePinned" : "settings.maintenanceHelp")}</p>
     </>;

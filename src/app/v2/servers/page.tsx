@@ -44,7 +44,8 @@ async function readViewer(): Promise<{ userId: string; accessToken: string } | n
 /** The viewer's servers with only what the list shows. */
 async function readMine(userId: string, accessToken: string): Promise<V2Result<OwnServer[]>> {
     const mine = await read<V2ServerView[]>(await listMyV2Servers(accessToken));
-    return mine.ok ? { ok: true, data: mine.data.map((server) => ({ guid: server.server_guid, name: server.name, isOwner: server.user_id === userId, isDeleted: server.deleted_at !== null })) } : mine;
+    if (!mine.ok) return mine;
+    return { ok: true, data: mine.data.map((server) => ({ guid: server.server_guid, name: server.name, isOwner: server.user_id === userId, isDeleted: server.deleted_at !== null })) };
 }
 
 /** What the API answered, or its error code. */

@@ -87,7 +87,8 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         for (const file of changed) {
             if (!await write(file, edited[file], current[file])) break;
             written++;
-            // Read again, because the host may have written the text in another form.
+            if (written === changed.length) report("config", { text: t("config.saved") });
+            // Read again, because the host may have written the text in another form; failing that, the reason replaces "saved".
             const text = await read(file) ?? edited[file];
             current[file] = text;
             edited[file] = text;
@@ -96,20 +97,23 @@ export function ConfigCard({ view, blocked }: { view: ServerView; /** Why files 
         setDraft(edited);
         setWorking(false);
         if (written > 0) setWaiting(true);
-        if (written === changed.length) report("config", { text: t("config.saved") });
     }
 
-    /** Replaces one file with an uploaded one. */
+    /** Replaces one file with an uploaded one; unsaved edits to the other stay. */
     async function importFile(file: ConfigFile, upload: File) {
         setImporting(false);
         setWorking(true);
         clearNotice("config");
-        const written = await write(file, await upload.text());
+        if (await write(file, await upload.text())) {
+            setWaiting(true);
+            report("config", { text: t("config.saved") });
+            const text = await read(file);
+            if (text !== null) {
+                setSaved((texts) => texts && { ...texts, [file]: text });
+                setDraft((texts) => texts && { ...texts, [file]: text });
+            }
+        }
         setWorking(false);
-        if (!written) return;
-        await load();
-        setWaiting(true);
-        report("config", { text: t("config.saved") });
     }
 
     /** Downloads both files as one ZIP. */
