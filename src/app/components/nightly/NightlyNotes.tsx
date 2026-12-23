@@ -14,7 +14,7 @@ export function SupportNote({ title, children }: { title: string; children: Reac
 }
 
 /** Renders a bordered help panel with an optional action. */
-function HelpPanel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+export function HelpPanel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
     return (
         <div className="mt-8 flex flex-col gap-4 border border-gold/25 bg-gold/[0.055] p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">

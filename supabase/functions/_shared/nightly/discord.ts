@@ -88,6 +88,20 @@ export async function readDiscordBotUser(userId: string, botToken: string, fetch
     return user as { id: string; username?: unknown; global_name?: unknown };
 }
 
+/**
+ * V2's bot lookup: null only for Discord's Unknown Member (10007) or Unknown User (10013). Any other failure throws, so
+ * a bot removed from the guild (also a 404) never reads as "not a member".
+ */
+export async function readGuildMember(userId: string, botToken: string, fetchImplementation: typeof fetch): Promise<DiscordMember | null> {
+    const reply = await sendDiscord(
+        fetchImplementation, `${DISCORD_API}/guilds/${DISCORD_GUILD_ID}/members/${userId}`, { headers: { authorization: `Bot ${botToken}` } },
+        MAXIMUM_MEMBER_RESPONSE_BYTES, AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+    );
+    const { upstream_code: code } = discordFailure(reply.response, reply.text);
+    if (reply.response.status === 404 && (code === 10007 || code === 10013)) return null;
+    return requireRoles(parseMemberReply(reply));
+}
+
 // Talks to Discord's REST API with the application's credentials and the DiscordBot user agent.
 class DiscordHttpApi implements DiscordApi {
     private readonly redirectUri: string;

@@ -69,6 +69,19 @@ validated client and immutable Windows server `publicUrl` values rather than
 mutable legacy URLs. Linux-specific
 Steam discovery and Wine/Proton handling remain in `install-linux.sh`.
 
+### Nightly access v2 (website account)
+
+Runs beside v1; see [V2_CONTRACT.md](V2_CONTRACT.md).
+
+| Route | Worker behaviour |
+|---|---|
+| `POST /v2/device/sessions`, `POST /v2/device/token` | Forwarded to `NIGHTLY_V2_FUNCTION_URL` as v1's are to theirs |
+| `GET`/`HEAD /v2/activate` | 302 to `https://bannerlordcoop.com/nightly/v2/activate` |
+| `/v1/manifests/release`, `/v1/artifacts/*` | Also accept v2 download tokens |
+
+Apply the `nightly_gateway_v2` migration before deploying this Worker; without it an
+unknown download token is a 500 instead of a 401.
+
 ### Delay-safe publication cutover
 
 The client workflow invalidates the old `nightly/client.json` object before it

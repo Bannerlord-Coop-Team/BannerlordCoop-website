@@ -1,7 +1,8 @@
 import { GatewayError, decodeUtf8, json, readBoundedBytes, type UpstreamFetch } from "./http";
 
-const DEVICE_SESSIONS_PATH = "/v1/device/sessions";
-export const FORWARDED_DEVICE_PATHS: readonly string[] = Object.freeze([DEVICE_SESSIONS_PATH, "/v1/device/token"]);
+/** The activation page each gateway version's new device session links to. */
+const ACTIVATE_PATHS: Readonly<Record<string, string>> = Object.freeze({ "/v1/device/sessions": "/activate", "/v2/device/sessions": "/v2/activate" });
+export const FORWARDED_DEVICE_PATHS: readonly string[] = Object.freeze([...Object.keys(ACTIVATE_PATHS), "/v1/device/token", "/v2/device/token"]);
 
 const MAXIMUM_DEVICE_REQUEST_BYTES = 4 * 1024;
 const MAXIMUM_DEVICE_RESPONSE_BYTES = 16 * 1024;
@@ -59,7 +60,7 @@ async function callFunction(request: Request, url: string, body: Uint8Array, ups
 }
 
 // Refuses an upstream 404 or redirect as a logged 502: the Worker forwards only known device paths and never follows
-// redirects, so either means NIGHTLY_FUNCTION_URL names the wrong function, project or host.
+// redirects, so either means the version's function URL names the wrong function, project or host.
 function assertFunctionReply(response: Response): void {
     const status = response.status;
     const redirecting = status >= 300 && status < 400;
@@ -91,9 +92,10 @@ async function readUpstreamJson(response: Response): Promise<unknown> {
 // Adds the activation link on the installer's gateway host to a successfully created device session.
 // Every other response is returned unchanged.
 function withVerificationUri(payload: unknown, path: string, status: number, origin: string): unknown {
-    if (path !== DEVICE_SESSIONS_PATH || status !== 201) return payload;
+    const activatePath = ACTIVATE_PATHS[path];
+    if (activatePath === undefined || status !== 201) return payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return payload;
     const userCode = (payload as Record<string, unknown>).user_code;
     if (typeof userCode !== "string" || !USER_CODE.test(userCode)) return payload;
-    return { ...payload, verification_uri: `${origin}/activate?code=${encodeURIComponent(userCode)}` };
+    return { ...payload, verification_uri: `${origin}${activatePath}?code=${encodeURIComponent(userCode)}` };
 }

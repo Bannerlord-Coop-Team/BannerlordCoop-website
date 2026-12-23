@@ -105,7 +105,7 @@ async function route(request: Request, env: Env, dependencies: ResolvedDependenc
     if (request.method === "POST" && FORWARDED_DEVICE_PATHS.includes(url.pathname)) {
         return forwardDeviceRequest(request, {
             path: url.pathname,
-            url: deviceFunctionUrl(env.NIGHTLY_FUNCTION_URL, url.pathname),
+            url: deviceFunctionUrl(url.pathname.startsWith("/v2/") ? env.NIGHTLY_V2_FUNCTION_URL : env.NIGHTLY_FUNCTION_URL, url.pathname),
             origin: resolveGatewayOrigin(url),
         }, dependencies.fetch);
     }

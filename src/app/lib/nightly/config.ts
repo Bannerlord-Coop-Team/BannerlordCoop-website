@@ -3,21 +3,25 @@ export type NightlyConfig = { functionUrl: string; websiteKey: string };
 
 export type NightlyEnvironment = {
     NIGHTLY_FUNCTION_URL?: string;
+    NIGHTLY_V2_FUNCTION_URL?: string;
     NIGHTLY_WEBSITE_KEY?: string;
     NODE_ENV?: string;
 };
 
 /** The name of a nightly setting; diagnostics may log it, never its value. */
-export type NightlySetting = "NIGHTLY_FUNCTION_URL" | "NIGHTLY_WEBSITE_KEY";
+export type NightlySetting = "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL" | "NIGHTLY_WEBSITE_KEY";
 
 export type NightlyConfigResult = { ok: true; config: NightlyConfig } | { ok: false; setting: NightlySetting };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Reads and validates the Edge Function settings; a failure names the first invalid setting so the pages fail closed. */
-export function readNightlyConfig(environment: NightlyEnvironment): NightlyConfigResult {
-    const functionUrl = normalizeFunctionUrl(environment.NIGHTLY_FUNCTION_URL, environment.NODE_ENV);
-    if (functionUrl === null) return { ok: false, setting: "NIGHTLY_FUNCTION_URL" };
+export function readNightlyConfig(
+    environment: NightlyEnvironment,
+    urlSetting: "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL" = "NIGHTLY_FUNCTION_URL",
+): NightlyConfigResult {
+    const functionUrl = normalizeFunctionUrl(environment[urlSetting], environment.NODE_ENV);
+    if (functionUrl === null) return { ok: false, setting: urlSetting };
     const websiteKey = environment.NIGHTLY_WEBSITE_KEY?.trim();
     if (!websiteKey) return { ok: false, setting: "NIGHTLY_WEBSITE_KEY" };
     return { ok: true, config: { functionUrl, websiteKey } };

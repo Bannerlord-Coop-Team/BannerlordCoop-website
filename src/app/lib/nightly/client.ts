@@ -66,7 +66,7 @@ const DISCORD_AUTHORIZE_PATHS = new Set(["/oauth2/authorize", "/api/oauth2/autho
 /** Decodes a success body; undefined marks a body that does not match the contract. */
 type Decoder<T> = (body: unknown) => T | undefined;
 /** The injected dependencies one call runs against. */
-type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger };
+type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger; authorization?: string };
 /** A response body: parsed JSON (undefined when empty, oversized or malformed), or the error that broke its stream. */
 type BodyRead = { readable: true; body: unknown } | { readable: false; error: unknown };
 
@@ -94,7 +94,7 @@ export function createNightlyClient(
 }
 
 /** Sends one call and turns the reply into a result, logging each failure once and never exposing the raw body. */
-async function callFunction<T>(transport: Transport, path: string, body: unknown, decode: Decoder<T>): Promise<NightlyResult<T>> {
+export async function callFunction<T>(transport: Transport, path: string, body: unknown, decode: Decoder<T>): Promise<NightlyResult<T>> {
     const { log } = transport;
     let response: Response;
     try {
@@ -123,13 +123,14 @@ async function callFunction<T>(transport: Transport, path: string, body: unknown
 }
 
 /** Sends the authenticated JSON POST to one contract route. */
-function post({ config, fetcher }: Transport, path: string, body: unknown): Promise<Response> {
+function post({ config, fetcher, authorization }: Transport, path: string, body: unknown): Promise<Response> {
     return fetcher(`${config.functionUrl}${path}`, {
         method: "POST",
         headers: {
             accept: "application/json",
             "content-type": "application/json",
             [WEBSITE_KEY_HEADER]: config.websiteKey,
+            ...(authorization !== undefined && { authorization }),
         },
         body: JSON.stringify(body),
         cache: "no-store",
@@ -224,7 +225,7 @@ function failure(status: number, code: string): NightlyFailure {
 }
 
 /** Narrows unknown JSON to a plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -292,7 +293,7 @@ function decodeSeat(row: unknown): SponsorSeat | undefined {
 }
 
 /** Reads a seat timestamp sent as Unix seconds; anything else, or an out-of-range value, reads as unknown. */
-function seatDate(value: unknown): Date | null {
+export function seatDate(value: unknown): Date | null {
     if (typeof value !== "number") return null;
     const date = new Date(value * 1000);
     if (Number.isNaN(date.getTime())) return null;

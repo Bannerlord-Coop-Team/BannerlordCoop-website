@@ -116,7 +116,7 @@ function failureResponse(request: Request, error: unknown, log: GatewayLog): Res
 }
 
 /** Describes an unexpected failure by error class, safe snake_case message and driver code only, never other text. */
-function unexpectedCause(error: unknown): { cause: string; message?: string; code?: string; sqlstate?: string } {
+export function unexpectedCause(error: unknown): { cause: string; message?: string; code?: string; sqlstate?: string } {
     const cause = error instanceof Error ? error.name : typeof error;
     return { cause, ...safeMessage(error), ...driverCode(error) };
 }
