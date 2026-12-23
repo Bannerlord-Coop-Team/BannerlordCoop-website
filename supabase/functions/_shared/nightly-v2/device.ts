@@ -4,7 +4,7 @@ import { GatewayError, json, readForm } from "../nightly/http.ts";
 import { DEVICE_POLL_INTERVAL_SECONDS, DEVICE_SESSION_SECONDS, DOWNLOAD_SESSION_SECONDS } from "../nightly/policy.ts";
 import { randomToken, randomUserCode, randomUuid, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
-import { assertFunded, findSeatHolder, requireSeat, revokeSponsorIfUnfunded, type Seat } from "./seats.ts";
+import { assertFunded, carryOverV1Seat, findSeatHolder, requireSeat, revokeSponsorIfUnfunded, type Seat } from "./seats.ts";
 
 // Device sessions: the installer starts and polls one, and a signed-in website account approves or declines it.
 
@@ -88,6 +88,8 @@ export async function approveDevice(context: V2Context, accountId: string, body:
     if (holderId !== null && await revokeSponsorIfUnfunded(context, holderId)) {
         return approveUnder(context, device.id, { accountId, sponsorId: holderId });
     }
+    const v1SponsorId = holderId === null ? await carryOverV1Seat(context, accountId) : null;
+    if (v1SponsorId !== null) return approveUnder(context, device.id, { accountId, sponsorId: v1SponsorId });
     // Checked only now, because a funded sponsor covers an account whose own funding can't be read.
     if (funding === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
     const parked = await context.db.query(

@@ -17,7 +17,6 @@ const downloadSources = [
         description: "download.installer.description",
         href: "/nightly",
         recommended: true,
-        supporterOnly: true,
     },
     {
         name: "download.steam.name",
@@ -258,11 +257,6 @@ function DownloadSourceCard({ source }: { source: (typeof downloadSources)[numbe
                     {"recommended" in source && source.recommended && (
                         <span className="rounded-sm border border-crimson/60 px-2 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-widest text-crimson-hover sm:text-xs sm:tracking-[0.12em]">
                             {t("download.recommended")}
-                        </span>
-                    )}
-                    {"supporterOnly" in source && source.supporterOnly && (
-                        <span className="rounded-sm border border-[#ff8181]/60 px-2 py-1 font-label text-[0.65rem] font-semibold uppercase tracking-widest text-[#ff8181] sm:text-xs sm:tracking-[0.12em]">
-                            {t("download.supporterOnly")}
                         </span>
                     )}
                 </span>
