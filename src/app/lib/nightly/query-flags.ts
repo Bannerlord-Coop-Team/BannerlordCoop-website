@@ -17,10 +17,8 @@ export type ErrorQuery = { context: NightlyErrorContext | null; code: string };
 
 /** Where a sponsor action sends the browser after it dropped an expired session. */
 export const SESSION_EXPIRED_PATH = `/nightly/sponsor?${SESSION_FLAG}=${SESSION_EXPIRED_VALUE}`;
-/** Where an installer approval lands once the device is approved. */
-export const APPROVED_PATH = "/nightly/approved";
 /** Where a sponsor-code claim, or a sponsored login, lands once the device is approved. */
-export const SPONSORED_APPROVED_PATH = `${APPROVED_PATH}?${VIA_FLAG}=${VIA_SPONSOR_VALUE}`;
+export const SPONSORED_APPROVED_PATH = `/nightly/approved?${VIA_FLAG}=${VIA_SPONSOR_VALUE}`;
 
 /** Whether the sponsor page was reached through `SESSION_EXPIRED_PATH`. */
 export function isSessionExpiredNotice(params: PageSearchParams): boolean {

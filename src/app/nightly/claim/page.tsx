@@ -32,16 +32,11 @@ export default async function SponsorClaimPage() {
             <p className={ledeClass}>
                 This Discord account does not currently have a qualifying {QUALIFYING_ROLES_TEXT} role.
             </p>
-            {claim.previousSponsorRevoked && (
-                <PreviousSponsorRevokedHelp>
-                    The friend who sponsored this Discord account no longer has a qualifying {QUALIFYING_ROLES_TEXT} role. Enter a new
-                    sponsor code below.
-                </PreviousSponsorRevokedHelp>
-            )}
-            <SponsorClaimForm
-                action={claimSponsorSeat}
-                help={<>Your friend must have a qualifying {QUALIFYING_ROLES_TEXT} role and an open seat. Access is checked again on every install and update.</>}
-            />
+            {claim.previousSponsorRevoked && <PreviousSponsorRevokedHelp />}
+            <div className="mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25">
+                Have a sponsor?
+            </div>
+            <SponsorClaimForm action={claimSponsorSeat} />
             <SupportNote title="Already eligible?">
                 Make sure the correct Discord account has a qualifying {QUALIFYING_ROLES_TEXT} role (supporter roles come from
                 the membership connected to that account), then restart the installer.

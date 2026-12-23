@@ -1,8 +1,7 @@
 "use server";
 
-import type { ClaimFormState } from "@/app/lib/nightly/action-result";
 import { readClaimCookie } from "@/app/lib/nightly/cookies";
-import { claimActionResult } from "@/app/lib/nightly/flows";
+import { claimActionResult, type ClaimFormState } from "@/app/lib/nightly/flows";
 import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
 import { getNightlyClient } from "@/app/lib/nightly/server";
 import { cookies } from "next/headers";

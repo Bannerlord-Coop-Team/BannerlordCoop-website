@@ -11,25 +11,15 @@ export type NightlyEnvironment = {
 /** The name of a nightly setting; diagnostics may log it, never its value. */
 export type NightlySetting = "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL" | "NIGHTLY_WEBSITE_KEY";
 
-/** The setting naming each nightly Edge Function: v1 (Discord OAuth) or v2 (website account). */
-type FunctionUrlSetting = "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL";
-
 export type NightlyConfigResult = { ok: true; config: NightlyConfig } | { ok: false; setting: NightlySetting };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Reads and validates the v1 Edge Function settings; a failure names the first invalid setting so the pages fail closed. */
-export function readNightlyConfig(environment: NightlyEnvironment): NightlyConfigResult {
-    return readFunctionConfig(environment, "NIGHTLY_FUNCTION_URL");
-}
-
-/** Reads and validates the v2 Edge Function settings, which share v1's website key. */
-export function readNightlyV2Config(environment: NightlyEnvironment): NightlyConfigResult {
-    return readFunctionConfig(environment, "NIGHTLY_V2_FUNCTION_URL");
-}
-
-/** Validates one Edge Function URL setting and the shared website key, naming the first invalid setting. */
-function readFunctionConfig(environment: NightlyEnvironment, urlSetting: FunctionUrlSetting): NightlyConfigResult {
+/** Reads and validates the Edge Function settings; a failure names the first invalid setting so the pages fail closed. */
+export function readNightlyConfig(
+    environment: NightlyEnvironment,
+    urlSetting: "NIGHTLY_FUNCTION_URL" | "NIGHTLY_V2_FUNCTION_URL" = "NIGHTLY_FUNCTION_URL",
+): NightlyConfigResult {
     const functionUrl = normalizeFunctionUrl(environment[urlSetting], environment.NODE_ENV);
     if (functionUrl === null) return { ok: false, setting: urlSetting };
     const websiteKey = environment.NIGHTLY_WEBSITE_KEY?.trim();

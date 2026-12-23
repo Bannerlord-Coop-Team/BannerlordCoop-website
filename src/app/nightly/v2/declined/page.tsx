@@ -1,6 +1,6 @@
 import { NightlyCard } from "@/app/components/nightly/NightlyCard";
-import { LinkMembershipHelp } from "@/app/components/nightly/NightlyNotes";
 import { NightlyError } from "@/app/components/nightly/NightlyStatus";
+import { LinkMembershipHelp } from "@/app/components/nightly/V2Activation";
 import { LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import type { Metadata } from "next";
 

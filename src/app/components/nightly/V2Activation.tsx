@@ -1,39 +1,35 @@
 "use client";
 
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
-import type { ClaimFormState } from "@/app/lib/nightly/action-result";
-import { USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
-import type { V2ActivateState, V2DeclineState } from "@/app/lib/nightly/v2-flows";
+import type { ClaimFormState } from "@/app/lib/nightly/flows";
 import { FUNDING_SOURCES_TEXT, LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
-import { useActionState } from "react";
-import { LinkMembershipHelp, PreviousSponsorRevokedHelp } from "./NightlyNotes";
-import { NightlyFormError } from "./NightlySupport";
+import Link from "next/link";
+import { useActionState, type ReactNode } from "react";
+import { HelpPanel } from "./NightlyNotes";
+import { NightlyErrorText } from "./NightlySupport";
 import { SponsorClaimForm } from "./SponsorClaimForm";
-import {
-    finePrintClass,
-    headingClass,
-    ledeClass,
-    primaryButtonClass,
-    textButtonClass,
-} from "./styles";
+import { alertClass, finePrintClass, headingClass, ledeClass, primaryButtonClass, secondaryButtonClass, textButtonClass } from "./styles";
 
-export type V2ApproveAction = (state: V2ActivateState, form: FormData) => Promise<V2ActivateState>;
-export type V2ClaimAction = (deviceId: string, state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
-export type V2DeclineAction = (deviceId: string, state: V2DeclineState, form: FormData) => Promise<V2DeclineState>;
+/** The approval panel's state: the prompt with any error, or the sponsor step for an account without funding. */
+export type V2ActivateState =
+    | { kind: "confirm"; error: string | null }
+    | { kind: "needs-sponsor"; deviceId: string; previousSponsorRevoked: boolean };
+export type V2DeclineState = { error: string | null };
+
+type V2ApproveAction = (userCode: string) => Promise<V2ActivateState>;
+type V2ClaimAction = (deviceId: string, state: ClaimFormState, form: FormData) => Promise<ClaimFormState>;
+type V2DeclineAction = (deviceId: string) => Promise<V2DeclineState>;
 
 const V2_SPONSOR_HELP = `Your friend needs ${FUNDING_SOURCES_TEXT}, and an open seat. Access is checked again on every install and update.`;
 
-/**
- * Asks the signed-in account to approve the installer code it was sent here with, then shows the sponsor step when the
- * account has no funding source. Approval is an explicit click so a link alone can never approve someone's installer.
- */
+/** Asks the signed-in account to approve an installer code. It takes a click, so a link alone can't approve someone's installer. */
 export function V2Activation({ userCode, approve, claim, decline }: {
     userCode: string;
     approve: V2ApproveAction;
     claim: V2ClaimAction;
     decline: V2DeclineAction;
 }) {
-    const [state, formAction] = useActionState(approve, { kind: "confirm", error: null });
+    const [state, formAction] = useActionState<V2ActivateState>(approve.bind(null, userCode), { kind: "confirm", error: null });
     if (state.kind === "needs-sponsor") {
         return <V2SponsorStep deviceId={state.deviceId} previousSponsorRevoked={state.previousSponsorRevoked} claim={claim} decline={decline} />;
     }
@@ -43,49 +39,54 @@ export function V2Activation({ userCode, approve, claim, decline }: {
             <p className={ledeClass}>Approve only if this code matches the one shown in your installer window.</p>
             <p className="mt-6 font-mono text-3xl font-semibold tracking-[0.12em] text-foreground">{userCode}</p>
             <form action={formAction} className="mt-8">
-                <input type="hidden" name={USER_CODE_FIELD} value={userCode} />
                 <LoadingButton className={primaryButtonClass} pendingText="Approving…">
                     Approve installer <span aria-hidden="true">&rarr;</span>
                 </LoadingButton>
             </form>
-            <NightlyFormError message={state.error} />
+            {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
             <p className={finePrintClass}>Access follows the memberships linked to your website account.</p>
         </>
     );
 }
 
-/** The `needs-sponsor` step: claim a friend's seat, or decline so the installer stops and explains what to link. */
+/** The sponsor step: claim a friend's seat, or decline so the installer stops. */
 function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
     deviceId: string;
     previousSponsorRevoked: boolean;
     claim: V2ClaimAction;
     decline: V2DeclineAction;
 }) {
+    const [declined, declineAction] = useActionState<V2DeclineState>(decline.bind(null, deviceId), { error: null });
     return (
         <>
             <h1 className={headingClass}>One more step to <span className="text-crimson">ride.</span></h1>
             <p className={ledeClass}>This account has no linked membership or supporter role that includes nightly builds.</p>
             {previousSponsorRevoked && (
-                <div role="status">
-                    <PreviousSponsorRevokedHelp>
-                        The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
-                    </PreviousSponsorRevokedHelp>
-                </div>
+                <HelpPanel title="Previous sponsor access ended">
+                    The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
+                </HelpPanel>
             )}
+            <div className="mb-5 mt-8 flex items-center gap-4 font-label text-xs font-semibold uppercase tracking-[0.2em] text-gold after:h-px after:flex-1 after:bg-gold/25">
+                Have a sponsor?
+            </div>
             <SponsorClaimForm action={claim.bind(null, deviceId)} help={V2_SPONSOR_HELP} />
-            <V2DeclineForm action={decline.bind(null, deviceId)} />
+            <form action={declineAction} className="mt-6">
+                <LoadingButton className={textButtonClass} pendingText="Declining…">I don&rsquo;t have a sponsor</LoadingButton>
+                {declined.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={declined.error} /></p>}
+            </form>
             <LinkMembershipHelp>Already a supporter? {LINK_FUNDING_TEXT}, then run the installer again.</LinkMembershipHelp>
         </>
     );
 }
 
-/** The "I don't have a sponsor" action, which tells the installer to stop. */
-function V2DeclineForm({ action }: { action: (state: V2DeclineState, form: FormData) => Promise<V2DeclineState> }) {
-    const [state, formAction] = useActionState(action, { error: null });
+/** Points an account without a funding source to the account page, where memberships and Discord are linked. */
+export function LinkMembershipHelp({ children }: { children: ReactNode }) {
     return (
-        <form action={formAction} className="mt-6">
-            <LoadingButton className={textButtonClass} pendingText="Declining…">I don&rsquo;t have a sponsor</LoadingButton>
-            <NightlyFormError message={state.error} />
-        </form>
+        <HelpPanel
+            title="Link a membership"
+            action={<Link className={`${secondaryButtonClass} shrink-0`} href="/account" prefetch={false}>Open account page</Link>}
+        >
+            {children}
+        </HelpPanel>
     );
 }

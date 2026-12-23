@@ -1,28 +1,46 @@
 "use server";
 
-import type { ClaimFormState } from "@/app/lib/nightly/action-result";
-import { SPONSOR_CODE_FIELD, USER_CODE_FIELD } from "@/app/lib/nightly/form-fields";
-import {
-    approveActionResult,
-    claimV2ActionResult,
-    declineActionResult,
-    type V2ActivateState,
-    type V2DeclineState,
-} from "@/app/lib/nightly/v2-flows";
-import { carryOut } from "../../action-effects";
-import { v2ActionRequest } from "../action-request";
+import type { V2ActivateState, V2DeclineState } from "@/app/components/nightly/V2Activation";
+import { getLoginRedirect } from "@/app/lib/auth/redirect";
+import type { ClaimFormState } from "@/app/lib/nightly/flows";
+import { SPONSOR_CODE_FIELD } from "@/app/lib/nightly/form-fields";
+import { GENERIC_ERROR_MESSAGE } from "@/app/lib/nightly/messages";
+import { SPONSORED_APPROVED_PATH } from "@/app/lib/nightly/query-flags";
+import { nightlyV2ErrorMessage } from "@/app/lib/nightly/v2-messages";
+import { getNightlyV2Client } from "@/app/lib/nightly/v2-server";
+import { redirect } from "next/navigation";
+import { submittedFromThisSite } from "../../action-effects";
 
-/** Approves the submitted installer code as the signed-in website account. */
-export async function approveInstaller(_state: V2ActivateState, form: FormData): Promise<V2ActivateState> {
-    return carryOut(await approveActionResult(await v2ActionRequest(), form.get(USER_CODE_FIELD)));
+/** Approves the installer code as the signed-in website account. */
+export async function approveInstaller(userCode: string): Promise<V2ActivateState> {
+    if (!(await submittedFromThisSite())) return { kind: "confirm", error: GENERIC_ERROR_MESSAGE };
+    const client = await getNightlyV2Client();
+    if (client === null) redirect(getLoginRedirect("/nightly/v2/activate", { code: userCode }));
+    const result = await client.approveDevice(userCode);
+    if (!result.ok) return { kind: "confirm", error: nightlyV2ErrorMessage(result.code) };
+    const approval = result.value;
+    if (approval.outcome === "needs-sponsor") {
+        return { kind: "needs-sponsor", deviceId: approval.deviceId, previousSponsorRevoked: approval.previousSponsorRevoked };
+    }
+    redirect(approval.outcome === "approved" ? "/nightly/approved" : SPONSORED_APPROVED_PATH);
 }
 
-/** Claims a friend's sponsor seat for the pending device. */
+/** Claims a friend's sponsor seat for the waiting device. */
 export async function claimV2Seat(deviceId: string, _state: ClaimFormState, form: FormData): Promise<ClaimFormState> {
-    return carryOut(await claimV2ActionResult(await v2ActionRequest(), deviceId, form.get(SPONSOR_CODE_FIELD)));
+    if (!(await submittedFromThisSite())) return { error: GENERIC_ERROR_MESSAGE };
+    const client = await getNightlyV2Client();
+    if (client === null) return { error: nightlyV2ErrorMessage("authorization_expired") };
+    const result = await client.claimSponsorship(deviceId, String(form.get(SPONSOR_CODE_FIELD)));
+    if (!result.ok) return { error: nightlyV2ErrorMessage(result.code) };
+    redirect(SPONSORED_APPROVED_PATH);
 }
 
-/** Declines the pending device for an account without a sponsor. */
+/** Declines the waiting device for an account without a sponsor, so its installer stops. */
 export async function declineInstaller(deviceId: string): Promise<V2DeclineState> {
-    return carryOut(await declineActionResult(await v2ActionRequest(), deviceId));
+    if (!(await submittedFromThisSite())) return { error: GENERIC_ERROR_MESSAGE };
+    const client = await getNightlyV2Client();
+    if (client === null) return { error: nightlyV2ErrorMessage("authorization_expired") };
+    const result = await client.declineDevice(deviceId);
+    if (!result.ok) return { error: nightlyV2ErrorMessage(result.code) };
+    redirect("/nightly/v2/declined");
 }

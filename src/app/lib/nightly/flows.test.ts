@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { NightlyClient } from "./client";
+import type { NightlyClient, NightlyFailure } from "./client";
 import {
     claimActionResult,
     createCodeActionResult,
     loadPortalView,
     removeSeatActionResult,
 } from "./flows";
-import type { NightlyFailure } from "./function-call";
 import {
     GENERIC_ERROR_MESSAGE,
     nightlyErrorMessage,

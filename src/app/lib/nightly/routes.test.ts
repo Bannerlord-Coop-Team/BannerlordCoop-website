@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { NightlyClient, OAuthOutcome } from "./client";
-import type { NightlyResult } from "./function-call";
+import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
 import { nightlyErrorMessage } from "./messages";
 import { decodeClaimContext, encodeClaimContext, readClaimCookie, readSponsorCookie, readSponsorSession } from "./cookies";
 import { planActivate, planCallback, planOutcome, planSponsorLogin, redirectResponse } from "./routes";

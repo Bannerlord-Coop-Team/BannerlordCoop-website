@@ -1,6 +1,6 @@
 import "server-only";
 import { sameOriginSubmission } from "@/app/lib/auth/same-origin";
-import type { ActionResult } from "@/app/lib/nightly/action-result";
+import type { ActionResult } from "@/app/lib/nightly/flows";
 import { applyPlanCookies } from "@/app/lib/nightly/redirect-plan";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
