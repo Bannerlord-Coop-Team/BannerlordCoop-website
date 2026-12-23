@@ -14,7 +14,7 @@ V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged besi
 
 | Adapter | Reads | `funded` | `unavailable` (can't tell) |
 |---|---|---|---|
-| Patreon | `patreon_roles.memberships` | A membership is `eligible` | Linked under 10 minutes ago and not read by the role sync since |
+| Patreon | `patreon_roles.memberships` and linked `membership_heads` evidence | A membership is `eligible`, or the evidence is `qualifying` ($20+ tiers) | A patron not read since linking, or `review_required` without a tier; a link under 10 minutes old without a membership |
 | Boosty | Linked `membership_provider_heads` evidence | A paid level verified at most 48 h ago | An older level, or no level without `paidAccessEndedAt` |
 | Discord roles | Guild roles of the one linked Discord identity | A nightly role | - |
 

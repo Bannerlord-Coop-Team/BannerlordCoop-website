@@ -44,32 +44,40 @@ export class Entitlements {
     }
 }
 
-/** Patreon supporters: the standard-tier check the Patreon role sync stores per website account. */
+/** Patreon supporters: the role sync's standard-tier check, or the account's own evidence of any $20+ tier. */
 export class PatreonAdapter implements EntitlementAdapter {
     readonly name = "patreon";
 
     constructor(private readonly db: GatewayQueries) {}
 
     /**
-     * A new link the role sync hasn't read yet can't tell, for at most 10 minutes: its recovery cron runs every 5, and
-     * someone who isn't a patron never gets a membership row.
+     * The sync clears `eligible` even for a loss it distrusts, but then keeps the evidence `qualifying`. A patron it
+     * hasn't read since they linked, or whose lost tier needs review, can't tell. Someone who never was a patron has no
+     * membership row, so a link without one can't tell for 10 minutes only; the sync's recovery cron runs every 5.
      */
     async check(accountId: string): Promise<FundingAnswer> {
-        const evidence = firstRow(await this.db.query<{ eligible: boolean; unread: boolean }>(
-            `SELECT
-                EXISTS (SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible) AS eligible,
+        const evidence = firstRow(await this.db.query<{ funded: boolean; uncertain: boolean }>(
+            `WITH head AS (
+                SELECT evidence FROM public.membership_heads WHERE account_id = $1 AND link_state = 'linked'
+             ), link AS (
+                SELECT account.linked_at, max(membership.observed_at) AS read_at, count(membership.member_id) > 0 AS is_member
+                FROM public.patreon_accounts AS account
+                LEFT JOIN patreon_roles.memberships AS membership ON membership.patreon_user_id = account.patreon_user_id
+                WHERE account.user_id = $1 GROUP BY account.linked_at
+             )
+             SELECT
+                EXISTS (SELECT 1 FROM patreon_roles.memberships WHERE website_user_id = $1 AND eligible)
+                    OR EXISTS (SELECT 1 FROM head WHERE evidence->>'verification' = 'qualifying') AS funded,
                 EXISTS (
-                    SELECT 1 FROM public.patreon_accounts AS link
-                    WHERE link.user_id = $1 AND link.linked_at > now() - interval '10 minutes'
-                      AND NOT EXISTS (
-                        SELECT 1 FROM patreon_roles.memberships AS membership
-                        WHERE membership.patreon_user_id = link.patreon_user_id AND membership.observed_at >= link.linked_at
-                      )
-                ) AS unread`,
+                    SELECT 1 FROM link WHERE CASE WHEN is_member
+                        THEN read_at IS NULL OR read_at < linked_at OR EXISTS (
+                            SELECT 1 FROM head WHERE evidence->>'verification' = 'review_required' AND evidence->'tierIds' = '[]')
+                        ELSE linked_at > now() - interval '10 minutes' END
+                ) AS uncertain`,
             [accountId],
         ))!;
-        if (evidence.eligible) return "funded";
-        return evidence.unread ? "unavailable" : "unfunded";
+        if (evidence.funded) return "funded";
+        return evidence.uncertain ? "unavailable" : "unfunded";
     }
 }
 

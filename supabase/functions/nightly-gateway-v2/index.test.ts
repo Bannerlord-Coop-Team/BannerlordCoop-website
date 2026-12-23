@@ -44,6 +44,17 @@ test("a funded account's installer gets exactly one download token, also when ap
     assert.deepEqual(await poll(device), ALREADY_USED);
 });
 
+test("an expired installer code can't be approved, claimed or polled", async () => {
+    const { script, newCode, park, start, approve, claim, poll } = await v2Gateway(database);
+    const code = await newCode();
+    const [pending, approved, parked] = [await start(), await start(), await park(FRIEND)];
+    await approve(SPONSOR, approved);
+    script.now += 601;
+    assert.deepEqual(await approve(SPONSOR, pending), EXPIRED);
+    assert.deepEqual(await claim(FRIEND, parked.id, code), EXPIRED);
+    assert.deepEqual(await poll(approved), { status: 400, body: { error: "expired_token" } });
+});
+
 test("an unfunded friend redeems a sponsor code for one seat, may repeat the claim, and needs no code next time", async () => {
     const { newCode, park, claim, poll, start, approve, holdings } = await v2Gateway(database);
     const code = await newCode();

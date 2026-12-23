@@ -49,14 +49,18 @@ before(async () => {
 });
 after(async () => { await database?.close(); });
 
-test("Patreon funds an eligible membership, and can't tell for the first 10 minutes of a link the role sync hasn't read", async () => {
+test("Patreon funds any $20+ tier, keeps a patron whose loss the sync distrusts, and can't tell about a patron it hasn't read", async () => {
     let lastPatreonId = 7000;
-    // An account that linked Patreon, and whose membership the sync read, so many minutes ago (null: never).
-    const linked = (linkedAgo: number | null, readAgo: number | null, eligible = false) => async () => {
+    // An account that linked Patreon, and whose membership the sync read, so many minutes ago (null: never), with its evidence.
+    const linked = (linkedAgo: number | null, readAgo: number | null, eligible = false, verification?: string, tierIds: string[] = []) => async () => {
         const [id, patreonId] = [await account(), String(lastPatreonId += 1)];
         if (linkedAgo !== null) {
             await database.query("insert into public.patreon_accounts(user_id, patreon_user_id, linked_at) values ($1, $2, now() - make_interval(mins => $3))",
                 [id, patreonId, linkedAgo]);
+        }
+        if (verification !== undefined) {
+            await database.query(`insert into public.membership_heads(account_id, patreon_user_id, link_generation, revision, link_state, evidence)
+                values ($1, $2, 1, 1, 'linked', public.membership_empty_evidence() || $3::jsonb)`, [id, patreonId, JSON.stringify({ verification, tierIds })]);
         }
         if (linkedAgo === null || readAgo === null) return id;
         // A read from before the link doesn't name this account yet.
@@ -71,7 +75,11 @@ test("Patreon funds an eligible membership, and can't tell for the first 10 minu
         ["just linked, never read", linked(9, null), "unavailable"],
         ["just linked, read only before", linked(9, 20, true), "unavailable"],
         ["just linked and read, not eligible", linked(9, 5), "unfunded"],
-        ["linked 11 minutes ago, never read", linked(11, null), "unfunded"],
+        ["linked 11 minutes ago, never a patron", linked(11, null, false, "review_required"), "unfunded"],
+        ["linked 11 minutes ago, a patron last read before", linked(11, 20), "unavailable"],
+        ["a loss the sync withheld, or a higher tier", linked(60, 5, false, "qualifying", ["28995952"]), "funded"],
+        ["a patron whose missing tier needs review", linked(60, 5, false, "review_required"), "unavailable"],
+        ["a confirmed loss", linked(60, 5, false, "nonqualifying"), "unfunded"],
     ]);
 });
 
