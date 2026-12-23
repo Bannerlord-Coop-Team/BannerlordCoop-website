@@ -490,6 +490,7 @@ function OverviewView({ overview }: { overview: OverviewSummary }) {
                 </Panel>
                 <Panel title="Global controls" help="Fleet-wide safety switches. Pausing one workflow does not stop unrelated running servers.">
                     {controlRows(controls).map(({ label, paused, help }) => <Definition key={label} label={label} help={help} value={paused ? "Paused" : "Enabled"} tone={paused ? "warning" : "ok"} />)}
+                    {fleet.operatorAlertsEnabled !== undefined && <Definition label="Operator alerts" value={fleet.operatorAlertsEnabled ? "Delivered" : "Not delivered"} tone={fleet.operatorAlertsEnabled ? "ok" : "warning"} help="Messages to administrators about problems that need a person, such as a server that cannot recover by itself. The control plane's configuration sets this, not this page." />}
                     <Definition label="Last reason" value={controls.reason ?? "No override recorded"} help="The administrator reason stored with the latest global-control change." />
                 </Panel>
             </section>

@@ -100,6 +100,19 @@ it.each([true, false])("shows the VPS out-of-admission tile only when the contro
     }
 });
 
+it.each([[true, "Delivered"], [false, "Not delivered"], [undefined, null]])("says whether operator alerts are delivered only when the control plane reports it: %s", async (operatorAlertsEnabled, value) => {
+    const base = await mocks.request.getMockImplementation()!({ onAuthenticated: () => undefined });
+    mocks.request.mockImplementation(async request => {
+        request.onAuthenticated();
+        return { ...base, fleet: { ...base.fleet, ...(operatorAlertsEnabled === undefined ? {} : { operatorAlertsEnabled }) } };
+    });
+    const stream = await renderToReadableStream(await ControlPlaneAdminPage({ searchParams: Promise.resolve({ view: "overview" }) }));
+    await stream.allReady;
+    const html = await new Response(stream).text();
+    expect(html.includes("Operator alerts")).toBe(value !== null);
+    if (value !== null) expect(html).toContain(`>${value}<`);
+});
+
 it.each([true, false])("server detail resolves only its displayed account, with an ID fallback: available=%s", async available => {
     const ownerAccountId = "11111111-1111-4111-8111-111111111111";
     mocks.request.mockImplementation(async request => {
