@@ -25,8 +25,6 @@ export type V2ServerView = {
     external_port: number | null;
     grace_started_at: string | null;
     deleted_at: string | null;
-    /** When the next maintenance window begins, null while it is off. */
-    maintenance_at: string | null;
     /** The newest 20, newest last. */
     crash_notices: V2CrashNotice[];
 };
