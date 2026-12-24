@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "自動保存の間隔（分）",
   "configuration.field.logFile": "サーバーログファイルを出力",
   "configuration.field.steam": "Steam連携",
-  "configuration.field.tracePublish": "配信処理のトレース（診断）",
   "configuration.field.traceBandits": "盗賊のトレース（診断）",
   "configuration.field.playerReceivedDamage": "プレイヤーの被ダメージ",
   "configuration.field.playerTroopsReceivedDamage": "プレイヤーの兵士の被ダメージ",

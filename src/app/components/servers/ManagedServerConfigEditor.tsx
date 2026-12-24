@@ -173,7 +173,6 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "autosaveMinutes", label: t("configuration.field.autosaveMinutes"), kind: "integer", min: 0, max: 1440, help: t("configEditor.0TurnsAutosaveOff") },
         { key: "logFile", label: t("configuration.field.logFile"), kind: "boolean" },
         { key: "steam", label: t("configuration.field.steam"), kind: "boolean" },
-        { key: "tracePublish", label: t("configuration.field.tracePublish"), kind: "boolean" },
         { key: "traceBandits", label: t("configuration.field.traceBandits"), kind: "boolean" },
     ];
     const DIFFICULTY_FIELDS: Field[] = [
@@ -362,7 +361,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
                 setLive(next);
                 saved.push(part === "server" ? t("configEditor.serverSettings2") : t("configEditor.gameplaySettings"));
             }
-            // ControlPlane may change what it saves, such as turning tick tracing off. Its answer replaces the draft.
+            // ControlPlane may change what it saves, such as turning tick or publish tracing off. Its answer replaces the draft.
             const confirmed = liveSettings(next) ?? parsed;
             setDraft(confirmed); setJsonText(pretty(confirmed));
             setMessage(saved.length ? t("configEditor.savedValue1RestartTheServerToApplyTheNewSettings", { value1: new Intl.ListFormat(locale, { type: "conjunction" }).format(saved) }) : t("configEditor.noChangesToSave"));

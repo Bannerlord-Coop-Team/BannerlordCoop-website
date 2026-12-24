@@ -552,7 +552,6 @@
   "configuration.field.autosaveMinutes": "Autosave interval (minutes)",
   "configuration.field.logFile": "Write a server log file",
   "configuration.field.steam": "Steam integration",
-  "configuration.field.tracePublish": "Trace publishing (diagnostics)",
   "configuration.field.traceBandits": "Trace bandits (diagnostics)",
   "configuration.field.playerReceivedDamage": "Damage to player",
   "configuration.field.playerTroopsReceivedDamage": "Damage to player troops",

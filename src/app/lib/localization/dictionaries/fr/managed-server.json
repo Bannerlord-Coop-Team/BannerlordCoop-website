@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "Intervalle d’enregistrement automatique (minutes)",
   "configuration.field.logFile": "Écrire un fichier journal du serveur",
   "configuration.field.steam": "Intégration Steam",
-  "configuration.field.tracePublish": "Tracer les publications (diagnostic)",
   "configuration.field.traceBandits": "Tracer les bandits (diagnostic)",
   "configuration.field.playerReceivedDamage": "Dégâts subis par le joueur",
   "configuration.field.playerTroopsReceivedDamage": "Dégâts subis par les troupes du joueur",

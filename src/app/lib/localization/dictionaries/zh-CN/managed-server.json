@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "自动保存间隔（分钟）",
   "configuration.field.logFile": "写入服务器日志文件",
   "configuration.field.steam": "Steam 集成",
-  "configuration.field.tracePublish": "追踪发布（诊断）",
   "configuration.field.traceBandits": "追踪强盗（诊断）",
   "configuration.field.playerReceivedDamage": "玩家承受伤害",
   "configuration.field.playerTroopsReceivedDamage": "玩家部队承受伤害",
