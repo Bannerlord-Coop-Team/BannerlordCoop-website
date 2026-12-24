@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "Интервал автосохранения (минуты)",
   "configuration.field.logFile": "Записывать журнал сервера в файл",
   "configuration.field.steam": "Интеграция со Steam",
-  "configuration.field.traceTick": "Трассировка тактов (диагностика)",
   "configuration.field.tracePublish": "Трассировка публикации (диагностика)",
   "configuration.field.traceBandits": "Трассировка бандитов (диагностика)",
   "configuration.field.playerReceivedDamage": "Урон игроку",

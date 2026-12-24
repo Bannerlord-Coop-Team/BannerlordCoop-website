@@ -90,6 +90,10 @@ function advancedStartFields(t: Translator["t"], number: Translator["number"]): 
         return { key: option.key, label, kind: "integer", min: option.min, max: option.max, help };
     });
 }
+// Combines the last confirmed runner files, or null until both are known.
+function liveSettings({ server, mod }: Live): Settings | null {
+    return server && mod ? { serverConfig: server.settings as Settings["serverConfig"], modConfig: mod.settings as Settings["modConfig"] } : null;
+}
 // Keeps War Sails at the value read from the server: the active campaign sets it, so no edit may change it.
 function withReadWarSails(settings: Settings, read: Settings | null): Settings {
     if (!read || settings.modConfig.modOptions.warSails === read.modConfig.modOptions.warSails) return settings;
@@ -169,7 +173,6 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         { key: "autosaveMinutes", label: t("configuration.field.autosaveMinutes"), kind: "integer", min: 0, max: 1440, help: t("configEditor.0TurnsAutosaveOff") },
         { key: "logFile", label: t("configuration.field.logFile"), kind: "boolean" },
         { key: "steam", label: t("configuration.field.steam"), kind: "boolean" },
-        { key: "traceTick", label: t("configuration.field.traceTick"), kind: "boolean" },
         { key: "tracePublish", label: t("configuration.field.tracePublish"), kind: "boolean" },
         { key: "traceBandits", label: t("configuration.field.traceBandits"), kind: "boolean" },
     ];
@@ -271,8 +274,7 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
         return () => { cancelled = true; };
     }, [shown, serverId, userId]);
 
-    const baseline: Settings | null = loadState === "ready" && live.server && live.mod
-        ? { serverConfig: live.server.settings as Settings["serverConfig"], modConfig: live.mod.settings as Settings["modConfig"] } : stored;
+    const baseline: Settings | null = (loadState === "ready" ? liveSettings(live) : null) ?? stored;
     const savedStarts = baseline?.modConfig.advancedStart ?? advancedStartDefaults;
     const editable = access?.canEdit === true && loadState === "ready" && !pending;
     const gameplayWrite = draft && baseline && !sameSettings(draft.modConfig, baseline.modConfig) ? draft.modConfig : null;
@@ -360,7 +362,9 @@ function ConfigSession({ configuration, installedVersion, access, notice }: Conf
                 setLive(next);
                 saved.push(part === "server" ? t("configEditor.serverSettings2") : t("configEditor.gameplaySettings"));
             }
-            setDraft(parsed); setJsonText(pretty(parsed));
+            // ControlPlane may change what it saves, such as turning tick tracing off. Its answer replaces the draft.
+            const confirmed = liveSettings(next) ?? parsed;
+            setDraft(confirmed); setJsonText(pretty(confirmed));
             setMessage(saved.length ? t("configEditor.savedValue1RestartTheServerToApplyTheNewSettings", { value1: new Intl.ListFormat(locale, { type: "conjunction" }).format(saved) }) : t("configEditor.noChangesToSave"));
         });
     }

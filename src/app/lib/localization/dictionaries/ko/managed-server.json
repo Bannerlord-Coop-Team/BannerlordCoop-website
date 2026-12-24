@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "자동 저장 간격(분)",
   "configuration.field.logFile": "서버 로그 파일 기록",
   "configuration.field.steam": "Steam 연동",
-  "configuration.field.traceTick": "틱 추적(진단)",
   "configuration.field.tracePublish": "게시 추적(진단)",
   "configuration.field.traceBandits": "산적 추적(진단)",
   "configuration.field.playerReceivedDamage": "플레이어가 받는 피해",
