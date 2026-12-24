@@ -10,8 +10,9 @@ import { createControlPlaneMembershipHandler } from "../supabase/functions/_shar
 import { FUNDING_PROVIDERS } from "../supabase/functions/_shared/funding-provider";
 import { sha256 } from "../supabase/functions/_shared/membership";
 
+const typedRetry = "20261224120000_membership_funding_fence_typed_retry.sql";
 // The generic provider machinery and the Boosty adapter that supplies its identity arm ship together.
-const migrations = ["20261112090000_membership_funding_providers.sql", "20261112090100_boosty_membership_adapter.sql"];
+const migrations = ["20261112090000_membership_funding_providers.sql", "20261112090100_boosty_membership_adapter.sql", typedRetry];
 const history = ["20260907212654_create_patreon_links.sql", "20260907220000_patreon_website_roles.sql", "20260907230000_atomic_live_console_assignments.sql",
     "202609080002_membership_onboarding.sql", "202609080003_membership_role_locking.sql", "20260908030000_patreon_event_reconciliation.sql",
     "20260910200000_membership_receipt_claims.sql", "202609110001_edge_owned_link_commit.sql", "20260919010000_actionable_patreon_retries.sql",
@@ -127,6 +128,24 @@ test("provider-scoped membership upgrade keeps Patreon exact and answers Boosty 
             await assert.rejects(rpc("membership_funding_fence", [patron, "ko-fi", null, false]), /Invalid funding provider/u);
         });
 
+        await t.test("a busy account lock answers with the typed retry and hides no other error", async () => {
+            const sql = await readFile(`supabase/migrations/${typedRetry}`, "utf8");
+            const busy = sql.replace("pg_try_advisory_xact_lock(", "public.fixture_busy_lock(");
+            assert.notEqual(busy, sql);
+            // One embedded session can always retake its own lock, so refuse it here. The multi-session test below holds the real one.
+            await db.exec("create function public.fixture_busy_lock(bigint) returns boolean language sql as 'select false'");
+            await db.exec(busy);
+            try {
+                for (const provider of ["patreon", "boosty"]) {
+                    assert.deepEqual(await rpc("membership_funding_fence", [patron, provider, discord, false]), { version: 2, retry: true });
+                    edgeReads = 0;
+                    assert.deepEqual(await call({ version: 2, operation: "snapshot", accountId: patron, provider }), { status: 503, body: { error: "membership_retry" } });
+                    assert.equal(edgeReads, 4, "one Auth read and three attempts");
+                }
+                await assert.rejects(rpc("membership_funding_fence", [patron, "ko-fi", null, false]), /Invalid funding provider/u);
+            } finally { await db.exec(sql); }
+        });
+
         await t.test("Boosty deletion is a durable tombstone with its own hint and cannot be resurrected", async () => {
             await drain();
             const first = await call({ version: 2, operation: "snapshot", accountId: gone, provider: "boosty" });
@@ -227,7 +246,8 @@ test("provider fences share the account lock and version 3 claims keep SKIP LOCK
         await t.test("a held account lock refuses the Boosty tombstone instead of waiting, then it commits once", async () => {
             await owner.query("begin");
             await rpc(owner, "membership_fence", [id, discord, false]);
-            await assert.rejects(rpc(peer, "membership_funding_fence", [id, "boosty", null, true]), { code: "55P03" });
+            for (const provider of ["patreon", "boosty"]) assert.deepEqual(await rpc(peer, "membership_funding_fence", [id, provider, null, true]), { version: 2, retry: true });
+            await assert.rejects(peer.query("delete from auth.users where id=$1", [id]), { code: "55P03" }, "Auth deletion still rolls back");
             assert.deepEqual(await rpc(peer, "membership_funding_fence", [other, "boosty", null, false]), boostyUnlinked(other), "other accounts progress");
             await owner.query("commit");
             assert.equal((await rpc(peer, "membership_funding_fence", [id, "boosty", null, true])).linkState, "account_deleted");
