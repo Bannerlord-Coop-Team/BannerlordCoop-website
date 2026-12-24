@@ -77,17 +77,18 @@ it("loads the live runner files, defaults to the form and saves only the changed
     expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: "c".repeat(64) }), "owner");
 });
 
-it("hides tick tracing, and an owner whose file has it on can save other settings", async () => {
-    const live = { ...liveServer, traceTick: true };
+it("hides tick and publish tracing, and an owner whose file has them on can save other settings", async () => {
+    const live = { ...liveServer, traceTick: true, tracePublish: true };
     mocks.read.mockImplementation(async (_serverId: string, part: RunnerConfigurationPart) => ({ ok: true,
         file: part === "server" ? { configPart: "server", revision: revisions.server, settings: live } : file(part) }));
     await render();
     expect(container.querySelector("#config-serverConfig-traceTick")).toBeNull();
-    expect(container.querySelector("#config-serverConfig-tracePublish")).not.toBeNull();
+    expect(container.querySelector("#config-serverConfig-tracePublish")).toBeNull();
+    expect(container.querySelector("#config-serverConfig-traceBandits")).not.toBeNull();
     expect(container.textContent).toContain("No pending changes");
     await type("config-serverConfig-autosaveMinutes", "20");
-    // ControlPlane turns the trace off in the file it returns, so the editor must take that value over its own draft.
-    const confirmed = { ...live, autosaveMinutes: 20, traceTick: false };
+    // ControlPlane turns both traces off in the file it returns, so the editor must take that value over its own draft.
+    const confirmed = { ...live, autosaveMinutes: 20, traceTick: false, tracePublish: false };
     mocks.save.mockResolvedValue({ ok: true, file: { configPart: "server", revision: "c".repeat(64), settings: confirmed } });
     await click("Save config");
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ configPart: "server", settings: { ...live, autosaveMinutes: 20 } }), "owner");

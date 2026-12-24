@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "Otomatik kayıt aralığı (dakika)",
   "configuration.field.logFile": "Sunucu günlük dosyası yaz",
   "configuration.field.steam": "Steam entegrasyonu",
-  "configuration.field.tracePublish": "Yayın izleme (tanılama)",
   "configuration.field.traceBandits": "Haydut izleme (tanılama)",
   "configuration.field.playerReceivedDamage": "Oyuncuya verilen hasar",
   "configuration.field.playerTroopsReceivedDamage": "Oyuncu askerlerine verilen hasar",
