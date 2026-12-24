@@ -533,7 +533,6 @@
   "configuration.field.autosaveMinutes": "Intervalo de salvamento automático (minutos)",
   "configuration.field.logFile": "Gravar arquivo de log do servidor",
   "configuration.field.steam": "Integração com o Steam",
-  "configuration.field.traceTick": "Rastrear ticks (diagnóstico)",
   "configuration.field.tracePublish": "Rastrear publicação (diagnóstico)",
   "configuration.field.traceBandits": "Rastrear bandidos (diagnóstico)",
   "configuration.field.playerReceivedDamage": "Dano recebido pelo jogador",
