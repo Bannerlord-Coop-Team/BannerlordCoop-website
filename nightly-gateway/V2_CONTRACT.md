@@ -84,3 +84,9 @@ A Discord subject gets a private UUID for storage only. A device proof names the
 right used, including its source, both original identities and any new claim generation.
 Neither private table contains website credentials. Proof storage grows with approvals.
 A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
+
+Permanent row guards on both seat tables, Discord grants and website codes enforce
+**retire by UPDATE only**. An obsolete handler attempting a physical removal fails
+the transaction, including a cascading grant removal. Neither gateway schema has a
+foreign key to Auth users. Account deletion keeps the existing retention behaviour.
+Run the migration and deploy both readers in one quiet session, minutes apart.

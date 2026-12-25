@@ -33,8 +33,8 @@ const TABLES = ["device_sessions", "supporter_grants", "sponsorships", "download
 /** Which gateway migrations to apply: all of them, or only those ordered before the named migration. */
 export type GatewaySchemaOptions = { before?: string };
 
-/** Creates an in-memory database with every gateway migration applied, or those before `options.before`. */
-export async function createGatewayDatabase(options: GatewaySchemaOptions = {}): Promise<PGlite> {
+/** The previous handlers run against their own schema. The migration suite applies and exercises the guard separately. */
+export async function createGatewayDatabase(options: GatewaySchemaOptions = { before: "20261225061000_nightly_gateway_sponsor_reservations" }): Promise<PGlite> {
     const migrations = migrationsBefore(await gatewayMigrations(), options.before);
     const database = new PGlite();
     await database.exec("create role anon; create role authenticated;");
