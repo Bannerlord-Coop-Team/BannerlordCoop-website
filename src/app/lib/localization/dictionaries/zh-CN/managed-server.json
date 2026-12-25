@@ -817,6 +817,7 @@
   "campaigns.resetModsWarning": "目前，开始新战役也会删除已上传的模组。请保留模组文件，以便重新上传。",
   "campaigns.mode.unknownReset": "现在继续将创建经典战役。",
   "campaigns.importMods": "导入时使用的模组",
+  "campaigns.checkMods": "打开“模组”选项卡，查看已启用的模组。",
   "campaigns.missingMods": "此服务器缺少的模组",
   "campaigns.disabledMods": "此服务器已禁用的模组",
   "campaigns.modWarning": "没有这些模组，战役可能无法加载。",

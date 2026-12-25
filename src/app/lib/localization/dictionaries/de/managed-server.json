@@ -818,6 +818,7 @@
   "campaigns.resetModsWarning": "Wenn du eine neue Kampagne startest, werden derzeit auch hochgeladene Mods gelöscht. Bewahre die Dateien auf, damit du sie erneut hochladen kannst.",
   "campaigns.mode.unknownReset": "Wenn du jetzt fortfährst, wird eine klassische Kampagne erstellt.",
   "campaigns.importMods": "Mods beim Import",
+  "campaigns.checkMods": "Öffne „Mods“, um zu sehen, welche aktiviert sind.",
   "campaigns.missingMods": "Auf diesem Server nicht installiert",
   "campaigns.disabledMods": "Auf diesem Server deaktiviert",
   "campaigns.modWarning": "Ohne diese Mods lässt sich die Kampagne möglicherweise nicht laden.",

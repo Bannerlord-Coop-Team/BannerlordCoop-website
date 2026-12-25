@@ -818,6 +818,7 @@
   "campaigns.resetModsWarning": "Actualmente, iniciar una nueva campaña también elimina los mods que has subido. Guarda los archivos para poder volver a subirlos.",
   "campaigns.mode.unknownReset": "Si continúas ahora, se creará una campaña clásica.",
   "campaigns.importMods": "Mods al importar",
+  "campaigns.checkMods": "Abre Mods para ver cuáles están activados.",
   "campaigns.missingMods": "Faltan en este servidor",
   "campaigns.disabledMods": "Desactivados en este servidor",
   "campaigns.modWarning": "Es posible que la campaña no se cargue sin estos mods.",

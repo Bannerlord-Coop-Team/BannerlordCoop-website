@@ -818,6 +818,7 @@
   "campaigns.resetModsWarning": "Şu anda yeni bir sefer başlattığınızda yüklediğiniz modlar da silinir. Tekrar yükleyebilmek için mod dosyalarını saklayın.",
   "campaigns.mode.unknownReset": "Şimdi devam ederseniz klasik bir sefer oluşturulur.",
   "campaigns.importMods": "İçe aktarılırken kullanılan modlar",
+  "campaigns.checkMods": "Hangilerinin etkin olduğunu görmek için Modlar sekmesini açın.",
   "campaigns.missingMods": "Sunucuda eksik olanlar",
   "campaigns.disabledMods": "Sunucuda devre dışı olanlar",
   "campaigns.modWarning": "Bu modlar olmadan sefer yüklenemeyebilir.",

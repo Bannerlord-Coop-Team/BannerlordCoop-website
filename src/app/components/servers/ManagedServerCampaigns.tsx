@@ -2,15 +2,14 @@
 
 import { DiscordSupportText } from "@/app/components/ui/DiscordSupportLink";
 import { DISCORD_SUPPORT_URL } from "../../../../supabase/functions/_shared/discord-support";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { changeManagedServerCampaign, listManagedServerCampaigns, readManagedServerCampaignReset } from "@/app/servers/managed-server-campaign-actions";
 import { useTranslations } from "@/app/lib/localization/client";
 import type { Translator } from "@/app/lib/localization/types";
-import { createBrowserServerModCatalog } from "@/app/lib/hosting/server-mods-transport";
 import type { ServerMod } from "@/app/lib/hosting/server-mods";
-import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
+import { WorkspaceMods } from "./ServerManagementWorkspace";
 import { useSaveDeletion } from "./use-save-deletion";
 import { DisabledControlHint } from "./DisabledControlHint";
 import { fileButtonClass, fileIconButtonClass, filePrimaryButtonClass } from "./server-file-styles";
@@ -28,16 +27,8 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
     const unconfirmedResetMessage = t("campaigns.resetOutcomeHelp", { supportLink: DISCORD_SUPPORT_URL });
     const router = useRouter();
     const [campaigns, setCampaigns] = useState<Campaigns | null>(null);
-    const shown = useServerWorkspaceSectionShown("Save & config");
-    const [catalog, setCatalog] = useState<Map<string, ServerMod> | null>();
-    useEffect(() => {
-        if (!shown || !campaigns?.items.some(item => item.modIds?.length) || campaigns.serverId !== serverId) return;
-        let current = true;
-        void createBrowserServerModCatalog().listServerMods(serverId).then(({ mods }) => {
-            if (current) setCatalog(new Map(mods.map(mod => [mod.id.toLowerCase(), mod])));
-        }).catch(() => { if (current) setCatalog(null); });
-        return () => { current = false; setCatalog(undefined); };
-    }, [campaigns, serverId, shown]);
+    const snapshot = useContext(WorkspaceMods)?.snapshot;
+    const catalog = snapshot?.serverId === serverId ? snapshot.catalog : undefined;
     const [loadError, setLoadError] = useState("");
     const [message, setMessage] = useState("");
     const [pending, startTransition] = useTransition();
@@ -227,19 +218,23 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
 }
 
 /** Compare the imported snapshot with the current server load order without affecting selection. */
-function CampaignMods({ ids, catalog }: { ids: string[]; catalog: Map<string, ServerMod> | null | undefined }) {
+function CampaignMods({ ids, catalog }: { ids: string[]; catalog: ReadonlyMap<string, ServerMod> | undefined }) {
     const { t } = useTranslations("managed-server");
     const missing: string[] = [], disabled: string[] = [], players: string[] = [];
     const names = ids.map(id => {
-        const mod = catalog?.get(id.toLowerCase());
-        if (catalog && !mod) missing.push(id);
-        else if (mod && !mod.enabled) disabled.push(mod.id);
-        else if (mod?.runsOn === "players") players.push(mod.id);
+        const key = id.toLowerCase();
+        const mod = catalog?.get(key);
+        // The server image supplies Harmony independently of the optional player module.
+        if (mod?.runsOn === "players") players.push(mod.id);
+        else if (catalog && key !== "bannerlord.harmony") {
+            if (!mod) missing.push(id);
+            else if (!mod.enabled) disabled.push(mod.id);
+        }
         return mod?.id ?? id;
     });
     return <div className="mt-1 max-w-prose break-words text-sm text-foreground-muted" aria-live="polite">
         <p>{t("campaigns.importMods")} · {names.join(", ")}</p>
-        {catalog === null && <p>{t("mods.error.modsUnavailable")}</p>}
+        {!catalog && <p>{t("campaigns.checkMods")}</p>}
         {players.length > 0 && <p>{t("mods.runsOn.players")} · {players.join(", ")}</p>}
         {(missing.length > 0 || disabled.length > 0) && <div className="text-amber-200">
             {missing.length > 0 && <p>{t("campaigns.missingMods")} · {missing.join(", ")}</p>}

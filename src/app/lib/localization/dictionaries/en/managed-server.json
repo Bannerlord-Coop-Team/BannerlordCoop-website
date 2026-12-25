@@ -310,6 +310,7 @@
   "campaigns.resetModsWarning": "Starting a new campaign currently removes uploaded mods too. Keep your mod files so you can upload them again.",
   "campaigns.mode.unknownReset": "Continuing now creates a Classic campaign.",
   "campaigns.importMods": "Mods at import",
+  "campaigns.checkMods": "Open Mods to check which ones are enabled.",
   "campaigns.missingMods": "Missing on this server",
   "campaigns.disabledMods": "Disabled on this server",
   "campaigns.modWarning": "This campaign may not load without these mods.",

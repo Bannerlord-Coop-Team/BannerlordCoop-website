@@ -817,6 +817,7 @@
   "campaigns.resetModsWarning": "現在、新しいキャンペーンを始めると、アップロードしたMODも削除されます。再度アップロードできるように、MODのファイルを手元に残しておいてください。",
   "campaigns.mode.unknownReset": "今すぐ続行すると、クラシックキャンペーンが作成されます。",
   "campaigns.importMods": "インポート時のMOD",
+  "campaigns.checkMods": "「MOD」を開いて有効なMODを確認してください。",
   "campaigns.missingMods": "このサーバーにないMOD",
   "campaigns.disabledMods": "このサーバーで無効なMOD",
   "campaigns.modWarning": "これらのMODがないと、キャンペーンを読み込めない場合があります。",

@@ -818,6 +818,7 @@
   "campaigns.resetModsWarning": "Pour le moment, lancer une nouvelle campagne supprime aussi les mods téléversés. Gardez les fichiers pour pouvoir les téléverser à nouveau.",
   "campaigns.mode.unknownReset": "Si vous continuez maintenant, une campagne classique sera créée.",
   "campaigns.importMods": "Mods lors de l’import",
+  "campaigns.checkMods": "Ouvrez l’onglet Mods pour voir lesquels sont activés.",
   "campaigns.missingMods": "Absents de ce serveur",
   "campaigns.disabledMods": "Désactivés sur ce serveur",
   "campaigns.modWarning": "La campagne risque de ne pas se charger sans ces mods.",
