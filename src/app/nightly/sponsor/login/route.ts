@@ -1,9 +1,9 @@
-import { planSponsorLogin, redirectResponse } from "@/app/lib/nightly/routes";
-import { getNightlyClient } from "@/app/lib/nightly/server";
+import { redirectPlan } from "@/app/lib/nightly/redirect-plan";
+import { redirectResponse } from "@/app/lib/nightly/routes";
 
 export const dynamic = "force-dynamic";
 
-/** `GET /nightly/sponsor/login`: starts Discord sign-in for the sponsor portal (302). */
-export async function GET(request: Request) {
-    return redirectResponse(await planSponsorLogin(getNightlyClient()), request.url);
+/** Never forward old OAuth parameters to the website sign-in flow. */
+export function GET(request: Request) {
+    return redirectResponse(redirectPlan("/nightly/v2/sponsor"), request.url);
 }
