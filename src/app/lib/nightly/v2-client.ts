@@ -10,7 +10,7 @@ export type V2ApproveOutcome =
     | { outcome: "approved" | "sponsored-approved" }
     | { outcome: "needs-sponsor"; deviceId: string; previousSponsorRevoked: boolean };
 
-/** One website seat or Discord reservation. The removal handle is opaque to the browser. */
+/** A seat names its original Discord or website identity. */
 export type V2Seat = { accountId: string; label: string | null; createdAt: Date | null };
 export type V2PortalData = { seats: V2Seat[]; seatLimit: number; discordLinked?: boolean };
 

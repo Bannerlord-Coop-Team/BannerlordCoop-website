@@ -185,16 +185,36 @@ test("a website friend sponsored by an unlinked Discord member is visible and re
         }));
         const old = await handler(websiteRequest("/sponsor/portal", { session }));
         const listed = await old.json() as { seats: { discord_user_id: string }[] };
-        const handle = listed.seats[0]!.discord_user_id;
+        const friendId = listed.seats[0]!.discord_user_id;
+        assert.equal(friendId, FRIEND);
         await link(SPONSOR, discordSponsor);
         const modern = await website(SPONSOR, "/v2/sponsor/portal");
-        assert.equal((modern.body.seats as { account_id: string }[])[0]!.account_id, handle);
+        assert.equal((modern.body.seats as { account_id: string }[])[0]!.account_id, friendId);
         if (fromWebsite) {
-            assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: handle })).status, 200);
+            assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: friendId })).status, 200);
         } else {
-            assert.equal((await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: handle }))).status, 204);
+            assert.equal((await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: friendId }))).status, 204);
         }
         assert.equal((await poll(device)).status, 403);
         assert.equal((await db.query("select 1 from nightly_gateway_v2.sponsorships where revoked_at is null")).rows.length, 0);
+    }
+});
+
+test("a delayed unfunded result cannot withdraw recovered funding or a replacement code and seat", async () => {
+    for (const replace of [false, true]) {
+        const { script, newCode, park, claim, holdings } = await legacyGrant();
+        const old = await newCode();
+        const first = await park(FRIEND);
+        const next = await park(OTHER);
+        script.funded.delete(SPONSOR);
+        script.duringFundingCheck = async () => {
+            script.funded.add(SPONSOR);
+            if (replace) {
+                assert.equal((await claim(OTHER, next.id, await newCode())).status, 200);
+                script.funded.delete(SPONSOR); // Isolate the row-version guard from the final funding check.
+            }
+        };
+        assert.equal((await claim(FRIEND, first.id, old)).status, 503);
+        assert.deepEqual(await holdings(), { seats: replace ? 1 : 0, codes: 1, downloads: 0 });
     }
 });

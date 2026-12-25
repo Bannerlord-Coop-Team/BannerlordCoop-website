@@ -36,10 +36,10 @@ afterEach(async () => {
     container = null;
 });
 
-it("counts reservations, preserves an over-limit pool and submits only the selected handle", async () => {
-    const handle = "seat-" + "a".repeat(64);
+it("counts reservations, preserves an over-limit pool and submits only the original friend ID", async () => {
+    const original = "8".repeat(18);
     const seats = Array.from({ length: 11 }, (_, index) => ({
-        accountId: index === 0 ? handle : String(index), label: `Seat ${index}`, createdAt: null,
+        accountId: index === 0 ? original : String(index), label: `Seat ${index}`, createdAt: null,
     }));
     const removeSeat = vi.fn(async (id: string) => ({ error: id ? null : "Missing seat" }));
     const view = await mount(<V2SponsorPortal data={{ seats, seatLimit: 10, discordLinked: true }}
@@ -48,7 +48,7 @@ it("counts reservations, preserves an over-limit pool and submits only the selec
     expect(view.textContent).toContain("Everyone listed keeps access");
     expect(view.textContent).toContain("removing one entry leaves their other seat active");
     await submit(view.querySelector("li form")!);
-    expect(removeSeat.mock.calls[0]?.[0]).toBe(handle);
+    expect(removeSeat.mock.calls[0]?.[0]).toBe(original);
 });
 
 it("lets a friend link Discord and recheck the same installer without spending another seat", async () => {

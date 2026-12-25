@@ -60,7 +60,7 @@ export function createNightlyGatewayHandler(options: NightlyGatewayOptions): (re
         db: options.database,
         discord,
         softRetirement: options.softRetirement ?? false,
-        checkWebsite: options.checkWebsite ?? ((id) => funding.entitlements.check(id)),
+        checkWebsite: options.checkWebsite ?? ((id, tx) => funding.entitlements.check(id, tx)),
         checkDiscord: async (id) => {
             try {
                 return qualifiesForNightly(await discord.botGuildMember(id)) ? "funded" : "unfunded";

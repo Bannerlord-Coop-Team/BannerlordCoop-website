@@ -1,14 +1,8 @@
 import type { GatewayQueries } from "./database.ts";
-import { isDiscordSnowflake, isSeatHandle } from "./formats.ts";
+import { isDiscordSnowflake, isSeatId } from "./formats.ts";
 import { GatewayError } from "./http.ts";
-import { type Seat, seats, type Subjects } from "./sponsor-pool.ts";
-import { sha256 } from "./tokens.ts";
+import { seats, type Subjects } from "./sponsor-pool.ts";
 import { withdrawSeat } from "./withdrawals.ts";
-
-/** A stale form cannot remove a replacement claim, even by the same owner and friend. */
-async function handleFor(seat: Seat): Promise<string> {
-    return "seat-" + await sha256(JSON.stringify([seat.source, seat.sponsor, seat.friend, seat.created_at, seat.claim_id]));
-}
 
 /** Both portals show every original row. Labels are descriptive only and never resolve ownership. */
 export async function portalRows(tx: GatewayQueries, owner: Subjects) {
@@ -28,22 +22,15 @@ export async function portalRows(tx: GatewayQueries, owner: Subjects) {
             }
         }
     }
-    const rows = [];
-    for (const seat of held) {
-        const handle = await handleFor(seat);
-        const kind = isDiscordSnowflake(seat.friend) ? "Discord" : "Website";
-        const label = names.get(seat.friend) ?? `${kind} seat ${handle.slice(-6)}`;
-        rows.push({ handle, label, created_at: seat.created_at });
-    }
-    return rows;
+    return held.map(({ friend, created_at }) => ({
+        friend, created_at, label: isDiscordSnowflake(friend) ? `Discord account ${friend}` : names.get(friend) ?? null,
+    }));
 }
 
-/** The caller holds the verified sponsor identities. Compare against only their active rows. */
-export async function removeSelected(tx: GatewayQueries, owner: Subjects, handle: unknown, now: number): Promise<void> {
-    if (!isSeatHandle(handle)) throw new GatewayError(400, "invalid_request");
-    for (const seat of await seats(tx, owner, "sponsor")) {
-        if (await handleFor(seat) !== handle) continue;
-        return withdrawSeat(tx, seat, now);
-    }
-    throw new GatewayError(400, "reservation_changed");
+/** Only original friend IDs match. Never follow their current Discord link to another seat. */
+export async function removeSelected(tx: GatewayQueries, owner: Subjects, id: unknown, now: number): Promise<void> {
+    if (!isSeatId(id)) throw new GatewayError(400, "invalid_request");
+    const selected = (await seats(tx, owner, "sponsor")).find((seat) => seat.friend === id);
+    if (!selected) throw new GatewayError(400, "reservation_changed");
+    await withdrawSeat(tx, selected, now);
 }

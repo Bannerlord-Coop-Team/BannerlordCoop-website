@@ -758,7 +758,7 @@ test("the portal lists seats in claim order and leaves the seat limit to the sha
     assert.equal(response.status, 200);
     const seats = (await body(response)).seats as { created_at: number; discord_user_id: string }[];
     assert.deepEqual(seats.map((seat) => seat.created_at), [NOW - 30, NOW - 20]);
-    for (const seat of seats) assert.match(seat.discord_user_id, /^seat-[0-9a-f]{64}$/);
+    assert.equal(seats[1]!.discord_user_id, FRIEND);
 });
 
 test("the portal is 403 for a sponsor who lost the role, and their session ends", async () => {
@@ -798,14 +798,12 @@ test("removing a seat frees it and ends that friend's download sessions under th
     await seedDownloadSession(database, FRIEND, OTHER_SPONSOR, "2".repeat(43));
     const session = await seedSponsorSession(database, SPONSOR);
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
-    const portal = await body(await handler(websiteRequest("/sponsor/portal", { session })));
-    const handle = (portal.seats as { discord_user_id: string }[])[0]!.discord_user_id;
     const invalid = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: "nope" }));
     assert.deepEqual([invalid.status, await body(invalid)], [400, { error: "invalid_request" }]);
-    const response = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: handle }));
+    const response = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
     assert.equal(response.status, 204);
     assert.equal(await response.text(), "");
-    const stale = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: handle }));
+    const stale = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
     assert.equal((await body(stale)).error, "reservation_changed");
     assert.deepEqual(await rows(database, "select supporter_discord_user_id, sponsored_discord_user_id from nightly_gateway.sponsorships where revoked_at is null"), [
         { supporter_discord_user_id: OTHER_SPONSOR, sponsored_discord_user_id: otherFriend },

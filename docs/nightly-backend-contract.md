@@ -53,9 +53,9 @@ These calls run server-side, from Next.js route handlers and server actions. Eve
 | `POST /oauth/start` | `{purpose: "device", user_code}` or `{purpose: "sponsor-portal"}` | `200 {authorize_url}`. It stores the state hash (`device_sessions.oauth_state_hash` for `device`, `oauth_states` for `sponsor-portal`). Errors: `400 invalid_request` (unknown purpose or malformed body), `400 invalid_code`, `400 expired` |
 | `POST /oauth/complete` | `{code, state}` | `200` with one of the outcomes below. The state is checked before any Discord call, so an unknown, expired or replayed state returns `400 expired`. Other errors: `400 invalid_request`, `403 supporter_role_required` (portal login without a qualifying role), `403 discord_membership_required` (portal login by an account outside the guild), `502 discord_*`, `500 internal_error` |
 | `POST /sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}`. Errors: `400 invalid_request`, `400 expired`, `403 invalid_sponsor_code`, `403 supporter_role_required`, `409 already_sponsored`, `409 seats_full`, `502 discord_*`, `500 internal_error` |
-| `POST /sponsor/portal` | `{session}` | Compatibility response with an opaque seat handle in `discord_user_id`, a display label and creation time for each seat. |
+| `POST /sponsor/portal` | `{session}` | Compatibility response with the original friend ID in `discord_user_id`, a display label and creation time for each seat. |
 | `POST /sponsor/code` | Retired | `404 not_found`. Only the signed-in website route `POST /v2/sponsor/code` can issue or replace a code. |
-| `POST /sponsor/remove` | `{session, discord_user_id}` | Remove the exact seat selected by handle. A stale handle returns `400 reservation_changed`. |
+| `POST /sponsor/remove` | `{session, discord_user_id}` | Remove by the original friend ID. An absent ID returns `400 reservation_changed`. |
 
 Outcomes returned by `/oauth/complete`:
 - `{outcome: "approved"}`: a direct member; the device is approved.

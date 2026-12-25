@@ -8,7 +8,7 @@ export type Access = {
     db: GatewayDatabase;
     now: () => number;
     softRetirement: boolean;
-    checkWebsite: (account: string) => Promise<FundingAnswer>;
+    checkWebsite: (account: string, tx?: GatewayQueries) => Promise<FundingAnswer>;
     checkDiscord: (discord: string) => Promise<FundingAnswer>;
 };
 
@@ -24,12 +24,33 @@ export async function fundingFor(context: Access, owner: Subjects): Promise<Fund
     return roles === "funded" ? roles : paid === "unavailable" ? paid : roles;
 }
 
+/** Capture row versions, including replacements within the same second. Valid only for this one request. */
+async function rightsVersion(db: GatewayQueries, owner: Subjects) {
+    const result = await db.query<{ version: string | null }>(
+        `WITH aliases AS (SELECT $1::uuid AS id UNION ALL
+            SELECT subject_id FROM nightly_gateway_v2.discord_subjects WHERE discord_id = $2)
+         SELECT string_agg(concat_ws('/', t, x, c), ',' ORDER BY t, c) AS version FROM (
+            SELECT tableoid AS t, xmin AS x, ctid AS c FROM nightly_gateway.supporter_grants WHERE supporter_discord_user_id = $2
+            UNION ALL SELECT tableoid, xmin, ctid FROM nightly_gateway.sponsorships WHERE supporter_discord_user_id = $2
+            UNION ALL SELECT tableoid, xmin, ctid FROM nightly_gateway_v2.sponsor_codes WHERE supporter_account_id IN (SELECT id FROM aliases)
+            UNION ALL SELECT tableoid, xmin, ctid FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id IN (SELECT id FROM aliases)
+         ) rights`, [owner.account, owner.discord],
+    );
+    return result.rows[0]!.version;
+}
+
 export async function eligible(context: Access, owner: Subjects): Promise<boolean> {
+    const before = context.softRetirement ? await rightsVersion(context.db, owner) : null;
     const answer = await fundingFor(context, owner);
     if (answer === "unavailable") retry();
     if (answer === "funded") return true;
-    if (context.softRetirement) await context.db.transaction(async (tx) => {
+    if (!context.softRetirement) return false;
+    // Never hold a database connection over Discord HTTP. Recheck payments on the locked connection.
+    if (owner.discord && await context.checkDiscord(owner.discord) !== "unfunded") retry();
+    await context.db.transaction(async (tx) => {
         await lockSubjects(tx, owner);
+        if (await rightsVersion(tx, owner) !== before) retry();
+        if (owner.account && await context.checkWebsite(owner.account, tx) !== "unfunded") retry();
         await withdrawSponsor(tx, owner, context.now());
     });
     return false;

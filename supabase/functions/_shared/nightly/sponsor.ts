@@ -56,7 +56,7 @@ export async function sponsorPortal(context: GatewayContext, body: Record<string
         return portalRows(tx, owner);
     });
     return json({
-        seats: held.map(({ handle, ...row }) => ({ ...row, discord_user_id: handle })),
+        seats: held.map(({ friend, ...row }) => ({ ...row, discord_user_id: friend })),
     });
 }
 

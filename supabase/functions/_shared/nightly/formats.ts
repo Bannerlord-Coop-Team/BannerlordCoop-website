@@ -40,7 +40,7 @@ export function normalizeSponsorCode(value: string): string {
     return value.trim().toUpperCase();
 }
 
-/** Server-issued per-seat handle used by either portal. */
-export function isSeatHandle(value: unknown): value is string {
-    return typeof value === "string" && /^seat-[0-9a-f]{64}$/u.test(value);
+/** A seat always names the original friend, even after a Discord link changes. */
+export function isSeatId(value: unknown): value is string {
+    return typeof value === "string" && (isDiscordSnowflake(value) || DEVICE_ID_PATTERN.test(value));
 }

@@ -1,7 +1,6 @@
 import {
     DEVICE_ID_PATTERN,
-    isDiscordSnowflake,
-    isSeatHandle,
+    isSeatId,
     WEBSITE_KEY_HEADER,
 } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
@@ -286,7 +285,7 @@ export function decodePortal(body: unknown): SponsorPortalData | undefined {
 
 /** Accept both reader revisions during rollout. A label is never a removal key. */
 function decodeSeat(row: unknown): SponsorSeat | undefined {
-    if (!isRecord(row) || !(isDiscordSnowflake(row.discord_user_id) || isSeatHandle(row.discord_user_id))) return undefined;
+    if (!isRecord(row) || !isSeatId(row.discord_user_id)) return undefined;
     const seat: SponsorSeat = { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
     if (typeof row.label === "string") seat.label = row.label;
     return seat;
