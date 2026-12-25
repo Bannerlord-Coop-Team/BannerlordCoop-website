@@ -280,7 +280,7 @@ test("the refresh-token migration clears stored tokens and keeps the running Wor
 });
 
 test("the reservation migration keeps both seat sets, grants and downloads intact and private", async () => {
-    const migration = "20261225061000_nightly_gateway_sponsor_reservations";
+    const migration = "20261225080000_nightly_gateway_sponsor_reservations";
     const pg = await createGatewayDatabase({ before: migration });
     try {
         await seedGrant(pg, SPONSOR, "retained");
