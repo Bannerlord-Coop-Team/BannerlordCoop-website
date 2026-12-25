@@ -93,11 +93,13 @@ Run the migration and deploy both readers in one quiet session, minutes apart.
 
 ## Combined seats and staged deployment
 
-Apply the migration first. Deploy **both** Edge functions with `NIGHTLY_SOFT_RETIREMENT` unset.
+Keep `NIGHTLY_SOFT_RETIREMENT` unset throughout the cutover. Never enable retirement on #569 alone.
+Apply the migration and deploy **both** Edge functions with the final payment recheck from #570 or later.
 Updated readers understand retired rows and issue against a checked seat. They return retryable 503
 on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
 anything. Wait for both previous revisions to drain and verify both readers, including a device and
-download opened before the deploy. Only then set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions.
+download opened before the deploy. Verify website mode and both deployed rechecks.
+Set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions last, after all older revisions drain.
 Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
 
 An account can use each identity it currently proves. A Discord role or a website payment suffices.
@@ -110,7 +112,7 @@ outages give 503 if no other source qualifies.
 A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
 A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.
 
-During the short overlap an in-flight installer may need a restart or a pool may gain an extra seat.
+During the short overlap an in-flight installer may need a restart and a pool can exceed ten by multiple seats.
 A refused legacy deletion rolls back the old request. Retry after both previous revisions drain.
 
 ## Shared code redemption
@@ -122,7 +124,8 @@ and stores a single replacement hash in v2. A later unlink leaves the code and e
 with the identity that issued it. Redeeming a Discord code never assigns ownership to a
 website account merely because the sponsor happens to be linked at the time.
 
-Deploy both handlers together. Claims stay open. Drain both previous revisions before enabling replacements. Keep this pair or later readers on rollback so a saved installer can
+Deploy both handlers together. Claims stay open. Enable replacements only at the final retirement step above.
+Keep this pair or later readers on rollback so a saved installer can
 redeem the same replacement as a website user.
 
 A negative check may retire only unchanged rights. Detect intervening writes by their PostgreSQL
