@@ -1,23 +1,80 @@
-import type { GatewayContext } from "./context.ts";
-import { withdrawSponsor } from "./withdrawals.ts";
+import type { FundingAnswer } from "../nightly-v2/entitlements.ts";
+import type { GatewayDatabase, GatewayQueries } from "./database.ts";
 import { GatewayError } from "./http.ts";
-import { qualifiesForNightly } from "./policy.ts";
+import { holds, lockSubjects, type Proof, retry, sameSeat, seats, type Subjects, subjects } from "./sponsor-pool.ts";
+import { withdrawSponsor } from "./withdrawals.ts";
 
-/**
- * Re-checks a sponsor's live Discord roles and returns whether they still qualify. An ineligible sponsor's
- * grant, seats and sessions are revoked. Discord failures leave every record alone.
- */
-export async function revokeSponsorIfIneligible(context: GatewayContext, supporterId: string): Promise<boolean> {
-    const member = await context.discord.botGuildMember(supporterId).catch((error: unknown) => {
-        throw new GatewayError(503, "entitlement_unavailable", error instanceof GatewayError ? error.upstream : undefined);
+export type Access = {
+    db: GatewayDatabase;
+    now: () => number;
+    softRetirement: boolean;
+    checkWebsite: (account: string) => Promise<FundingAnswer>;
+    checkDiscord: (discord: string) => Promise<FundingAnswer>;
+};
+
+export function requireRetirement(context: Access): void {
+    if (!context.softRetirement) retry();
+}
+
+/** Check the actual identities in the snapshot. Never resolve a different link inside an adapter. */
+export async function fundingFor(context: Access, owner: Subjects): Promise<FundingAnswer> {
+    const paid = owner.account ? await context.checkWebsite(owner.account) : "unfunded";
+    if (paid === "funded" || !owner.discord) return paid;
+    const roles = await context.checkDiscord(owner.discord);
+    return roles === "funded" ? roles : paid === "unavailable" ? paid : roles;
+}
+
+export async function eligible(context: Access, owner: Subjects): Promise<boolean> {
+    const answer = await fundingFor(context, owner);
+    if (answer === "unavailable") retry();
+    if (answer === "funded") return true;
+    if (context.softRetirement) await context.db.transaction(async (tx) => {
+        await lockSubjects(tx, owner);
+        await withdrawSponsor(tx, owner, context.now());
     });
-    if (qualifiesForNightly(member)) return true;
-    await context.db.transaction((tx) => withdrawSponsor(tx, { discord: supporterId }, context.now()));
     return false;
 }
 
-/** Throws `403 supporter_role_required` for a sponsor who no longer qualifies, after revoking them. */
-export async function assertSponsorEligible(context: GatewayContext, supporterId: string): Promise<void> {
-    const stillEligible = await revokeSponsorIfIneligible(context, supporterId);
-    if (!stillEligible) throw new GatewayError(403, "supporter_role_required");
+/** Return the exact set that was checked. Revalidate it in the transaction before relying on it. */
+export async function funded(context: Access, id: string, error = "funding_required"): Promise<Subjects> {
+    const owner = await subjects(context.db, id);
+    if (!await eligible(context, owner)) throw new GatewayError(403, error);
+    return owner;
+}
+
+export type CheckedSeat = { owner: Subjects; member: Subjects; proof: Proof };
+
+/** Try each independently held seat. Never retire any seat on uncertain evidence. */
+export async function existingSeat(context: Access, member: Subjects): Promise<{ checked: CheckedSeat | null; revoked: boolean }> {
+    const held = await seats(context.db, member, "friend");
+    let unavailable = false;
+    for (const proof of held) {
+        const owner = await subjects(context.db, proof.sponsor);
+        try {
+            if (await eligible(context, owner)) return { checked: { owner, member, proof }, revoked: false };
+        } catch (error) {
+            if (!(error instanceof GatewayError) || error.status !== 503) throw error;
+            unavailable = true;
+        }
+    }
+    if (unavailable) retry();
+    return { checked: null, revoked: held.length > 0 };
+}
+
+/** A different sponsor may have lost funding since this device was parked. */
+export async function checkPreviousSeat(context: Access, member: Subjects, owner: Subjects): Promise<void> {
+    for (const seat of await seats(context.db, member, "friend")) {
+        if (!holds(owner, seat.sponsor) && await eligible(context, await subjects(context.db, seat.sponsor))) {
+            throw new GatewayError(409, "already_sponsored");
+        }
+    }
+}
+
+/** Approval and consumption lock the original sponsor and actor in the same order as claims. */
+export async function requireProof(tx: GatewayQueries, { owner, member, proof }: CheckedSeat): Promise<void> {
+    await lockSubjects(tx, owner, member);
+    if (!holds(member, proof.friend) || !holds(owner, proof.sponsor)) retry();
+    if (proof.source !== "direct" && !(await seats(tx, member, "friend")).some((seat) => sameSeat(seat, proof))) {
+        throw new GatewayError(403, "funding_required");
+    }
 }

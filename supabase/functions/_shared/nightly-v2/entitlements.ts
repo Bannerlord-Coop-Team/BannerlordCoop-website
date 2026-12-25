@@ -127,7 +127,20 @@ export class DiscordRolesAdapter implements EntitlementAdapter {
             [accountId],
         );
         if (identities.length !== 1) return "unfunded";
-        const member = await readGuildMember(identities[0]!.provider_id, this.botToken, this.fetchImplementation);
+        return this.checkMember(identities[0]!.provider_id);
+    }
+
+    async checkMember(discordId: string): Promise<FundingAnswer> {
+        const member = await readGuildMember(discordId, this.botToken, this.fetchImplementation);
         return qualifiesForNightly(member) ? "funded" : "unfunded";
     }
+}
+
+/** Both protocols use the same funding decision for a linked identity. */
+export function websiteFunding(db: GatewayQueries, token: string, fetcher: typeof fetch, log: GatewayLog) {
+    const discord = new DiscordRolesAdapter(db, token, fetcher);
+    return {
+        entitlements: new Entitlements([new PatreonAdapter(db), new BoostyAdapter(db)], log),
+        discordEntitlements: new Entitlements([{ name: discord.name, check: (id) => discord.checkMember(id) }], log),
+    };
 }

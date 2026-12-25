@@ -1,85 +1,53 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
+import { insertDownloadSession } from "../nightly/downloads.ts";
+import { type Access, type CheckedSeat, funded } from "../nightly/eligibility.ts";
+import { isDiscordSnowflake } from "../nightly/formats.ts";
 import { GatewayError } from "../nightly/http.ts";
-import { reserveSeat } from "../nightly/sponsor-pool.ts";
-import { withdrawSeat, withdrawSponsor } from "../nightly/withdrawals.ts";
-import type { V2Context } from "./context.ts";
+import { type Proof, readProof, subjectKey, subjects } from "../nightly/sponsor-pool.ts";
 
-/** One seat: the account holding it and the sponsor giving it. */
-export type Seat = { accountId: string; sponsorId: string };
+export type Approval = { accountId: string; sponsorId: string };
 
-/** Returns the sponsor whose seat an account holds, or null. */
-export async function findSeatHolder(queries: GatewayQueries, accountId: string): Promise<string | null> {
-    const seat = firstRow(await queries.query<{ sponsor_id: string }>(
-        "SELECT supporter_account_id::text AS sponsor_id FROM nightly_gateway_v2.sponsorships WHERE sponsored_account_id = $1 AND revoked_at IS NULL",
-        [accountId],
-    ));
-    return seat?.sponsor_id ?? null;
+/** Sessions already open when the readers change use their original native identity pair. */
+export async function checkApproval(context: Access, deviceId: string, actor: string, sponsor: string | null): Promise<CheckedSeat> {
+    const legacy = isDiscordSnowflake(actor);
+    const proof = await readProof(context.db, deviceId, {
+        source: actor === sponsor ? "direct" : legacy ? "discord" : "website",
+        sponsor: sponsor ?? "", friend: actor, claim_id: null,
+    });
+    if (!proof.sponsor) throw new GatewayError(403, "access_denied");
+    const member = await subjects(context.db, actor);
+    const owner = await funded(context, proof.sponsor, legacy ? "supporter_role_required" : "funding_required");
+    return { owner, member, proof };
 }
 
-/** Gives the account a seat under the sponsor unless it has it already; `409 seats_full` or `already_sponsored` otherwise. */
-export async function takeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat, now: number, carry = false): Promise<void> {
-    await reserveSeat(tx, { account: sponsorId }, { account: accountId }, carry);
-    // The enforce_sponsorship_limit trigger skips the insert when the sponsor is full.
-    await tx.query(
-        `INSERT INTO nightly_gateway_v2.sponsorships AS seat (supporter_account_id, sponsored_account_id, created_at)
-         VALUES ($1, $2, $3) ON CONFLICT (sponsored_account_id) DO UPDATE SET
-            supporter_account_id = excluded.supporter_account_id, created_at = excluded.created_at,
-            revoked_at = NULL WHERE seat.revoked_at IS NOT NULL`,
-        [sponsorId, accountId, now],
-    );
-    const holderId = await findSeatHolder(tx, accountId);
-    if (holderId !== sponsorId) throw new GatewayError(409, holderId === null ? "seats_full" : "already_sponsored");
-}
-
-/** Requires that a seat still exists and locks it until the transaction ends; a removed one is `403 funding_required`. */
-export async function requireSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat): Promise<void> {
-    const seat = firstRow(await tx.query(
-        "SELECT 1 FROM nightly_gateway_v2.sponsorships WHERE supporter_account_id = $1 AND sponsored_account_id = $2 AND revoked_at IS NULL FOR SHARE",
-        [sponsorId, accountId],
-    ));
-    if (seat === null) throw new GatewayError(403, "funding_required");
-}
-
-/**
- * Gives an account the seat its linked Discord holds in v1, and returns that sponsor; null when there is none to carry over,
- * or the sponsor has no website account or is unfunded. The original reservation stays intact.
- */
-export async function carryOverV1Seat(context: V2Context, accountId: string): Promise<string | null> {
-    const seat = firstRow(await context.db.query<{ sponsor_id: string }>(
-        `SELECT sponsor.user_id::text AS sponsor_id FROM auth.identities AS friend
-         JOIN nightly_gateway.sponsorships AS v1 ON v1.sponsored_discord_user_id = friend.provider_id
-         JOIN auth.identities AS sponsor ON sponsor.provider = 'discord' AND sponsor.provider_id = v1.supporter_discord_user_id
-         WHERE friend.provider = 'discord' AND friend.user_id = $1 AND sponsor.user_id <> friend.user_id AND v1.revoked_at IS NULL LIMIT 1`,
-        [accountId],
-    ));
-    if (seat === null || !(await revokeSponsorIfUnfunded(context, seat.sponsor_id))) return null;
-    try {
-        await context.db.transaction((tx) => takeSeat(tx, { accountId, sponsorId: seat.sponsor_id }, context.now(), true));
-    } catch (error) {
-        if (error instanceof GatewayError && error.status < 500) return null;
-        throw error;
+/** The credential belongs to one verified seat, even if an account links another Discord tomorrow. */
+export async function issueUnderProof(
+    tx: GatewayQueries, checked: CheckedSeat, deviceId: string, tokenHash: string, createdAt: number, expiresAt: number,
+): Promise<void> {
+    const { proof, member } = checked;
+    const legacy = isDiscordSnowflake(member.subject);
+    if (legacy && proof.source === "direct") {
+        const grant = firstRow(await tx.query(
+            "SELECT 1 FROM nightly_gateway.supporter_grants WHERE supporter_discord_user_id = $1 AND revoked_at IS NULL FOR SHARE",
+            [proof.sponsor],
+        ));
+        if (!grant) throw new GatewayError(403, "supporter_role_required");
     }
-    return seat.sponsor_id;
+    if (legacy && proof.source !== "website" && isDiscordSnowflake(proof.sponsor)) {
+        await insertDownloadSession(tx, { tokenHash, deviceId, userId: member.subject, sponsorId: proof.sponsor, createdAt, expiresAt });
+    } else {
+        // A v1 device is consumed in its own table. The v2 device FK is nullable for that case.
+        await tx.query(
+            `INSERT INTO nightly_gateway_v2.download_sessions
+                (token_hash, device_session_id, account_id, sponsor_account_id, created_at, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [tokenHash, legacy ? null : deviceId, await subjectKey(tx, proof.friend), await subjectKey(tx, proof.sponsor), createdAt, expiresAt],
+        );
+    }
+    await tx.query("UPDATE nightly_gateway_v2.device_proofs SET token_hash = $2 WHERE device_id = $1", [deviceId, tokenHash]);
 }
 
-/** Revoke both representations under the verified sponsor. */
-export function removeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat, now: number): Promise<void> {
-    return withdrawSeat(tx, { account: sponsorId }, { account: accountId }, now);
-}
-
-/**
- * Re-checks a sponsor and returns whether they are still funded. One whose funding ended loses their seats, code and
- * downloads; uncertain funding takes nothing and is `503 entitlement_unavailable`.
- */
-export async function revokeSponsorIfUnfunded(context: V2Context, sponsorId: string): Promise<boolean> {
-    const funding = await context.entitlements.check(sponsorId);
-    if (funding === "funded") return true;
-    if (funding === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
-    await context.db.transaction((tx) => withdrawSponsor(tx, { account: sponsorId }, context.now()));
-    return false;
-}
-
-/** Refuses an account whose funding ended with `403 funding_required`, after revoking it as a sponsor. */
-export async function assertFunded(context: V2Context, accountId: string): Promise<void> {
-    if (!(await revokeSponsorIfUnfunded(context, accountId))) throw new GatewayError(403, "funding_required");
+/** Direct access never consumes a seat. */
+export function directProof(id: string): Proof {
+    return { source: "direct", sponsor: id, friend: id, claim_id: null };
 }

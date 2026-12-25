@@ -4,7 +4,9 @@ import { GatewayError, json, readForm } from "../nightly/http.ts";
 import { DEVICE_POLL_INTERVAL_SECONDS, DEVICE_SESSION_SECONDS, DOWNLOAD_SESSION_SECONDS } from "../nightly/policy.ts";
 import { randomToken, randomUserCode, randomUuid, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
-import { assertFunded, carryOverV1Seat, findSeatHolder, requireSeat, revokeSponsorIfUnfunded, type Seat } from "./seats.ts";
+import { type CheckedSeat, existingSeat, fundingFor, requireProof } from "../nightly/eligibility.ts";
+import { recordProof, subjectKey, subjects } from "../nightly/sponsor-pool.ts";
+import { type Approval, checkApproval, directProof, issueUnderProof } from "./seats.ts";
 
 // Device sessions: the installer starts and polls one, and a signed-in website account approves or declines it.
 
@@ -19,14 +21,6 @@ export async function createDeviceSession(context: V2Context): Promise<Response>
     const deviceSecret = randomToken(context.random);
     const userCode = randomUserCode(context.random);
     const now = context.now();
-    // Purges sessions whose download token has expired too. ARRAY(...) runs the subquery once, so LIMIT bounds the batch.
-    await context.db.query(
-        `DELETE FROM nightly_gateway_v2.device_sessions WHERE id = ANY(ARRAY(
-            SELECT id FROM nightly_gateway_v2.device_sessions WHERE expires_at < $1
-            ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
-         ))`,
-        [now - DOWNLOAD_SESSION_SECONDS],
-    );
     await context.db.query(
         `INSERT INTO nightly_gateway_v2.device_sessions (id, device_secret_hash, user_code, status, created_at, expires_at)
          VALUES ($1, $2, $3, 'pending', $4, $5)`,
@@ -39,8 +33,8 @@ export async function createDeviceSession(context: V2Context): Promise<Response>
 export async function pollDeviceSession(context: V2Context, request: Request): Promise<Response> {
     const deviceSecret = (await readForm(request)).get("device_code") ?? "";
     if (!SECRET_TOKEN_PATTERN.test(deviceSecret)) throw new GatewayError(400, "invalid_request");
-    const device = firstRow(await context.db.query<{ id: string; status: string; sponsor_id: string; expires_at: number }>(
-        `SELECT id::text AS id, status, sponsor_account_id::text AS sponsor_id, expires_at
+    const device = firstRow(await context.db.query<{ id: string; status: string; actor: string; sponsor_id: string; expires_at: number }>(
+        `SELECT id::text AS id, status, account_id AS actor, sponsor_account_id::text AS sponsor_id, expires_at
          FROM nightly_gateway_v2.device_sessions WHERE device_secret_hash = $1`,
         [await sha256(deviceSecret)],
     ));
@@ -49,28 +43,19 @@ export async function pollDeviceSession(context: V2Context, request: Request): P
     if (device.status === "pending" || device.status === "awaiting-sponsor") throw new GatewayError(428, "authorization_pending");
     if (device.status === "declined") throw new GatewayError(403, "funding_required");
     if (device.status === "consumed") throw new GatewayError(409, "already_used");
-    await assertFunded(context, device.sponsor_id);
-    return issueDownloadToken(context, device.id, now);
-}
-
-/** Consumes the approved session and records its download session together, so a session gives one token at most. */
-async function issueDownloadToken(context: V2Context, deviceId: string, now: number): Promise<Response> {
+    const checked = await checkApproval(context, device.id, device.actor, device.sponsor_id);
     const accessToken = randomToken(context.random);
-    const tokenHash = await sha256(accessToken);
+    const hash = await sha256(accessToken);
     await context.db.transaction(async (tx) => {
-        const seat = firstRow(await tx.query<Seat>(
-            `UPDATE nightly_gateway_v2.device_sessions SET status = 'consumed' WHERE id = $1 AND status = 'approved'
-             RETURNING account_id::text AS "accountId", sponsor_account_id::text AS "sponsorId"`,
-            [deviceId],
-        ));
-        if (seat === null) throw new GatewayError(409, "already_used");
-        if (seat.sponsorId !== seat.accountId) await requireSeat(tx, seat);
-        await tx.query(
-            `INSERT INTO nightly_gateway_v2.download_sessions
-                (token_hash, device_session_id, account_id, sponsor_account_id, created_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [tokenHash, deviceId, seat.accountId, seat.sponsorId, now, now + DOWNLOAD_SESSION_SECONDS],
+        await requireProof(tx, checked);
+        const issued = context.now();
+        const result = await tx.query(
+            `UPDATE nightly_gateway_v2.device_sessions SET status = 'consumed'
+              WHERE id = $1 AND status = 'approved' AND account_id = $2 AND expires_at >= $3`,
+            [device.id, device.actor, issued],
         );
+        if (!result.rowCount) throw new GatewayError(409, "already_used");
+        await issueUnderProof(tx, checked, device.id, hash, issued, issued + DOWNLOAD_SESSION_SECONDS);
     });
     return json({ access_token: accessToken, token_type: "Bearer", expires_in: DOWNLOAD_SESSION_SECONDS });
 }
@@ -82,14 +67,11 @@ export async function approveDevice(context: V2Context, accountId: string, body:
     const device = await findDevice(context, "user_code", userCode, accountId);
     if (device === null) throw new GatewayError(400, "expired");
     if (device.sponsorId !== null) return approvedUnder(device.sponsorId, accountId);
-    const funding = await context.entitlements.check(accountId);
-    if (funding === "funded") return approveUnder(context, device.id, { accountId, sponsorId: accountId });
-    const holderId = await findSeatHolder(context.db, accountId);
-    if (holderId !== null && await revokeSponsorIfUnfunded(context, holderId)) {
-        return approveUnder(context, device.id, { accountId, sponsorId: holderId });
-    }
-    const v1SponsorId = holderId === null ? await carryOverV1Seat(context, accountId) : null;
-    if (v1SponsorId !== null) return approveUnder(context, device.id, { accountId, sponsorId: v1SponsorId });
+    const member = await subjects(context.db, accountId);
+    const funding = await fundingFor(context, member);
+    if (funding === "funded") return approveUnder(context, device.id, { owner: member, member, proof: directProof(accountId) });
+    const { checked, revoked } = await existingSeat(context, member);
+    if (checked) return approveUnder(context, device.id, checked);
     // Checked only now, because a funded sponsor covers an account whose own funding can't be read.
     if (funding === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
     const parked = await context.db.query(
@@ -97,7 +79,7 @@ export async function approveDevice(context: V2Context, accountId: string, body:
         [accountId, context.now(), device.id],
     );
     if (parked.rowCount === 0) throw new GatewayError(400, "expired");
-    return json({ outcome: "needs-sponsor", device_id: device.id, previous_sponsor_revoked: holderId !== null });
+    return json({ outcome: "needs-sponsor", device_id: device.id, previous_sponsor_revoked: revoked });
 }
 
 /** `POST /v2/device/decline`: the account has no sponsor code, so the installer's next poll is `403 funding_required`. */
@@ -121,7 +103,7 @@ export async function findDevice(context: V2Context, key: "id" | "user_code", va
 }
 
 /** Marks a device approved if it is still open to this account; false when it expired or another request was faster. */
-export async function markApproved(queries: GatewayQueries, deviceId: string, seat: Seat, now: number): Promise<boolean> {
+export async function markApproved(queries: GatewayQueries, deviceId: string, seat: Approval, now: number): Promise<boolean> {
     const approved = await queries.query(
         `UPDATE nightly_gateway_v2.device_sessions
          SET status = 'approved', account_id = $1, authorized_at = $2, sponsor_account_id = $4
@@ -138,11 +120,18 @@ export function requireUuid(value: unknown): string {
 }
 
 /** Approves a device under a sponsor, or repeats the outcome when a double click has just approved it. */
-async function approveUnder(context: V2Context, deviceId: string, seat: Seat): Promise<Response> {
-    if (await markApproved(context.db, deviceId, seat, context.now())) return approvedUnder(seat.sponsorId, seat.accountId);
-    const device = await findDevice(context, "id", deviceId, seat.accountId);
-    if (!device?.sponsorId) throw new GatewayError(400, "expired");
-    return approvedUnder(device.sponsorId, seat.accountId);
+async function approveUnder(context: V2Context, deviceId: string, checked: CheckedSeat): Promise<Response> {
+    const accountId = checked.member.subject;
+    const result = await context.db.transaction(async (tx) => {
+        await requireProof(tx, checked);
+        const sponsorId = await subjectKey(tx, checked.proof.sponsor);
+        if (!await markApproved(tx, deviceId, { accountId, sponsorId }, context.now())) return null;
+        await recordProof(tx, deviceId, checked.proof);
+        return sponsorId;
+    });
+    const owner = result ?? (await findDevice(context, "id", deviceId, accountId))?.sponsorId;
+    if (!owner) throw new GatewayError(400, "expired");
+    return approvedUnder(owner, accountId);
 }
 
 /** The reply to an approved account: a funded one is its own sponsor. */

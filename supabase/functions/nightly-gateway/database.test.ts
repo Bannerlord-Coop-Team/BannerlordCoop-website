@@ -292,14 +292,15 @@ test("the reservation migration keeps both seat sets, grants and downloads intac
         const result = await pg.query(`select
             (select count(*)::int from nightly_gateway.supporter_grants where sponsor_code_hash is not null
                 and revoked_at is null and code_retired_at is null) as grants,
-            (select count(*)::int from nightly_gateway.sponsorships where revoked_at is null
-                and linked_account_id is null and linked_sponsor_id is null) as legacy,
+            (select count(*)::int from nightly_gateway.sponsorships where revoked_at is null) as legacy,
             (select count(*)::int from nightly_gateway.download_sessions) as downloads,
             (select count(*)::int from nightly_gateway_v2.sponsorships where revoked_at is null) as seats,
             (select count(*)::int from nightly_gateway_v2.sponsor_codes where revoked_at is null) as codes,
-            (select count(*)::int from nightly_gateway_v2.discord_sponsors) as bindings,
-            has_table_privilege('authenticated', 'nightly_gateway_v2.discord_sponsors', 'select') as exposed`);
-        assert.deepEqual(result.rows, [{ grants: 1, legacy: 1, downloads: 1, seats: 1, codes: 1, bindings: 0, exposed: false }]);
+            (select count(*)::int from nightly_gateway_v2.discord_subjects) as bindings,
+            (select count(*)::int from nightly_gateway_v2.device_proofs) as proofs,
+            has_table_privilege('authenticated', 'nightly_gateway_v2.discord_subjects', 'select') or
+            has_table_privilege('anon', 'nightly_gateway_v2.device_proofs', 'select') as exposed`);
+        assert.deepEqual(result.rows, [{ grants: 1, legacy: 1, downloads: 1, seats: 1, codes: 1, bindings: 0, proofs: 0, exposed: false }]);
     } finally {
         await pg.close();
     }
