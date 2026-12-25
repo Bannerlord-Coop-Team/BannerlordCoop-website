@@ -58,9 +58,9 @@ function scriptedFunding(script: V2Script): EntitlementAdapter {
 }
 
 /** The v2 handler over an emptied schema where only SPONSOR is funded, its script, and the installer's and website's calls. */
-export async function v2Gateway(database: PGlite) {
+export async function v2Gateway(database: PGlite, softRetirement = true) {
     await database.exec(`truncate nightly_gateway.device_sessions, nightly_gateway_v2.device_sessions, nightly_gateway_v2.download_sessions,
-        nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.discord_sponsors,
+        nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.discord_subjects, nightly_gateway_v2.device_proofs,
         auth.identities, nightly_gateway.supporter_grants cascade`);
     const script: V2Script = { funded: new Set([SPONSOR]), unreadable: new Set(), now: NOW, authDown: false };
     const handler = createNightlyGatewayV2Handler({
@@ -71,6 +71,7 @@ export async function v2Gateway(database: PGlite) {
         database: singleConnectionDatabase(database),
         entitlements: new Entitlements([scriptedFunding(script)], noLog),
         discordEntitlements: new Entitlements([scriptedFunding(script)], noLog),
+        softRetirement,
         clock: () => script.now * 1000,
         log: noLog,
     });

@@ -26,6 +26,7 @@ const log = logToStderr;
 
 Deno.serve(createNightlyGatewayHandler({
     websiteKey: required("NIGHTLY_WEBSITE_KEY"),
+    softRetirement: Deno.env.get("NIGHTLY_SOFT_RETIREMENT") === "enabled",
     discord: {
         clientId: required("DISCORD_CLIENT_ID"),
         clientSecret: required("DISCORD_CLIENT_SECRET"),

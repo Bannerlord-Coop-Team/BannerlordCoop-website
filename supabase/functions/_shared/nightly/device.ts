@@ -1,7 +1,7 @@
 import type { GatewayContext } from "./context.ts";
 import { firstRow, type GatewayQueries, isUniqueViolation } from "./database.ts";
-import { insertDownloadSession } from "./downloads.ts";
-import { assertSponsorEligible } from "./eligibility.ts";
+import { checkApproval, issueUnderProof } from "../nightly-v2/seats.ts";
+import { type CheckedSeat, requireProof } from "./eligibility.ts";
 import { isDiscordSnowflake, SECRET_TOKEN_PATTERN } from "./formats.ts";
 import { GatewayError, json, readForm } from "./http.ts";
 import {
@@ -22,14 +22,6 @@ type DeviceSessionRow = {
     sponsor_discord_user_id: string | null;
     expires_at: number;
 };
-
-/** A polled session that may trade for a download token: approved, with both Discord IDs set. */
-type DownloadableDevice = DeviceSessionRow & { discord_user_id: string; sponsor_discord_user_id: string };
-
-/** Whether a polled device session was approved for a member under a known sponsor. */
-function isApprovedForDownload(row: DeviceSessionRow): row is DownloadableDevice {
-    return row.status === "approved" && isDiscordSnowflake(row.discord_user_id) && isDiscordSnowflake(row.sponsor_discord_user_id);
-}
 
 /** Whether a device-session status still waits for a sign-in or a sponsor. */
 function isAwaitingAuthorization(status: string): boolean {
@@ -87,9 +79,9 @@ export async function pollDeviceSession(context: GatewayContext, request: Reques
     ));
     if (row === null || row.expires_at < now) throw new GatewayError(400, "expired_token");
     if (isAwaitingAuthorization(row.status)) throw new GatewayError(428, "authorization_pending");
-    if (!isApprovedForDownload(row)) throw new GatewayError(403, "access_denied");
-    await assertSponsorEligible(context, row.sponsor_discord_user_id);
-    return issueDownloadToken(context, row.id, now);
+    if (row.status !== "approved" || !isDiscordSnowflake(row.discord_user_id)) throw new GatewayError(403, "access_denied");
+    const checked = await checkApproval(context, row.id, row.discord_user_id, row.sponsor_discord_user_id);
+    return issueDownloadToken(context, row.id, checked);
 }
 
 /** Returns the ID of the live, not yet authorized device session a typed user code names, or null. */
@@ -135,10 +127,11 @@ export async function consumeDeviceOAuthState(
 
 /** Records the signed-in Discord user on a device session and parks it until a sponsor code is redeemed. */
 export async function parkAwaitingSponsor(queries: GatewayQueries, deviceId: string, userId: string): Promise<void> {
-    await queries.query(
-        "UPDATE nightly_gateway.device_sessions SET status = 'awaiting-sponsor', discord_user_id = $1 WHERE id = $2",
+    const result = await queries.query(
+        "UPDATE nightly_gateway.device_sessions SET status = 'awaiting-sponsor', discord_user_id = $1 WHERE id = $2 AND status IN ('pending', 'awaiting-sponsor')",
         [userId, deviceId],
     );
+    if (!result.rowCount) throw new GatewayError(400, "expired");
 }
 
 /** Returns the Discord user a device session waits to have sponsored, or null when it cannot be claimed. */
@@ -160,51 +153,32 @@ export async function approveDevice(
     queries: GatewayQueries,
     deviceId: string,
     userId: string,
-    sponsorId: string,
+    sponsorId: string | null,
     now: number,
 ): Promise<void> {
-    await queries.query(
+    const result = await queries.query(
         `UPDATE nightly_gateway.device_sessions
          SET status = 'approved', discord_user_id = $1, sponsor_discord_user_id = $2, authorized_at = $3
-         WHERE id = $4`,
+         WHERE id = $4 AND status IN ('pending', 'awaiting-sponsor') AND expires_at >= $3`,
         [userId, sponsorId, now, deviceId],
     );
+    if (!result.rowCount) throw new GatewayError(400, "expired");
 }
 
-/** The member and sponsor an approved session's consuming UPDATE returns. */
-type ApprovedDevice = Pick<DownloadableDevice, "discord_user_id" | "sponsor_discord_user_id">;
-
-/**
- * Consumes the approved device session and inserts its download session in one transaction. The consuming
- * UPDATE row-locks the session, so a concurrent poll finds it consumed; either loss is `409 already_used`.
- */
-async function issueDownloadToken(context: GatewayContext, deviceId: string, now: number): Promise<Response> {
+/** Check the same right under lock, then consume and issue in one transaction. */
+async function issueDownloadToken(context: GatewayContext, deviceId: string, checked: CheckedSeat): Promise<Response> {
     const accessToken = randomToken(context.random);
     const tokenHash = await sha256(accessToken);
     await context.db.transaction(async (tx) => {
-        const device = firstRow(await tx.query<ApprovedDevice>(
+        await requireProof(tx, checked);
+        const now = context.now();
+        const used = await tx.query(
             `UPDATE nightly_gateway.device_sessions SET status = 'consumed'
-             WHERE id = $1 AND status = 'approved'
-             RETURNING discord_user_id, sponsor_discord_user_id`,
-            [deviceId],
-        ));
-        if (device === null) throw new GatewayError(409, "already_used");
-        if (device.discord_user_id !== device.sponsor_discord_user_id) {
-            const seat = await tx.query(
-                `SELECT 1 FROM nightly_gateway.sponsorships WHERE supporter_discord_user_id = $1
-                  AND sponsored_discord_user_id = $2 AND revoked_at IS NULL FOR SHARE`,
-                [device.sponsor_discord_user_id, device.discord_user_id],
-            );
-            if (!seat.rows.length) throw new GatewayError(403, "access_denied");
-        }
-        await insertDownloadSession(tx, {
-            tokenHash,
-            deviceId,
-            userId: device.discord_user_id,
-            sponsorId: device.sponsor_discord_user_id,
-            createdAt: now,
-            expiresAt: now + DOWNLOAD_SESSION_SECONDS,
-        });
+              WHERE id = $1 AND status = 'approved' AND discord_user_id = $2 AND expires_at >= $3`,
+            [deviceId, checked.member.subject, now],
+        );
+        if (!used.rowCount) throw new GatewayError(409, "already_used");
+        await issueUnderProof(tx, checked, deviceId, tokenHash, now, now + DOWNLOAD_SESSION_SECONDS);
     }).catch(rethrowUniqueViolationAsAlreadyUsed);
     return json({ access_token: accessToken, token_type: "Bearer", expires_in: DOWNLOAD_SESSION_SECONDS });
 }

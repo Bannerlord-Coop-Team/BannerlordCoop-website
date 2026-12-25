@@ -1,7 +1,7 @@
 # Nightly access v2 contract
 
 V2 signs installers in with a **website account** and approves accounts that have a funding source.
-V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged beside it.
+V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) continues during the transition.
 
 | Part | Where |
 |---|---|
@@ -22,8 +22,7 @@ V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged besi
 - Adapters are asked in that order until one says `funded`. Without one, any `unavailable` makes the answer `503 entitlement_unavailable`, which denies and revokes nothing.
 - An account whose own funding is `unavailable` is still approved under a funded sponsor.
 - Afdian supporters qualify through their Discord role.
-- An unfunded account can prove an existing seat by signing in with or linking its original Discord identity. A sponsor without a website account is checked through the live Discord role adapter on approval and token issue. The private sponsor key identifies that member in v2 seats and sessions. A later verified sponsor link brings those seats into the same pool. No Auth user is created by the gateway.
-- The v2 claim form accepts the current v2 hash or an active, unretired Discord grant hash. A match in both schemas is rejected. The claim transaction checks the same owner again before committing. Creating a replacement on the website retires the linked Discord hash in the same transaction and leaves seats intact.
+- A linked account may use its Discord seat in place. Each original seat is independent, including historical duplicates.
 
 ## Installer routes
 
@@ -54,11 +53,11 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
 - `label` is the account's display name or `null`; `created_at` is epoch seconds.
-- The sponsor portal counts linked pairs once, using the earliest seat date. For an unlinked friend,
-  `account_id` is an opaque reservation handle and `label` is a short reservation label. Removal
-  checks the current sponsor and reservation again. Reload on `reservation_changed`.
-- Friends can link Discord in a separate tab and retry approval on the original device. A seat
-  already linked to another login requires signing in with that Discord account on a fresh session.
+- Each portal displays all active rows held by the sponsor, including both historical entries for
+  a friend. Both `account_id` and the older portal's `discord_user_id` are opaque seat handles.
+  Removal compares the handle against the sponsor's current rows under lock. A stale form must reload.
+- Friends can link Discord in a separate tab and retry approval on the original device. Signing in
+  to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
 - Repeating a successful `approve` or `claim` answers the same outcome.
 - `already_sponsored` means a seat under another sponsor who is still funded.
@@ -81,22 +80,41 @@ functions keep their advisory locks and exclude revoked seats. There is no backf
 scan or heap rewrite. Existing devices and downloads are untouched.
 
 At 573 grants, 827 Discord seats, nine website codes and nine website seats, allow under a
-second of uncontended DDL and tens of KiB for the empty private table and indexes, excluding
-catalogs and WAL. Expect well under 1 MiB for 573 eventual sponsor references. These are
+second of uncontended DDL and tens of KiB for the empty private tables and indexes, excluding
+catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
 estimates. The cost at deployment is independent of the number of existing seats.
 
-A Discord sponsor reference is an internal UUID for eligibility checks when no website identity
-exists. It cannot sign in. Only verified identity links may bind a reservation. A null
-`revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
+The lock order is website seats, website codes, Discord grants, then Discord seats.
+A Discord subject gets a private UUID for storage only. A device proof names the exact
+right used, including its source, both original identities and any new claim generation.
+Neither private table contains website credentials. Proof storage grows with approvals.
+A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
 
-## Shared pool
+## Combined seats and staged deployment
 
-Deploy both Edge readers together after the reservation migration. Older readers ignore revocations,
-so never roll one back in isolation once retained rows are in use. The gateways take the same
-transaction advisory lock for seat changes, then resolve verified links and count the union of
-active accounts and still unlinked Discord friends. No Discord call holds that lock. Never evict
-a friend to meet the limit after linking. An exact reservation can carry over even above ten.
+Apply the migration first. Deploy **both** Edge functions with `NIGHTLY_SOFT_RETIREMENT` unset.
+Updated readers understand retired rows and issue against a checked seat. They return retryable 503
+on new claims, replacements and removals while the old instances drain. Uncertain funding never retires
+anything. Wait for both previous revisions to drain and verify both readers, including a device and
+download opened before the deploy. Only then set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions.
+Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
 
-Removal in either portal retires the pair on both sides and expires their downloads. A sponsored
-poll must lock an active seat before it issues a credential. An unavailable sponsor check returns
-503 and leaves eligibility untouched.
+An account can use each identity it currently proves. A Discord role or a website payment suffices.
+Check identities again under ordered transaction locks on positive and negative results. Each active
+row spends one place. Even above ten, existing rights continue. Only new admissions are blocked.
+New claims use v2 storage with the code issuer and the claimant as proved. Neither a login nor a link
+creates a seat. Removal targets the original row and its downloads only. Unknown Guild and provider
+outages give 503 if no other source qualifies.
+
+## Shared code redemption
+
+Both claim routes accept an existing Discord or website code, including a code owned by
+a Discord sponsor with no website account. A hash with multiple owners fails closed.
+An explicit replacement retires the codes of all identities the sponsor currently proves
+and stores a single replacement hash in v2. A later unlink leaves the code and each seat
+with the identity that issued it. Redeeming a Discord code never assigns ownership to a
+website account merely because the sponsor happens to be linked at the time.
+
+Deploy both handlers with retirement paused and drain the previous revisions before enabling
+claims and replacements. Keep this pair or later readers on rollback so a saved installer can
+redeem the same replacement as a website user.

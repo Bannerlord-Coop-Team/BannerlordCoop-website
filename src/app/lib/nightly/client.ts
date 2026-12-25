@@ -1,6 +1,7 @@
 import {
     DEVICE_ID_PATTERN,
     isDiscordSnowflake,
+    isSeatHandle,
     SPONSOR_CODE_PATTERN,
     WEBSITE_KEY_HEADER,
 } from "../../../../supabase/functions/_shared/nightly/formats";
@@ -28,7 +29,7 @@ export type OAuthOutcome =
     | { outcome: "needs-sponsor"; claim: PendingClaim }
     | { outcome: "portal"; session: string; expiresIn: number };
 
-export type SponsorSeat = { discordUserId: string; createdAt: Date | null };
+export type SponsorSeat = { discordUserId: string; createdAt: Date | null; label?: string };
 export type SponsorPortalData = { seats: SponsorSeat[] };
 
 export type NightlyFetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -286,10 +287,12 @@ export function decodePortal(body: unknown): SponsorPortalData | undefined {
     return { seats };
 }
 
-/** Validates one seat row; undefined unless it is a record with a snowflake id (a bad date only reads as unknown). */
+/** Accept both reader revisions during rollout. A label is never a removal key. */
 function decodeSeat(row: unknown): SponsorSeat | undefined {
-    if (!isRecord(row) || !isDiscordSnowflake(row.discord_user_id)) return undefined;
-    return { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
+    if (!isRecord(row) || !(isDiscordSnowflake(row.discord_user_id) || isSeatHandle(row.discord_user_id))) return undefined;
+    const seat: SponsorSeat = { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
+    if (typeof row.label === "string") seat.label = row.label;
+    return seat;
 }
 
 /** Reads a seat timestamp sent as Unix seconds; anything else, or an out-of-range value, reads as unknown. */

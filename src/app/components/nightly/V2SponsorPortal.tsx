@@ -26,7 +26,7 @@ export function V2SponsorPortal({ data, createCode, removeSeat }: {
             <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                     <h1 className={headingClass}>Your <span className="text-crimson">warband.</span></h1>
-                    <p className={ledeClass}>Friends enter your code on the installer approval page. Existing seats stay active when you replace a code.</p>
+                    <p className={ledeClass}>Friends enter your code on the installer approval page. Replacing a code keeps existing seats active. If a friend appears twice, removing one entry leaves their other seat active.</p>
                 </div>
                 <div className="inline-flex shrink-0 items-center gap-3 self-start border border-gold/25 bg-gold/[0.04] px-4 py-3 lg:self-auto" aria-label={`${used} of ${data.seatLimit} seats used`}>
                     <strong className="font-display text-4xl leading-none text-gold">{used}</strong>
@@ -65,9 +65,6 @@ function V2SeatRow({ seat, removeSeat }: { seat: V2Seat; removeSeat: V2RemoveSea
         <li className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
             <span className="flex min-w-0 flex-col gap-1">
                 <strong className="break-all font-semibold text-foreground">{name}</strong>
-                {seat.accountId.startsWith("reserved-") && (
-                    <span className="text-xs text-foreground-dim">Reserved until your friend signs in with Discord.</span>
-                )}
                 {seat.createdAt !== null && <span className="text-xs text-foreground-dim">Added {seatDateFormat.format(seat.createdAt)}</span>}
             </span>
             <form action={formAction} className="flex flex-col items-start gap-1 sm:items-end">

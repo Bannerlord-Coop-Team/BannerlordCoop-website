@@ -39,3 +39,8 @@ export function normalizeUserCode(value: string): string {
 export function normalizeSponsorCode(value: string): string {
     return value.trim().toUpperCase();
 }
+
+/** Server-issued per-seat handle used by either portal. */
+export function isSeatHandle(value: unknown): value is string {
+    return typeof value === "string" && /^seat-[0-9a-f]{64}$/u.test(value);
+}

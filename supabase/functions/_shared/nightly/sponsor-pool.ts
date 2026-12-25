@@ -1,99 +1,107 @@
 import { firstRow, type GatewayQueries } from "./database.ts";
+import { isDiscordSnowflake } from "./formats.ts";
 import { GatewayError } from "./http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "./policy.ts";
 
-/** A verified website or Discord identity. A private sponsor key can only come from the database. */
-export type Identity = { account: string } | { discord: string };
-export type Pool = { account: string | null; discord: string | null; reference: string | null };
+// Verified identities are Discord snowflakes or Auth UUIDs. Only the persistence boundary
+// converts a snowflake to an internal UUID. A link never changes the identity on a seat.
+export type Subjects = { subject: string; account: string | null; discord: string | null };
+export type Proof = { source: "discord" | "website" | "direct"; sponsor: string; friend: string; claim_id: string | null };
+export type Seat = Proof & { created_at: number };
 
-/** Resolve only unambiguous Auth identities. Never infer a link from profile metadata. */
-export async function resolvePool(db: GatewayQueries, id: Identity): Promise<Pool> {
-    const account = "account" in id ? id.account : null;
-    const discord = "discord" in id ? id.discord : null;
-    const mapping = firstRow(await db.query<{ discord_id: string; sponsor_key: string }>(
-        "SELECT discord_id, sponsor_key FROM nightly_gateway_v2.discord_sponsors WHERE sponsor_key = $1 OR discord_id = $2",
-        [account, discord],
-    ));
-    const member = mapping?.discord_id ?? discord;
-    const links = await db.query<{ user_id: string; provider_id: string }>(
+export function retry(): never { throw new GatewayError(503, "entitlement_unavailable"); }
+
+/** Read the identities currently held together. Ambiguous links cannot prove ownership. */
+export async function subjects(db: GatewayQueries, subject: string, lock = false): Promise<Subjects> {
+    const discord = isDiscordSnowflake(subject) ? subject : null;
+    const account = discord ? null : subject;
+    const rows = await db.query<{ user_id: string; provider_id: string }>(
         `SELECT user_id, provider_id FROM auth.identities WHERE provider = 'discord'
-           AND (user_id = $1 OR provider_id = $2 OR user_id IN
-               (SELECT user_id FROM auth.identities WHERE provider = 'discord' AND provider_id = $2))
-         LIMIT 2 FOR SHARE`,
-        [member ? null : account, member],
+          AND (user_id = $1 OR provider_id = $2 OR user_id IN
+              (SELECT user_id FROM auth.identities WHERE provider = 'discord' AND provider_id = $2))
+         LIMIT 2 ${lock ? "FOR SHARE" : ""}`, [account, discord],
     );
-    if (links.rows.length > 1) throw new GatewayError(503, "entitlement_unavailable");
-    const link = firstRow(links);
-    const discordId = link?.provider_id ?? member;
-    const reference = mapping ?? (discordId ? firstRow(await db.query<{ sponsor_key: string }>(
-        "SELECT sponsor_key FROM nightly_gateway_v2.discord_sponsors WHERE discord_id = $1", [discordId],
-    )) : null);
-    return { account: link?.user_id ?? (member ? null : account), discord: discordId, reference: reference?.sponsor_key ?? null };
+    if (rows.rows.length > 1) retry();
+    const link = firstRow(rows);
+    return { subject, account: link?.user_id ?? account, discord: link?.provider_id ?? discord };
 }
 
-/**
- * Both Edge functions serialize rare seat/code mutations using the same transaction lock, before reading
- * either pool. A link can change the sponsor's key, so locking by just one ID would race. Never hold over HTTP.
- */
-export async function lockPool(tx: GatewayQueries, owner: Identity): Promise<Pool> {
-    await tx.query("SELECT pg_advisory_xact_lock(773413654)");
-    return resolvePool(tx, owner);
+/** Lock every alias in a fixed order, including the claimant when spending a seat. Never hold over HTTP. */
+export async function lockSubjects(tx: GatewayQueries, ...checked: Subjects[]): Promise<void> {
+    const ids = new Set(checked.flatMap(({ account, discord }) => [account, discord]).filter((id): id is string => id !== null));
+    for (const id of [...ids].sort()) await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 773413654))", [id]);
+    for (const before of checked) {
+        const current = await subjects(tx, before.subject, true);
+        if (before.account !== current.account || before.discord !== current.discord) retry();
+    }
 }
 
-/** Share one definition of a seat with the portal. Preserve the earliest date on carry-over. */
-export const POOL_SEATS = `
-    SELECT account_id, CASE WHEN account_id IS NULL THEN discord_id END AS reserved_for, min(created_at) AS created_at
-    FROM (
-        SELECT sponsored_account_id AS account_id, NULL::text AS discord_id, created_at
-          FROM nightly_gateway_v2.sponsorships
-         WHERE supporter_account_id IN ($1, $2) AND revoked_at IS NULL
-        UNION ALL
-        SELECT coalesce(s.linked_account_id, friend.user_id), s.sponsored_discord_user_id, s.created_at
-          FROM nightly_gateway.sponsorships s
-          LEFT JOIN auth.identities friend ON friend.provider = 'discord' AND friend.provider_id = s.sponsored_discord_user_id
-         WHERE s.supporter_discord_user_id = $3 AND s.revoked_at IS NULL
-           AND (s.linked_sponsor_id IS NULL OR s.linked_sponsor_id IN ($1, $2))
-    ) combined
-    GROUP BY account_id, CASE WHEN account_id IS NULL THEN discord_id END`;
+export function holds(ids: Subjects, id: string): boolean { return ids.account === id || ids.discord === id; }
 
-/** A carried seat counts once. Unlinked friends still reserve one place each. */
-async function usedSeats(tx: GatewayQueries, pool: Pool): Promise<number> {
-    const count = await tx.query<{ used: number }>(
-        `SELECT count(*)::int AS used FROM (${POOL_SEATS}) seats`,
-        [pool.account, pool.reference, pool.discord],
+/** Allocate a storage key only for a proven identity, without creating an Auth account. */
+export async function subjectKey(tx: GatewayQueries, id: string): Promise<string> {
+    if (!isDiscordSnowflake(id)) return id;
+    await tx.query("INSERT INTO nightly_gateway_v2.discord_subjects (discord_id) VALUES ($1) ON CONFLICT DO NOTHING", [id]);
+    return firstRow(await tx.query<{ subject_id: string }>(
+        "SELECT subject_id FROM nightly_gateway_v2.discord_subjects WHERE discord_id = $1", [id],
+    ))?.subject_id ?? retry();
+}
+
+/** Both portals, admission and approval see each active row once. Do not collapse historical pairs. */
+export async function seats(db: GatewayQueries, ids: Subjects, by: "sponsor" | "friend"): Promise<Seat[]> {
+    const prefix = by === "sponsor" ? "supporter" : "sponsored";
+    const result = await db.query<Seat>(
+        `SELECT 'discord' AS source, supporter_discord_user_id AS sponsor, sponsored_discord_user_id AS friend,
+                NULL::uuid AS claim_id, created_at
+           FROM nightly_gateway.sponsorships WHERE ${prefix}_discord_user_id = $1 AND revoked_at IS NULL
+         UNION ALL
+         SELECT 'website', coalesce(owner.discord_id, s.supporter_account_id::text),
+                coalesce(member.discord_id, s.sponsored_account_id::text), s.claim_id, s.created_at
+           FROM nightly_gateway_v2.sponsorships s
+           LEFT JOIN nightly_gateway_v2.discord_subjects owner ON owner.subject_id = s.supporter_account_id
+           LEFT JOIN nightly_gateway_v2.discord_subjects member ON member.subject_id = s.sponsored_account_id
+          WHERE s.revoked_at IS NULL AND (s.${prefix}_account_id = $2 OR
+                s.${prefix}_account_id = (SELECT subject_id FROM nightly_gateway_v2.discord_subjects WHERE discord_id = $1))
+         ORDER BY created_at, source, sponsor, friend`, [ids.discord, ids.account],
     );
-    return count.rows[0]!.used;
+    return result.rows;
 }
 
-/** Checks the combined pool and binds an existing Discord reservation before a v2 insert. */
-export async function reserveSeat(tx: GatewayQueries, owner: Identity, friend: Identity, carry = false): Promise<void> {
-    const pool = await lockPool(tx, owner);
-    const member = await resolvePool(tx, friend);
-    if ((pool.account && pool.account === member.account) || (pool.discord && pool.discord === member.discord)) {
-        throw new GatewayError(400, "invalid_sponsor_code");
-    }
-    const legacy = firstRow(await tx.query<{ supporter_discord_user_id: string; linked_account_id: string | null; linked_sponsor_id: string | null }>(
-        `SELECT supporter_discord_user_id, linked_account_id, linked_sponsor_id FROM nightly_gateway.sponsorships
-          WHERE sponsored_discord_user_id = $1 AND revoked_at IS NULL FOR UPDATE`, [member.discord],
+export function sameSeat(a: Proof, b: Proof): boolean {
+    return a.source === b.source && a.sponsor === b.sponsor && a.friend === b.friend && a.claim_id === b.claim_id;
+}
+
+/** Caller holds sponsor and claimant locks. Existing seats are usable even above the limit. */
+export async function takeSeat(tx: GatewayQueries, owner: Subjects, member: Subjects, now: number): Promise<Proof> {
+    if (holds(owner, member.subject)) throw new GatewayError(400, "invalid_sponsor_code");
+    const held = await seats(tx, member, "friend");
+    const existing = held.find((seat) => holds(owner, seat.sponsor));
+    if (existing) return existing;
+    if (held.length) throw new GatewayError(409, "already_sponsored");
+    if ((await seats(tx, owner, "sponsor")).length >= SPONSORED_ACCOUNT_LIMIT) throw new GatewayError(409, "seats_full");
+    const sponsor = owner.subject;
+    const friend = member.subject;
+    const inserted = firstRow(await tx.query<{ claim_id: string }>(
+        `INSERT INTO nightly_gateway_v2.sponsorships AS seat (supporter_account_id, sponsored_account_id, created_at, claim_id)
+         VALUES ($1, $2, $3, gen_random_uuid()) ON CONFLICT (sponsored_account_id) DO UPDATE SET
+            supporter_account_id = excluded.supporter_account_id, created_at = excluded.created_at,
+            revoked_at = NULL, claim_id = excluded.claim_id WHERE seat.revoked_at IS NOT NULL RETURNING claim_id`,
+        [await subjectKey(tx, sponsor), await subjectKey(tx, friend), now],
     ));
-    const existing = firstRow(await tx.query<{ supporter_account_id: string }>(
-        "SELECT supporter_account_id FROM nightly_gateway_v2.sponsorships WHERE sponsored_account_id = $1 AND revoked_at IS NULL FOR UPDATE",
-        [member.account],
-    ));
-    if (carry && !legacy) throw new GatewayError(403, "funding_required");
-    if ((legacy && legacy.supporter_discord_user_id !== pool.discord) ||
-        (existing && existing.supporter_account_id !== pool.account && existing.supporter_account_id !== pool.reference)) {
-        throw new GatewayError(409, "already_sponsored");
-    }
-    if (legacy && "account" in owner && "account" in friend) {
-        if ((legacy.linked_account_id && legacy.linked_account_id !== friend.account) ||
-            (legacy.linked_sponsor_id && legacy.linked_sponsor_id !== owner.account)) {
-            throw new GatewayError(409, "already_sponsored");
-        }
-        await tx.query(
-            `UPDATE nightly_gateway.sponsorships SET linked_sponsor_id = $1, linked_account_id = $2
-              WHERE sponsored_discord_user_id = $3 AND revoked_at IS NULL`, [owner.account, friend.account, member.discord],
-        );
-    }
-    if (!legacy && !existing && await usedSeats(tx, pool) >= SPONSORED_ACCOUNT_LIMIT) throw new GatewayError(409, "seats_full");
+    if (!inserted) throw new GatewayError(409, "seats_full");
+    return { source: "website", sponsor, friend, claim_id: inserted.claim_id };
+}
+
+/** Freeze the selected identity pair, never a link that might change between approval and issue. */
+export async function recordProof(tx: GatewayQueries, deviceId: string, proof: Proof): Promise<void> {
+    await tx.query(
+        `INSERT INTO nightly_gateway_v2.device_proofs (device_id, source, sponsor, friend, claim_id)
+         VALUES ($1, $2, $3, $4, $5)`, [deviceId, proof.source, proof.sponsor, proof.friend, proof.claim_id],
+    );
+}
+
+export async function readProof(db: GatewayQueries, deviceId: string, fallback: Proof): Promise<Proof> {
+    return firstRow(await db.query<Proof>(
+        "SELECT source, sponsor, friend, claim_id FROM nightly_gateway_v2.device_proofs WHERE device_id = $1", [deviceId],
+    )) ?? fallback;
 }

@@ -38,7 +38,7 @@ afterEach(async () => {
 });
 
 it("counts reservations, preserves an over-limit pool and submits only the selected handle", async () => {
-    const handle = "reserved-" + "a".repeat(64);
+    const handle = "seat-" + "a".repeat(64);
     const seats = Array.from({ length: 11 }, (_, index) => ({
         accountId: index === 0 ? handle : String(index), label: `Seat ${index}`, createdAt: null,
     }));
@@ -47,7 +47,7 @@ it("counts reservations, preserves an over-limit pool and submits only the selec
         createCode={vi.fn()} removeSeat={removeSeat} />);
     expect(view.querySelectorAll("li")).toHaveLength(11);
     expect(view.textContent).toContain("Everyone listed keeps access");
-    expect(view.textContent).toContain("Reserved until");
+    expect(view.textContent).toContain("removing one entry leaves their other seat active");
     await submit(view.querySelector("li form")!);
     expect(removeSeat.mock.calls[0]?.[0]).toBe(handle);
 });
