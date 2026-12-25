@@ -295,7 +295,8 @@ test("the reservation migration keeps both seat sets, grants and downloads intac
         // Auth has no FK to the private nightly schema. Its own identity cascade must still complete.
         await pg.exec(`create schema if not exists auth;
             create table auth.users (id uuid primary key);
-            create table if not exists auth.identities (user_id uuid references auth.users on delete cascade);
+            create table if not exists auth.identities (user_id uuid);
+            alter table auth.identities add foreign key (user_id) references auth.users on delete cascade;
             insert into auth.users select supporter_account_id from nightly_gateway_v2.sponsor_codes;
             insert into auth.identities (user_id) select id from auth.users;
             delete from auth.users`);
