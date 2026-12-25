@@ -1,7 +1,10 @@
 # Nightly access v2 contract
 
 V2 signs installers in with a **website account** and approves accounts that have a funding source.
-V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) continues during the transition.
+The Windows and Linux launchers download the current PowerShell and Bash scripts. Both
+start and poll `/v2/device/*` and require the exact `/v2/activate?code=` URL for that session.
+A temporary 503 leaves the same device retryable until its deadline. Older saved scripts
+retain `/v1/device/*` compatibility as described in [the Worker guide](README.md).
 
 | Part | Where |
 |---|---|

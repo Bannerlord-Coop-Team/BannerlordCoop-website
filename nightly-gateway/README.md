@@ -48,7 +48,9 @@ software cannot prevent that.
 The gateway serves the double-clickable Windows launcher at `/install.cmd`,
 the Linux launcher at `/install.sh`, and the underlying public installers at
 `/install.ps1` and `/install-linux.sh` so the live nightly-access page always
-has a working entry point. Each launcher downloads the latest script and keeps
+has a working entry point. Both current scripts use the website device API,
+including the Windows curl fallback. A polling 503 retries the same device.
+Each launcher downloads the latest script and keeps
 errors visible. Both installers ship the Windows client and Windows dedicated
 server; Linux testers run those files through Wine or Proton. Run
 `npm run gateway:sync-installer` after changing the canonical files under

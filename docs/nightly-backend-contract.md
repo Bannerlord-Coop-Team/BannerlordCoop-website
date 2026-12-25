@@ -102,7 +102,7 @@ Outcomes returned by `/oauth/complete`:
 
 ## 6. Installers and pipelines
 
-- **`installer/install.ps1`, `installer/install-linux.sh`:** the gateway host is `nightly.bannerlordcoop.com`, set once and used by every host, path and verification-URI check.
+- The current PowerShell and Bash payloads use `/v2/device/sessions` and `/v2/device/token`. This includes the PowerShell curl fallback for session creation. Both require the exact `https://nightly.bannerlordcoop.com/v2/activate?code=` URL for the returned user code and retry a transient 503 on the same device until expiry. Manifests, artifacts and pin URLs keep their existing versions.
 - **Launchers:** `install.cmd`, `install.sh` and the pin launcher use the new primary host; the GitHub raw fallback is unchanged. Launchers always fetch the latest script, so installer changes reach everyone at once.
 - **Website links:** the download modal points at `/nightly`, and `next.config.ts` redirects use the shared host constant.
 - **Other repos (follow-ups):** Coop `.github/workflows/nightly-release.yml` `NIGHTLY_GATEWAY_ORIGIN`, and the Control Plane's `src/adapters/nightly-gateway-pin.ts` and `src/domain/nightly-delivery.ts`, move to `https://nightly.bannerlordcoop.com`. Both hosts keep working, so these don't block rollout.

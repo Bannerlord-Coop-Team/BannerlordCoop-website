@@ -530,12 +530,21 @@ if ($used.Action -cne 'Fail' -or $used.Message -notmatch 'already used') {
     throw 'An already-used verification did not tell the user to rerun the installer.'
 }
 $denied = Get-NightlyTokenPollDecision -ErrorRecord (New-GatewayWebError 403 'access_denied')
-if ($denied.Action -cne 'Fail' -or $denied.Message -notmatch 'Discord access was denied') {
+if ($denied.Action -cne 'Fail' -or $denied.Message -notmatch 'Nightly access was denied') {
     throw 'A 403 token poll did not produce the access-denied guidance.'
+}
+$websiteDenied = Get-NightlyTokenPollDecision -Response ([pscustomobject]@{ error = 'funding_required' })
+if ($websiteDenied.Action -cne 'Fail' -or $websiteDenied.Message -notmatch 'website account') {
+    throw 'Website approval denial did not explain the sponsorship option.'
+}
+$providerOutage = Get-NightlyTokenPollDecision -ErrorRecord (New-GatewayWebError 503 'entitlement_unavailable')
+$proxiedOutage = Get-NightlyTokenPollDecision -Response ([pscustomobject]@{ error = 'entitlement_unavailable' })
+if ($providerOutage.Action -cne 'Retry' -or $proxiedOutage.Action -cne 'Retry') {
+    throw 'A temporary funding outage should keep the same device pending.'
 }
 $statusPending = Get-NightlyTokenPollDecision -ErrorRecord (New-GatewayWebError 428 'authorization_pending')
 if ($statusPending.Action -cne 'Continue') {
-    throw 'An HTTP 428 token poll did not continue waiting for Discord.'
+    throw 'An HTTP 428 token poll did not continue waiting for website approval.'
 }
 $outage = Get-NightlyTokenPollDecision -ErrorRecord (New-GatewayWebError 503 'internal_error')
 if ($outage.Action -cne 'Retry' -or $outage.Message -notmatch 'HTTP 503' -or $outage.Message -notmatch 'error=internal_error') {
@@ -558,7 +567,7 @@ if ($network.Action -cne 'Retry' -or $network.Message -notmatch 'WebException: T
     throw 'A token poll with no HTTP response did not retry with the network error text.'
 }
 $notFound = Get-NightlyTokenPollDecision -ErrorRecord (New-GatewayWebError 404)
-if ($notFound.Action -cne 'Fail' -or $notFound.Message -notmatch '^The Discord verification check failed\. Details: HTTP 404') {
+if ($notFound.Action -cne 'Fail' -or $notFound.Message -notmatch '^The website verification check failed\. Details: HTTP 404') {
     throw 'An unexpected 404 token poll did not fail with its details.'
 }
 $invalid = Get-NightlyTokenPollDecision -Response ([pscustomobject]@{ token_type = 'Basic'; access_token = 'nope' })
@@ -607,7 +616,7 @@ if (-not (Test-NightlyPhoneQrRecommended -ProcessNames @('goodbyedpi'))) {
 if (Test-NightlyPhoneQrRecommended -ProcessNames @('chrome')) {
     throw 'An ordinary process list requested a phone verification QR.'
 }
-$qrUrl = 'https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H'
+$qrUrl = 'https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H'
 $qrModules = Get-QrCodeModules $qrUrl
 if ($qrModules.Length -ne 37 -or $qrModules[0].Length -ne 37) {
     throw 'The verification QR was not a version-5 matrix.'
@@ -620,7 +629,8 @@ if (($qrModules[0][0..6] -join '') -cne $finder -or
     throw 'The verification QR is missing finder patterns.'
 }
 # Golden row cross-checked against the qrcode npm package (version 5, level L, mask 7, byte mode).
-if (($qrModules[0] -join '') -cne '1111111001001100110010100111001111111') {
+$goldenModules = Get-QrCodeModules ($qrUrl.Replace('/v2/activate', '/activate'))
+if (($goldenModules[0] -join '') -cne '1111111001001100110010100111001111111') {
     throw 'The verification QR is not the scannable mask-7 layout.'
 }
 $qrText = Get-QrCodeText $qrUrl
@@ -702,7 +712,7 @@ if ($serverSupport.Count -ne 1 -or $serverSupport[0] -notmatch 'General Help sup
 }
 
 $jsonSession = ConvertTo-NightlyJsonObject (@'
-{"device_code":"ddddddddddddddddddddddddddddddddddddddddddd","user_code":"AB2D-EF3H","verification_uri":"https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H","expires_in":600,"interval":3}
+{"device_code":"ddddddddddddddddddddddddddddddddddddddddddd","user_code":"AB2D-EF3H","verification_uri":"https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H","expires_in":600,"interval":3}
 '@)
 if (-not (Test-NightlyDeviceSessionResponse $jsonSession)) {
     throw 'A JSON string device session was not parsed before validation.'
@@ -711,10 +721,13 @@ if ((Get-NightlyDeviceSessionShape $jsonSession) -notmatch 'type=PSCustomObject 
     throw 'A valid session did not report its safe validation shape.'
 }
 foreach ($foreignUri in @(
-    'https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev/activate?code=AB2D-EF3H',
-    'https://nightly.bannerlordcoop.com.attacker.invalid/activate?code=AB2D-EF3H',
-    'https://nightlyXbannerlordcoop.com/activate?code=AB2D-EF3H',
-    'http://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H'
+    ($jsonSession.verification_uri.Replace('/v2/activate', '/activate')),
+    ($jsonSession.verification_uri + '&extra=1'),
+    ($jsonSession.verification_uri.Replace($jsonSession.user_code, 'ZZZZ-2222')),
+    'https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev/v2/activate?code=AB2D-EF3H',
+    'https://nightly.bannerlordcoop.com.attacker.invalid/v2/activate?code=AB2D-EF3H',
+    'https://nightlyXbannerlordcoop.com/v2/activate?code=AB2D-EF3H',
+    'http://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H'
 )) {
     $foreignSession = [pscustomobject]@{
         device_code = 'd' * 43
@@ -750,7 +763,7 @@ $code = 'I' + ('d' * 41) + 'I'
 $session = [pscustomobject]@{
     device_code = $code
     user_code = 'AB2D-EF3H'
-    verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H'
+    verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H'
     expires_in = 600
     interval = 3
 }
@@ -786,7 +799,7 @@ function Invoke-RestMethod {
     return [pscustomobject]@{
         device_code = 's' * 42
         user_code = 'KTL7-7FEH'
-        verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=KTL7-7FEH'
+        verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=KTL7-7FEH'
         expires_in = 600
         interval = 3
     }
@@ -814,15 +827,16 @@ function Start-Process {
 $script:TokenPolls = 0
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body)
-    if ([string]$Uri -match '/v1/device/sessions$') {
+    if ([string]$Uri -match '/v2/device/sessions$') {
         return [pscustomobject]@{
             device_code = 'd' * 43
             user_code = 'AB2D-EF3H'
-            verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H'
+            verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H'
             expires_in = 600
             interval = 0
         }
     }
+    if ([string]$Uri -cne 'https://nightly.bannerlordcoop.com/v2/device/token') { throw 'Unexpected device token route.' }
     $script:TokenPolls += 1
     if ($script:TokenPolls -eq 1) {
         return [pscustomobject]@{ error = 'authorization_pending' }
@@ -830,8 +844,8 @@ function Invoke-RestMethod {
     return (@{ token_type = 'Bearer'; access_token = 't' * 43; expires_in = 3600 } | ConvertTo-Json -Compress)
 }
 $polledToken = Get-NightlyAccessToken
-if ($script:OpenedVerificationUri -notmatch '/activate\?code=AB2D-EF3H$') {
-    throw 'The installer did not open the Discord verification URL.'
+if ($script:OpenedVerificationUri -notmatch '/v2/activate\?code=AB2D-EF3H$') {
+    throw 'The installer did not open the website verification URL.'
 }
 if ($script:TokenPolls -ne 2 -or $polledToken -cne ('t' * 43)) {
     throw 'A JSON-text bearer response failed after pending authorization.'
@@ -842,11 +856,11 @@ $script:TokenPolls = 0
 $script:OpenedVerificationUri = $null
 $dpiQrOutput = (Get-NightlyAccessToken 6>&1 | Out-String)
 $script:NightlyObservedProcessNames = $null
-if ($script:OpenedVerificationUri -notmatch '/activate\?code=AB2D-EF3H$') {
-    throw 'A GoodbyeDPI machine did not still open the Discord verification URL.'
+if ($script:OpenedVerificationUri -notmatch '/v2/activate\?code=AB2D-EF3H$') {
+    throw 'A GoodbyeDPI machine did not still open the website verification URL.'
 }
 if ($dpiQrOutput -notmatch 'mobile data' -or
-    $dpiQrOutput -notmatch [regex]::Escape('https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H') -or
+    $dpiQrOutput -notmatch [regex]::Escape('https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H') -or
     $dpiQrOutput -notmatch [char]0x2588) {
     throw 'GoodbyeDPI did not show a phone QR for the activate URL.'
 }
@@ -858,7 +872,7 @@ function Get-NightlyDeviceSessionFromCurl {
         Response = [pscustomobject]@{
             device_code = 'c' * 43
             user_code = 'AB2D-EF3H'
-            verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=AB2D-EF3H'
+            verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=AB2D-EF3H'
             expires_in = 600
             interval = 0
         }
@@ -867,7 +881,7 @@ function Get-NightlyDeviceSessionFromCurl {
 }
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body)
-    if ([string]$Uri -match '/v1/device/sessions$') { return [pscustomobject]@{} }
+    if ([string]$Uri -match '/v2/device/sessions$') { return [pscustomobject]@{} }
     return [pscustomobject]@{ token_type = 'Bearer'; access_token = 't' * 43 }
 }
 $curlToken = Get-NightlyAccessToken
@@ -879,11 +893,11 @@ if ($curlToken -cne ('t' * 43)) {
 $script:TokenPolls = 0
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body)
-    if ([string]$Uri -match '/v1/device/sessions$') {
+    if ([string]$Uri -match '/v2/device/sessions$') {
         return [pscustomobject]@{
             device_code = 'e' * 43
             user_code = 'Z9K4-M7PX'
-            verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=Z9K4-M7PX'
+            verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=Z9K4-M7PX'
             expires_in = 600
             interval = 0
         }
@@ -899,22 +913,23 @@ if ($usedMessage -notmatch 'already used') {
 $script:TokenPolls = 0
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body)
-    if ([string]$Uri -match '/v1/device/sessions$') {
+    if ([string]$Uri -match '/v2/device/sessions$') {
         return [pscustomobject]@{
             device_code = 'f' * 43
             user_code = 'Q3W8-N5TR'
-            verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=Q3W8-N5TR'
+            verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=Q3W8-N5TR'
             expires_in = 600
             interval = 0
         }
     }
+    if ([string]$Uri -cne 'https://nightly.bannerlordcoop.com/v2/device/token') { throw 'Unexpected device token route.' }
     $script:TokenPolls += 1
-    if ($script:TokenPolls -eq 1) { throw (New-GatewayWebError 503 'internal_error').Exception }
+    if ($script:TokenPolls -eq 1) { throw (New-GatewayWebError 503 'entitlement_unavailable').Exception }
     return [pscustomobject]@{ token_type = 'Bearer'; access_token = 'r' * 43; expires_in = 3600 }
 }
 $retryOutput = (& { $script:RetriedToken = Get-NightlyAccessToken } 6>&1 | Out-String)
 if ($script:TokenPolls -ne 2 -or $script:RetriedToken -cne ('r' * 43)) {
-    throw 'A transient 503 token poll did not retry until Discord verification succeeded.'
+    throw 'A transient 503 token poll did not retry until website verification succeeded.'
 }
 if ($retryOutput -notmatch 'Verification check failed, retrying\. Details: HTTP 503') {
     throw 'A retried token poll did not print its failure details.'
@@ -922,11 +937,11 @@ if ($retryOutput -notmatch 'Verification check failed, retrying\. Details: HTTP 
 
 function Invoke-RestMethod {
     param($Method, $Uri, $ContentType, $Body)
-    if ([string]$Uri -match '/v1/device/sessions$') {
+    if ([string]$Uri -match '/v2/device/sessions$') {
         return [pscustomobject]@{
             device_code = 'g' * 43
             user_code = 'H6J2-K9LM'
-            verification_uri = 'https://nightly.bannerlordcoop.com/activate?code=H6J2-K9LM'
+            verification_uri = 'https://nightly.bannerlordcoop.com/v2/activate?code=H6J2-K9LM'
             expires_in = 600
             interval = 0
         }
@@ -935,7 +950,7 @@ function Invoke-RestMethod {
 }
 $unexpectedMessage = $null
 try { Get-NightlyAccessToken | Out-Null } catch { $unexpectedMessage = $_.Exception.Message }
-if ($unexpectedMessage -notmatch '^The Discord verification check failed\. Details: HTTP 404' -or $unexpectedMessage -match 'ScriptHalted') {
+if ($unexpectedMessage -notmatch '^The website verification check failed\. Details: HTTP 404' -or $unexpectedMessage -match 'ScriptHalted') {
     throw 'An unexpected token poll failure was not reported with its details.'
 }
 
