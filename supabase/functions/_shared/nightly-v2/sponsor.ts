@@ -43,7 +43,7 @@ export async function sponsorPortal(context: V2Context, accountId: string): Prom
         return portalRows(tx, owner);
     });
     return json({
-        seats: held.map(({ handle, ...row }) => ({ ...row, account_id: handle })),
+        seats: held.map(({ friend, ...row }) => ({ ...row, account_id: friend })),
         seat_limit: SPONSORED_ACCOUNT_LIMIT,
         discord_linked: owner.discord !== null,
     });
