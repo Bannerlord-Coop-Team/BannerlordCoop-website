@@ -29,8 +29,9 @@ The Worker variable `NIGHTLY_DEVICE_FLOW` selects the destination of **new**
 `POST /v1/device/sessions` calls. The default `discord` keeps the original path.
 Set `website` only after both Edge readers and the website redirect are live.
 The old response still starts with the caller's own origin and `/activate?code=`.
-The marker `&v=2` takes that browser to website approval. Untagged links still start
-Discord sign-in. Switching back affects only new sessions, including after a rollback.
+The marker `&v=2` takes that browser to website approval. An untagged link starts
+Discord sign-in for a live legacy device. With no live match the website checks
+the code through v2 approval. Switching back affects only new sessions.
 
 Keep `/v1/device/token` on the updated Discord gateway. It checks its own table first
 and dispatches only an unknown hash to the website reader. Never fall back after a

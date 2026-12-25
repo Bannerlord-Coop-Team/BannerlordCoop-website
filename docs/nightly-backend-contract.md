@@ -26,6 +26,9 @@ setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The defa
 `discord` uses the existing OAuth route. With `website`, the Worker creates a v2
 device and appends `&v=2` to the v1 verification URI. The website sends only its
 normalized user code to `/nightly/v2/activate`. Both links work after switching back.
+An untagged old activation link continues Discord OAuth for a live v1 device. When
+the legacy start reports no live device (`400 expired`), the website checks the
+code through normal signed-in v2 approval. Other failures stay on the error page.
 The v1 polling handler tries the v2 reader only when there is no matching v1 row.
 An expired, denied or consumed v1 session remains final.
 
@@ -54,7 +57,7 @@ These calls run server-side, from Next.js route handlers and server actions. Eve
 | `POST /oauth/complete` | `{code, state}` | `200` with one of the outcomes below. The state is checked before any Discord call, so an unknown, expired or replayed state returns `400 expired`. Other errors: `400 invalid_request`, `403 supporter_role_required` (portal login without a qualifying role), `403 discord_membership_required` (portal login by an account outside the guild), `502 discord_*`, `500 internal_error` |
 | `POST /sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}`. Errors: `400 invalid_request`, `400 expired`, `403 invalid_sponsor_code`, `403 supporter_role_required`, `409 already_sponsored`, `409 seats_full`, `502 discord_*`, `500 internal_error` |
 | `POST /sponsor/portal` | `{session}` | `200 {seats: [{discord_user_id, created_at}]}`. The 10-seat limit is the shared `SPONSORED_ACCOUNT_LIMIT`, not part of the response. Errors: `401 authorization_required`/`authorization_expired`, `403 supporter_role_required`, `502 discord_*`, `500 internal_error` |
-| `POST /sponsor/code` | `{session}` | `200 {code: "XXXX-XXXX-XXXX"}`, displayed once. Error: `401` |
+| `POST /sponsor/code` | Retired | `404 not_found`. Only the signed-in website route `POST /v2/sponsor/code` can issue or replace a code. |
 | `POST /sponsor/remove` | `{session, discord_user_id}` | `204`. Errors: `401`, `400 invalid_request` |
 
 Outcomes returned by `/oauth/complete`:

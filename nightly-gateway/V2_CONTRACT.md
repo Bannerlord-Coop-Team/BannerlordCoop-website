@@ -142,3 +142,10 @@ redeem the same replacement as a website user.
 A negative check may retire only unchanged rights. Detect intervening writes by their PostgreSQL
 row versions. Reconfirm Discord immediately before the transaction and re-read database payment
 evidence under the sponsor lock. A changed right, link or uncertain result requires a fresh check.
+
+## Sponsor management
+
+`/nightly/v2/sponsor` is the only user-facing portal. Saved sponsor links and unfinished
+portal logins lead there. The Discord code creation route is retired. The website route
+requires a signed-in account and rechecks sponsor funding. Link the original Discord to
+manage seats and codes held there. Existing claims, devices and downloads remain readable.
