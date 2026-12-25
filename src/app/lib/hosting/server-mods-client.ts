@@ -40,6 +40,11 @@ export const MODS_RETRY_WINDOW_MILLISECONDS = 150_000;
 export const MODS_READ_RETRY_WINDOW_MILLISECONDS = 20_000;
 /** Covers a thirty-minute dispatch, its one replay and a final authoritative list. */
 export const MOD_INSTALL_SETTLE_MILLISECONDS = 65 * 60_000;
+/**
+ * Chunks overlap only while each is acknowledged this soon after the one before it. The control plane relays one chunk of an
+ * upload at a time, and the Edge Function waits 120 s for a chunk, which then includes the relay ahead of it.
+ */
+export const MOD_CHUNK_OVERLAP_MILLISECONDS = 45_000;
 const RETRY_DELAYS_MILLISECONDS = [1_000, 2_000, 4_000, 8_000, 15_000];
 const FIRST_STATUS_POLL_MILLISECONDS = 2_000;
 const MAXIMUM_STATUS_POLL_MILLISECONDS = 10_000;
@@ -161,25 +166,51 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         return route(serverId, { route: "list", body: { serverId } }, reconcile ? MODS_RETRY_WINDOW_MILLISECONDS : MODS_READ_RETRY_WINDOW_MILLISECONDS);
     }
 
-    /** Sends every chunk in order, one at a time, resending the same index and digest after a retryable failure. */
-    async function sendChunks(pending: PendingServerModUpload, session: ModUploadSession, report: (progress: ServerModUploadProgress) => void, received: ReadonlySet<number>, signal?: AbortSignal) {
+    /**
+     * Sends every chunk in order, resending the same index and digest after a retryable failure. After a chunk that
+     * went through quickly the next two overlap, so one uploads while the control plane still relays the other.
+     */
+    async function sendChunks(pending: PendingServerModUpload, session: ModUploadSession, report: (progress: ServerModUploadProgress) => void, received: ReadonlySet<number>, signal: AbortSignal) {
         const { serverId, archive } = pending;
         const totalBytes = serverModArchiveSize(archive);
+        const indices = Array.from({ length: session.chunkCount }, (_, index) => index).filter(index => !received.has(index));
+        const failed = new AbortController();
+        const stopped = AbortSignal.any([signal, failed.signal]);
+        const inFlight = new Set<Promise<void>>();
         let sentBytes = [...received].reduce((sum, index) => sum + modChunkLength(totalBytes, index), 0);
-        report({ phase: "uploading", sentBytes, totalBytes });
-        for (let index = 0; index < session.chunkCount; index += 1) {
-            checkPaused(signal);
-            if (received.has(index)) continue;
-            const start = index * MOD_UPLOAD_CHUNK_BYTES;
-            const bytes = await readServerModArchive(archive, start, modChunkLength(totalBytes, index));
+        let overlap = false;
+        let acknowledgedAt = now();
+
+        async function sendChunk(index: number) {
+            const bytes = await readServerModArchive(archive, index * MOD_UPLOAD_CHUNK_BYTES, modChunkLength(totalBytes, index));
             const sha256 = await dependencies.sha256(bytes);
-            await call(refreshSession => transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal }), MODS_RETRY_WINDOW_MILLISECONDS, signal);
+            let sends = 0;
+            await call(refreshSession => {
+                sends += 1;
+                return transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal: stopped });
+            }, MODS_RETRY_WINDOW_MILLISECONDS, stopped);
+            overlap = sends === 1 && now() - acknowledgedAt <= MOD_CHUNK_OVERLAP_MILLISECONDS;
+            acknowledgedAt = now();
             sentBytes += bytes.byteLength;
-            checkPaused(signal);
             pending.sentBytes = sentBytes;
             await remember(pending);
+            checkPaused(stopped);
+            report({ phase: "uploading", sentBytes: pending.sentBytes, totalBytes });
+        }
+
+        report({ phase: "uploading", sentBytes, totalBytes });
+        for (let next = 0; next < indices.length || inFlight.size > 0;) {
             checkPaused(signal);
-            report({ phase: "uploading", sentBytes, totalBytes });
+            if (next < indices.length && inFlight.size < (overlap ? 2 : 1)) {
+                const sending: Promise<void> = sendChunk(indices[next]).catch((error: unknown) => {
+                    // The first failure ends the upload, so the other chunk must not be recorded after it.
+                    failed.abort();
+                    throw error;
+                }).finally(() => inFlight.delete(sending));
+                sending.catch(() => undefined);
+                inFlight.add(sending);
+                next += 1;
+            } else await Promise.race(inFlight);
         }
     }
 

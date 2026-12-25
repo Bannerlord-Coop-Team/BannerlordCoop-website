@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MOD_UPLOAD_CHUNK_BYTES, type ModsRequest } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { ServerModsError, type ServerModArchive, type ServerModsState, type ServerModUploadProgress } from "./server-mods";
-import { createServerModCatalog, MODS_RETRY_WINDOW_MILLISECONDS, type ServerModsCallResult, type ServerModsTransport } from "./server-mods-client";
+import { createServerModCatalog, MOD_CHUNK_OVERLAP_MILLISECONDS, MODS_RETRY_WINDOW_MILLISECONDS, type ServerModsCallResult, type ServerModsTransport } from "./server-mods-client";
 import { webSha256 } from "./server-mods-transport";
 
 const SERVER_ID = "22222222-2222-4222-8222-222222222222";
@@ -173,6 +173,85 @@ test("resends the same chunk index and digest after a retryable failure", async 
     await catalog.uploadServerMod(SERVER_ID, REVISION, upload);
     assert.deepEqual(sentChunks.map(({ index, refreshSession }) => [index, refreshSession]), [[0, false], [1, false], [1, false], [1, false], [1, true]]);
     assert.equal(new Set(sentChunks.slice(1).map(chunk => chunk.sha256)).size, 1);
+});
+
+/** Uploads `chunkCount` chunks whose puts the test answers itself, after moving the virtual clock. */
+async function heldChunks(chunkCount: number) {
+    const puts: { index: number; signal: AbortSignal; answer: (reply: Reply) => void }[] = [];
+    const routes: string[] = [];
+    const progress: number[] = [];
+    const time = { now: 0 };
+    const upload = archive((chunkCount - 1) * MOD_UPLOAD_CHUNK_BYTES + 5);
+    const installed = state(await webSha256(upload.bytes));
+    const catalog = createServerModCatalog({
+        transport: {
+            async send(_serverId, request) {
+                routes.push(request.route);
+                return (request.route === "uploads" ? session(chunkCount) : request.route === "complete" ? ok({ uploadId: UPLOAD_ID, status: "validating" })
+                    : ok({ uploadId: UPLOAD_ID, status: "installed", state: installed })) as ServerModsCallResult<never>;
+            },
+            putChunk: (_serverId, { index }, { signal }) => new Promise((resolve) => {
+                puts.push({ index, signal: signal!, answer: reply => resolve(reply as ServerModsCallResult<never>) });
+            }),
+        },
+        sha256: webSha256, randomUUID: () => "00000000-0000-4000-8000-000000000001", sleep: async () => {}, now: () => time.now,
+    });
+    const result = catalog.uploadServerMod(SERVER_ID, REVISION, upload, ({ sentBytes }) => progress.push(sentBytes));
+    result.catch(() => undefined);
+    /** Waits for the sends to settle, then returns every index sent so far. */
+    const sent = async (count: number) => {
+        for (let turn = 0; turn < 5_000 && puts.length < count; turn += 1) await new Promise(resolve => setTimeout(resolve, 1));
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return puts.map(put => put.index);
+    };
+    const accepted = ok({ receivedChunks: 1, receivedBytes: 0 });
+    return { puts, routes, progress, time, result, installed, sent, accepted };
+}
+
+test("sends the next chunk while a quick one is still being passed on, and completes after both", async () => {
+    const { puts, routes, progress, time, result, installed, sent, accepted } = await heldChunks(4);
+    assert.deepEqual(await sent(1), [0], "the first chunk goes alone");
+    time.now += MOD_CHUNK_OVERLAP_MILLISECONDS;
+    puts[0].answer(accepted);
+    assert.deepEqual(await sent(3), [0, 1, 2]);
+    puts[2].answer(accepted);
+    assert.deepEqual(await sent(4), [0, 1, 2, 3]);
+    puts[3].answer(accepted);
+    await sent(4);
+    assert.deepEqual(routes, ["uploads"], "an unacknowledged chunk holds back completion");
+    puts[1].answer(accepted);
+    assert.deepEqual(await result, installed);
+    assert.deepEqual(progress.slice(1, 6), [0, 1, 2, 2, 3].map((chunks, step) => chunks * MOD_UPLOAD_CHUNK_BYTES + (step > 2 ? 5 : 0)));
+});
+
+test("sends one chunk at a time after a slow or resent one", async () => {
+    const { puts, time, result, sent, accepted } = await heldChunks(4);
+    await sent(1);
+    time.now += MOD_CHUNK_OVERLAP_MILLISECONDS + 1;
+    puts[0].answer(accepted);
+    assert.deepEqual(await sent(2), [0, 1]);
+    puts[1].answer(refused("busy", true));
+    assert.deepEqual(await sent(3), [0, 1, 1]);
+    puts[2].answer(accepted);
+    assert.deepEqual(await sent(4), [0, 1, 1, 2]);
+    puts[3].answer(accepted);
+    assert.deepEqual(await sent(5), [0, 1, 1, 2, 3]);
+    puts[4].answer(accepted);
+    await result;
+});
+
+test("a refused chunk cancels the one beside it, and its late answer changes nothing", async () => {
+    const { puts, routes, progress, result, sent, accepted } = await heldChunks(3);
+    await sent(1);
+    puts[0].answer(accepted);
+    await sent(3);
+    puts[1].answer(refused("upload_expired"));
+    await rejectsWith(result, "upload_expired");
+    assert.equal(puts[2].signal.aborted, true);
+    puts[2].answer(accepted);
+    await sent(3);
+    assert.deepEqual(routes, ["uploads"]);
+    assert.deepEqual(progress, [0, 0, MOD_UPLOAD_CHUNK_BYTES]);
 });
 
 test("fails an upload whose chunk is refused or whose session ends", async () => {
