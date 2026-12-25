@@ -44,10 +44,12 @@ async function exercise(stage, hasSeat) {
         if (!crossOrigin) await db.query("insert into auth.identities values ($1,'discord',$2)", [FRIEND, legacy.FRIEND]);
     }
     const v1 = baseline ? original : legacy;
-    const { handler } = v1.gatewayHandler(fixture, v1.discordScript({
+    const discord = v1.discordScript({
         bot: { [legacy.SPONSOR]: { roles: [legacy.PATREON_ROLE] } },
+        memberFailure: websiteCode ? () => Response.json({ code: 10004 }, { status: 404 }) : undefined,
         websiteFunding: async (id) => websiteCode && id === SPONSOR ? "funded" : "unfunded",
-    }), Date.now, crossOrigin);
+    });
+    const { handler } = v1.gatewayHandler(fixture, discord, Date.now, crossOrigin);
     const worker = (baseline ? oldWorker : createGateway)({
         fetch: (url, init) => (url.startsWith(FUNCTION_URL) ? modern.handler : handler)(new Request(url, init)),
         log: legacy.noLog, openDatabase: async () => db,
@@ -112,6 +114,7 @@ async function exercise(stage, hasSeat) {
             throw new Error(`Saved installer failed (${stage}, seat=${hasSeat}, approved=${approved}, downloaded=${downloaded})`);
         });
         assert.ok(approved && downloaded);
+        if (websiteCode) assert.ok(discord.calls.some(({ url }) => url.endsWith(`/members/${legacy.FRIEND}`)));
         if (crossOrigin) {
             const pair = websiteCode ? [SPONSOR, legacy.FRIEND] : [legacy.SPONSOR, FRIEND];
             const issued = await db.query(`select 1 from nightly_gateway_v2.device_proofs p
