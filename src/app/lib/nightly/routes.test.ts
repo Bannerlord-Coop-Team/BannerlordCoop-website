@@ -3,7 +3,8 @@ import test from "node:test";
 import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
 import { nightlyErrorMessage } from "./messages";
 import { decodeClaimContext, encodeClaimContext, readClaimCookie, readSponsorCookie, readSponsorSession } from "./cookies";
-import { planActivate, planCallback, planOutcome, planSponsorLogin, redirectResponse } from "./routes";
+import { GET as oldSponsorLogin } from "../../nightly/sponsor/login/route";
+import { planActivate, planCallback, planOutcome, redirectResponse } from "./routes";
 import {
     errorPath,
     isSessionExpiredNotice,
@@ -24,7 +25,7 @@ function stubClient(overrides: Partial<NightlyClient>): NightlyClient {
     const unexpected = async (): Promise<never> => { throw new Error("unexpected call"); };
     return {
         startDeviceOAuth: unexpected, startSponsorOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
-        sponsorPortal: unexpected, createSponsorCode: unexpected, removeSponsoredAccount: unexpected,
+        sponsorPortal: unexpected, removeSponsoredAccount: unexpected,
         ...overrides,
     };
 }
@@ -57,10 +58,11 @@ test("activate shows the invalid or expired code page", async () => {
     assert.equal((await planActivate(new URLSearchParams({ code: "ABCD-EF23" }), expired)).location, "/nightly/error?context=activate&code=expired");
 });
 
-test("sponsor login redirects to Discord or to the error page", async () => {
-    assert.equal((await planSponsorLogin(stubClient({ startSponsorOAuth: async () => ok(AUTHORIZE) }))).location, AUTHORIZE);
-    const down = stubClient({ startSponsorOAuth: async () => ({ ok: false, status: 0, code: "unavailable" }) });
-    assert.equal((await planSponsorLogin(down)).location, "/nightly/error?context=sponsor-login&code=unavailable");
+test("the old sponsor login goes straight to website sign-in and drops old parameters", () => {
+    const response = oldSponsorLogin(new Request("https://bannerlordcoop.com/nightly/sponsor/login?state=unused&next=elsewhere"));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "https://bannerlordcoop.com/nightly/v2/sponsor");
+    assert.equal(response.headers.get("set-cookie"), null);
 });
 
 test("callback rejects malformed Discord parameters without calling the Edge Function", async () => {
@@ -89,12 +91,12 @@ test("the callback distinguishes missing membership from an unavailable Discord 
     }
 });
 
-test("each OAuth outcome maps to its page and cookies, and the sponsor cookie lives as long as the Edge Function says", () => {
+test("each OAuth outcome maps to its page and portal callbacks need no Discord session cookie", () => {
     assert.deepEqual(planOutcome({ outcome: "approved" }), { location: "/nightly/approved", cookies: [] });
     assert.deepEqual(planOutcome({ outcome: "sponsored-approved" }), { location: "/nightly/approved?via=sponsor", cookies: [] });
     assert.deepEqual(planOutcome({ outcome: "portal", session: SESSION, expiresIn: 3600 }), {
-        location: "/nightly/sponsor",
-        cookies: [{ name: "nightly_sponsor", value: SESSION, maxAge: 3600 }],
+        location: "/nightly/v2/sponsor",
+        cookies: [],
     });
     const claim = { deviceId: DEVICE_ID, username: "Fréd <b>", previousSponsorRevoked: true };
     const needsSponsor: OAuthOutcome = { outcome: "needs-sponsor", claim };
@@ -110,9 +112,9 @@ test("each OAuth outcome maps to its page and cookies, and the sponsor cookie li
 
 test("redirect responses are no-store 302s on the request origin that set every cookie with the nightly attributes", () => {
     const cookies = [{ name: "nightly_sponsor", value: SESSION, maxAge: 0 }, { name: "nightly_claim", value: "", maxAge: 0 }];
-    const response = redirectResponse({ location: "/nightly/sponsor", cookies }, "https://bannerlordcoop.com/nightly/callback?code=x");
+    const response = redirectResponse({ location: "/nightly/v2/sponsor", cookies }, "https://bannerlordcoop.com/nightly/callback?code=x");
     assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), "https://bannerlordcoop.com/nightly/sponsor");
+    assert.equal(response.headers.get("location"), "https://bannerlordcoop.com/nightly/v2/sponsor");
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.deepEqual(response.headers.getSetCookie(), [`nightly_sponsor=${SESSION}; ${COOKIE_ATTRIBUTES}`, `nightly_claim=; ${COOKIE_ATTRIBUTES}`]);

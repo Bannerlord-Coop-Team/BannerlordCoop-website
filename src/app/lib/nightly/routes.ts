@@ -7,7 +7,7 @@ import {
 import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
 import type { NightlyErrorContext } from "./messages";
 import { errorPath, SPONSORED_APPROVED_PATH } from "./query-flags";
-import { applyPlanCookies, claimCookie, redirectPlan, sponsorSessionCookie, type RedirectPlan } from "./redirect-plan";
+import { applyPlanCookies, claimCookie, redirectPlan, type RedirectPlan } from "./redirect-plan";
 
 /** Handles `GET /nightly/activate?code=`: starts device OAuth or explains why the code cannot be used. */
 export async function planActivate(params: URLSearchParams, client: NightlyClient): Promise<RedirectPlan> {
@@ -15,11 +15,6 @@ export async function planActivate(params: URLSearchParams, client: NightlyClien
     if (!USER_CODE_PATTERN.test(userCode)) return redirectPlan(errorPath("activate", "invalid_code"));
     if (params.get("v") === "2") return redirectPlan(`/nightly/v2/activate?code=${encodeURIComponent(userCode)}`);
     return planAuthorize(await client.startDeviceOAuth(userCode), "activate");
-}
-
-/** Handles `GET /nightly/sponsor/login`: starts sponsor-portal OAuth. */
-export async function planSponsorLogin(client: NightlyClient): Promise<RedirectPlan> {
-    return planAuthorize(await client.startSponsorOAuth(), "sponsor-login");
 }
 
 /** Handles `GET /nightly/callback`: completes OAuth once, then redirects so a refresh never replays the code. */
@@ -36,7 +31,7 @@ export async function planCallback(params: URLSearchParams, client: NightlyClien
     return planOutcome(result.value);
 }
 
-/** Maps each `/oauth/complete` outcome to its page and cookies; the sponsor cookie lives as long as the Edge Function says. */
+/** Finish device approvals in place. A pending portal login now continues on the website. */
 export function planOutcome(outcome: OAuthOutcome): RedirectPlan {
     switch (outcome.outcome) {
         case "approved":
@@ -44,7 +39,7 @@ export function planOutcome(outcome: OAuthOutcome): RedirectPlan {
         case "sponsored-approved":
             return redirectPlan(SPONSORED_APPROVED_PATH);
         case "portal":
-            return redirectPlan("/nightly/sponsor", sponsorSessionCookie(outcome.session, outcome.expiresIn));
+            return redirectPlan("/nightly/v2/sponsor");
         case "needs-sponsor":
             return redirectPlan("/nightly/claim", claimCookie(outcome.claim));
     }

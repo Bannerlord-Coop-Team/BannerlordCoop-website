@@ -8,7 +8,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GENERIC_ERROR_MESSAGE } from "@/app/lib/nightly/messages";
 import type { ClaimFormState, CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
 import { SponsorClaimForm } from "./SponsorClaimForm";
-import { SponsorPortal } from "./SponsorPortal";
 import { V2Activation } from "./V2Activation";
 import { V2SponsorPortal } from "./V2SponsorPortal";
 
@@ -100,28 +99,27 @@ it("claim form submits the sponsor code and shows the mapped error inline", asyn
     expect(input.getAttribute("aria-invalid")).toBe("true");
 });
 
-it("portal lists seats with a count, and removes a seat by its Discord id", async () => {
+it("the website portal removes only the selected seat and shows its inline error", async () => {
     const createCode = vi.fn(async (): Promise<CreateCodeState> => ({ code: null, error: null }));
-    const removeSeat = vi.fn(async (_state: RemoveSeatState, form: FormData): Promise<RemoveSeatState> => {
-        expect(form.get("discord_user_id")).toBe("223456789012345678");
+    const removeSeat = vi.fn(async (handle: string): Promise<RemoveSeatState> => {
+        expect(handle).toBe("second");
         return { error: "That sponsored account could not be removed. Reload the page and try again." };
     });
     const view = await mount(
-        <SponsorPortal
-            data={{ seats: [
-                { discordUserId: "123456789012345678", createdAt: new Date("2026-11-01T10:00:00Z") },
-                { discordUserId: "223456789012345678", createdAt: null },
+        <V2SponsorPortal
+            data={{ seatLimit: 10, seats: [
+                { accountId: "first", label: "First", createdAt: new Date("2026-11-01T10:00:00Z") },
+                { accountId: "second", label: "Second", createdAt: null },
             ] }}
             createCode={createCode}
             removeSeat={removeSeat}
         />,
     );
     expect(view.querySelector('[aria-label="2 of 10 seats used"]')).not.toBeNull();
-    expect(view.textContent).toContain("8 open");
     expect(view.textContent).toContain("Create a new code");
     expect(view.textContent).toContain("Added Nov 1, 2026");
     const seats = [...view.querySelectorAll("li")];
-    expect(seats.map((seat) => seat.querySelector("code")?.textContent)).toEqual(["123456789012345678", "223456789012345678"]);
+    expect(seats.map((seat) => seat.querySelector("strong")?.textContent)).toEqual(["First", "Second"]);
 
     await submit(seats[1]!.querySelector("form")!);
 
@@ -135,9 +133,9 @@ it("portal creates a sponsor code and shows it once, or the error", async () => 
     const createCode = vi.fn()
         .mockResolvedValueOnce({ code: "AB2C-DEF3-GH45", error: null })
         .mockResolvedValueOnce({ code: null, error: "A Staff, Tester, Patreon, Boosty, or Afdian role is required." });
-    const view = await mount(<SponsorPortal data={{ seats: [] }} createCode={createCode} removeSeat={vi.fn()} />);
+    const view = await mount(<V2SponsorPortal data={{ seats: [], seatLimit: 10 }} createCode={createCode} removeSeat={vi.fn()} />);
     expect(view.textContent).toContain("No seats claimed yet.");
-    expect(view.textContent).toContain("10 open");
+    expect(view.querySelector('[aria-label="0 of 10 seats used"]')).not.toBeNull();
     const form = view.querySelector("form")!;
     expect(form.textContent).toContain("Create sponsor code");
 

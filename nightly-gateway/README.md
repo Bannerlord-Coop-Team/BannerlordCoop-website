@@ -6,7 +6,8 @@ pins, the installer scripts and `7zr.exe`. Device requests go to the Supabase
 Edge functions. Website approval, Discord OAuth, funding and seat checks live
 behind the gateway. Browser pages live at `https://bannerlordcoop.com/nightly/*`. The
 Worker's old `/`, `/activate`, `/sponsor*`, `/oauth/callback`, and
-`/v1/sponsor*` paths redirect there.
+`/v1/sponsor*` paths redirect there. Old sponsor bookmarks lead to
+`/nightly/v2/sponsor`, the only page that issues new codes.
 
 The Worker answers on `https://nightly.bannerlordcoop.com` (canonical) and
 `https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev` (legacy).

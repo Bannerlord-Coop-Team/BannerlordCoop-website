@@ -121,3 +121,10 @@ website account merely because the sponsor happens to be linked at the time.
 Deploy both handlers with retirement paused and drain the previous revisions before enabling
 claims and replacements. Keep this pair or later readers on rollback so a saved installer can
 redeem the same replacement as a website user.
+
+## Sponsor management
+
+`/nightly/v2/sponsor` is the only user-facing portal. Saved sponsor links and unfinished
+portal logins lead there. The Discord code creation route is retired. The website route
+requires a signed-in account and rechecks sponsor funding. Link the original Discord to
+manage seats and codes held there. Existing claims, devices and downloads remain readable.

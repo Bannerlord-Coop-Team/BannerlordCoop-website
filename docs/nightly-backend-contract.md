@@ -11,7 +11,7 @@ This is the contract between the three components that serve nightly installs: t
 
 | Component | Owns | Host |
 |---|---|---|
-| **Edge Function `nightly-gateway`** | Device sessions, Discord OAuth (start and complete), the live Discord member check, sponsor seats (claim, portal, code, remove), issuing download tokens | `https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway/*` (`verify_jwt = false`) |
+| **Edge Function `nightly-gateway`** | Device sessions, Discord OAuth (start and complete), the live Discord member check, existing sponsor seats (claim, portal, remove), issuing download tokens | `https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway/*` (`verify_jwt = false`) |
 | **Worker `bannerlordcoop-nightly-gateway`** | Everything that touches R2: `/v1/manifests/*`, `/v1/artifacts/*`, create-build pins (`/v1/pins*`, `/install?pin=`, `/v1/pins/install.cmd`), installer scripts and `7zr.exe`. It also forwards the device API to the Edge Function. | `nightly.bannerlordcoop.com` (canonical, a Worker custom domain declared in `wrangler.jsonc`) and `bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev` (legacy; serves identically until it is retired) |
 | **Website (Next.js)** | Browser pages: landing, activate, Discord callback, sponsor claim, sponsor portal | `https://bannerlordcoop.com/nightly/*` |
 | **Postgres `nightly_gateway` schema** | All gateway state. The Worker reads `download_sessions` (`token_hash`, `expires_at`), `installer_pins` and `pin_download_sessions`; everything else belongs to the Edge Function. | Supabase |
@@ -53,9 +53,9 @@ These calls run server-side, from Next.js route handlers and server actions. Eve
 | `POST /oauth/start` | `{purpose: "device", user_code}` or `{purpose: "sponsor-portal"}` | `200 {authorize_url}`. It stores the state hash (`device_sessions.oauth_state_hash` for `device`, `oauth_states` for `sponsor-portal`). Errors: `400 invalid_request` (unknown purpose or malformed body), `400 invalid_code`, `400 expired` |
 | `POST /oauth/complete` | `{code, state}` | `200` with one of the outcomes below. The state is checked before any Discord call, so an unknown, expired or replayed state returns `400 expired`. Other errors: `400 invalid_request`, `403 supporter_role_required` (portal login without a qualifying role), `403 discord_membership_required` (portal login by an account outside the guild), `502 discord_*`, `500 internal_error` |
 | `POST /sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}`. Errors: `400 invalid_request`, `400 expired`, `403 invalid_sponsor_code`, `403 supporter_role_required`, `409 already_sponsored`, `409 seats_full`, `502 discord_*`, `500 internal_error` |
-| `POST /sponsor/portal` | `{session}` | `200 {seats: [{discord_user_id, created_at}]}`. The 10-seat limit is the shared `SPONSORED_ACCOUNT_LIMIT`, not part of the response. Errors: `401 authorization_required`/`authorization_expired`, `403 supporter_role_required`, `502 discord_*`, `500 internal_error` |
-| `POST /sponsor/code` | `{session}` | `200 {code: "XXXX-XXXX-XXXX"}`, displayed once. Error: `401` |
-| `POST /sponsor/remove` | `{session, discord_user_id}` | `204`. Errors: `401`, `400 invalid_request` |
+| `POST /sponsor/portal` | `{session}` | Compatibility response with an opaque seat handle in `discord_user_id`, a display label and creation time for each seat. |
+| `POST /sponsor/code` | Retired | `404 not_found`. Only the signed-in website route `POST /v2/sponsor/code` can issue or replace a code. |
+| `POST /sponsor/remove` | `{session, discord_user_id}` | Remove the exact seat selected by handle. A stale handle returns `400 reservation_changed`. |
 
 Outcomes returned by `/oauth/complete`:
 - `{outcome: "approved"}`: a direct member; the device is approved.
@@ -71,15 +71,14 @@ Outcomes returned by `/oauth/complete`:
 | Page | Behaviour |
 |---|---|
 | `GET /nightly` | Landing page with installer links and the sponsor-portal entry |
-| `GET /nightly/activate?code=` | `/oauth/start {device}`, then `302 authorize_url`. A bad or expired code goes to `/nightly/error`. |
-| `GET /nightly/callback?code&state` | Route handler. Calls `/oauth/complete` exactly once, then redirects: `approved` → `/nightly/approved`; `sponsored-approved` → `/nightly/approved?via=sponsor`; `needs-sponsor` → `/nightly/claim` with the `nightly_claim` cookie; `portal` → `/nightly/sponsor` with the `nightly_sponsor` cookie; errors → `/nightly/error` |
+| `GET /nightly/activate?code=` | Tagged links continue to `/nightly/v2/activate`. Untagged links start device OAuth. |
+| `GET /nightly/callback?code&state` | Route handler. Calls `/oauth/complete` exactly once, then redirects: `approved` → `/nightly/approved`; `sponsored-approved` → `/nightly/approved?via=sponsor`; `needs-sponsor` → `/nightly/claim` with the `nightly_claim` cookie; `portal` → `/nightly/v2/sponsor` without setting a sponsor cookie; errors → `/nightly/error` |
 | `GET /nightly/claim` | The sponsor-code form. Its server action calls `/sponsorship/claim`, clears `nightly_claim` on success and redirects to the approved page. |
-| `GET /nightly/sponsor` | No session: login prompt ("Continue with Discord" → `/nightly/sponsor/login`). With a session: `/sponsor/portal`, rendering the seats with create-code and remove-seat server actions, both posted to `/nightly/sponsor`. An expired session renders the login prompt with an expired notice. |
-| `GET /nightly/sponsor/login` | `/oauth/start {sponsor-portal}`, then `302` |
+| `GET /nightly/sponsor`, `GET /nightly/sponsor/login` | Redirect to `/nightly/v2/sponsor`. Discard old parameters. |
+| `GET /nightly/v2/sponsor` | Sign in with a website account. List every original seat, create one new code or remove one selected seat. |
 | `GET /nightly/approved`, `GET /nightly/error` | Static results; the error page picks fixed copy from the context and code in its query. |
 
-- **Cookies.** Both cookies are `Path=/nightly; HttpOnly; Secure; SameSite=Lax`. `nightly_sponsor` lives as long as the portal outcome's `expires_in`. `nightly_claim` holds the device id, username and revoked flag (never rendered into HTML) and lives as long as a device session.
-- **Expired sessions.** A sponsor server action that receives a 401 clears `nightly_sponsor` and redirects to `/nightly/sponsor?session=expired`, which shows the expired notice.
+- The `nightly_claim` cookie holds the pending device, username and revoked flag for the lifetime of a device session. It is HttpOnly, Secure, SameSite=Lax and scoped to `/nightly`. Old sponsor cookies are ignored.
 - **CSRF.** Server actions rely on Next's origin check plus the shared strict same-origin rule in `src/app/lib/auth/same-origin.ts`.
 - **Copy.** User-facing text lives in `src/app/lib/nightly/messages.ts`, carried over from the former Worker pages.
 - **Legacy paths.** The Worker's `/sponsor*`, `/oauth/callback`, `/v1/sponsorship/claim` and `/v1/sponsor/*` answer `301` to the matching `bannerlordcoop.com/nightly/*` page; `/` and `/activate` redirect only for GET/HEAD, and only `/activate` and `/oauth/callback` keep their query strings.
