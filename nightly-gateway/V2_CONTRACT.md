@@ -79,7 +79,7 @@ second of uncontended DDL and tens of KiB for the empty private tables and index
 catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
 estimates. The cost at deployment is independent of the number of existing seats.
 
-The lock order is website seats, website codes, Discord grants, then Discord seats.
+The lock order is website seats, website codes, Discord seats, then Discord grants.
 A Discord subject gets a private UUID for storage only. A device proof names the exact
 right used, including its source, both original identities and any new claim generation.
 Neither private table contains website credentials. Proof storage grows with approvals.
