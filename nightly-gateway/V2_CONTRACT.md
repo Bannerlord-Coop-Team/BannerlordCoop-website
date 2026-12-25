@@ -79,7 +79,7 @@ second of uncontended DDL and tens of KiB for the empty private tables and index
 catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
 estimates. The cost at deployment is independent of the number of existing seats.
 
-The lock order is website seats, website codes, Discord grants, then Discord seats.
+The lock order is website seats, website codes, Discord seats, then Discord grants.
 A Discord subject gets a private UUID for storage only. A device proof names the exact
 right used, including its source, both original identities and any new claim generation.
 Neither private table contains website credentials. Proof storage grows with approvals.
@@ -89,7 +89,7 @@ A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats i
 
 Apply the migration first. Deploy **both** Edge functions with `NIGHTLY_SOFT_RETIREMENT` unset.
 Updated readers understand retired rows and issue against a checked seat. They return retryable 503
-on new claims, replacements and removals while the old instances drain. Uncertain funding never retires
+on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
 anything. Wait for both previous revisions to drain and verify both readers, including a device and
 download opened before the deploy. Only then set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions.
 Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
@@ -100,3 +100,6 @@ row spends one place. Even above ten, existing rights continue. Only new admissi
 New claims use v2 storage with the code issuer and the claimant as proved. Neither a login nor a link
 creates a seat. Removal targets the original row and its downloads only. Unknown Guild and provider
 outages give 503 if no other source qualifies.
+
+A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
+A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.

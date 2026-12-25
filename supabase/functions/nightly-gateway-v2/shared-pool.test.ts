@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { cryptoRandomBytes, randomSponsorCode, sha256 } from "../_shared/nightly/tokens.ts";
 import {
     FRIEND as discordFriend, NOW,
     seedGrant, seedSeat, SPONSOR as discordSponsor,
@@ -21,7 +22,7 @@ async function linkedPair() {
     return { ...gateway, code };
 }
 
-test("two simultaneous claims for the tenth seat admit exactly one friend", async () => {
+test("the single-connection harness admits one of two queued requests for the tenth seat", async () => {
     const { park, claim, newCode, holdings } = await v2Gateway(db);
     const code = await newCode();
     await db.query("insert into auth.identities values ($1, 'discord', $2)", [SPONSOR, discordSponsor]);
@@ -94,14 +95,18 @@ test("removal during funding cannot approve a stale reservation", async () => {
     assert.equal((await db.query("select 1 from nightly_gateway_v2.device_proofs")).rows.length, 0);
 });
 
-test("during the reader rollout previous rights work and retirement and new writes wait for drain", async () => {
+test("existing codes still redeem and devices poll while only retirement waits for drain", async () => {
     const { script, approve, start, poll, website, park, claim } = await v2Gateway(db, false);
     await db.query("insert into nightly_gateway_v2.sponsorships values ($1, $2, 1)", [SPONSOR, FRIEND]);
     const old = await start();
     assert.equal((await approve(FRIEND, old)).status, 200);
     assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND })).status, 503);
     assert.equal((await website(SPONSOR, "/v2/sponsor/code")).status, 503);
-    assert.equal((await claim(OTHER, (await park(OTHER)).id, "paused")).status, 503);
+    const code = randomSponsorCode(cryptoRandomBytes);
+    await db.query("insert into nightly_gateway_v2.sponsor_codes values ($1, $2, 1)", [SPONSOR, await sha256(code)]);
+    const waiting = await park(OTHER);
+    assert.equal((await claim(OTHER, waiting.id, code)).status, 200);
+    assert.equal((await poll(waiting)).status, 200);
     script.funded.clear();
     assert.equal((await poll(old)).status, 403);
     script.funded.add(SPONSOR);
