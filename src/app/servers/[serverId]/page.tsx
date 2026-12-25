@@ -193,6 +193,11 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         server.accessRole === "owner" ? readServerManagers(accessToken, server.serverId) : null,
     ]);
     const initializing = INITIALIZING_SERVER_STATES.has(server.operationState);
+    // Installation finishes before the first health check. A setup retry can still erase uploads.
+    const start = server.runtimeInsight?.start;
+    const beforeFirstStart = server.installedVersion === null || initializing
+        || (start ? start.action === "provision" && start.state !== "succeeded"
+            : ["starting", "awaiting-save", "failed", "degraded"].includes(server.operationState));
     const campaignReads = readCampaignState(accessToken, server);
     const managedAccessLabels: Record<MyServerSummary["accessRole"], string> = {
         admin: t("page.readOnlyAdministrator"),
@@ -219,7 +224,7 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         <ManagedServerSections userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} managers={managers} campaignReads={campaignReads} />
         <ServerWorkspacePanel section="Mods">
             <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"}
-                beforeFirstStart={server.installedVersion === null} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
+                beforeFirstStart={beforeFirstStart} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
         </ServerWorkspacePanel>
     </ServerManagementWorkspace></ManagedServerMoveProvider>;
 }

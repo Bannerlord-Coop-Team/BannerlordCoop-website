@@ -195,8 +195,25 @@ it.each([
     else expect(html).toContain(`Version</dt><dd class="font-medium text-foreground">${shown}`);
 });
 
-it.each([[null, true], [undefined, false], ["0.1.6", false]] as const)("warns uploaders only when installed version %j confirms no first install", async (installedVersion, warn) => {
+it.each([[null, true], [undefined, false], ["0.1.6", false]] as const)("uses installed version %j for a stopped server without start history", async (installedVersion, warn) => {
     mocks.managedServers.mockResolvedValue({ ...managedSummary, operationState: "stopped", observedGameState: "stopped", installedVersion });
+    const mods = await findServerElement(await page(), "ManagedServerMods");
+    expect(mods?.props).toMatchObject({ beforeFirstStart: warn });
+});
+
+it.each([
+    ["failed", "failed", true],
+    ["stopped", "retry-wait", true],
+    ["starting", "running", true],
+    ["running", "succeeded", false],
+    ["failed", null, true],
+    ["provisioning", null, true],
+] as const)("keeps the upload warning after a first health check timeout until setup succeeds (%s, %s)", async (operationState, state, warn) => {
+    mocks.managedServers.mockResolvedValue({
+        ...managedSummary, installedVersion: "0.1.6", operationState,
+        observedGameState: state === "succeeded" ? "running" : "stopped",
+        runtimeInsight: state ? { start: { action: "provision", state, failureCode: state === "failed" ? "game_unavailable" : null } } : undefined,
+    });
     const mods = await findServerElement(await page(), "ManagedServerMods");
     expect(mods?.props).toMatchObject({ beforeFirstStart: warn });
 });
