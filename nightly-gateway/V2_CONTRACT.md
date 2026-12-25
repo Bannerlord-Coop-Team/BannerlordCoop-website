@@ -9,7 +9,7 @@ retain `/v1/device/*` compatibility as described in [the Worker guide](README.md
 | Part | Where |
 |---|---|
 | Edge Function `nightly-gateway-v2` | `supabase/functions/nightly-gateway-v2`, `_shared/nightly-v2/` |
-| Schema `nightly_gateway_v2`, keyed by `auth.users.id` | `supabase/migrations` |
+| Schema `nightly_gateway_v2` with website UUIDs and private Discord keys | `supabase/migrations` |
 | Worker: forwards `/v2/device/*`, redirects `/v2/activate`, accepts v2 download tokens | `nightly-gateway/src` |
 | Website pages behind sign-in | `src/app/nightly/v2/*` |
 
@@ -55,11 +55,11 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `400 reservation_changed` · `403 funding_required` |
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
-- `label` is the account's display name or `null`; `created_at` is epoch seconds.
-- Each portal displays all active rows held by the sponsor, including both historical entries for
-  a friend. Both `account_id` and the older portal's `discord_user_id` carry the original friend ID.
+- `label` contains the Discord account ID, a website display name or `null`. `created_at` is epoch seconds.
+- The website and the legacy read API return all active seats, including both historical entries for
+  a friend. Both `account_id` and the legacy response's `discord_user_id` carry the original friend ID.
   Remove an entry by that exact ID under the sponsor lock. Never translate a friend's current link.
-  Publish the website decoder first so that the Discord page accepts website IDs too.
+  During rollout publish the compatible website decoder before the Edge functions.
 - Friends can link Discord in a separate tab and retry approval on the original device. Signing in
   to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.

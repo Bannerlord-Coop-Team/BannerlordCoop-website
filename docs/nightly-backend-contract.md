@@ -1,6 +1,6 @@
 # Nightly backend contract
 
-This is the contract between the three components that serve nightly installs: the Supabase Edge Function, the Cloudflare Worker, and the website pages. It describes the code as built.
+The website and the two Supabase Edge functions handle sign-in and sponsorship. The Cloudflare Worker serves downloads and forwards device requests. See the [website account contract](../nightly-gateway/V2_CONTRACT.md) for v2 routes and funding rules.
 
 ## Why
 
@@ -12,11 +12,12 @@ This is the contract between the three components that serve nightly installs: t
 | Component | Owns | Host |
 |---|---|---|
 | **Edge Function `nightly-gateway`** | Device sessions, Discord OAuth (start and complete), the live Discord member check, existing sponsor seats (claim, portal, remove), issuing download tokens | `https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway/*` (`verify_jwt = false`) |
+| **Edge Function `nightly-gateway-v2`** | Website sessions, approval, the single sponsor code issuer, seat management and download credentials | Supabase |
 | **Worker `bannerlordcoop-nightly-gateway`** | Everything that touches R2: `/v1/manifests/*`, `/v1/artifacts/*`, create-build pins (`/v1/pins*`, `/install?pin=`, `/v1/pins/install.cmd`), installer scripts and `7zr.exe`. It also forwards the device API to the Edge Function. | `nightly.bannerlordcoop.com` (canonical, a Worker custom domain declared in `wrangler.jsonc`) and `bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev` (legacy; serves identically until it is retired) |
 | **Website (Next.js)** | Browser pages: landing, activate, Discord callback, sponsor claim, sponsor portal | `https://bannerlordcoop.com/nightly/*` |
-| **Postgres `nightly_gateway` schema** | All gateway state. The Worker reads `download_sessions` (`token_hash`, `expires_at`), `installer_pins` and `pin_download_sessions`; everything else belongs to the Edge Function. | Supabase |
+| **Postgres `nightly_gateway` and `nightly_gateway_v2`** | Both functions read active rights in both schemas. The Worker checks both download tables and handles installer pins. | Supabase |
 
-Rule of thumb: **only the Edge Function calls Discord, and only the Worker reads or writes R2.** The two deployables share no code. Website ↔ Edge wire formats live in `supabase/functions/_shared/nightly/formats.ts`, and the access policy (roles, seat limit, lifetimes) lives in `supabase/functions/_shared/nightly/policy.ts`. The website imports both.
+Only the Edge functions call Discord. Only the Worker reads or writes R2. The website and functions share the wire formats and access policy in `supabase/functions/_shared/nightly/`.
 
 ## 1. Installer-facing API (Worker host)
 
@@ -29,16 +30,14 @@ normalized user code to `/nightly/v2/activate`. Both links work after switching 
 The v1 polling handler tries the v2 reader only when there is no matching v1 row.
 An expired, denied or consumed v1 session remains final.
 
-
-Installers call the gateway host. The Worker forwards these two routes to the Edge Function, passing the method, content type and body through. The Edge Function never sees or validates the installer's host.
+The Worker forwards the method, content type and body of these saved-installer calls.
 
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `POST /v1/device/sessions` | form `client=installer` | `201 {device_code, user_code, verification_uri, expires_in: 600, interval: 3}`. The Edge Function returns everything except `verification_uri`, which the Worker adds. | `5xx` |
 | `POST /v1/device/token` | form `device_code=<43 chars>` | `200 {access_token: <43 chars>, token_type: "Bearer", expires_in: 3600}` | `400 invalid_request`/`expired_token`, `428 authorization_pending`, `403 access_denied`/`supporter_role_required`, `409 already_used`, `503 entitlement_unavailable` (with `upstream_status`, `upstream_code`), `500 internal_error` |
 
-- **`verification_uri`** is `<origin>/activate?code=XXXX-XXXX` on the allowlisted host the installer used, or the canonical host for anything else. Old and new installers both receive a URI on their own host, so the installer host check keeps passing.
-- **`GET /activate?code=`** on the Worker answers `302` to `https://bannerlordcoop.com/nightly/activate?code=…`.
+- Saved scripts receive `<origin>/activate?code=<user_code>` with the optional website marker above. The Worker redirects to the website's `/nightly/activate` with the query intact. Website-backed sessions can also return `403 funding_required` on the v1 poll route.
 - **Forwarding limits.** A request body over 4 KiB returns `413 request_too_large` and is not forwarded; a failing request stream is a `500`. The upstream timeout is 10 s.
 - **Forwarding failures.** An unreachable function returns `502 function_unreachable`. A redirecting (3xx) or misrouted (404) reply, or a non-JSON, empty or oversized (>16 KiB) body, returns `502 function_response_invalid`. Both are logged with the cause class and, for unusable replies, the upstream HTTP status. The Windows installer treats both as transient while polling; the Linux installer stops with a retry message.
 - **Token formats.** Secrets are 32 random bytes, base64url-encoded (43 chars). The user code is `XXXX-XXXX` from `A-Z2-9`, normalized by trimming and upper-casing. Only SHA-256 hex digests are stored.
@@ -81,11 +80,11 @@ Outcomes returned by `/oauth/complete`:
 - The `nightly_claim` cookie holds the pending device, username and revoked flag for the lifetime of a device session. It is HttpOnly, Secure, SameSite=Lax and scoped to `/nightly`. Old sponsor cookies are ignored.
 - **CSRF.** Server actions rely on Next's origin check plus the shared strict same-origin rule in `src/app/lib/auth/same-origin.ts`.
 - **Copy.** User-facing text lives in `src/app/lib/nightly/messages.ts`, carried over from the former Worker pages.
-- **Legacy paths.** The Worker's `/sponsor*`, `/oauth/callback`, `/v1/sponsorship/claim` and `/v1/sponsor/*` answer `301` to the matching `bannerlordcoop.com/nightly/*` page; `/` and `/activate` redirect only for GET/HEAD, and only `/activate` and `/oauth/callback` keep their query strings.
+- Old Worker sponsor links go to `/nightly/v2/sponsor` without query parameters. The OAuth callback and both activation routes preserve their queries.
 
 ## 4. Edge Function internals
 
-- **Database.** `npm:pg` against `SUPABASE_DB_URL` (provided automatically). Queries are native Postgres with schema-qualified `nightly_gateway.*` names. Connections are held per statement or per transaction, never across a Discord call; multi-step changes (token issue, sponsor claim, portal login, direct approval) run in one transaction, with Discord checks done first. Each table is owned by one module: `device.ts`, `grants.ts`, `sponsor.ts`, `downloads.ts`, `oauth.ts`.
+- Both functions use `npm:pg` against `SUPABASE_DB_URL`. Approvals, claims, removals and download issue use transactions with ordered identity locks. Discord calls run outside the transaction. Read payment evidence again under lock before funding withdrawal.
 - **Discord.** The bot lookup is `GET /guilds/709516043332354119/members/{id}` with `Bot DISCORD_BOT_TOKEN` and a `DiscordBot` User-Agent. Every Discord call has an 8 s timeout. Discord-caused errors use `discord_*` codes (including `502 discord_response_too_large` for an oversized reply) and carry `upstream_status` and `upstream_code`; network failures and timeouts become a logged `500 internal_error`, which the installer retries.
 - **Logging.** Unexpected failures are logged by class, safe snake_case code, errno-style driver code and SQLSTATE only, never message text or secrets.
 - **Secrets.** `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `NIGHTLY_WEBSITE_KEY` (at least 32 characters); optional `DISCORD_REDIRECT_URI`. The function refuses to start with a missing or implausible secret.
@@ -93,10 +92,8 @@ Outcomes returned by `/oauth/complete`:
 
 ## 5. Worker
 
-- **Removed:** the device-session, OAuth, sponsorship and portal handlers; the `DISCORD_*` and `TOKEN_ENCRYPTION_KEY` dependencies; the D1 fallback. Gateway state is Postgres-only, so rolling back means redeploying the previous Worker and Edge Function versions together.
-- **Kept:** manifests, artifacts, pins, assets and `/health`. `/` redirects to `https://bannerlordcoop.com/nightly`.
-- **Origins.** Every generated URL follows the request origin, checked against the two allowed hosts.
-- **Config.** `NIGHTLY_FUNCTION_URL` (a `wrangler.jsonc` var) is the forwarding target; a bad value fails only device requests, which log `gateway_function_url_invalid`.
+- Manifests, artifacts, pins, assets and `/health` remain on the Worker. `/` redirects to `https://bannerlordcoop.com/nightly`.
+- Generated URLs use one of two allowed origins. Set `NIGHTLY_FUNCTION_URL` and `NIGHTLY_V2_FUNCTION_URL` to their respective deployed functions. Set `NIGHTLY_DEVICE_FLOW` explicitly on every deployment.
 - **Logging.** The logger is injected; failures log the stable code plus the cause class, a safe snake_case message and, for forwarding, the upstream status.
 
 ## 6. Installers and pipelines
@@ -108,11 +105,8 @@ Outcomes returned by `/oauth/complete`:
 
 ## 7. Rollout (each step after explicit approval)
 
-1. **Database:** apply the refresh-token migration and `20261116000000_nightly_gateway_fix_pin_server_file_check.sql`. Both are safe for the running Worker. The second fixes a pre-existing bug: the original `installer_pins` server-file check required a literal backslash, so production has never been able to store a create-build pin.
-2. **Edge Function:** set `NIGHTLY_WEBSITE_KEY` (the Discord secrets are already set), then deploy `nightly-gateway`.
-3. **Website:** set the same `NIGHTLY_WEBSITE_KEY` on the website Worker, then deploy the `/nightly/*` pages.
-4. **Worker:** deploy the slimmed gateway. Device login runs on Supabase from this point.
-5. **Smoke test:** a real install end to end, plus the sponsor portal.
-6. **Clean up:** delete the Worker's retired secrets (`DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY`, `DATABASE_BACKEND`) and, once nothing needs it, the old D1 database.
-   Once the pre-split Worker can no longer be rolled back to, add a migration that drops `supporter_grants.encrypted_refresh_token` and `token_nonce` with their three checks, and reduce `storeSupporterGrant` (`grants.ts`) to an upsert of `updated_at`.
-7. **Later:** retire the `workers.dev` host, and switch the Discord bot and app back to the project's long-term application.
+1. Verify the backup and publish the compatible website decoder. In one quiet session apply the [additive migration](../nightly-gateway/V2_CONTRACT.md#sponsorship-storage-and-rollout) and deploy both updated functions minutes apart. Record before and after counts.
+2. Leave retirement disabled until both prior revisions drain. Claims stay open. Enable retirement only after confirming the new readers and checking existing seats and downloads.
+3. Publish the tagged activation redirect and dual poll reader. Test a saved installer and a current code with `NIGHTLY_DEVICE_FLOW=discord`, then `website`, and again after rollback in staging. Preserve both readers and the original data.
+4. Publish the matching Linux and Windows scripts, then the single website portal and legacy redirects. Retire the old code creation route. Keep both claim routes.
+5. For rollback of new v1 sessions select `discord`. Native v2 clients keep using the website. To restore the previous installer payloads, also restore the compatible Worker assets and correct the GitHub fallback. Never restore functions that ignore retirements.
