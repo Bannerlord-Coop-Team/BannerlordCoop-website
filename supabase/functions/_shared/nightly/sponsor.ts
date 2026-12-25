@@ -11,10 +11,9 @@ import {
     SECRET_TOKEN_PATTERN,
 } from "./formats.ts";
 import { claimSeat } from "./claims.ts";
-import { rotateCode } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
 import { SPONSOR_SESSION_SECONDS } from "./policy.ts";
-import { type RandomBytes, randomSponsorCode, randomToken, sha256 } from "./tokens.ts";
+import { type RandomBytes, randomToken, sha256 } from "./tokens.ts";
 
 // Discord sponsor routes and sponsor-portal sessions. Both protocols use the same pool lock.
 
@@ -59,21 +58,6 @@ export async function sponsorPortal(context: GatewayContext, body: Record<string
     return json({
         seats: held.map(({ friend, ...row }) => ({ ...row, discord_user_id: friend })),
     });
-}
-
-/** `POST /sponsor/code`: creates a new sponsor code that replaces the previous one, returned once and stored as a hash. */
-export async function createSponsorCode(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
-    const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
-    requireRetirement(context);
-    const owner = await funded(context, sponsorId, "supporter_role_required");
-    const code = randomSponsorCode(context.random);
-    const hash = await sha256(code);
-    await context.db.transaction(async (tx) => {
-        await lockSubjects(tx, owner);
-        await requireSponsorSession(tx, body.session, context.now());
-        await rotateCode(tx, owner, hash, context.now());
-    });
-    return json({ code });
 }
 
 /** `POST /sponsor/remove`: frees one seat and ends that friend's download sessions under this sponsor. */
