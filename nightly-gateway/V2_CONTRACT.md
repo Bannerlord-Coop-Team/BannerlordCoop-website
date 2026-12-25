@@ -85,6 +85,12 @@ right used, including its source, both original identities and any new claim gen
 Neither private table contains website credentials. Proof storage grows with approvals.
 A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
 
+Permanent row guards on both seat tables, Discord grants and website codes enforce
+**retire by UPDATE only**. An obsolete handler attempting a physical removal fails
+the transaction, including a cascading grant removal. Neither gateway schema has a
+foreign key to Auth users. Account deletion keeps the existing retention behaviour.
+Run the migration and deploy both readers in one quiet session, minutes apart.
+
 ## Combined seats and staged deployment
 
 Apply the migration first. Deploy **both** Edge functions with `NIGHTLY_SOFT_RETIREMENT` unset.
@@ -103,3 +109,6 @@ outages give 503 if no other source qualifies.
 
 A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
 A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.
+
+During the short overlap an in-flight installer may need a restart or a pool may gain an extra seat.
+A refused legacy deletion rolls back the old request. Retry after both previous revisions drain.
