@@ -36,9 +36,6 @@ export default function NightlyAccessPage() {
                 <Link className={secondaryButtonClass} href="/nightly/v2/sponsor" prefetch={false}>
                     Manage sponsored accounts
                 </Link>
-                <Link className={secondaryButtonClass} href="/nightly/sponsor" prefetch={false}>
-                    Linux sponsored accounts
-                </Link>
                 <a
                     className="px-2 text-center font-label text-xs font-semibold uppercase tracking-[0.12em] text-foreground-muted underline underline-offset-4 hover:text-gold"
                     href={DISCORD_INVITE_URL}
