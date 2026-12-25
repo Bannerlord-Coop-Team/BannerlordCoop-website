@@ -68,7 +68,7 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 
 ## Sponsorship storage and rollout
 
-Apply `20261225061000_nightly_gateway_sponsor_reservations.sql` before either updated Edge function.
+Apply `20261225080000_nightly_gateway_sponsor_reservations.sql` before either updated Edge function.
 The four grant, code and seat tables take brief ACCESS EXCLUSIVE locks through commit to add
 nullable columns. Lock acquisition times out after one second per lock. The two existing trigger
 functions keep their advisory locks and exclude revoked seats. There is no backfill, validation
