@@ -2,11 +2,9 @@
 
 This Worker is the R2 half of nightly access (see
 `docs/nightly-backend-contract.md`). It serves manifests, artifacts, create-build
-pins, the installer scripts and `7zr.exe`, and it forwards the installer device
-API (`POST /v1/device/sessions`, `POST /v1/device/token`) to the Supabase Edge
-Function at `NIGHTLY_FUNCTION_URL`. The Worker never calls Discord: device
-sessions, OAuth, the member check, and sponsor seats live in the Edge Function,
-and the browser pages live at `https://bannerlordcoop.com/nightly/*`. The
+pins, the installer scripts and `7zr.exe`. Device requests go to the Supabase
+Edge functions. Website approval, Discord OAuth, funding and seat checks live
+behind the gateway. Browser pages live at `https://bannerlordcoop.com/nightly/*`. The
 Worker's old `/`, `/activate`, `/sponsor*`, `/oauth/callback`, and
 `/v1/sponsor*` paths redirect there.
 
@@ -20,23 +18,26 @@ How forwarding failures are answered and logged is specified in
 the nightly backend contract.
 
 The installer script is intentionally public. It carries no Discord, R2, or
-shared download secret. Every install or update starts a new device session,
-opens Discord OAuth in the user's browser, and receives a short-lived bearer
-token only after the Edge Function verifies one of these conditions:
+shared download secret. Each install receives a short-lived download token after
+a website payment, qualifying Discord role, or an existing funded sponsor is verified.
+Both readers check the original seat and current identities again at issue. See
+[V2_CONTRACT.md](V2_CONTRACT.md) for the combined limit and retirement procedure.
 
-- the signed-in Discord member currently has one of the fixed Staff, Tester,
-  Competition Winner, Patreon, Boosty, or Afdian roles in the Bannerlord Co-op guild; or
-- the signed-in Discord account occupies one of a current eligible member's ten
-  sponsored-account seats.
+### Saved installers
 
-Sponsored access is attached to the friend's Discord account, not to a machine
-or a download count. Before each installer session is approved, the Edge
-Function asks Discord whether that sponsor still has a qualifying Staff, Tester,
-Competition Winner, or supporter role. If they left the guild or lost the role,
-the Edge Function removes their grant, seats, and active download sessions.
-Sponsored friends do not need the sponsor to sign in again. Removing a sponsored
-account (also an Edge Function action) revokes its active download sessions. Every eligible member has one shared ten-seat pool
-regardless of how many qualifying roles they hold.
+The Worker variable `NIGHTLY_DEVICE_FLOW` selects the destination of **new**
+`POST /v1/device/sessions` calls. The default `discord` keeps the original path.
+Set `website` only after both Edge readers and the website redirect are live.
+The old response still starts with the caller's own origin and `/activate?code=`.
+The marker `&v=2` takes that browser to website approval. An untagged link starts
+Discord sign-in for a live legacy device. With no live match the website checks
+the code through v2 approval. Switching back affects only new sessions.
+
+Keep `/v1/device/token` on the updated Discord gateway. It checks its own table first
+and dispatches only an unknown hash to the website reader. Never fall back after a
+denied, expired or consumed session. Native `/v2/device/*` calls always stay on v2.
+Keep both readers, both activation pages and both download tables throughout rollback.
+Do not revert the database or restore older binaries.
 
 Competition Winner is an installer eligibility role only, not a website membership
 role. Keep it out of public website role lists and promotional copy.

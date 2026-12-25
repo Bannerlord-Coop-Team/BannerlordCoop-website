@@ -11,7 +11,7 @@ const USER_CODE = /^[A-Z2-9]{4}-[A-Z2-9]{4}$/;
 const MISROUTED_STATUS = 404;
 
 /** Where one installer call is relayed: the device-API path, its Edge Function URL, and the gateway origin the installer used. */
-export type DeviceForwardTarget = { path: string; url: string; origin: string };
+export type DeviceForwardTarget = { path: string; url: string; origin: string; savedWebsite?: boolean };
 
 // Builds the Edge Function URL for one device-API path from the configured function base URL.
 // Throws when the configured base is not a plain https URL, so a bad deploy fails loudly.
@@ -41,7 +41,7 @@ export async function forwardDeviceRequest(
     const upstream = await callFunction(request, target.url, body, upstreamFetch);
     assertFunctionReply(upstream);
     const payload = await readUpstreamJson(upstream);
-    return json(withVerificationUri(payload, target.path, upstream.status, target.origin), upstream.status);
+    return json(withVerificationUri(payload, target, upstream.status), upstream.status);
 }
 
 // Sends the bounded body to the Edge Function with only the headers it needs; any network failure or timeout is a 502.
@@ -91,11 +91,11 @@ async function readUpstreamJson(response: Response): Promise<unknown> {
 
 // Adds the activation link on the installer's gateway host to a successfully created device session.
 // Every other response is returned unchanged.
-function withVerificationUri(payload: unknown, path: string, status: number, origin: string): unknown {
+function withVerificationUri(payload: unknown, { path, origin, savedWebsite }: DeviceForwardTarget, status: number): unknown {
     const activatePath = ACTIVATE_PATHS[path];
     if (activatePath === undefined || status !== 201) return payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return payload;
     const userCode = (payload as Record<string, unknown>).user_code;
     if (typeof userCode !== "string" || !USER_CODE.test(userCode)) return payload;
-    return { ...payload, verification_uri: `${origin}${activatePath}?code=${encodeURIComponent(userCode)}` };
+    return { ...payload, verification_uri: `${origin}${activatePath}?code=${encodeURIComponent(userCode)}${savedWebsite ? "&v=2" : ""}` };
 }

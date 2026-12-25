@@ -41,13 +41,26 @@ test("activate normalizes the installer code, starts device OAuth and redirects 
     assert.deepEqual(codes, ["ABCD-EF23"]);
 });
 
-test("activate shows the invalid or expired code page", async () => {
+test("a saved script's tagged activation goes only to website approval, even after a switch back", async () => {
+    const params = new URLSearchParams({ code: " abcd-ef23 ", v: "2", next: "https://example.org", state: "ignored" });
+    assert.deepEqual(await planActivate(params, stubClient({})), { location: "/nightly/v2/activate?code=ABCD-EF23", cookies: [] });
+    params.set("code", "<invalid>");
+    assert.equal((await planActivate(params, stubClient({}))).location, "/nightly/error?context=activate&code=invalid_code");
+});
+
+test("an untagged old link with no live Discord session forwards only the normalized code to website approval", async () => {
+    const missing = stubClient({ startDeviceOAuth: async () => ({ ok: false, status: 400, code: "expired" }) });
+    const params = new URLSearchParams({ code: " abcd-ef23 ", next: "https://example.org", state: "ignored" });
+    assert.deepEqual(await planActivate(params, missing), { location: "/nightly/v2/activate?code=ABCD-EF23", cookies: [] });
+    const failed = stubClient({ startDeviceOAuth: async () => ({ ok: false, status: 503, code: "unavailable" }) });
+    assert.equal((await planActivate(params, failed)).location, "/nightly/error?context=activate&code=unavailable");
+});
+
+test("activate rejects malformed codes before either flow", async () => {
     const client = stubClient({});
     for (const code of ["", "ABCD", "ABCD-EF01", "<script>"]) {
         assert.equal((await planActivate(new URLSearchParams({ code }), client)).location, "/nightly/error?context=activate&code=invalid_code");
     }
-    const expired = stubClient({ startDeviceOAuth: async () => ({ ok: false, status: 400, code: "expired" }) });
-    assert.equal((await planActivate(new URLSearchParams({ code: "ABCD-EF23" }), expired)).location, "/nightly/error?context=activate&code=expired");
 });
 
 test("sponsor login redirects to Discord or to the error page", async () => {

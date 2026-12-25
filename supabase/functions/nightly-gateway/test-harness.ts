@@ -69,7 +69,7 @@ export async function applyMigration(database: PGlite, name: string): Promise<vo
 
 /** Empties every gateway table between tests. */
 export async function clearGatewayTables(database: PGlite): Promise<void> {
-    await database.exec(`truncate nightly_gateway_v2.device_proofs, nightly_gateway_v2.discord_subjects, nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.download_sessions, auth.identities, ${TABLES.map((table) => `${GATEWAY_SCHEMA}.${table}`).join(", ")} cascade`);
+    await database.exec(`truncate nightly_gateway_v2.device_sessions, nightly_gateway_v2.device_proofs, nightly_gateway_v2.discord_subjects, nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.download_sessions, auth.identities, ${TABLES.map((table) => `${GATEWAY_SCHEMA}.${table}`).join(", ")} cascade`);
 }
 
 /** The scripted Discord: who signs in, their guild membership, and the bot's view of each sponsor. */
@@ -208,14 +208,14 @@ export function failingDatabase(failure: () => unknown): GatewayDatabase {
 export function noLog(): void {}
 
 /** A handler over the shared database (or a wrapper of it) and a Discord script, plus its logs and pool. */
-export function gatewayHandler(database: PgliteQueries, script: DiscordScript, clock = () => NOW * 1000) {
+export function gatewayHandler(database: PgliteQueries, script: DiscordScript, clock = () => NOW * 1000, softRetirement = true) {
     const logs: Record<string, unknown>[] = [];
     const pool = new SingleConnectionPool(database);
     const handler = createNightlyGatewayHandler({
         websiteKey: WEBSITE_KEY,
         discord: { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN },
         fetch: discordFetch(script),
-        softRetirement: true,
+        softRetirement,
         checkWebsite: script.websiteFunding,
         database: pooledGatewayDatabase(pool),
         clock,
