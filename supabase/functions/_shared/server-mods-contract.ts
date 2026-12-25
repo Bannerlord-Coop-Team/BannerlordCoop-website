@@ -29,6 +29,8 @@ export const MOD_MAXIMUM_ENABLED_OWNER_MODS = 32;
 export const MOD_MAXIMUM_INSTALLED_OWNER_MODS = 128;
 /** Native, SandBoxCore, SandBox and DedicatedServer.Linux, plus Coop, plus every owner mod. */
 export const MOD_MAXIMUM_LIST_ENTRIES = 4 + 1 + MOD_MAXIMUM_INSTALLED_OWNER_MODS;
+/** Pass the opt-in through each hop so a client with an older, strict parser never receives new keys. */
+export const MOD_SERVER_DEPENDENCIES_HEADER = "x-mod-server-dependencies";
 /** JSON request bodies the adapter accepts on the mods routes. */
 export const MAXIMUM_MODS_REQUEST_BYTES = 64 * 1_024;
 /** Responses carrying a whole mod list (list, load-order, delete, an installed status) stay within the adapter's bound. */
@@ -108,6 +110,8 @@ export type ModEntry = {
     sizeBytes: number;
     sha256: string | null;
     dependsOn: string[];
+    /** Required owner mods only. The full dependsOn list also contains optional and load-order hints. */
+    serverDependencies?: string[];
     issues: string[];
     /** Absent from control planes that predate players-only mods; then the website offers no choice. */
     runsOn?: ModRunsOn;
@@ -372,7 +376,8 @@ function parseModEntry(value: unknown): ModEntry {
     const reportsRunsOn = [...ENTRY_RUNS_ON_KEYS, ENTRY_LOCK_REASON_KEY].some((key) => Object.hasOwn(value, key));
     const reportsReorderable = Object.hasOwn(value, "reorderable");
     const keys = runsOnEntryKeys(reportsRunsOn, value.runsOnLocked === true);
-    exact(value, reportsReorderable ? [...keys, "reorderable"] : keys);
+    const required = value.serverDependencies;
+    exact(value, [...keys, ...(reportsReorderable ? ["reorderable"] : []), ...(required === undefined ? [] : ["serverDependencies"])]);
     if (reportsReorderable && typeof value.reorderable !== "boolean") throw new Error("Invalid mod reorderable flag");
     if (!isModId(value.id) || !(isModName(value.name) || isModId(value.name))) throw new Error("Invalid mod identity");
     if (value.version !== "" && !isModVersion(value.version)) throw new Error("Invalid mod version");
@@ -383,10 +388,13 @@ function parseModEntry(value: unknown): ModEntry {
     if (value.sha256 !== null && !isSha256(value.sha256)) throw new Error("Invalid mod digest");
     // Older runners can report the parent component as dependency metadata. The catalog compares these ids as strings.
     if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isModId(id))) throw new Error("Invalid mod dependencies");
+    if (required !== undefined && (!Array.isArray(required) || required.length > 64 || !required.every(isOwnerModId)
+        || new Set(required.map(id => id.toLowerCase())).size !== required.length)) throw new Error("Invalid required server dependencies");
     if (!Array.isArray(value.issues) || value.issues.length > 64 || !value.issues.every(isModIssue)) throw new Error("Invalid mod issues");
     const entry: ModEntry = {
         id: value.id, name: value.name as string, version: value.version as string, enabled: value.enabled, pinned: value.pinned, required: value.required,
         sizeBytes: value.sizeBytes as number, sha256: value.sha256 as string | null, dependsOn: [...value.dependsOn], issues: [...value.issues as string[]],
+        ...(required === undefined ? {} : { serverDependencies: [...required] }),
         ...(reportsReorderable ? { reorderable: value.reorderable as boolean } : {}),
     };
     return reportsRunsOn ? { ...entry, ...parseRunsOnFields(value) } : entry;

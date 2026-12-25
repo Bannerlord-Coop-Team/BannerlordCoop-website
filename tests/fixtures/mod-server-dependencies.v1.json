@@ -1,0 +1,27 @@
+{
+  "request": {
+    "serverId": "22222222-2222-4222-8222-222222222222"
+  },
+  "headers": {
+    "x-request-id": "77777777-7777-4777-8777-777777777777",
+    "x-mod-server-dependencies": "1"
+  },
+  "response": {
+    "ok": true,
+    "requestId": "77777777-7777-4777-8777-777777777777",
+    "result": {
+      "revision": "2598d7106ba301d3060bbb2ab15b013857c55e9c1f22186d26df7a2055e75cf0",
+      "restartRequired": false,
+      "mods": [
+        {"id": "Native", "name": "Native", "version": "", "enabled": true, "pinned": true, "required": false, "sizeBytes": 0, "sha256": null, "dependsOn": [], "issues": [], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": true, "runsOnLockReason": "core-module"},
+        {"id": "SandBoxCore", "name": "SandBoxCore", "version": "", "enabled": true, "pinned": true, "required": false, "sizeBytes": 0, "sha256": null, "dependsOn": [], "issues": [], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": true, "runsOnLockReason": "core-module"},
+        {"id": "SandBox", "name": "SandBox", "version": "", "enabled": true, "pinned": true, "required": false, "sizeBytes": 0, "sha256": null, "dependsOn": [], "issues": [], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": true, "runsOnLockReason": "core-module"},
+        {"id": "Bannerlord.Harmony", "name": "Harmony", "version": "v1", "enabled": true, "pinned": false, "required": false, "sizeBytes": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependsOn": [], "issues": [], "runsOn": "players", "runsOnDefault": "players", "runsOnLocked": true, "runsOnLockReason": "server-provided"},
+        {"id": "Bannerlord.MBOptionScreen", "name": "Mod Configuration Menu", "version": "v1", "enabled": true, "pinned": false, "required": false, "sizeBytes": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependsOn": [], "issues": ["headless-server-unsupported"], "runsOn": "players", "runsOnDefault": "server", "runsOnLocked": false},
+        {"id": "XorberaxLegacy", "name": "XorberaxLegacy", "version": "v1", "enabled": true, "pinned": false, "required": false, "sizeBytes": 1, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "dependsOn": ["Native", "StoryMode", "Bannerlord.Harmony", "Bannerlord.MBOptionScreen", "OptionalUI", "Other", "bannerlord.mboptionscreen"], "serverDependencies": ["bannerlord.mboptionscreen"], "issues": ["image-module-not-loaded:StoryMode"], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": false},
+        {"id": "Coop", "name": "Coop", "version": "", "enabled": true, "pinned": false, "required": true, "sizeBytes": 0, "sha256": null, "dependsOn": [], "issues": [], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": true, "runsOnLockReason": "core-module"},
+        {"id": "DedicatedServer.Linux", "name": "DedicatedServer.Linux", "version": "", "enabled": true, "pinned": true, "required": false, "sizeBytes": 0, "sha256": null, "dependsOn": [], "issues": [], "runsOn": "server", "runsOnDefault": "server", "runsOnLocked": true, "runsOnLockReason": "core-module"}
+      ]
+    }
+  }
+}

@@ -8,6 +8,7 @@ import { readBoundedBytes, readBoundedText, RequestTooLargeError } from "../../.
 import {
     MAXIMUM_MODS_REQUEST_BYTES,
     MOD_UPLOAD_CHUNK_BYTES,
+    MOD_SERVER_DEPENDENCIES_HEADER,
     isModJsonRoute,
     isModUuid,
     modRefusalFromErrorMessage,
@@ -58,7 +59,7 @@ export function createServerModsJsonHandler(dependencies: ServerModsRouteDepende
             return failure(error instanceof RequestTooLargeError ? "request_too_large" : "invalid_request", false);
         }
         if ("serverId" in parsed.body && parsed.body.serverId.toLowerCase() !== serverId.toLowerCase()) return failure("invalid_request", false);
-        return relay(() => dependencies.api.request(token, parsed));
+        return relay(() => dependencies.api.request(token, parsed, request.headers.get(MOD_SERVER_DEPENDENCIES_HEADER) === "1"));
     };
 }
 

@@ -11,7 +11,7 @@ import { discardPreparedModArchive } from "@/app/lib/hosting/server-mod-upload-c
 import {
     canChooseServerModRunsOn, canMoveServerMod, changedServerModRunsOn, enabledOwnerModCount, findServerMod, isOwnerMod, isPlayersOnlyAgainstDefault,
     moveServerMod, sameServerModOrder, serverModListFile, serverModLoadOrder, serverModsPlayersNeed, ServerModsError, setServerModRunsOn,
-    toggleServerMod, serverModArchiveSize,
+    toggleServerMod, serverModArchiveSize, serverModDependencyWarnings,
     type PendingServerModUpload, type ServerMod, type ServerModArchive, type ServerModCatalog, type ServerModListFile, type ServerModRunsOn, type ServerModsState, type ServerModUploadProgress,
 } from "@/app/lib/hosting/server-mods";
 import { createBrowserServerModCatalog } from "@/app/lib/hosting/server-mods-transport";
@@ -383,6 +383,10 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
                 <p className="text-xs text-foreground-muted">{t("mods.limits")}</p>
             </div>}
             {loaded?.restartRequired && <p role="status" className={workspaceNoticeClass}>{t("mods.restartRequired")}</p>}
+            {loaded && serverModDependencyWarnings(draft).map(({ key, mod, dependency, reason }) =>
+                <p key={key} role="status" className={workspaceNoticeClass}>{t(`mods.dependency.${reason}`, {
+                    mod, dependency, server: t("mods.runsOn.server"), players: t("mods.runsOn.players"),
+                })}</p>)}
             {progress && <UploadProgress progress={progress} name={uploadName}
                 onPause={progress.phase === "uploading" ? () => uploadController.current?.abort() : undefined}
                 onCancel={canEdit && catalog.discardServerModUpload && !pendingUpload?.completionStarted && (progress.phase === "uploading" || progress.phase === "creating") ? () => void discardUpload() : undefined} />}
