@@ -44,7 +44,7 @@ jobs:
           git fetch --no-tags --depth=1 origin 76899b1cd1dd88cfd261792fb65b0cc9b43c9148
           mkdir .saved-v1
           git archive FETCH_HEAD installer/install-linux.sh nightly-gateway/public/install-linux.sh nightly-gateway/src \
-            supabase/functions/{_shared/{nightly,edge-http.ts,discord-support.ts},nightly-gateway/test-harness.ts} | tar -xC .saved-v1
+            supabase/functions/{_shared/{nightly,edge-http.ts,dto-validation.ts,discord-support.ts},nightly-gateway/test-harness.ts} | tar -xC .saved-v1
           cd .saved-v1
           cmp installer/install-linux.sh nightly-gateway/public/install-linux.sh
           host=nightly.bannerlordcoop.com
