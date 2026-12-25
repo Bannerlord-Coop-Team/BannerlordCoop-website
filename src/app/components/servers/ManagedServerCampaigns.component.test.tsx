@@ -112,7 +112,8 @@ it("starts a new campaign only after confirmation, replays the same request on r
     expect(dialog().open).toBe(false);
     await act(async () => button("New campaign").click());
     expect(dialog().open).toBe(true);
-    expect(container.textContent).toContain("deletes every campaign");
+    expect(dialog().textContent).toContain("deletes every campaign");
+    expect(dialog().textContent).toContain("Starting a new campaign currently removes uploaded mods too. Keep your mod files so you can upload them again.");
     await act(async () => button("Delete saves and start fresh").click());
     const first = mocks.change.mock.calls[0]![0] as { requestId: string };
     expect(mocks.change).toHaveBeenCalledWith({ requestId: first.requestId, action: "reset-campaign", serverId, expectedUpdatedAt: stopped.updatedAt }, "owner");

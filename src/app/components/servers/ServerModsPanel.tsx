@@ -39,15 +39,17 @@ type CampaignWarSails = boolean | Promise<boolean>;
 type Notice = { tone: "info" | "error"; text: string };
 
 /** The managed page's Mods tab: owners and managers load the list when the tab first opens; others see why they cannot. */
-export function ManagedServerMods({ serverId, canManage, warSails }: { serverId: string; canManage: boolean; warSails?: CampaignWarSails }) {
+export function ManagedServerMods({ serverId, canManage, warSails, beforeFirstStart }: { serverId: string; canManage: boolean; warSails?: CampaignWarSails; beforeFirstStart?: boolean }) {
     const router = useRouter();
     const shown = useServerWorkspaceSectionShown("Mods");
     const [catalog] = useState<ServerModCatalog>(() => createBrowserServerModCatalog());
-    return <ServerModsPanel serverId={serverId} catalog={catalog} canEdit={canManage} active={shown} onChanged={() => router.refresh()} warSails={warSails} />;
+    return <ServerModsPanel serverId={serverId} catalog={catalog} canEdit={canManage} active={shown} onChanged={() => router.refresh()} warSails={warSails} beforeFirstStart={beforeFirstStart} />;
 }
 
 /** Lists a server's mods and saves each load-order or enabled change as it is made; uploads and deletes use the same catalog. */
-export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onChanged, warSails = false }: { serverId: string; catalog: ServerModCatalog; canEdit: boolean; active?: boolean; onChanged?: () => void; warSails?: CampaignWarSails }) {
+export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onChanged, warSails = false, beforeFirstStart = false }: {
+    serverId: string; catalog: ServerModCatalog; canEdit: boolean; active?: boolean; onChanged?: () => void; warSails?: CampaignWarSails; beforeFirstStart?: boolean;
+}) {
     const { t } = useTranslations("managed-server");
     const { t: common } = useTranslations("server-common");
     const idPrefix = useId();
@@ -364,15 +366,17 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
     // Refresh, upload and delete wait for pending saves so they start from the list the owner sees.
     const settled = !saving && loaded !== null && sameServerModOrder(draft, loaded.mods);
 
+    const warningId = canEdit && beforeFirstStart ? `${idPrefix}-first-start` : undefined;
     return <WorkspaceCard headingId={`${idPrefix}-heading`} aria-busy={busyNow || saving} title={t("mods.heading")} icon={Puzzle} flush
         description={<span className="flex items-center gap-1.5"><FlaskConical className="size-3.5 shrink-0" aria-hidden="true" />{t("mods.experimental")}</span>}
         actions={canEdit && <>
             <input ref={input => { uploadRef.current = input; if (input) input.webkitdirectory = true; }} type="file" hidden aria-label={t("mods.folderInput")} onChange={upload} />
             <button type="button" disabled={busyNow || !settled} onClick={() => void load()} className={fileButtonClass}><RefreshCw className="size-4" aria-hidden="true" />{t("mods.refresh")}</button>
-            <button type="button" disabled={busyNow || !settled || pendingUpload !== null} onClick={() => uploadRef.current?.click()} className={filePrimaryButtonClass}><Upload className="size-4" aria-hidden="true" />{t("mods.upload")}</button>
+            <button type="button" aria-describedby={warningId} disabled={busyNow || !settled || pendingUpload !== null} onClick={() => uploadRef.current?.click()} className={filePrimaryButtonClass}><Upload className="size-4" aria-hidden="true" />{t("mods.upload")}</button>
         </>}>
         {!canEdit && <p className="p-5 text-sm leading-6 text-foreground-muted">{t("mods.readOnly")}</p>}
         <div className="space-y-3 border-b border-white/10 px-5 py-3 empty:hidden">
+            {warningId && <p id={warningId} className={workspaceNoticeClass}>{t("mods.firstStartWarning")}</p>}
             {loaded && <div className="space-y-2 text-sm">
                 <div className="flex flex-wrap justify-between gap-2"><span>{t("mods.storage")}</span><span className="text-foreground-muted">{t("mods.storageUsage", { used: modStorageSize(loaded.mods.filter(isOwnerMod).reduce((bytes, mod) => bytes + mod.sizeBytes, 0)) })}</span></div>
                 <progress className="h-1.5 w-full accent-gold" value={loaded.mods.filter(isOwnerMod).reduce((bytes, mod) => bytes + mod.sizeBytes, 0)} max={MOD_INSTALLED_QUOTA_BYTES} aria-label={t("mods.storage")} />

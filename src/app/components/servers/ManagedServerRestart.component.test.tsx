@@ -16,7 +16,7 @@ const server = { serverId: "22222222-2222-4222-8222-222222222222", displayName: 
     accessRole: "owner" as const, operationState: "running", observedGameState: "running",
     expectedUpdatedAt: "2026-10-02T16:00:00.000Z" };
 const serverId = server.serverId;
-const accepted = { ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes." };
+const accepted = { ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes." };
 let container: HTMLDivElement;
 let root: Root;
 let channel: ManagedConsoleSignals;
@@ -212,7 +212,7 @@ it("falls back to plain guidance and releases the controls if the game is not re
     await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000 - 1));
     expect(buttons()[2].disabled).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes.");
+    expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes.");
     expect(container.querySelector("ol")).toBeNull();
     expect(buttons().slice(0, 4).map(button => button.disabled)).toEqual([true, false, false, false]);
     const refreshes = router.refresh.mock.calls.length;
