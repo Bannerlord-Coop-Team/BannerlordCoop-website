@@ -63,7 +63,7 @@ Outcomes returned by `/oauth/complete`:
 - `{outcome: "approved"}`: a direct member; the device is approved.
 - `{outcome: "sponsored-approved"}`: an existing seat whose sponsor is still eligible.
 - `{outcome: "needs-sponsor", device_id, username, previous_sponsor_revoked}`
-- `{outcome: "portal", session, expires_in}`: sponsor-portal login.
+- `{outcome: "portal", session, expires_in}` can still arrive from a legacy login already in progress. The website discards the session and redirects to `/nightly/v2/sponsor`.
 
 - **OAuth.** Scopes are `identify guilds.members.read`. The redirect URI defaults to `https://bannerlordcoop.com/nightly/callback`, which is registered on the Discord app; the optional `DISCORD_REDIRECT_URI` Edge setting overrides it for local or preview stacks (https, or loopback http).
 - **Website logging.** The website client logs, once per call and never with bodies or secrets: unreachable calls, invalid responses, 5xx, 404 and 3xx replies (a misrouted `NIGHTLY_FUNCTION_URL`), and a rejected website key. A missing or invalid website setting is logged by name only.
@@ -76,7 +76,7 @@ Outcomes returned by `/oauth/complete`:
 | `GET /nightly/activate?code=` | Tagged links continue to `/nightly/v2/activate`. Untagged links do the same when there is no live Discord device. |
 | `GET /nightly/callback?code&state` | Route handler. Calls `/oauth/complete` exactly once, then redirects: `approved` → `/nightly/approved`; `sponsored-approved` → `/nightly/approved?via=sponsor`; `needs-sponsor` → `/nightly/claim` with the `nightly_claim` cookie; `portal` → `/nightly/v2/sponsor` without setting a sponsor cookie; errors → `/nightly/error` |
 | `GET /nightly/claim` | The sponsor-code form. Its server action calls `/sponsorship/claim`, clears `nightly_claim` on success and redirects to the approved page. |
-| `GET /nightly/sponsor`, `GET /nightly/sponsor/login` | Redirect to `/nightly/v2/sponsor`. Discard old parameters. |
+| `GET /nightly/sponsor`, `GET /nightly/sponsor/login` | Both redirect directly to `/nightly/v2/sponsor` without forwarding query parameters. Neither starts Discord OAuth, reads a legacy sponsor session or displays a form. |
 | `GET /nightly/v2/sponsor` | Sign in with a website account. List every original seat, create one new code or remove one selected seat. |
 | `GET /nightly/approved`, `GET /nightly/error` | Static results; the error page picks fixed copy from the context and code in its query. |
 
