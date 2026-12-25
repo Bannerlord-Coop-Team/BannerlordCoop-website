@@ -106,6 +106,7 @@ Outcomes returned by `/oauth/complete`:
 ## 7. Rollout (each step after explicit approval)
 
 Follow the [sponsorship release runbook](../nightly-gateway/SPONSOR_ROLLOUT.md).
-Start with both readers in Discord mode. Switch to website approval separately after observing enough traffic.
-Enable retirement last, with #570's final payment recheck verified in both deployed functions and all old versions drained.
+Start in Discord mode with both functions at #571 or later and verify #570's payment recheck in each.
+After the full drain, 15 minutes of observation and separate approval, enable retirement in Discord mode.
+Switch to website approval separately after observing enough traffic.
 Keep both compatible readers on rollback.

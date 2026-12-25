@@ -104,13 +104,14 @@ Run the migration and deploy both readers in one quiet session, minutes apart.
 
 Follow the [release runbook](SPONSOR_ROLLOUT.md) for stage gates, observations and rollback.
 
-Keep `NIGHTLY_SOFT_RETIREMENT` unset throughout the cutover. Never enable retirement on #569 alone.
+Keep `NIGHTLY_SOFT_RETIREMENT` unset during the initial deploy. Never enable retirement on #569 alone.
 Apply the migration and deploy **both** Edge functions with the final payment recheck from #570 or later.
 Updated readers understand retired rows and issue against a checked seat. They return retryable 503
 on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
 anything. Wait for both previous revisions to drain and verify both readers, including a device and
-download opened before the deploy. Verify website mode and both deployed rechecks.
-Set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions last, after all older revisions drain.
+download opened before the deploy. Verify both deployed rechecks in Discord mode.
+After 15 minutes of observation, a full maximum request lifetime with no traffic to old versions
+and separate approval, set `NIGHTLY_SOFT_RETIREMENT=enabled`. Website mode follows later.
 Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
 
 An account can use each identity it currently proves. A Discord role or a website payment suffices.
@@ -135,7 +136,7 @@ and stores a single replacement hash in v2. A later unlink leaves the code and e
 with the identity that issued it. Redeeming a Discord code never assigns ownership to a
 website account merely because the sponsor happens to be linked at the time.
 
-Deploy both handlers together. Claims stay open. Enable replacements only at the final retirement step above.
+Deploy both handlers together. Claims stay open. Enable replacements only at the retirement step above.
 Keep this pair or later readers on rollback so a saved installer can
 redeem the same replacement as a website user.
 
