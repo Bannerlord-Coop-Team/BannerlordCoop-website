@@ -57,8 +57,9 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
 - `label` is the account's display name or `null`; `created_at` is epoch seconds.
 - Each portal displays all active rows held by the sponsor, including both historical entries for
-  a friend. Both `account_id` and the older portal's `discord_user_id` are opaque seat handles.
-  Removal compares the handle against the sponsor's current rows under lock. A stale form must reload.
+  a friend. Both `account_id` and the older portal's `discord_user_id` carry the original friend ID.
+  Remove an entry by that exact ID under the sponsor lock. Never translate a friend's current link.
+  Publish the website decoder first so that the Discord page accepts website IDs too.
 - Friends can link Discord in a separate tab and retry approval on the original device. Signing in
   to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
@@ -87,17 +88,23 @@ second of uncontended DDL and tens of KiB for the empty private tables and index
 catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
 estimates. The cost at deployment is independent of the number of existing seats.
 
-The lock order is website seats, website codes, Discord grants, then Discord seats.
+The lock order is website seats, website codes, Discord seats, then Discord grants.
 A Discord subject gets a private UUID for storage only. A device proof names the exact
 right used, including its source, both original identities and any new claim generation.
 Neither private table contains website credentials. Proof storage grows with approvals.
 A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
 
+Permanent row guards on both seat tables, Discord grants and website codes enforce
+**retire by UPDATE only**. An obsolete handler attempting a physical removal fails
+the transaction, including a cascading grant removal. Neither gateway schema has a
+foreign key to Auth users. Account deletion keeps the existing retention behaviour.
+Run the migration and deploy both readers in one quiet session, minutes apart.
+
 ## Combined seats and staged deployment
 
 Apply the migration first. Deploy **both** Edge functions with `NIGHTLY_SOFT_RETIREMENT` unset.
 Updated readers understand retired rows and issue against a checked seat. They return retryable 503
-on new claims, replacements and removals while the old instances drain. Uncertain funding never retires
+on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
 anything. Wait for both previous revisions to drain and verify both readers, including a device and
 download opened before the deploy. Only then set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions.
 Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
@@ -109,6 +116,12 @@ New claims use v2 storage with the code issuer and the claimant as proved. Neith
 creates a seat. Removal targets the original row and its downloads only. Unknown Guild and provider
 outages give 503 if no other source qualifies.
 
+A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
+A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.
+
+During the short overlap an in-flight installer may need a restart or a pool may gain an extra seat.
+A refused legacy deletion rolls back the old request. Retry after both previous revisions drain.
+
 ## Shared code redemption
 
 Both claim routes accept an existing Discord or website code, including a code owned by
@@ -118,6 +131,9 @@ and stores a single replacement hash in v2. A later unlink leaves the code and e
 with the identity that issued it. Redeeming a Discord code never assigns ownership to a
 website account merely because the sponsor happens to be linked at the time.
 
-Deploy both handlers with retirement paused and drain the previous revisions before enabling
-claims and replacements. Keep this pair or later readers on rollback so a saved installer can
+Deploy both handlers together. Claims stay open. Drain both previous revisions before enabling replacements. Keep this pair or later readers on rollback so a saved installer can
 redeem the same replacement as a website user.
+
+A negative check may retire only unchanged rights. Detect intervening writes by their PostgreSQL
+row versions. Reconfirm Discord immediately before the transaction and re-read database payment
+evidence under the sponsor lock. A changed right, link or uncertain result requires a fresh check.

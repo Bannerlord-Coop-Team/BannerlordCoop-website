@@ -113,9 +113,7 @@ test("a friend removed by their sponsor gets no token, before a poll or during o
         const { script, start, approve, poll, website, holdings } = await sponsoredFriend();
         const device = await start();
         await approve(FRIEND, device);
-        const portal = (await website(SPONSOR, "/v2/sponsor/portal")).body;
-        const handle = (portal.seats as { account_id: string }[])[0]!.account_id;
-        const remove = () => website(SPONSOR, "/v2/sponsor/remove", { account_id: handle });
+        const remove = () => website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND });
         if (moment === "before") await remove();
         else script.duringFundingCheck = remove;
         assert.deepEqual(await poll(device), FUNDING_REQUIRED, moment);

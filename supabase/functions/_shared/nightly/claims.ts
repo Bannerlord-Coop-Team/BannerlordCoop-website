@@ -1,5 +1,5 @@
 import type { GatewayQueries } from "./database.ts";
-import { type Access, checkPreviousSeat, eligible, requireRetirement } from "./eligibility.ts";
+import { type Access, checkPreviousSeat, eligible } from "./eligibility.ts";
 import { isDiscordSnowflake, normalizeSponsorCode } from "./formats.ts";
 import { resolveOwner } from "./grants.ts";
 import { GatewayError } from "./http.ts";
@@ -11,7 +11,6 @@ export async function claimSeat(
     context: Access, device: string, actor: string, code: string,
     approve: (tx: GatewayQueries, proof: Proof, now: number) => Promise<void>,
 ): Promise<void> {
-    requireRetirement(context);
     const discord = isDiscordSnowflake(actor);
     const invalid = new GatewayError(discord ? 403 : 400, "invalid_sponsor_code");
     const hash = await sha256(normalizeSponsorCode(code));
