@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { MOD_UPLOAD_CHUNK_BYTES, type ModsRequest } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { ServerModsError, type ServerModArchive, type ServerModsState, type ServerModUploadProgress } from "./server-mods";
@@ -176,8 +177,8 @@ test("resends the same chunk index and digest after a retryable failure", async 
 });
 
 /** Uploads `chunkCount` chunks whose puts the test answers itself, after moving the virtual clock. */
-async function heldChunks(chunkCount: number) {
-    const puts: { index: number; signal: AbortSignal; answer: (reply: Reply) => void }[] = [];
+async function heldChunks(chunkCount: number, signal?: AbortSignal) {
+    const puts: { index: number; bytes: Uint8Array; signal: AbortSignal; answer: (reply: Reply) => void }[] = [];
     const routes: string[] = [];
     const progress: number[] = [];
     const time = { now: 0 };
@@ -190,18 +191,19 @@ async function heldChunks(chunkCount: number) {
                 return (request.route === "uploads" ? session(chunkCount) : request.route === "complete" ? ok({ uploadId: UPLOAD_ID, status: "validating" })
                     : ok({ uploadId: UPLOAD_ID, status: "installed", state: installed })) as ServerModsCallResult<never>;
             },
-            putChunk: (_serverId, { index }, { signal }) => new Promise((resolve) => {
-                puts.push({ index, signal: signal!, answer: reply => resolve(reply as ServerModsCallResult<never>) });
+            putChunk: (_serverId, { index, bytes }, { signal }) => new Promise((resolve) => {
+                puts.push({ index, bytes, signal: signal!, answer: reply => resolve(reply as ServerModsCallResult<never>) });
             }),
         },
-        sha256: webSha256, randomUUID: () => "00000000-0000-4000-8000-000000000001", sleep: async () => {}, now: () => time.now,
+        // Synchronous hashing keeps concurrent puts in order and lets one event loop turn drain every ready send.
+        sha256: async bytes => createHash("sha256").update(bytes).digest("hex"),
+        randomUUID: () => "00000000-0000-4000-8000-000000000001", sleep: async () => {}, now: () => time.now,
     });
-    const result = catalog.uploadServerMod(SERVER_ID, REVISION, upload, ({ sentBytes }) => progress.push(sentBytes));
+    const result = catalog.uploadServerMod(SERVER_ID, REVISION, upload, ({ sentBytes }) => progress.push(sentBytes), { signal });
     result.catch(() => undefined);
-    /** Waits for the sends to settle, then returns every index sent so far. */
     const sent = async (count: number) => {
-        for (let turn = 0; turn < 5_000 && puts.length < count; turn += 1) await new Promise(resolve => setTimeout(resolve, 1));
-        await new Promise(resolve => setTimeout(resolve, 50));
+        await new Promise<void>(resolve => setImmediate(resolve));
+        assert.equal(puts.length, count);
         return puts.map(put => put.index);
     };
     const accepted = ok({ receivedChunks: 1, receivedBytes: 0 });
@@ -240,11 +242,69 @@ test("sends one chunk at a time after a slow or resent one", async () => {
     await result;
 });
 
-test("a refused chunk cancels the one beside it, and its late answer changes nothing", async () => {
-    const { puts, routes, progress, result, sent, accepted } = await heldChunks(3);
-    await sent(1);
-    puts[0].answer(accepted);
+async function overlappedChunks(count = 3, signal?: AbortSignal) {
+    const upload = await heldChunks(count, signal);
+    await upload.sent(1);
+    upload.puts[0].answer(upload.accepted);
+    assert.deepEqual(await upload.sent(3), [0, 1, 2]);
+    return upload;
+}
+
+test("recovers when the 110 s and 155 s relays outlast both Edge attempts for the second chunk", async () => {
+    const { puts, time, result, installed, sent, accepted } = await overlappedChunks();
+    const timeout = refused("control_plane_unavailable", true);
+    time.now = 110_000;
+    puts[1].answer(accepted);
     await sent(3);
+    time.now = 120_000;
+    puts[2].answer(timeout);
+    assert.deepEqual(await sent(4), [0, 1, 2, 2]);
+    time.now = 241_000;
+    puts[3].answer(timeout);
+    assert.deepEqual(await sent(5), [0, 1, 2, 2, 2]);
+    assert.equal(puts[4].bytes, puts[2].bytes);
+    time.now = 265_000;
+    puts[4].answer(accepted);
+    assert.deepEqual(await result, installed);
+});
+
+test("rechecks space after the other relay finishes and keeps the rest of the upload serial", async () => {
+    const { puts, result, installed, sent, accepted } = await overlappedChunks(5);
+    puts[2].answer(refused("mod_host_storage_low"));
+    assert.deepEqual(await sent(3), [0, 1, 2]);
+    puts[1].answer(accepted);
+    assert.deepEqual(await sent(4), [0, 1, 2, 2]);
+    puts[3].answer(accepted);
+    assert.deepEqual(await sent(5), [0, 1, 2, 2, 3]);
+    puts[4].answer(accepted);
+    assert.deepEqual(await sent(6), [0, 1, 2, 2, 3, 4]);
+    puts[5].answer(accepted);
+    assert.deepEqual(await result, installed);
+});
+
+test("a real storage shortage still stops the upload after one solo retry", async () => {
+    const { puts, result, sent, accepted } = await overlappedChunks();
+    const low = refused("mod_host_storage_low");
+    puts[2].answer(low);
+    puts[1].answer(accepted);
+    assert.deepEqual(await sent(4), [0, 1, 2, 2]);
+    puts[3].answer(low);
+    await rejectsWith(result, "mod_host_storage_low");
+});
+
+test("pausing while the other relay finishes prevents the solo retry", async () => {
+    const pause = new AbortController();
+    const { puts, result, sent, accepted } = await overlappedChunks(3, pause.signal);
+    puts[2].answer(refused("mod_host_storage_low"));
+    await sent(3);
+    pause.abort();
+    puts[1].answer(accepted);
+    await rejectsWith(result, "upload_paused");
+    assert.deepEqual(await sent(3), [0, 1, 2]);
+});
+
+test("a refused chunk cancels the one beside it, and its late answer changes nothing", async () => {
+    const { puts, routes, progress, result, sent, accepted } = await overlappedChunks();
     puts[1].answer(refused("upload_expired"));
     await rejectsWith(result, "upload_expired");
     assert.equal(puts[2].signal.aborted, true);

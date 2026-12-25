@@ -206,6 +206,9 @@ routes:
   such as the route's own `404` for a cross-site or malformed request, ends the call.
 - Chunks are sent in order. Two overlap after a chunk that was acknowledged within
   45 seconds of the one before it and without a resend. Otherwise one is sent at a time.
+  If an overlapping chunk exhausts its timeout retries or receives `mod_host_storage_low`,
+  the browser waits for the other chunk, then retries the same bytes once on their own.
+  The rest of that upload stays sequential. A second storage refusal stops the upload.
 - After `complete`, `status` is polled after 2 s, growing to every 10 s, for up to
   65 minutes, covering the runner's bounded 30-minute install dispatch and one replay.
   `installed` returns the new list; `rejected`, `failed` and `expired`

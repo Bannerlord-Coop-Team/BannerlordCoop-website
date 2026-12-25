@@ -50,6 +50,12 @@ const FIRST_STATUS_POLL_MILLISECONDS = 2_000;
 const MAXIMUM_STATUS_POLL_MILLISECONDS = 10_000;
 const ACTIVE_STATUSES: ReadonlySet<string> = new Set(MOD_UPLOAD_ACTIVE_STATUSES);
 
+/** The Edge Function, website and browser each report a timeout as an unavailable service. */
+function retryWithoutOverlap(error: unknown) {
+    return error instanceof ServerModsError && (error.code === "mod_host_storage_low" ||
+        (error.retryable && ["control_plane_unavailable", "server_api_unavailable", "network_unavailable"].includes(error.code)));
+}
+
 /** Builds the catalog over an injected transport, hashing, ids and time. */
 export function createServerModCatalog(dependencies: ServerModCatalogDependencies): ServerModCatalog {
     const { transport, sleep, now, randomUUID } = dependencies;
@@ -176,41 +182,64 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         const indices = Array.from({ length: session.chunkCount }, (_, index) => index).filter(index => !received.has(index));
         const failed = new AbortController();
         const stopped = AbortSignal.any([signal, failed.signal]);
-        const inFlight = new Set<Promise<void>>();
+        const inFlight = new Map<number, Promise<number>>();
+        const retryAlone: Array<() => Promise<void>> = [];
         let sentBytes = [...received].reduce((sum, index) => sum + modChunkLength(totalBytes, index), 0);
         let overlap = false;
         let acknowledgedAt = now();
 
-        async function sendChunk(index: number) {
-            const bytes = await readServerModArchive(archive, index * MOD_UPLOAD_CHUNK_BYTES, modChunkLength(totalBytes, index));
-            const sha256 = await dependencies.sha256(bytes);
-            let sends = 0;
-            await call(refreshSession => {
-                sends += 1;
-                return transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal: stopped });
-            }, MODS_RETRY_WINDOW_MILLISECONDS, stopped);
-            overlap = sends === 1 && now() - acknowledgedAt <= MOD_CHUNK_OVERLAP_MILLISECONDS;
-            acknowledgedAt = now();
-            sentBytes += bytes.byteLength;
+        async function acknowledge(length: number) {
+            sentBytes += length;
             pending.sentBytes = sentBytes;
             await remember(pending);
             checkPaused(stopped);
             report({ phase: "uploading", sentBytes: pending.sentBytes, totalBytes });
         }
 
+        async function sendChunk(index: number, overlapped: boolean) {
+            const bytes = await readServerModArchive(archive, index * MOD_UPLOAD_CHUNK_BYTES, modChunkLength(totalBytes, index));
+            const sha256 = await dependencies.sha256(bytes);
+            let sends = 0;
+            const send = (refreshSession: boolean) => {
+                sends += 1;
+                return transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal: stopped });
+            };
+            try {
+                await call(send, MODS_RETRY_WINDOW_MILLISECONDS, stopped);
+            } catch (error) {
+                if (!overlapped || !retryWithoutOverlap(error)) throw error;
+                // A relay ahead of us can spend our timeout or temporarily count against free space twice.
+                retryAlone.push(async () => {
+                    await call(send, 0, stopped);
+                    await acknowledge(bytes.byteLength);
+                });
+                return;
+            }
+            overlap = sends === 1 && now() - acknowledgedAt <= MOD_CHUNK_OVERLAP_MILLISECONDS;
+            acknowledgedAt = now();
+            await acknowledge(bytes.byteLength);
+        }
+
         report({ phase: "uploading", sentBytes, totalBytes });
-        for (let next = 0; next < indices.length || inFlight.size > 0;) {
+        let next = 0;
+        try {
+            while (retryAlone.length === 0 && (next < indices.length || inFlight.size > 0)) {
+                checkPaused(signal);
+                if (next < indices.length && inFlight.size < (overlap ? 2 : 1)) {
+                    const index = indices[next++];
+                    const overlapped = inFlight.size > 0 || (overlap && next < indices.length);
+                    inFlight.set(index, sendChunk(index, overlapped).then(() => index));
+                } else inFlight.delete(await Promise.race(inFlight.values()));
+            }
+            await Promise.all(inFlight.values());
+        } catch (error) {
+            failed.abort();
+            throw error;
+        }
+        while (retryAlone.length > 0) await retryAlone.shift()!();
+        for (; next < indices.length; next += 1) {
             checkPaused(signal);
-            if (next < indices.length && inFlight.size < (overlap ? 2 : 1)) {
-                const sending: Promise<void> = sendChunk(indices[next]).catch((error: unknown) => {
-                    // The first failure ends the upload, so the other chunk must not be recorded after it.
-                    failed.abort();
-                    throw error;
-                }).finally(() => inFlight.delete(sending));
-                sending.catch(() => undefined);
-                inFlight.add(sending);
-                next += 1;
-            } else await Promise.race(inFlight);
+            await sendChunk(indices[next], false);
         }
     }
 
