@@ -88,7 +88,7 @@ export async function approveDevice(context: V2Context, accountId: string, body:
     if (holderId !== null && await revokeSponsorIfUnfunded(context, holderId)) {
         return approveUnder(context, device.id, { accountId, sponsorId: holderId });
     }
-    const v1SponsorId = holderId === null ? await carryOverV1Seat(context, accountId) : null;
+    const v1SponsorId = await carryOverV1Seat(context, accountId);
     if (v1SponsorId !== null) return approveUnder(context, device.id, { accountId, sponsorId: v1SponsorId });
     // Checked only now, because a funded sponsor covers an account whose own funding can't be read.
     if (funding === "unavailable") throw new GatewayError(503, "entitlement_unavailable");

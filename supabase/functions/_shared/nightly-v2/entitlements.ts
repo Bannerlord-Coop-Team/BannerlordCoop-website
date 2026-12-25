@@ -127,7 +127,12 @@ export class DiscordRolesAdapter implements EntitlementAdapter {
             [accountId],
         );
         if (identities.length !== 1) return "unfunded";
-        const member = await readGuildMember(identities[0]!.provider_id, this.botToken, this.fetchImplementation);
+        return this.checkMember(identities[0]!.provider_id);
+    }
+
+    /** A legacy sponsor is identified by the grant's Discord ID, never a request field. */
+    async checkMember(discordId: string): Promise<FundingAnswer> {
+        const member = await readGuildMember(discordId, this.botToken, this.fetchImplementation);
         return qualifiesForNightly(member) ? "funded" : "unfunded";
     }
 }

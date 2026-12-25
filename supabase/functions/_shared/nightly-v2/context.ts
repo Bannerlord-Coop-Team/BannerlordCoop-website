@@ -6,6 +6,7 @@ import type { Entitlements } from "./entitlements.ts";
 export type V2Context = {
     db: GatewayDatabase;
     entitlements: Entitlements;
+    discordEntitlements: Entitlements;
     /** Current time in whole epoch seconds, the unit every gateway timestamp column uses. */
     now: () => number;
     random: RandomBytes;

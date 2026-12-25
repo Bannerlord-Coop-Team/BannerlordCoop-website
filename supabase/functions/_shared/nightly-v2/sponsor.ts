@@ -1,11 +1,13 @@
-import { firstRow } from "../nightly/database.ts";
-import { normalizeSponsorCode } from "../nightly/formats.ts";
+import { firstRow, type GatewayQueries } from "../nightly/database.ts";
+import { MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode } from "../nightly/formats.ts";
+import { findSupporterByCodeHash } from "../nightly/grants.ts";
+import { lockPool } from "../nightly/sponsor-pool.ts";
 import { GatewayError, json } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { randomSponsorCode, sha256 } from "../nightly/tokens.ts";
 import type { V2Context } from "./context.ts";
 import { type Device, findDevice, markApproved, requireUuid } from "./device.ts";
-import { assertFunded, findSeatHolder, removeSeat, revokeSponsorIfUnfunded, type Seat, takeSeat } from "./seats.ts";
+import { assertFunded, findSeatHolder, legacySponsorKey, removeSeat, revokeSponsorIfUnfunded, type Seat, takeSeat } from "./seats.ts";
 
 // Sponsorship: a friend redeems a sponsor code for their waiting device, and a funded sponsor manages seats and code.
 
@@ -14,8 +16,11 @@ export async function claimSponsorship(context: V2Context, accountId: string, bo
     const deviceId = requireUuid(body.device_id);
     const device = await findDevice(context, "id", deviceId, accountId);
     if (device?.status !== "awaiting-sponsor") return repeatClaim(device, accountId);
-    const codeHash = await sha256(normalizeSponsorCode(String(body.sponsor_code)));
-    const sponsorId = await findSponsorByCode(context, codeHash);
+    if (typeof body.sponsor_code !== "string" || body.sponsor_code.length > MAXIMUM_SPONSOR_CODE_LENGTH) {
+        throw new GatewayError(400, "invalid_sponsor_code");
+    }
+    const codeHash = await sha256(normalizeSponsorCode(body.sponsor_code));
+    const sponsorId = await findSponsorByCode(context.db, codeHash);
     if (sponsorId === null || sponsorId === accountId || !(await revokeSponsorIfUnfunded(context, sponsorId))) {
         throw new GatewayError(400, "invalid_sponsor_code");
     }
@@ -34,9 +39,9 @@ function approveWithSeat(context: V2Context, deviceId: string, seat: Seat, codeH
     return context.db.transaction(async (tx) => {
         if (!(await markApproved(tx, deviceId, seat, now))) return false;
         await takeSeat(tx, seat, now);
-        // A code replaced or withdrawn meanwhile takes no seat. Locked after the seat, the order a revoke deletes them in.
-        const code = await tx.query("SELECT 1 FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1 AND revoked_at IS NULL FOR SHARE", [codeHash]);
-        if (code.rows.length === 0) throw new GatewayError(400, "invalid_sponsor_code");
+        // Both issuers rotate under the pool lock taken by takeSeat. Re-check the exact owner
+        // after funding, rolling back device approval and the seat if the code or link changed.
+        if (await findSponsorByCode(tx, codeHash) !== seat.sponsorId) throw new GatewayError(400, "invalid_sponsor_code");
         return true;
     });
 }
@@ -67,11 +72,20 @@ export async function sponsorPortal(context: V2Context, accountId: string): Prom
 export async function createSponsorCode(context: V2Context, accountId: string): Promise<Response> {
     await assertFunded(context, accountId);
     const code = randomSponsorCode(context.random);
-    await context.db.query(
-        `INSERT INTO nightly_gateway_v2.sponsor_codes (supporter_account_id, code_hash, updated_at) VALUES ($1, $2, $3)
-         ON CONFLICT (supporter_account_id) DO UPDATE SET code_hash = excluded.code_hash, updated_at = excluded.updated_at, revoked_at = NULL`,
-        [accountId, await sha256(code), context.now()],
-    );
+    const hash = await sha256(code);
+    await context.db.transaction(async (tx) => {
+        const pool = await lockPool(tx, { account: accountId });
+        const now = context.now();
+        await tx.query(
+            `INSERT INTO nightly_gateway_v2.sponsor_codes (supporter_account_id, code_hash, updated_at) VALUES ($1, $2, $3)
+             ON CONFLICT (supporter_account_id) DO UPDATE SET code_hash = excluded.code_hash, updated_at = excluded.updated_at, revoked_at = NULL`,
+            [accountId, hash, now],
+        );
+        if (pool.discord) await tx.query(
+            `UPDATE nightly_gateway.supporter_grants SET code_retired_at = $1
+              WHERE supporter_discord_user_id = $2 AND code_retired_at IS NULL AND sponsor_code_hash IS NOT NULL`, [now, pool.discord],
+        );
+    });
     return json({ sponsor_code: code });
 }
 
@@ -84,12 +98,15 @@ export async function removeSponsoredAccount(context: V2Context, accountId: stri
 }
 
 /** Returns the sponsor whose current code has this hash, or null. */
-async function findSponsorByCode(context: V2Context, codeHash: string): Promise<string | null> {
-    const code = firstRow(await context.db.query<{ sponsor_id: string }>(
+async function findSponsorByCode(db: GatewayQueries, codeHash: string): Promise<string | null> {
+    const code = firstRow(await db.query<{ sponsor_id: string }>(
         "SELECT supporter_account_id::text AS sponsor_id FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1 AND revoked_at IS NULL",
         [codeHash],
     ));
-    return code?.sponsor_id ?? null;
+    const legacy = await findSupporterByCodeHash(db, codeHash);
+    // A cross-schema collision is ambiguous. Never guess which sponsor the user meant.
+    if (legacy && code) return null;
+    return legacy ? legacySponsorKey(db, legacy) : code?.sponsor_id ?? null;
 }
 
 /** An account's name as the website picks it (src/app/lib/auth/account-display.ts), at most 64 characters, or null. */

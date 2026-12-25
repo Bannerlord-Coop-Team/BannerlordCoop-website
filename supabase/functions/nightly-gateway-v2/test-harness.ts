@@ -70,6 +70,7 @@ export async function v2Gateway(database: PGlite) {
         fetch: scriptedAuth(script),
         database: singleConnectionDatabase(database),
         entitlements: new Entitlements([scriptedFunding(script)], noLog),
+        discordEntitlements: new Entitlements([scriptedFunding(script)], noLog),
         clock: () => script.now * 1000,
         log: noLog,
     });

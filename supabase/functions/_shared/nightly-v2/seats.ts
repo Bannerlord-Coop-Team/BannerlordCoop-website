@@ -1,6 +1,6 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { GatewayError } from "../nightly/http.ts";
-import { reserveSeat } from "../nightly/sponsor-pool.ts";
+import { reserveSeat, resolvePool } from "../nightly/sponsor-pool.ts";
 import { withdrawSeat, withdrawSponsor } from "../nightly/withdrawals.ts";
 import type { V2Context } from "./context.ts";
 
@@ -40,26 +40,39 @@ export async function requireSeat(tx: GatewayQueries, { accountId, sponsorId }: 
     if (seat === null) throw new GatewayError(403, "funding_required");
 }
 
-/**
- * Gives an account the seat its linked Discord holds in v1, and returns that sponsor; null when there is none to carry over,
- * or the sponsor has no website account or is unfunded. The original reservation stays intact.
- */
-export async function carryOverV1Seat(context: V2Context, accountId: string): Promise<string | null> {
-    const seat = firstRow(await context.db.query<{ sponsor_id: string }>(
-        `SELECT sponsor.user_id::text AS sponsor_id FROM auth.identities AS friend
-         JOIN nightly_gateway.sponsorships AS v1 ON v1.sponsored_discord_user_id = friend.provider_id
-         JOIN auth.identities AS sponsor ON sponsor.provider = 'discord' AND sponsor.provider_id = v1.supporter_discord_user_id
-         WHERE friend.provider = 'discord' AND friend.user_id = $1 AND sponsor.user_id <> friend.user_id AND v1.revoked_at IS NULL LIMIT 1`,
-        [accountId],
+/** Resolve the sponsor of a stored grant or seat. Only a verified Auth link identifies a website account. */
+export async function legacySponsorKey(db: GatewayQueries, discord: string): Promise<string> {
+    const pool = await resolvePool(db, { discord });
+    if (pool.account) return pool.account;
+    if (pool.reference) return pool.reference;
+    // Concurrent first use must converge without creating, or signing in as, an Auth user.
+    await db.query("INSERT INTO nightly_gateway_v2.discord_sponsors (discord_id) VALUES ($1) ON CONFLICT DO NOTHING", [discord]);
+    const key = firstRow(await db.query<{ sponsor_key: string }>(
+        "SELECT sponsor_key FROM nightly_gateway_v2.discord_sponsors WHERE discord_id = $1", [discord],
     ));
-    if (seat === null || !(await revokeSponsorIfUnfunded(context, seat.sponsor_id))) return null;
+    if (!key) throw new GatewayError(503, "entitlement_unavailable");
+    return key.sponsor_key;
+}
+
+/** Carry an existing reservation even if its sponsor has never signed into the website. */
+export async function carryOverV1Seat(context: V2Context, accountId: string): Promise<string | null> {
+    const friend = await resolvePool(context.db, { account: accountId });
+    if (!friend.discord) return null;
+    const seat = firstRow(await context.db.query<{ supporter_discord_user_id: string }>(
+        `SELECT supporter_discord_user_id FROM nightly_gateway.sponsorships
+          WHERE sponsored_discord_user_id = $1 AND revoked_at IS NULL
+            AND (linked_account_id IS NULL OR linked_account_id = $2)`, [friend.discord, accountId],
+    ));
+    if (!seat) return null;
+    const sponsorId = await legacySponsorKey(context.db, seat.supporter_discord_user_id);
+    if (sponsorId === accountId || !(await revokeSponsorIfUnfunded(context, sponsorId))) return null;
     try {
-        await context.db.transaction((tx) => takeSeat(tx, { accountId, sponsorId: seat.sponsor_id }, context.now(), true));
+        await context.db.transaction((tx) => takeSeat(tx, { accountId, sponsorId }, context.now(), true));
     } catch (error) {
-        if (error instanceof GatewayError && error.status < 500) return null;
+        if (error instanceof GatewayError && (error.code === "already_sponsored" || error.code === "funding_required")) return null;
         throw error;
     }
-    return seat.sponsor_id;
+    return sponsorId;
 }
 
 /** Revoke both representations under the verified sponsor. */
@@ -72,10 +85,13 @@ export function removeSeat(tx: GatewayQueries, { accountId, sponsorId }: Seat, n
  * downloads; uncertain funding takes nothing and is `503 entitlement_unavailable`.
  */
 export async function revokeSponsorIfUnfunded(context: V2Context, sponsorId: string): Promise<boolean> {
-    const funding = await context.entitlements.check(sponsorId);
-    if (funding === "funded") return true;
+    const owner = { account: sponsorId };
+    const pool = await resolvePool(context.db, owner);
+    const funding = pool.account ? await context.entitlements.check(pool.account)
+        : pool.discord ? await context.discordEntitlements.check(pool.discord) : "unavailable";
     if (funding === "unavailable") throw new GatewayError(503, "entitlement_unavailable");
-    await context.db.transaction((tx) => withdrawSponsor(tx, { account: sponsorId }, context.now()));
+    if (funding === "funded") return true;
+    await context.db.transaction((tx) => withdrawSponsor(tx, owner, context.now(), pool));
     return false;
 }
 

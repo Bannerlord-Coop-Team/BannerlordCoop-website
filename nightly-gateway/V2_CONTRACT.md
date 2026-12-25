@@ -22,7 +22,8 @@ V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged besi
 - Adapters are asked in that order until one says `funded`. Without one, any `unavailable` makes the answer `503 entitlement_unavailable`, which denies and revokes nothing.
 - An account whose own funding is `unavailable` is still approved under a funded sponsor.
 - Afdian supporters qualify through their Discord role.
-- An unfunded account whose linked Discord holds a v1 seat gets the same seat under that sponsor's website account. Removing it in v2 removes both.
+- An unfunded account can prove an existing seat by signing in with or linking its original Discord identity. A sponsor without a website account is checked through the live Discord role adapter on approval and token issue. The private sponsor key identifies that member in v2 seats and sessions. A later verified sponsor link brings those seats into the same pool. No Auth user is created by the gateway.
+- The v2 claim form accepts the current v2 hash or an active, unretired Discord grant hash. A match in both schemas is rejected. The claim transaction checks the same owner again before committing. Creating a replacement on the website retires the linked Discord hash in the same transaction and leaves seats intact.
 
 ## Installer routes
 

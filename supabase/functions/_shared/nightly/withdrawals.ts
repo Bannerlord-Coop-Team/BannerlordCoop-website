@@ -1,5 +1,6 @@
 import { firstRow, type GatewayQueries } from "./database.ts";
-import { type Identity, lockPool, resolvePool } from "./sponsor-pool.ts";
+import { GatewayError } from "./http.ts";
+import { type Identity, lockPool, type Pool, resolvePool } from "./sponsor-pool.ts";
 
 // The Worker accepts a hash through expires_at, inclusive. During the issue second, the lifetime
 // check constraint prevents an earlier expiry, so also invalidate the credential in that case.
@@ -48,8 +49,11 @@ export async function withdrawSeat(tx: GatewayQueries, owner: Identity, friend: 
 }
 
 /** Confirmed loss of eligibility. A Discord-only check cannot revoke independent website funding. */
-export async function withdrawSponsor(tx: GatewayQueries, owner: Identity, now: number): Promise<void> {
+export async function withdrawSponsor(tx: GatewayQueries, owner: Identity, now: number, checked?: Pool): Promise<void> {
     const pool = await lockPool(tx, owner);
+    if (checked && (checked.account !== pool.account || checked.discord !== pool.discord)) {
+        throw new GatewayError(503, "entitlement_unavailable");
+    }
     if (pool.discord) {
         await tx.query(`UPDATE nightly_gateway.sponsorships SET revoked_at = $1
             WHERE supporter_discord_user_id = $2 AND revoked_at IS NULL`, [now, pool.discord]);
@@ -59,7 +63,7 @@ export async function withdrawSponsor(tx: GatewayQueries, owner: Identity, now: 
             WHERE supporter_discord_user_id = $2 AND expires_at >= $1`, [now, pool.discord]);
         await expireDownloads(tx, now, { discord: pool.discord }, null);
     }
-    const ids = new Set([pool.reference, "account" in owner ? owner.account : null]);
+    const ids = new Set([pool.reference, "account" in owner ? pool.account : null]);
     for (const id of ids) {
         if (!id) continue;
         await tx.query(`UPDATE nightly_gateway_v2.sponsorships SET revoked_at = $1

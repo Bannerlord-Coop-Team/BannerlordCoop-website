@@ -39,6 +39,7 @@ export type NightlyGatewayV2Options = {
     fetch: typeof fetch;
     database: GatewayDatabase;
     entitlements: Entitlements;
+    discordEntitlements: Entitlements;
     clock?: () => number;
     log: GatewayLog;
 };
@@ -49,6 +50,7 @@ export function createNightlyGatewayV2Handler(options: NightlyGatewayV2Options):
     const context: V2Context = {
         db: options.database,
         entitlements: options.entitlements,
+        discordEntitlements: options.discordEntitlements,
         now: () => Math.floor(clock() / 1000),
         random: cryptoRandomBytes,
     };

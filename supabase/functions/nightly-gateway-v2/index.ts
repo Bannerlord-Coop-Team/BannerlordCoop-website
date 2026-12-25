@@ -25,6 +25,7 @@ const database = createPostgresGatewayDatabase(pg, required("SUPABASE_DB_URL"), 
     log,
 });
 
+const discord = new DiscordRolesAdapter(database, required("DISCORD_BOT_TOKEN"), fetcher);
 Deno.serve(createNightlyGatewayV2Handler({
     websiteKey: required("NIGHTLY_WEBSITE_KEY"),
     supabaseUrl: required("SUPABASE_URL"),
@@ -34,7 +35,8 @@ Deno.serve(createNightlyGatewayV2Handler({
     entitlements: new Entitlements([
         new PatreonAdapter(database),
         new BoostyAdapter(database),
-        new DiscordRolesAdapter(database, required("DISCORD_BOT_TOKEN"), fetcher),
+        discord,
     ], log),
+    discordEntitlements: new Entitlements([{ name: discord.name, check: (id) => discord.checkMember(id) }], log),
     log,
 }));
