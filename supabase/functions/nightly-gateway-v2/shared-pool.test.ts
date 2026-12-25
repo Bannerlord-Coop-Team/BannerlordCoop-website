@@ -85,7 +85,10 @@ test("a failed payment check cannot retire a newly linked sponsor's Discord seat
 test("removal during funding cannot approve a stale reservation", async () => {
     const { approve, start, script } = await linkedPair();
     script.duringFundingCheck = async () => {
-        script.duringFundingCheck = () => db.query("update nightly_gateway.sponsorships set revoked_at = $1", [NOW]);
+        // The friend's payment and Discord checks precede the sponsor's payment check.
+        script.duringFundingCheck = async () => {
+            script.duringFundingCheck = () => db.query("update nightly_gateway.sponsorships set revoked_at = $1", [NOW]);
+        };
     };
     assert.equal((await approve(FRIEND, await start())).status, 403);
     assert.equal((await db.query("select 1 from nightly_gateway_v2.device_proofs")).rows.length, 0);
