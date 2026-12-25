@@ -37,7 +37,6 @@ test("every call is an authenticated, time-limited JSON POST to the contract rou
         ["complete", (c) => c.completeOAuth("discord-code", "state"), "/oauth/complete", { code: "discord-code", state: "state" }],
         ["claim", (c) => c.claimSponsorship("device-1", "AAAA-BBBB-CCCC"), "/sponsorship/claim", { device_id: "device-1", sponsor_code: "AAAA-BBBB-CCCC" }],
         ["portal", (c) => c.sponsorPortal(SESSION), "/sponsor/portal", { session: SESSION }],
-        ["code", (c) => c.createSponsorCode(SESSION), "/sponsor/code", { session: SESSION }],
         ["remove", (c) => c.removeSponsoredAccount(SESSION, "123456789012345678"), "/sponsor/remove", { session: SESSION, discord_user_id: "123456789012345678" }],
     ];
     for (const [name, invoke, path, body] of cases) {
@@ -127,13 +126,13 @@ test("each failed call is logged once with its route, never with bodies or secre
 
     const failed = recordingLogger();
     const serverError = fakeFetch(503, { error: "discord_unavailable", detail: SESSION });
-    assert.deepEqual(await createNightlyClient(config, serverError.fetch, failed.log).createSponsorCode(SESSION), { ok: false, status: 503, code: "discord_unavailable" });
-    assert.deepEqual(failed.entries, [{ event: "nightly_function_failed", path: "/sponsor/code", status: 503, code: "discord_unavailable" }]);
+    assert.deepEqual(await createNightlyClient(config, serverError.fetch, failed.log).sponsorPortal(SESSION), { ok: false, status: 503, code: "discord_unavailable" });
+    assert.deepEqual(failed.entries, [{ event: "nightly_function_failed", path: "/sponsor/portal", status: 503, code: "discord_unavailable" }]);
 
     const invalid = recordingLogger();
     const breaking = fakeFetch(200, { code: "not-a-sponsor-code" });
-    assert.deepEqual(await createNightlyClient(config, breaking.fetch, invalid.log).createSponsorCode(SESSION), { ok: false, status: 200, code: "invalid_response" });
-    assert.deepEqual(invalid.entries, [{ event: "nightly_function_invalid_response", path: "/sponsor/code" }]);
+    assert.deepEqual(await createNightlyClient(config, breaking.fetch, invalid.log).sponsorPortal(SESSION), { ok: false, status: 200, code: "invalid_response" });
+    assert.deepEqual(invalid.entries, [{ event: "nightly_function_invalid_response", path: "/sponsor/portal" }]);
 
     const logged = JSON.stringify([unreachable.entries, failed.entries, invalid.entries]);
     assert.ok(!logged.includes(config.websiteKey) && !logged.includes(SESSION), logged);

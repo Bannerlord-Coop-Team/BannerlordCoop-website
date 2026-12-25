@@ -4,9 +4,9 @@ const WEBSITE_NIGHTLY_URL = "https://bannerlordcoop.com/nightly";
 export type WebsiteRedirect = { location: string; status: 301 | 302 };
 
 const PERMANENT_PAGES: Readonly<Record<string, string>> = Object.freeze({
-    "/sponsor": "/sponsor",
-    "/sponsor/login": "/sponsor/login",
-    "/v1/sponsorship/claim": "/sponsor",
+    "/sponsor": "/v2/sponsor",
+    "/sponsor/login": "/v2/sponsor",
+    "/v1/sponsorship/claim": "/v2/sponsor",
 });
 
 // Maps a gateway browser path that moved to the website onto its new URL, or null when the gateway still serves it.
@@ -27,6 +27,6 @@ export function websiteRedirectFor(method: string, url: URL): WebsiteRedirect | 
     }
     const page = PERMANENT_PAGES[url.pathname];
     if (page !== undefined) return { location: `${WEBSITE_NIGHTLY_URL}${page}`, status: 301 };
-    if (url.pathname.startsWith("/v1/sponsor/")) return { location: `${WEBSITE_NIGHTLY_URL}/sponsor`, status: 301 };
+    if (url.pathname.startsWith("/v1/sponsor/")) return { location: `${WEBSITE_NIGHTLY_URL}/v2/sponsor`, status: 301 };
     return null;
 }

@@ -6,7 +6,8 @@ pins, the installer scripts and `7zr.exe`. Device requests go to the Supabase
 Edge functions. Website approval, Discord OAuth, funding and seat checks live
 behind the gateway. Browser pages live at `https://bannerlordcoop.com/nightly/*`. The
 Worker's old `/`, `/activate`, `/sponsor*`, `/oauth/callback`, and
-`/v1/sponsor*` paths redirect there.
+`/v1/sponsor*` paths redirect there. Old sponsor bookmarks lead to
+`/nightly/v2/sponsor`, the only page that issues new codes.
 
 The Worker answers on `https://nightly.bannerlordcoop.com` (canonical) and
 `https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev` (legacy).
@@ -175,15 +176,11 @@ Linux and checks that the packaged Linux scripts match their canonical sources.
    login and the Supabase PostgreSQL connection, and bind it as `HYPERDRIVE` in
    `wrangler.jsonc`. The Worker never receives a Supabase service-role key or a
    general database owner credential.
-3. For the PostgreSQL-only rollback rule and the retired Worker secrets to
-   delete, see [§5](../docs/nightly-backend-contract.md#5-worker) and
-   [§7](../docs/nightly-backend-contract.md#7-rollout-each-step-after-explicit-approval)
-   of the nightly backend contract. For maintenance, see
-   [SUPABASE_CUTOVER.md](SUPABASE_CUTOVER.md#maintenance).
-4. Keep the `NIGHTLY_FUNCTION_URL` var in `wrangler.jsonc` pointed at the
-   deployed `nightly-gateway` Edge Function. Discord OAuth, the Discord bot
-   token, and the website key are Edge Function secrets; the Worker holds no
-   Discord secret.
+3. Follow [the staged rollout and rollback](../docs/nightly-backend-contract.md#7-rollout-each-step-after-explicit-approval).
+   For maintenance, see [SUPABASE_CUTOVER.md](SUPABASE_CUTOVER.md#maintenance).
+4. Point `NIGHTLY_FUNCTION_URL` and `NIGHTLY_V2_FUNCTION_URL` at the deployed
+   `nightly-gateway` and `nightly-gateway-v2` functions respectively. Keep
+   Discord credentials and the website key on the Edge functions, outside the Worker.
 5. `nightly.bannerlordcoop.com` is attached to this Worker as a custom domain
    (declared in `wrangler.jsonc` `routes`; the `bannerlordcoop.com` zone is on
    Cloudflare). The `workers.dev` host keeps serving identically until it is

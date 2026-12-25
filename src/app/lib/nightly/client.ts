@@ -1,7 +1,6 @@
 import {
     DEVICE_ID_PATTERN,
     isSeatId,
-    SPONSOR_CODE_PATTERN,
     WEBSITE_KEY_HEADER,
 } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
@@ -39,7 +38,6 @@ export type NightlyClient = {
     completeOAuth(code: string, state: string): Promise<NightlyResult<OAuthOutcome>>;
     claimSponsorship(deviceId: string, sponsorCode: string): Promise<NightlyResult<null>>;
     sponsorPortal(session: string): Promise<NightlyResult<SponsorPortalData>>;
-    createSponsorCode(session: string): Promise<NightlyResult<string>>;
     removeSponsoredAccount(session: string, discordUserId: string): Promise<NightlyResult<null>>;
 };
 
@@ -87,7 +85,6 @@ export function createNightlyClient(
         claimSponsorship: (deviceId, sponsorCode) =>
             call("/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeSponsoredApproval),
         sponsorPortal: (session) => call("/sponsor/portal", { session }, decodePortal),
-        createSponsorCode: (session) => call("/sponsor/code", { session }, decodeSponsorCode),
         removeSponsoredAccount: (session, discordUserId) =>
             call("/sponsor/remove", { session, discord_user_id: discordUserId }, decodeEmpty),
     };
@@ -300,12 +297,6 @@ export function seatDate(value: unknown): Date | null {
     const date = new Date(value * 1000);
     if (Number.isNaN(date.getTime())) return null;
     return date;
-}
-
-/** Validates the freshly created sponsor code. */
-function decodeSponsorCode(body: unknown): string | undefined {
-    if (!isRecord(body) || typeof body.code !== "string" || !SPONSOR_CODE_PATTERN.test(body.code)) return undefined;
-    return body.code;
 }
 
 /** Accepts the `204` (or any empty success) of a removal. */

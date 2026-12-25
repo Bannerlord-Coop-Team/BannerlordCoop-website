@@ -9,7 +9,7 @@ retain `/v1/device/*` compatibility as described in [the Worker guide](README.md
 | Part | Where |
 |---|---|
 | Edge Function `nightly-gateway-v2` | `supabase/functions/nightly-gateway-v2`, `_shared/nightly-v2/` |
-| Schema `nightly_gateway_v2`, keyed by `auth.users.id` | `supabase/migrations` |
+| Schema `nightly_gateway_v2` with website UUIDs and private Discord keys | `supabase/migrations` |
 | Worker: forwards `/v2/device/*`, redirects `/v2/activate`, accepts v2 download tokens | `nightly-gateway/src` |
 | Website pages behind sign-in | `src/app/nightly/v2/*` |
 
@@ -55,11 +55,11 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `400 reservation_changed` · `403 funding_required` |
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
-- `label` is the account's display name or `null`; `created_at` is epoch seconds.
-- Each portal displays all active rows held by the sponsor, including both historical entries for
-  a friend. Both `account_id` and the older portal's `discord_user_id` carry the original friend ID.
+- `label` contains the Discord account ID, a website display name or `null`. `created_at` is epoch seconds.
+- The website and the legacy read API return all active seats, including both historical entries for
+  a friend. Both `account_id` and the legacy response's `discord_user_id` carry the original friend ID.
   Remove an entry by that exact ID under the sponsor lock. Never translate a friend's current link.
-  Publish the website decoder first so that the Discord page accepts website IDs too.
+  During rollout publish the compatible website decoder before the Edge functions.
 - Friends can link Discord in a separate tab and retry approval on the original device. Signing in
   to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
@@ -102,13 +102,16 @@ Run the migration and deploy both readers in one quiet session, minutes apart.
 
 ## Combined seats and staged deployment
 
-Keep `NIGHTLY_SOFT_RETIREMENT` unset throughout the cutover. Never enable retirement on #569 alone.
+Follow the [release runbook](SPONSOR_ROLLOUT.md) for stage gates, observations and rollback.
+
+Keep `NIGHTLY_SOFT_RETIREMENT` unset during the initial deploy. Never enable retirement on #569 alone.
 Apply the migration and deploy **both** Edge functions with the final payment recheck from #570 or later.
 Updated readers understand retired rows and issue against a checked seat. They return retryable 503
 on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
 anything. Wait for both previous revisions to drain and verify both readers, including a device and
-download opened before the deploy. Verify website mode and both deployed rechecks.
-Set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions last, after all older revisions drain.
+download opened before the deploy. Verify both deployed rechecks in Discord mode.
+After 15 minutes of observation, a full maximum request lifetime with no traffic to old versions
+and separate approval, set `NIGHTLY_SOFT_RETIREMENT=enabled`. Website mode follows later.
 Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
 
 An account can use each identity it currently proves. A Discord role or a website payment suffices.
@@ -135,7 +138,7 @@ and stores a single replacement hash in v2. A later unlink leaves the code and e
 with the identity that issued it. Redeeming a Discord code never assigns ownership to a
 website account merely because the sponsor happens to be linked at the time.
 
-Deploy both handlers together. Claims stay open. Enable replacements only at the final retirement step above.
+Deploy both handlers together. Claims stay open. Enable replacements only at the retirement step above.
 Keep this pair or later readers on rollback so a saved installer can
 redeem the same replacement as a website user.
 
