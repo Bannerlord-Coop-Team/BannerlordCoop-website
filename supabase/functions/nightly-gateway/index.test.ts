@@ -230,7 +230,12 @@ test("polling reports invalid, expired, and pending device sessions with the ins
     const awaiting = await seedDevice(database, { suffix: "W", status: "awaiting-sponsor", discordUserId: FRIEND });
     assert.deepEqual(await poll(awaiting.secret), [428, "authorization_pending"]);
     const denied = await seedDevice(database, { suffix: "D", status: "denied" });
+    // A matching denied or expired row wins even if another session has the same hash.
+    await database.query(`insert into nightly_gateway_v2.device_sessions (id, device_secret_hash, user_code, status, created_at, expires_at)
+        select gen_random_uuid(), device_secret_hash, user_code, 'pending', $1::bigint, $1::bigint + 600
+          from nightly_gateway.device_sessions where id in ($2, $3)`, [NOW, expired.id, denied.id]);
     assert.deepEqual(await poll(denied.secret), [403, "access_denied"]);
+    assert.deepEqual(await poll(expired.secret), [400, "expired_token"]);
 });
 
 test("an approved session trades for one 1-hour download token after re-checking the sponsor", async () => {

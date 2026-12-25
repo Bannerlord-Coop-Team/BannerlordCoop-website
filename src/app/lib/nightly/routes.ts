@@ -13,6 +13,7 @@ import { applyPlanCookies, claimCookie, redirectPlan, sponsorSessionCookie, type
 export async function planActivate(params: URLSearchParams, client: NightlyClient): Promise<RedirectPlan> {
     const userCode = normalizeUserCode(params.get("code") ?? "");
     if (!USER_CODE_PATTERN.test(userCode)) return redirectPlan(errorPath("activate", "invalid_code"));
+    if (params.get("v") === "2") return redirectPlan(`/nightly/v2/activate?code=${encodeURIComponent(userCode)}`);
     return planAuthorize(await client.startDeviceOAuth(userCode), "activate");
 }
 

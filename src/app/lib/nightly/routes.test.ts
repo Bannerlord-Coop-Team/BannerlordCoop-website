@@ -41,6 +41,13 @@ test("activate normalizes the installer code, starts device OAuth and redirects 
     assert.deepEqual(codes, ["ABCD-EF23"]);
 });
 
+test("a saved script's tagged activation goes only to website approval, even after a switch back", async () => {
+    const params = new URLSearchParams({ code: " abcd-ef23 ", v: "2", next: "https://example.org", state: "ignored" });
+    assert.deepEqual(await planActivate(params, stubClient({})), { location: "/nightly/v2/activate?code=ABCD-EF23", cookies: [] });
+    params.set("code", "<invalid>");
+    assert.equal((await planActivate(params, stubClient({}))).location, "/nightly/error?context=activate&code=invalid_code");
+});
+
 test("activate shows the invalid or expired code page", async () => {
     const client = stubClient({});
     for (const code of ["", "ABCD", "ABCD-EF01", "<script>"]) {

@@ -13,6 +13,7 @@
     "directory": "./public"
   },
   "vars": {
+    "NIGHTLY_DEVICE_FLOW": "discord",
     "LEGACY_R2_ORIGIN": "https://pub-bf6bfe4b880e4d1b83f4b09b10419f78.r2.dev",
     "NIGHTLY_FUNCTION_URL": "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway",
     "NIGHTLY_V2_FUNCTION_URL": "https://wfvqnijwuyqjibhlcrhz.supabase.co/functions/v1/nightly-gateway-v2"

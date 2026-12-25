@@ -1,3 +1,4 @@
+import { pollWebsiteSession } from "../nightly-v2/device.ts";
 import type { GatewayContext } from "./context.ts";
 import { firstRow, type GatewayQueries, isUniqueViolation } from "./database.ts";
 import { checkApproval, issueUnderProof } from "../nightly-v2/seats.ts";
@@ -72,12 +73,15 @@ export async function pollDeviceSession(context: GatewayContext, request: Reques
         throw new GatewayError(400, "invalid_request");
     }
     const now = context.now();
+    const hash = await sha256(deviceSecret);
     const row = firstRow(await context.db.query<DeviceSessionRow>(
         `SELECT id, status, discord_user_id, sponsor_discord_user_id, expires_at
          FROM nightly_gateway.device_sessions WHERE device_secret_hash = $1`,
-        [await sha256(deviceSecret)],
+        [hash],
     ));
-    if (row === null || row.expires_at < now) throw new GatewayError(400, "expired_token");
+    // A known v1 row is authoritative even if denied, expired or already consumed.
+    if (row === null) return pollWebsiteSession(context, hash);
+    if (row.expires_at < now) throw new GatewayError(400, "expired_token");
     if (isAwaitingAuthorization(row.status)) throw new GatewayError(428, "authorization_pending");
     if (row.status !== "approved" || !isDiscordSnowflake(row.discord_user_id)) throw new GatewayError(403, "access_denied");
     const checked = await checkApproval(context, row.id, row.discord_user_id, row.sponsor_discord_user_id);

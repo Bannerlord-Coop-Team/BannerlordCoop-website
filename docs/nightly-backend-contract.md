@@ -20,6 +20,16 @@ Rule of thumb: **only the Edge Function calls Discord, and only the Worker reads
 
 ## 1. Installer-facing API (Worker host)
 
+Native website calls always use `/v2/device/*` and `/v2/activate`. See
+[the v2 contract](../nightly-gateway/V2_CONTRACT.md). For saved scripts, the Worker
+setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The default
+`discord` uses the existing OAuth route. With `website`, the Worker creates a v2
+device and appends `&v=2` to the v1 verification URI. The website sends only its
+normalized user code to `/nightly/v2/activate`. Both links work after switching back.
+The v1 polling handler tries the v2 reader only when there is no matching v1 row.
+An expired, denied or consumed v1 session remains final.
+
+
 Installers call the gateway host. The Worker forwards these two routes to the Edge Function, passing the method, content type and body through. The Edge Function never sees or validates the installer's host.
 
 | Route | Request | Success | Errors |
