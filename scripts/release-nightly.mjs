@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { auditEdgeFunctions } from "./audit-edge-functions.mjs";
+import { PROJECT_REF as project, auditedFunctions, sources } from "./deploy-hosting-functions.mjs";
 import { pathToFileURL } from "node:url";
 
-const project = "wfvqnijwuyqjibhlcrhz";
-const name = "nightly_gateway_sponsor_reservations";
-const file = "20261225061000_" + name + ".sql";
-const digest = "4280b9807f57420916ff0e9f0e5ab80d3d77736558f7789362b07b35e97292ce";
+const names = ["nightly-gateway", "nightly-gateway-v2"];
+const setting = "NIGHTLY_SOFT_RETIREMENT";
 const inventory = `select
   (select count(*)::int from nightly_gateway.sponsorships) discord_seats,
   (select count(*)::int from nightly_gateway.supporter_grants where sponsor_code_hash is not null) discord_codes,
   (select count(*)::int from nightly_gateway_v2.sponsorships) website_seats,
   (select count(*)::int from nightly_gateway_v2.sponsor_codes) website_codes,
-  (select count(*)::int from supabase_migrations.schema_migrations where name='${name}') ledger,
+  (select count(*)::int from supabase_migrations.schema_migrations where version='20261225080000' and name='nightly_gateway_sponsor_reservations') ledger,
   (select count(*)::int from information_schema.columns where (table_schema, table_name, column_name) in (
       ('nightly_gateway','supporter_grants','code_retired_at'), ('nightly_gateway','supporter_grants','revoked_at'),
       ('nightly_gateway','sponsorships','revoked_at'), ('nightly_gateway_v2','sponsorships','revoked_at'),
@@ -37,62 +38,75 @@ async function api(path, payload) {
     return result;
 }
 
-export async function migrate(request, query, apply, print) {
-    async function check(expected) {
-        const [r] = await request("/database/query/read-only", { query: inventory });
-        const counts = [r.discord_seats, r.discord_codes, r.website_seats, r.website_codes];
-        const schema = [r.ledger, r.markers, r.guards, r.guard_fn, r.subjects, r.proofs];
-        assert.ok([...counts, ...schema].every((n) => Number.isSafeInteger(n) && n >= 0));
-        print("Discord seats/codes, website seats/codes", ...counts);
-        print("Ledger, columns, guards, guard function, subjects, proofs", ...schema);
-        assert.deepEqual(schema, expected);
-        return counts;
-    }
-    const before = await check([0, 0, 0, 0, 0, 0]);
-    if (!apply) return;
-    // Exactly one POST. Even on timeout or an ambiguous response, observe the result and fail closed.
-    let acknowledged = false;
-    try {
-        const reply = await request("/database/migrations", { name, query });
-        acknowledged = reply?.constructor === Object && !reply.error;
-    } finally {
-        assert.deepEqual(await check([1, 6, 4, 1, 1, 1]), before);
-    }
-    assert.ok(acknowledged);
+async function check(request, baseline, print) {
+    assert.match(baseline, /^[1-9]\d*$/u);
+    const [r] = await request("/database/query/read-only", { query: inventory });
+    const counts = [r.discord_seats, r.discord_codes, r.website_seats, r.website_codes];
+    const schema = [r.ledger, r.markers, r.guards, r.guard_fn, r.subjects, r.proofs];
+    assert.ok([...counts, ...schema].every((n) => Number.isSafeInteger(n) && n >= 0));
+    print("Discord seats/codes, website seats/codes", ...counts);
+    print("Ledger, columns, guards, guard function, subjects, proofs", ...schema);
+    assert.deepEqual(schema, [1, 6, 4, 1, 1, 1]);
+    assert.ok(r.discord_seats >= Number(baseline));
+}
+
+async function verifySources() {
+    await auditEdgeFunctions({
+        projectRef: project, token: process.env.SUPABASE_ACCESS_TOKEN,
+        policies: new Map(names.map((name) => [name, false])),
+        expectedSources: async (name) => {
+            const runtime = await sources(".", name, { audit: true });
+            assert.ok(runtime.get(name + "/index.ts").includes(setting));
+            return { runtime, all: await sources(".", name, { audit: true, includeTypes: true }) };
+        },
+        log: { log() {}, warn() {}, error() {} },
+    });
 }
 
 function run(program, ...args) {
-    return execFileSync(program, args, { stdio: "pipe" });
+    execFileSync(program, args, { stdio: "pipe" });
 }
 
-export async function release(env, request = api, exec = run, print = console.log) {
+export async function release(env, request = api, exec = run, verify = verifySources, print = console.log) {
     assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
     assert.equal(env.GITHUB_REF, "refs/heads/main");
+    assert.equal(env.GITHUB_RUN_ATTEMPT, "1");
     assert.match(env.APPROVED_SHA, /^[a-f0-9]{40}$/);
     assert.equal(env.APPROVED_SHA, env.GITHUB_SHA);
     assert.ok(["true", "false"].includes(env.DRY_RUN));
-    const apply = env.DRY_RUN === "false";
+    assert.ok(["check", "deploy", "retirement"].includes(env.ACTION));
     assert.equal((await request("")).id, project);
-    if (env.ACTION === "migrate") {
-        if (apply) assert.equal(env.GITHUB_RUN_ATTEMPT, "1");
-        const sql = exec("git", "cat-file", "blob", env.GITHUB_SHA + ":supabase/migrations/" + file);
-        assert.equal(createHash("sha256").update(sql).digest("hex"), digest);
-        print(file);
-        await migrate(request, sql.toString("utf8"), apply, print);
-    } else if (env.ACTION === "deploy") {
-        const names = ["nightly-gateway", "nightly-gateway-v2"];
-        if (apply) {
+    const deploy = env.ACTION === "deploy";
+    if (env.ACTION !== "retirement") await check(request, env.DISCORD_SEATS_BEFORE, print);
+    if (env.ACTION === "check") return;
+    if (!deploy) assert.ok(["enabled", "paused"].includes(env.RETIREMENT));
+
+    const config = await auditedFunctions(".", readFileSync("supabase/config.toml", "utf8"));
+    async function policies() {
+        const functions = await request("/functions");
+        for (const name of names) {
+            assert.equal(config.get(name), false);
+            const fn = functions.find((row) => row.slug === name);
+            assert.ok(fn?.status === "ACTIVE" && fn.verify_jwt === false && Number.isSafeInteger(fn.version));
+            print(name, fn.version);
+        }
+    }
+    await policies();
+    if (!deploy && env.RETIREMENT === "enabled") await verify();
+    if (env.DRY_RUN === "true") return;
+    try {
+        if (deploy) {
             for (const slug of names) exec("supabase", "functions", "deploy", slug, "--project-ref", project, "--use-api");
+        } else {
+            exec("supabase", "secrets", "set", setting + "=" + env.RETIREMENT, "--project-ref", project);
         }
-        for (const slug of names) {
-            const fn = await request("/functions/" + slug);
-            assert.ok(fn.status === "ACTIVE" && fn.verify_jwt === false && Number.isSafeInteger(fn.version));
-            print(slug, fn.version);
-        }
-    } else {
-        assert.equal(env.ACTION, "retirement");
-        assert.ok(["enabled", "paused"].includes(env.RETIREMENT));
-        if (apply) exec("supabase", "secrets", "set", "NIGHTLY_SOFT_RETIREMENT=" + env.RETIREMENT, "--project-ref", project);
+    } catch {
+        // A CLI error can follow a committed write. Decide from readback without retrying.
+    }
+    const [, result] = await Promise.all([policies(), deploy ? verify() : request("/secrets")]);
+    if (!deploy) {
+        const digest = createHash("sha256").update(env.RETIREMENT).digest("hex");
+        assert.ok(result.find((row) => row.name === setting)?.value === digest);
     }
 }
 
