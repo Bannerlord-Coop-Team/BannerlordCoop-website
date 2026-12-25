@@ -34,7 +34,7 @@ test("nightly cutover on separate PostgreSQL connections", { timeout: 60_000 }, 
     for (const file of ["202608260004_create_nightly_gateway_schema", "202608260005_enforce_nightly_sponsorship_limit",
         "20261115090000_nightly_gateway_retire_refresh_tokens", "20261116000000_nightly_gateway_fix_pin_server_file_check",
         "20261217035421_nightly_gateway_v2"]) await pool.query(await migration(file));
-    const upgrade = await migration("20261225061000_nightly_gateway_sponsor_reservations");
+    const upgrade = await migration("20261225080000_nightly_gateway_sponsor_reservations");
     await t.test("a live claim can check its grant before the migration times out and rolls back atomically", async () => {
         const ddl = await pool.connect();
         try {
