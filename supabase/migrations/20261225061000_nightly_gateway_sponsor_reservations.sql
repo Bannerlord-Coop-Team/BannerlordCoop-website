@@ -25,12 +25,33 @@ create index device_proofs_owner on nightly_gateway_v2.device_proofs (sponsor, f
 revoke all on nightly_gateway_v2.device_proofs from public, anon, authenticated, nightly_gateway_runtime;
 grant select, insert, update on nightly_gateway_v2.device_proofs to nightly_gateway_runtime;
 
--- Existing v2 removal and funding loss lock website seats first. Never take
--- a Discord lock and then wait for an existing website writer.
+-- Live v2 removal starts with website seats. Live v1 claims take Discord
+-- seats before their grant foreign-key check. Follow both orders.
 alter table nightly_gateway_v2.sponsorships add column revoked_at bigint, add column claim_id uuid;
 alter table nightly_gateway_v2.sponsor_codes add column revoked_at bigint;
-alter table nightly_gateway.supporter_grants add column revoked_at bigint, add column code_retired_at bigint;
 alter table nightly_gateway.sponsorships add column revoked_at bigint;
+alter table nightly_gateway.supporter_grants add column revoked_at bigint, add column code_retired_at bigint;
+
+-- Old gateways treat private Discord storage keys as unfunded website users.
+-- Refuse even a grant deletion, which would otherwise cascade to active seats.
+create function nightly_gateway_v2.require_sponsor_retirement()
+returns trigger language plpgsql set search_path = pg_catalog
+as $function$
+begin
+    raise exception 'Nightly seats, grants and codes must be retired by UPDATE only'
+        using errcode = '55000';
+end;
+$function$;
+revoke all on function nightly_gateway_v2.require_sponsor_retirement() from public, anon, authenticated;
+
+create trigger keep_discord_grants before delete on nightly_gateway.supporter_grants
+    for each row execute function nightly_gateway_v2.require_sponsor_retirement();
+create trigger keep_discord_seats before delete on nightly_gateway.sponsorships
+    for each row execute function nightly_gateway_v2.require_sponsor_retirement();
+create trigger keep_website_codes before delete on nightly_gateway_v2.sponsor_codes
+    for each row execute function nightly_gateway_v2.require_sponsor_retirement();
+create trigger keep_website_seats before delete on nightly_gateway_v2.sponsorships
+    for each row execute function nightly_gateway_v2.require_sponsor_retirement();
 
 -- Keep both existing per-schema guards and locks. A retained, revoked row no
 -- longer spends a seat. The Edge functions also serialize the combined pool.

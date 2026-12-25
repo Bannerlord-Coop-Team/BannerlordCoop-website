@@ -52,12 +52,10 @@ test("the installer through the real Worker and the website's real client agree 
     assert.equal((await friend.claimSponsorship(parked.value.deviceId, code.value)).ok, true);
     const listed = await sponsor.sponsorPortal();
     assert.ok(listed.ok);
-    const handle = listed.value.seats[0]!.accountId;
-    assert.match(handle, /^seat-[0-9a-f]{64}$/);
     assert.deepEqual(listed.value, {
-        seats: [{ accountId: handle, label: "Friend", createdAt: new Date(NOW * 1000) }], seatLimit: 10, discordLinked: false,
+        seats: [{ accountId: FRIEND, label: "Friend", createdAt: new Date(NOW * 1000) }], seatLimit: 10, discordLinked: false,
     });
-    assert.equal((await sponsor.removeSeat(handle)).ok, true);
+    assert.equal((await sponsor.removeSeat(FRIEND)).ok, true);
 
     const declined = await start();
     const parkedAgain = await friend.approveDevice(declined.userCode);

@@ -48,11 +48,12 @@ function scriptedFunding(script: V2Script): EntitlementAdapter {
     return {
         name: "scripted",
         check: async (accountId) => {
+            const before = script.funded.has(accountId);
             const step = script.duringFundingCheck;
             delete script.duringFundingCheck;
             await step?.();
             if (script.unreadable.has(accountId)) throw new Error("source_down");
-            return script.funded.has(accountId) ? "funded" : "unfunded";
+            return before ? "funded" : "unfunded";
         },
     };
 }
