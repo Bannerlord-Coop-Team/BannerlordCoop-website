@@ -115,8 +115,10 @@ An account can use each identity it currently proves. A Discord role or a websit
 Check identities again under ordered transaction locks on positive and negative results. Each active
 row spends one place. Even above ten, existing rights continue. Only new admissions are blocked.
 New claims use v2 storage with the code issuer and the claimant as proved. Neither a login nor a link
-creates a seat. Removal targets the original row and its downloads only. Unknown Guild and provider
-outages give 503 if no other source qualifies.
+creates a seat. Removal targets the original row and its downloads only. If Discord reports Unknown
+Guild (404/10004) for the signed-in user's own membership, the gateway checks that user with the
+bot. A confirmed nonmember can still use a seat or enter a code. Unknown Guild from the bot and
+provider outages give 503 if no other source qualifies.
 
 A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
 A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.
