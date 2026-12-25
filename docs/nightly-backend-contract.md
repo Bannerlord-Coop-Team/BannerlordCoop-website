@@ -23,10 +23,13 @@ Only the Edge functions call Discord. Only the Worker reads or writes R2. The we
 
 Native website calls always use `/v2/device/*` and `/v2/activate`. See
 [the v2 contract](../nightly-gateway/V2_CONTRACT.md). For saved scripts, the Worker
-setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The default
-`discord` uses the existing OAuth route. With `website`, the Worker creates a v2
+setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The rollback
+override `discord` uses the existing OAuth route. By default `website` creates a v2
 device and appends `&v=2` to the v1 verification URI. The website sends only its
 normalized user code to `/nightly/v2/activate`. Both links work after switching back.
+An untagged old activation link continues Discord OAuth for a live v1 device. When
+the legacy start reports no live device (`400 expired`), the website checks the
+code through normal signed-in v2 approval. Other failures stay on the error page.
 The v1 polling handler tries the v2 reader only when there is no matching v1 row.
 An expired, denied or consumed v1 session remains final.
 
@@ -70,7 +73,7 @@ Outcomes returned by `/oauth/complete`:
 | Page | Behaviour |
 |---|---|
 | `GET /nightly` | Landing page with installer links and the sponsor-portal entry |
-| `GET /nightly/activate?code=` | Tagged links continue to `/nightly/v2/activate`. Untagged links start device OAuth. |
+| `GET /nightly/activate?code=` | Tagged links continue to `/nightly/v2/activate`. Untagged links do the same when there is no live Discord device. |
 | `GET /nightly/callback?code&state` | Route handler. Calls `/oauth/complete` exactly once, then redirects: `approved` → `/nightly/approved`; `sponsored-approved` → `/nightly/approved?via=sponsor`; `needs-sponsor` → `/nightly/claim` with the `nightly_claim` cookie; `portal` → `/nightly/v2/sponsor` without setting a sponsor cookie; errors → `/nightly/error` |
 | `GET /nightly/claim` | The sponsor-code form. Its server action calls `/sponsorship/claim`, clears `nightly_claim` on success and redirects to the approved page. |
 | `GET /nightly/sponsor`, `GET /nightly/sponsor/login` | Redirect to `/nightly/v2/sponsor`. Discard old parameters. |
@@ -108,5 +111,5 @@ Outcomes returned by `/oauth/complete`:
 Follow the [sponsorship release runbook](../nightly-gateway/SPONSOR_ROLLOUT.md).
 Start in Discord mode with both functions at #571 or later and verify #570's payment recheck in each.
 After the full drain, 15 minutes of observation and separate approval, enable retirement in Discord mode.
-Switch to website approval separately after observing enough traffic.
+Observe each step for 15 minutes. Low traffic alone does not delay the switch.
 Keep both compatible readers on rollback.

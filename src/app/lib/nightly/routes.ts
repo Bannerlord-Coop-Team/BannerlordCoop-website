@@ -9,12 +9,16 @@ import type { NightlyErrorContext } from "./messages";
 import { errorPath, SPONSORED_APPROVED_PATH } from "./query-flags";
 import { applyPlanCookies, claimCookie, redirectPlan, type RedirectPlan } from "./redirect-plan";
 
-/** Handles `GET /nightly/activate?code=`: starts device OAuth or explains why the code cannot be used. */
+/** An untagged bookmark may carry a website code. Only live legacy devices need Discord OAuth. */
 export async function planActivate(params: URLSearchParams, client: NightlyClient): Promise<RedirectPlan> {
     const userCode = normalizeUserCode(params.get("code") ?? "");
     if (!USER_CODE_PATTERN.test(userCode)) return redirectPlan(errorPath("activate", "invalid_code"));
-    if (params.get("v") === "2") return redirectPlan(`/nightly/v2/activate?code=${encodeURIComponent(userCode)}`);
-    return planAuthorize(await client.startDeviceOAuth(userCode), "activate");
+    const website = redirectPlan(`/nightly/v2/activate?code=${encodeURIComponent(userCode)}`);
+    if (params.get("v") === "2") return website;
+    const legacy = await client.startDeviceOAuth(userCode);
+    // A valid code without a live v1 session gets the normal signed-in v2 check.
+    if (!legacy.ok && legacy.status === 400 && legacy.code === "expired") return website;
+    return planAuthorize(legacy, "activate");
 }
 
 /** Handles `GET /nightly/callback`: completes OAuth once, then redirects so a refresh never replays the code. */

@@ -12,6 +12,8 @@ test("the PowerShell installer is synchronized with the gateway copy", () => {
 });
 
 test("both regular installers use website approval while manifests and artifacts retain their download API", () => {
+    const config = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+    assert.match(config, /"NIGHTLY_DEVICE_FLOW"\s*:\s*"website"/);
     for (const name of ["install-linux.sh", "install.ps1"]) {
         const script = readFileSync(new URL("../public/" + name, import.meta.url), "utf8");
         assert.equal(script.split("/v2/device/sessions").length - 1, name === "install.ps1" ? 2 : 1);
