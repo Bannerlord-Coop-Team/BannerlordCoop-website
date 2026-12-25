@@ -75,10 +75,12 @@ functions keep their advisory locks and exclude revoked seats. There is no backf
 scan or heap rewrite. Existing devices and downloads are untouched.
 
 At 573 grants, 827 Discord seats, nine website codes and nine website seats, allow under a
-second of uncontended DDL and tens of KiB for the empty private table and indexes, excluding
-catalogs and WAL. Expect well under 1 MiB for 573 eventual sponsor references. These are
+second of uncontended DDL and tens of KiB for the empty private tables and indexes, excluding
+catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
 estimates. The cost at deployment is independent of the number of existing seats.
 
-A Discord sponsor reference is an internal UUID for eligibility checks when no website identity
-exists. It cannot sign in. Only verified identity links may bind a reservation. A null
-`revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
+The lock order is website seats, website codes, Discord grants, then Discord seats.
+A Discord subject gets a private UUID for storage only. A device proof names the exact
+right used, including its source, both original identities and any new claim generation.
+Neither private table contains website credentials. Proof storage grows with approvals.
+A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
