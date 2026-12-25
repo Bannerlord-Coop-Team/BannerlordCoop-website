@@ -580,7 +580,7 @@ if ($htmlToken.Action -cne 'Fail' -or $htmlToken.Message -notmatch 'response=htm
     throw 'An HTML token response did not report its safe response shape.'
 }
 $invalidSupport = @(Get-InstallationSupportLines $invalid.Message)
-if ($invalidSupport.Count -ne 2 -or $invalidSupport[0] -notmatch 'open its verification link in a web browser' -or
+if ($invalidSupport.Count -ne 2 -or $invalidSupport[0] -notmatch 'open the website verification link in a browser' -or
     $invalidSupport[0] -match 'Cloudflare WARP|GoodbyeDPI') {
     throw 'An invalid token still led to unrelated DNS advice instead of the browser workaround.'
 }
