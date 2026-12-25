@@ -1,24 +1,22 @@
 import type { GatewayContext } from "./context.ts";
 import { firstRow, type GatewayQueries } from "./database.ts";
 import { approveDevice, findClaimableDevice } from "./device.ts";
-import { lockPool, reserveSeat } from "./sponsor-pool.ts";
+import { lockSubjects, seats, subjects } from "./sponsor-pool.ts";
 import { withdrawSeat } from "./withdrawals.ts";
-import { assertSponsorEligible, revokeSponsorIfIneligible } from "./eligibility.ts";
+import { funded, requireRetirement } from "./eligibility.ts";
 import {
     DEVICE_ID_PATTERN,
     isDiscordSnowflake,
     MAXIMUM_SPONSOR_CODE_LENGTH,
-    normalizeSponsorCode,
     SECRET_TOKEN_PATTERN,
 } from "./formats.ts";
-import { findSupporterByCodeHash, replaceSponsorCodeHash } from "./grants.ts";
+import { claimSeat } from "./claims.ts";
+import { rotateCode } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
 import { SPONSOR_SESSION_SECONDS } from "./policy.ts";
 import { type RandomBytes, randomSponsorCode, randomToken, sha256 } from "./tokens.ts";
 
 // Discord sponsor routes and sponsor-portal sessions. Both protocols use the same pool lock.
-
-type SupporterRow = { supporter_discord_user_id: string };
 
 /** A well-formed `/sponsorship/claim` body: a device session ID and a plausibly sized sponsor code. */
 type ClaimRequest = { device_id: string; sponsor_code: string };
@@ -38,20 +36,13 @@ export async function claimSponsorship(context: GatewayContext, body: Record<str
     if (!isValidClaimRequest(body)) throw new GatewayError(400, "invalid_request");
     const device = await findClaimableDevice(context.db, body.device_id, context.now());
     if (device === null) throw new GatewayError(400, "expired");
-    const codeHash = await sha256(normalizeSponsorCode(body.sponsor_code));
-    const sponsorId = await eligibleSponsorForCode(context, codeHash);
-    await checkPreviousSeat(context, device.userId, sponsorId);
-    const now = context.now();
-    await context.db.transaction(async (tx) => {
-        await reserveSeat(tx, { discord: sponsorId }, { discord: device.userId });
-        if (await findSupporterByCodeHash(tx, codeHash) !== sponsorId) throw new GatewayError(403, "invalid_sponsor_code");
+    await claimSeat(context, body.device_id, device.userId, body.sponsor_code, async (tx, proof, now) => {
         const waiting = await tx.query(
             `SELECT 1 FROM nightly_gateway.device_sessions WHERE id = $1 AND discord_user_id = $2
-              AND status = 'awaiting-sponsor' AND expires_at >= $3 FOR UPDATE`, [body.device_id, device.userId, context.now()],
+              AND status = 'awaiting-sponsor' AND expires_at >= $3 FOR UPDATE`, [body.device_id, device.userId, now],
         );
         if (!waiting.rows.length) throw new GatewayError(400, "expired");
-        await takeSeat(tx, device.userId, sponsorId, now);
-        await approveDevice(tx, body.device_id, device.userId, sponsorId, now);
+        await approveDevice(tx, body.device_id, device.userId, isDiscordSnowflake(proof.sponsor) ? proof.sponsor : null, now);
     });
     return json({ outcome: "sponsored-approved" });
 }
@@ -59,26 +50,28 @@ export async function claimSponsorship(context: GatewayContext, body: Record<str
 /** `POST /sponsor/portal`: lists an eligible sponsor's seats as `{seats}`; an ineligible sponsor is `403`. */
 export async function sponsorPortal(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
     const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
-    await assertSponsorEligible(context, sponsorId);
-    const seats = await context.db.query<{ sponsored_discord_user_id: string; created_at: number }>(
-        `SELECT sponsored_discord_user_id, created_at FROM nightly_gateway.sponsorships
-         WHERE supporter_discord_user_id = $1 AND revoked_at IS NULL ORDER BY created_at`,
-        [sponsorId],
-    );
+    const owner = await funded(context, sponsorId, "supporter_role_required");
+    const held = await context.db.transaction(async (tx) => {
+        await lockSubjects(tx, owner);
+        return seats(tx, owner, "sponsor");
+    });
     return json({
-        seats: seats.rows.map((row) => ({ discord_user_id: row.sponsored_discord_user_id, created_at: row.created_at })),
+        seats: held.filter((seat) => isDiscordSnowflake(seat.friend))
+            .map((row) => ({ discord_user_id: row.friend, created_at: row.created_at })),
     });
 }
 
 /** `POST /sponsor/code`: creates a new sponsor code that replaces the previous one, returned once and stored as a hash. */
 export async function createSponsorCode(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
     const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
+    requireRetirement(context);
+    const owner = await funded(context, sponsorId, "supporter_role_required");
     const code = randomSponsorCode(context.random);
     const hash = await sha256(code);
     await context.db.transaction(async (tx) => {
-        await lockPool(tx, { discord: sponsorId });
+        await lockSubjects(tx, owner);
         await requireSponsorSession(tx, body.session, context.now());
-        await replaceSponsorCodeHash(tx, sponsorId, hash, context.now());
+        await rotateCode(tx, owner, hash, context.now());
     });
     return json({ code });
 }
@@ -88,20 +81,15 @@ export async function removeSponsoredAccount(context: GatewayContext, body: Reco
     const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
     const friendId = body.discord_user_id;
     if (!isDiscordSnowflake(friendId)) throw new GatewayError(400, "invalid_request");
+    requireRetirement(context);
+    const owner = await subjects(context.db, sponsorId);
     await context.db.transaction(async (tx) => {
-        await withdrawSeat(tx, { discord: sponsorId }, { discord: friendId }, context.now());
+        await lockSubjects(tx, owner);
         await requireSponsorSession(tx, body.session, context.now());
+        const seat = (await seats(tx, owner, "sponsor")).find((seat) => seat.friend === friendId && seat.sponsor === sponsorId);
+        if (seat) await withdrawSeat(tx, seat, context.now());
     });
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-}
-
-/** Returns the supporter whose seat a friend holds, or null when nobody sponsors them. */
-export async function findSeatHolder(queries: GatewayQueries, friendId: string): Promise<string | null> {
-    const seat = firstRow(await queries.query<SupporterRow>(
-        "SELECT supporter_discord_user_id FROM nightly_gateway.sponsorships WHERE sponsored_discord_user_id = $1 AND revoked_at IS NULL",
-        [friendId],
-    ));
-    return seat?.supporter_discord_user_id ?? null;
 }
 
 /** Opens a sponsor-portal session lasting `SPONSOR_SESSION_SECONDS` for a supporter and returns its token, stored only as a hash. */
@@ -128,32 +116,4 @@ async function requireSponsorSession(queries: GatewayQueries, token: unknown, no
     ));
     if (row === null || row.expires_at < now) throw new GatewayError(401, "authorization_expired");
     return row.supporter_discord_user_id;
-}
-
-/** Finds the supporter behind a sponsor code and re-checks their live Discord eligibility. */
-async function eligibleSponsorForCode(context: GatewayContext, codeHash: string): Promise<string> {
-    const sponsorId = await findSupporterByCodeHash(context.db, codeHash);
-    if (sponsorId === null) throw new GatewayError(403, "invalid_sponsor_code");
-    await assertSponsorEligible(context, sponsorId);
-    return sponsorId;
-}
-
-/** Check a different sponsor before opening the seat transaction. */
-async function checkPreviousSeat(context: GatewayContext, friendId: string, sponsorId: string): Promise<void> {
-    const holder = await findSeatHolder(context.db, friendId);
-    if (holder && holder !== sponsorId && await revokeSponsorIfIneligible(context, holder)) {
-        throw new GatewayError(409, "already_sponsored");
-    }
-}
-
-/** Reuse a revoked row only for an explicit claim. An existing live seat is idempotent. */
-async function takeSeat(tx: GatewayQueries, friendId: string, sponsorId: string, now: number): Promise<void> {
-    await tx.query(
-        `INSERT INTO nightly_gateway.sponsorships AS seat (supporter_discord_user_id, sponsored_discord_user_id, created_at)
-         VALUES ($1, $2, $3) ON CONFLICT (sponsored_discord_user_id) DO UPDATE SET
-            supporter_discord_user_id = excluded.supporter_discord_user_id, created_at = excluded.created_at,
-            revoked_at = NULL, linked_account_id = NULL, linked_sponsor_id = NULL WHERE seat.revoked_at IS NOT NULL`,
-        [sponsorId, friendId, now],
-    );
-    if (await findSeatHolder(tx, friendId) !== sponsorId) throw new GatewayError(409, "seats_full");
 }

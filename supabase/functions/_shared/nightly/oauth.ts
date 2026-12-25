@@ -8,12 +8,14 @@ import {
     parkAwaitingSponsor,
 } from "./device.ts";
 import type { DiscordUser } from "./discord.ts";
-import { revokeSponsorIfIneligible } from "./eligibility.ts";
-import { isWellFormedOAuthCallback, normalizeUserCode, USER_CODE_PATTERN } from "./formats.ts";
+import { existingSeat, requireProof } from "./eligibility.ts";
+import { lockSubjects, recordProof, retry, type Subjects, subjects } from "./sponsor-pool.ts";
+import { directProof } from "../nightly-v2/seats.ts";
+import { isDiscordSnowflake, isWellFormedOAuthCallback, normalizeUserCode, USER_CODE_PATTERN } from "./formats.ts";
 import { storeSupporterGrant } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
 import { OAUTH_STATE_SECONDS, qualifiesForNightly, SPONSOR_SESSION_SECONDS } from "./policy.ts";
-import { findSeatHolder, openSponsorSession } from "./sponsor.ts";
+import { openSponsorSession } from "./sponsor.ts";
 import { randomToken, sha256 } from "./tokens.ts";
 
 /** What the sponsor-code form tells the friend: whether a previous sponsor's seat was just revoked. */
@@ -72,10 +74,13 @@ async function consumePortalState(queries: GatewayQueries, stateHash: string, no
 async function completePortalLogin(context: GatewayContext, code: string): Promise<Response> {
     const accessToken = await context.discord.exchangeCode(code);
     const user = await context.discord.currentUser(accessToken);
-    const member = await context.discord.currentMember(accessToken);
-    if (!qualifiesForNightly(member)) throw new GatewayError(403, "supporter_role_required");
+    const owner = await subjects(context.db, user.id);
+    const funding = await loginFunding(context, owner, accessToken);
+    if (funding === "unavailable") retry();
+    if (funding !== "funded") throw new GatewayError(403, "supporter_role_required");
     const now = context.now();
     const session = await context.db.transaction(async (tx) => {
+        await lockSubjects(tx, owner);
         await storeSupporterGrant(tx, user.id, now);
         return openSponsorSession(tx, user.id, context.random, now);
     });
@@ -86,25 +91,37 @@ async function completePortalLogin(context: GatewayContext, code: string): Promi
 async function completeDeviceLogin(context: GatewayContext, deviceId: string, code: string): Promise<Response> {
     const accessToken = await context.discord.exchangeCode(code);
     const user = await context.discord.currentUser(accessToken);
-    const member = await context.discord.currentMemberIfPresent(accessToken);
-    if (qualifiesForNightly(member)) return approveDirectMember(context, deviceId, user.id);
-    const previousSponsorId = await findSeatHolder(context.db, user.id);
-    if (previousSponsorId === null) return awaitSponsorCode(context, deviceId, user, { previousSponsorRevoked: false });
-    // A previous sponsor who lost access is revoked here, and the friend gets the code form instead.
-    const sponsorStillEligible = await revokeSponsorIfIneligible(context, previousSponsorId);
-    if (!sponsorStillEligible) return awaitSponsorCode(context, deviceId, user, { previousSponsorRevoked: true });
-    await approveDevice(context.db, deviceId, user.id, previousSponsorId, context.now());
+    const member = await subjects(context.db, user.id);
+    const funding = await loginFunding(context, member, accessToken);
+    if (funding === "funded") {
+        await context.db.transaction(async (tx) => {
+            await lockSubjects(tx, member);
+            const now = context.now();
+            await storeSupporterGrant(tx, user.id, now);
+            await approveDevice(tx, deviceId, user.id, user.id, now);
+            await recordProof(tx, deviceId, directProof(user.id));
+        });
+        return json({ outcome: "approved" });
+    }
+    const { checked, revoked } = await existingSeat(context, member);
+    if (!checked) {
+        if (funding === "unavailable") retry();
+        return awaitSponsorCode(context, deviceId, user, { previousSponsorRevoked: revoked });
+    }
+    await context.db.transaction(async (tx) => {
+        await requireProof(tx, checked);
+        const id = checked.proof.sponsor;
+        await approveDevice(tx, deviceId, user.id, isDiscordSnowflake(id) ? id : null, context.now());
+        await recordProof(tx, deviceId, checked.proof);
+    });
     return json({ outcome: "sponsored-approved" });
 }
 
-/** Records a qualifying member's grant and approves their device as their own sponsor, in one transaction. */
-async function approveDirectMember(context: GatewayContext, deviceId: string, userId: string): Promise<Response> {
-    const now = context.now();
-    await context.db.transaction(async (tx) => {
-        await storeSupporterGrant(tx, userId, now);
-        await approveDevice(tx, deviceId, userId, userId, now);
-    });
-    return json({ outcome: "approved" });
+/** A live OAuth role or a linked payment can qualify the signed-in Discord identity. */
+async function loginFunding(context: GatewayContext, ids: Subjects, accessToken: string) {
+    const paid = ids.account ? await context.checkWebsite(ids.account) : "unfunded";
+    if (paid === "funded") return paid;
+    return qualifiesForNightly(await context.discord.currentMemberIfPresent(accessToken)) ? "funded" : paid;
 }
 
 /** Parks the device for the signed-in user and tells the website to show the sponsor-code form. */

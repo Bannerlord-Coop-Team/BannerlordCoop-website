@@ -130,9 +130,17 @@ export class DiscordRolesAdapter implements EntitlementAdapter {
         return this.checkMember(identities[0]!.provider_id);
     }
 
-    /** A legacy sponsor is identified by the grant's Discord ID, never a request field. */
     async checkMember(discordId: string): Promise<FundingAnswer> {
         const member = await readGuildMember(discordId, this.botToken, this.fetchImplementation);
         return qualifiesForNightly(member) ? "funded" : "unfunded";
     }
+}
+
+/** Both protocols use the same funding decision for a linked identity. */
+export function websiteFunding(db: GatewayQueries, token: string, fetcher: typeof fetch, log: GatewayLog) {
+    const discord = new DiscordRolesAdapter(db, token, fetcher);
+    return {
+        entitlements: new Entitlements([new PatreonAdapter(db), new BoostyAdapter(db)], log),
+        discordEntitlements: new Entitlements([{ name: discord.name, check: (id) => discord.checkMember(id) }], log),
+    };
 }
