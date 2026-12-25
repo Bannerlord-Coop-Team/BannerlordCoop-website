@@ -24,6 +24,7 @@ import {
     seedDevice,
     seedDownloadSession,
     seedGrant,
+    seedSeat,
     singleConnectionDatabase,
     SPONSOR,
 } from "./test-harness.ts";
@@ -272,6 +273,32 @@ test("the refresh-token migration clears stored tokens and keeps the running Wor
 
         await assert.rejects(database.query(WORKER_GRANT_UPSERT, [SPONSOR, "short", "n".repeat(16), NOW]), /supporter_grants_refresh_token/);
         await assert.rejects(database.query(WORKER_GRANT_UPSERT, [SPONSOR, "c".repeat(64), null, NOW]), /supporter_grants_refresh_token_pair/);
+    } finally {
+        await pg.close();
+    }
+});
+
+test("the reservation migration keeps both seat sets, grants and downloads intact and private", async () => {
+    const migration = "20261225061000_nightly_gateway_sponsor_reservations";
+    const pg = await createGatewayDatabase({ before: migration });
+    try {
+        await seedGrant(pg, SPONSOR, "retained");
+        await seedSeat(pg, SPONSOR, FRIEND);
+        await seedDownloadSession(pg, FRIEND, SPONSOR);
+        await pg.exec(`insert into nightly_gateway_v2.sponsorships values (gen_random_uuid(), gen_random_uuid(), 1);
+            insert into nightly_gateway_v2.sponsor_codes values (gen_random_uuid(), repeat('a', 64), 1)`);
+        await applyMigration(pg, migration);
+        const result = await pg.query(`select
+            (select count(*)::int from nightly_gateway.supporter_grants where sponsor_code_hash is not null
+                and revoked_at is null and code_retired_at is null) as grants,
+            (select count(*)::int from nightly_gateway.sponsorships where revoked_at is null
+                and linked_account_id is null and linked_sponsor_id is null) as legacy,
+            (select count(*)::int from nightly_gateway.download_sessions) as downloads,
+            (select count(*)::int from nightly_gateway_v2.sponsorships where revoked_at is null) as seats,
+            (select count(*)::int from nightly_gateway_v2.sponsor_codes where revoked_at is null) as codes,
+            (select count(*)::int from nightly_gateway_v2.discord_sponsors) as bindings,
+            has_table_privilege('authenticated', 'nightly_gateway_v2.discord_sponsors', 'select') as exposed`);
+        assert.deepEqual(result.rows, [{ grants: 1, legacy: 1, downloads: 1, seats: 1, codes: 1, bindings: 0, exposed: false }]);
     } finally {
         await pg.close();
     }

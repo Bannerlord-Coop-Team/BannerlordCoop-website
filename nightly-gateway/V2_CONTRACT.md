@@ -65,3 +65,20 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `NIGHTLY_WEBSITE_KEY` | Function secret and website env, same value as v1 |
 | `NIGHTLY_V2_FUNCTION_URL` | Worker var and website env |
 | `DISCORD_BOT_TOKEN` | Function secret, same bot as v1 |
+
+## Sponsorship storage and rollout
+
+Apply `20261225061000_nightly_gateway_sponsor_reservations.sql` before either updated Edge function.
+The four grant, code and seat tables take brief ACCESS EXCLUSIVE locks through commit to add
+nullable columns. Lock acquisition times out after one second per lock. The two existing trigger
+functions keep their advisory locks and exclude revoked seats. There is no backfill, validation
+scan or heap rewrite. Existing devices and downloads are untouched.
+
+At 573 grants, 827 Discord seats, nine website codes and nine website seats, allow under a
+second of uncontended DDL and tens of KiB for the empty private table and indexes, excluding
+catalogs and WAL. Expect well under 1 MiB for 573 eventual sponsor references. These are
+estimates. The cost at deployment is independent of the number of existing seats.
+
+A Discord sponsor reference is an internal UUID for eligibility checks when no website identity
+exists. It cannot sign in. Only verified identity links may bind a reservation. A null
+`revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
