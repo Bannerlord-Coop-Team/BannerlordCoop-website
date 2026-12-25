@@ -24,6 +24,7 @@ import {
     seedDevice,
     seedDownloadSession,
     seedGrant,
+    seedSeat,
     singleConnectionDatabase,
     SPONSOR,
 } from "./test-harness.ts";
@@ -272,6 +273,47 @@ test("the refresh-token migration clears stored tokens and keeps the running Wor
 
         await assert.rejects(database.query(WORKER_GRANT_UPSERT, [SPONSOR, "short", "n".repeat(16), NOW]), /supporter_grants_refresh_token/);
         await assert.rejects(database.query(WORKER_GRANT_UPSERT, [SPONSOR, "c".repeat(64), null, NOW]), /supporter_grants_refresh_token_pair/);
+    } finally {
+        await pg.close();
+    }
+});
+
+test("the reservation migration keeps both seat sets, grants and downloads intact and private", async () => {
+    const migration = "20261225080000_nightly_gateway_sponsor_reservations";
+    const pg = await createGatewayDatabase({ before: migration });
+    try {
+        await seedGrant(pg, SPONSOR, "retained");
+        await seedSeat(pg, SPONSOR, FRIEND);
+        await seedDownloadSession(pg, FRIEND, SPONSOR);
+        await pg.exec(`insert into nightly_gateway_v2.sponsorships values (gen_random_uuid(), gen_random_uuid(), 1);
+            insert into nightly_gateway_v2.sponsor_codes values (gen_random_uuid(), repeat('a', 64), 1)`);
+        await applyMigration(pg, migration);
+        for (const table of ["nightly_gateway.supporter_grants", "nightly_gateway.sponsorships",
+            "nightly_gateway_v2.sponsor_codes", "nightly_gateway_v2.sponsorships"]) {
+            await assert.rejects(pg.query(`delete from ${table}`), /retired by UPDATE only/);
+        }
+        // Auth has no FK to the private nightly schema. Its own identity cascade must still complete.
+        await pg.exec(`create schema if not exists auth;
+            create table auth.users (id uuid primary key);
+            create table if not exists auth.identities (user_id uuid);
+            alter table auth.identities add foreign key (user_id) references auth.users on delete cascade;
+            insert into auth.users select supporter_account_id from nightly_gateway_v2.sponsor_codes;
+            insert into auth.identities (user_id) select id from auth.users;
+            delete from auth.users`);
+        assert.equal((await pg.query("select 1 from auth.users")).rows.length, 0);
+        assert.equal((await pg.query("select 1 from auth.identities")).rows.length, 0);
+        const result = await pg.query(`select
+            (select count(*)::int from nightly_gateway.supporter_grants where sponsor_code_hash is not null
+                and revoked_at is null and code_retired_at is null) as grants,
+            (select count(*)::int from nightly_gateway.sponsorships where revoked_at is null) as legacy,
+            (select count(*)::int from nightly_gateway.download_sessions) as downloads,
+            (select count(*)::int from nightly_gateway_v2.sponsorships where revoked_at is null) as seats,
+            (select count(*)::int from nightly_gateway_v2.sponsor_codes where revoked_at is null) as codes,
+            (select count(*)::int from nightly_gateway_v2.discord_subjects) as bindings,
+            (select count(*)::int from nightly_gateway_v2.device_proofs) as proofs,
+            has_table_privilege('authenticated', 'nightly_gateway_v2.discord_subjects', 'select') or
+            has_table_privilege('anon', 'nightly_gateway_v2.device_proofs', 'select') as exposed`);
+        assert.deepEqual(result.rows, [{ grants: 1, legacy: 1, downloads: 1, seats: 1, codes: 1, bindings: 0, proofs: 0, exposed: false }]);
     } finally {
         await pg.close();
     }

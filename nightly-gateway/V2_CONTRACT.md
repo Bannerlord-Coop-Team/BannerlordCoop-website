@@ -65,3 +65,28 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `NIGHTLY_WEBSITE_KEY` | Function secret and website env, same value as v1 |
 | `NIGHTLY_V2_FUNCTION_URL` | Worker var and website env |
 | `DISCORD_BOT_TOKEN` | Function secret, same bot as v1 |
+
+## Sponsorship storage and rollout
+
+Apply `20261225080000_nightly_gateway_sponsor_reservations.sql` before either updated Edge function.
+The four grant, code and seat tables take brief ACCESS EXCLUSIVE locks through commit to add
+nullable columns. Lock acquisition times out after one second per lock. The two existing trigger
+functions keep their advisory locks and exclude revoked seats. There is no backfill, validation
+scan or heap rewrite. Existing devices and downloads are untouched.
+
+At 573 grants, 827 Discord seats, nine website codes and nine website seats, allow under a
+second of uncontended DDL and tens of KiB for the empty private tables and indexes, excluding
+catalogs and WAL. Expect well under 1 MiB for 573 eventual identity references. These are
+estimates. The cost at deployment is independent of the number of existing seats.
+
+The lock order is website seats, website codes, Discord seats, then Discord grants.
+A Discord subject gets a private UUID for storage only. A device proof names the exact
+right used, including its source, both original identities and any new claim generation.
+Neither private table contains website credentials. Proof storage grows with approvals.
+A null `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
+
+Permanent row guards on both seat tables, Discord grants and website codes enforce
+**retire by UPDATE only**. An obsolete handler attempting a physical removal fails
+the transaction, including a cascading grant removal. Neither gateway schema has a
+foreign key to Auth users. Account deletion keeps the existing retention behaviour.
+Run the migration and deploy both readers in one quiet session, minutes apart.
