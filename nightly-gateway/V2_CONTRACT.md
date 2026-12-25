@@ -56,10 +56,9 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
 - `label` contains the Discord account ID, a website display name or `null`. `created_at` is epoch seconds.
-- The website and the legacy read API return all active seats, including both historical entries for
-  a friend. Both `account_id` and the legacy response's `discord_user_id` carry the original friend ID.
-  Remove an entry by that exact ID under the sponsor lock. Never translate a friend's current link.
-  During rollout publish the compatible website decoder before the Edge functions.
+- The website lists every active seat, including both historical entries for
+  a friend. Use the original friend ID in `account_id` for removal under the
+  sponsor lock. Never translate a friend's current link.
 - Friends can link Discord in a separate tab and retry approval on the original device. Signing in
   to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
@@ -148,7 +147,7 @@ evidence under the sponsor lock. A changed right, link or uncertain result requi
 
 ## Sponsor management
 
-`/nightly/v2/sponsor` is the only user-facing portal. Saved sponsor links and unfinished
-portal logins lead there. The Discord code creation route is retired. The website route
+`/nightly/v2/sponsor` is the only user-facing portal. Saved sponsor links lead there.
+Discord OAuth serves installer devices only. The website route
 requires a signed-in account and rechecks sponsor funding. Link the original Discord to
 manage seats and codes held there. Existing claims, devices and downloads remain readable.

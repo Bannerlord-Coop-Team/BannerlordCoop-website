@@ -11,11 +11,10 @@ import {
     body,
     createGatewayDatabase,
     discordScript,
-    FRIEND,
     gatewayHandler,
     installerRequest,
-    NOW,
     PATREON_ROLE,
+    seedDevice,
     seedGrant,
     SPONSOR,
     WEBSITE_KEY,
@@ -76,7 +75,7 @@ function value<T>(result: { ok: true; value: T } | { ok: false; status: number; 
     return result.value;
 }
 
-test("the website client drives device sign-in, a sponsor claim and the sponsor portal against the Edge handler", async () => {
+test("the website client drives device sign-in and a sponsor claim against the Edge handler", async () => {
     await seedGrant(database, SPONSOR, SPONSOR_CODE);
     const script = discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } });
     const { handler } = gatewayHandler(database, script);
@@ -89,8 +88,6 @@ test("the website client drives device sign-in, a sponsor claim and the sponsor 
 
     const deviceAuthorize = value(await client.startDeviceOAuth(created.user_code as string));
     assert.equal(new URL(deviceAuthorize).origin, "https://discord.com");
-    const portalAuthorize = value(await client.startSponsorOAuth());
-    assert.notEqual(stateOf(portalAuthorize), stateOf(deviceAuthorize));
 
     const needsSponsor = value(await client.completeOAuth("friend-code", stateOf(deviceAuthorize)));
     assert.equal(needsSponsor.outcome, "needs-sponsor");
@@ -104,22 +101,6 @@ test("the website client drives device sign-in, a sponsor claim and the sponsor 
         ok: false, status: 403, code: "invalid_sponsor_code",
     });
     assert.deepEqual(await client.claimSponsorship(needsSponsor.claim.deviceId, SPONSOR_CODE), { ok: true, value: null });
-
-    script.user = { id: SPONSOR, username: "Sponsor" };
-    script.member = { roles: [PATREON_ROLE] };
-    const portal = value(await client.completeOAuth("sponsor-code", stateOf(portalAuthorize)));
-    assert.equal(portal.outcome, "portal");
-    if (portal.outcome !== "portal") return;
-    assert.equal(portal.expiresIn, 86_400);
-
-    const listed = value(await client.sponsorPortal(portal.session)).seats;
-    assert.equal(listed.length, 1);
-    assert.equal(listed[0]!.discordUserId, FRIEND);
-    assert.equal(listed[0]!.label, `Discord account ${FRIEND}`);
-    assert.deepEqual(listed[0]!.createdAt, new Date(NOW * 1000));
-    assert.deepEqual(await client.removeSponsoredAccount(portal.session, FRIEND), { ok: true, value: null });
-    assert.deepEqual(value(await client.sponsorPortal(portal.session)), { seats: [] });
-    assert.deepEqual(await client.sponsorPortal("x".repeat(43)), { ok: false, status: 401, code: "authorization_expired" });
 });
 
 test("the website client decodes a wrong website key as the gateway's 401", async () => {
@@ -129,7 +110,8 @@ test("the website client decodes a wrong website key as the gateway's 401", asyn
         (url, init) => handler(new Request(url, init)),
         noLog,
     );
-    assert.deepEqual(await client.startSponsorOAuth(), { ok: false, status: 401, code: "unauthorized" });
+    const { userCode } = await seedDevice(database);
+    assert.deepEqual(await client.startDeviceOAuth(userCode), { ok: false, status: 401, code: "unauthorized" });
 });
 
 test("the Worker forwards an installer's device calls to the Edge handler and back, on both public hosts", async () => {

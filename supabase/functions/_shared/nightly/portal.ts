@@ -4,7 +4,7 @@ import { GatewayError } from "./http.ts";
 import { seats, type Subjects } from "./sponsor-pool.ts";
 import { withdrawSeat } from "./withdrawals.ts";
 
-/** Both portals show every original row. Labels are descriptive only and never resolve ownership. */
+/** The website shows every original row. Labels are descriptive only and never resolve ownership. */
 export async function portalRows(tx: GatewayQueries, owner: Subjects) {
     const held = await seats(tx, owner, "sponsor");
     const accounts = held.map((seat) => seat.friend).filter((friend) => !isDiscordSnowflake(friend));

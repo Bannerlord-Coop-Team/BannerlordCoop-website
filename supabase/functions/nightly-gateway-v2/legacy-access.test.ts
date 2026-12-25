@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { cryptoRandomBytes, randomSponsorCode, sha256 } from "../_shared/nightly/tokens.ts";
 import {
     discordScript, FRIEND as discordFriend, gatewayHandler, installerRequest, PATREON_ROLE, seedDevice, seedGrant,
-    seedSeat, seedSponsorSession, SPONSOR as discordSponsor, websiteRequest,
+    seedSeat, SPONSOR as discordSponsor, websiteRequest,
 } from "../nightly-gateway/test-harness.ts";
 import { createV2Database, FRIEND, OTHER, SPONSOR, v2Gateway } from "./test-harness.ts";
 
@@ -173,31 +173,17 @@ test("linking during funding cannot transfer a legacy code claim between sponsor
     assert.equal((await claim(FRIEND, waiting.id, legacy)).body.outcome, "sponsored-approved");
 });
 
-test("a website friend sponsored by an unlinked Discord member is visible and removable through either portal after linking", async () => {
-    for (const fromWebsite of [true, false]) {
-        const { legacy, park, claim, poll, website } = await legacyGrant();
-        const device = await park(FRIEND);
-        assert.equal((await claim(FRIEND, device.id, legacy)).status, 200);
-        const session = await seedSponsorSession(db, discordSponsor);
-        const { handler } = gatewayHandler(db, discordScript({
-            bot: { [discordSponsor]: { roles: [PATREON_ROLE] } },
-            websiteFunding: async () => "funded",
-        }));
-        const old = await handler(websiteRequest("/sponsor/portal", { session }));
-        const listed = await old.json() as { seats: { discord_user_id: string }[] };
-        const friendId = listed.seats[0]!.discord_user_id;
-        assert.equal(friendId, FRIEND);
-        await link(SPONSOR, discordSponsor);
-        const modern = await website(SPONSOR, "/v2/sponsor/portal");
-        assert.equal((modern.body.seats as { account_id: string }[])[0]!.account_id, friendId);
-        if (fromWebsite) {
-            assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: friendId })).status, 200);
-        } else {
-            assert.equal((await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: friendId }))).status, 204);
-        }
-        assert.equal((await poll(device)).status, 403);
-        assert.equal((await db.query("select 1 from nightly_gateway_v2.sponsorships where revoked_at is null")).rows.length, 0);
-    }
+test("after linking, a Discord sponsor can see and remove an existing website friend", async () => {
+    const { legacy, park, claim, poll, website } = await legacyGrant();
+    const device = await park(FRIEND);
+    assert.equal((await claim(FRIEND, device.id, legacy)).status, 200);
+    await link(SPONSOR, discordSponsor);
+    const portal = await website(SPONSOR, "/v2/sponsor/portal");
+    const [seat] = portal.body.seats as { account_id: string }[];
+    assert.equal(seat?.account_id, FRIEND);
+    assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND })).status, 200);
+    assert.equal((await poll(device)).status, 403);
+    assert.equal((await db.query("select 1 from nightly_gateway_v2.sponsorships where revoked_at is null")).rows.length, 0);
 });
 
 test("a delayed unfunded result cannot withdraw recovered funding or a replacement code and seat", async () => {
