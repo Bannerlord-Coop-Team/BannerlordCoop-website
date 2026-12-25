@@ -12,7 +12,7 @@ import { createGateway } from "../nightly-gateway/src/index.ts";
 import { requireNightlyDownloadSession } from "../nightly-gateway/src/downloads.ts";
 import { CANONICAL_GATEWAY_ORIGIN, PUBLIC_MANUAL_SERVER_ORIGIN } from "../nightly-gateway/src/origins.ts";
 import * as legacy from "../supabase/functions/nightly-gateway/test-harness.ts";
-import { FRIEND, FUNCTION_URL, v2Gateway } from "../supabase/functions/nightly-gateway-v2/test-harness.ts";
+import { FRIEND, FUNCTION_URL, SPONSOR, v2Gateway } from "../supabase/functions/nightly-gateway-v2/test-harness.ts";
 import { cryptoRandomBytes, randomSponsorCode } from "../supabase/functions/_shared/nightly/tokens.ts";
 
 assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -27,19 +27,27 @@ const fixture = {
     },
 };
 const file = (name) => readFileSync(readFileSync(".saved-v1/fixture", "utf8") + "/" + name);
-const code = randomSponsorCode(cryptoRandomBytes);
+const legacyCode = randomSponsorCode(cryptoRandomBytes);
 async function exercise(stage, hasSeat) {
     const baseline = stage === "original", website = stage === "website";
-    const modern = await v2Gateway(fixture, false);
+    const websiteCode = stage === "discord-with-website-code";
+    const crossOrigin = !hasSeat && (website || websiteCode);
+    const modern = await v2Gateway(fixture, crossOrigin);
     modern.script.now = Math.floor(Date.now() / 1000);
-    modern.script.funded.add(legacy.SPONSOR);
-    await legacy.seedGrant(fixture, legacy.SPONSOR, code);
-    if (hasSeat) await legacy.seedSeat(fixture, legacy.SPONSOR, legacy.FRIEND);
-    await db.query("insert into auth.identities values ($1,'discord',$2)", [FRIEND, legacy.FRIEND]);
+    const code = websiteCode ? await modern.newCode() : legacyCode;
+    assert.equal(typeof code, "string");
+    if (!websiteCode) {
+        modern.script.funded.add(legacy.SPONSOR);
+        await legacy.seedGrant(fixture, legacy.SPONSOR, code);
+        if (hasSeat) await legacy.seedSeat(fixture, legacy.SPONSOR, legacy.FRIEND);
+        // Cross-origin claims must work without a link or an existing seat.
+        if (!crossOrigin) await db.query("insert into auth.identities values ($1,'discord',$2)", [FRIEND, legacy.FRIEND]);
+    }
     const v1 = baseline ? original : legacy;
     const { handler } = v1.gatewayHandler(fixture, v1.discordScript({
-        bot: { [legacy.SPONSOR]: { roles: [legacy.PATREON_ROLE] } }, websiteFunding: async () => "unfunded",
-    }), Date.now, false);
+        bot: { [legacy.SPONSOR]: { roles: [legacy.PATREON_ROLE] } },
+        websiteFunding: async (id) => websiteCode && id === SPONSOR ? "funded" : "unfunded",
+    }), Date.now, crossOrigin);
     const worker = (baseline ? oldWorker : createGateway)({
         fetch: (url, init) => (url.startsWith(FUNCTION_URL) ? modern.handler : handler)(new Request(url, init)),
         log: legacy.noLog, openDatabase: async () => db,
@@ -104,6 +112,14 @@ async function exercise(stage, hasSeat) {
             throw new Error(`Saved installer failed (${stage}, seat=${hasSeat}, approved=${approved}, downloaded=${downloaded})`);
         });
         assert.ok(approved && downloaded);
+        if (crossOrigin) {
+            const pair = websiteCode ? [SPONSOR, legacy.FRIEND] : [legacy.SPONSOR, FRIEND];
+            const issued = await db.query(`select 1 from nightly_gateway_v2.device_proofs p
+                join nightly_gateway_v2.sponsorships s using (claim_id)
+                join nightly_gateway_v2.download_sessions d on d.token_hash = p.token_hash
+                where p.sponsor = $1 and p.friend = $2 and s.revoked_at is null`, pair);
+            assert.equal(issued.rowCount, 1);
+        }
         console.log(stage, hasSeat ? "existing seat" : "existing code", "installed");
     } finally { server.close(); }
 }
@@ -111,4 +127,5 @@ try {
     for (const stage of ["original", "discord", "website", "rollback"]) {
         for (const seat of [true, false]) await exercise(stage, seat);
     }
+    await exercise("discord-with-website-code", false);
 } finally { await db.end(); }
