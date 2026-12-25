@@ -80,6 +80,7 @@ export type DiscordScript = {
     /** Bot lookups by user ID; absent IDs are not in the guild. */
     bot: Record<string, { roles: string[] }>;
     tokenFailure?: () => Response;
+    memberFailure?: () => Response;
     websiteFunding?: (id: string) => Promise<"funded" | "unfunded" | "unavailable">;
     botFailure?: () => Response;
     /** Runs before each bot lookup is answered, e.g. to change the database mid-request. */
@@ -112,7 +113,7 @@ export function discordFetch(script: DiscordScript): typeof fetch {
         });
         if (url === "https://discord.com/api/v10/users/@me") return Response.json(script.user);
         if (url === `https://discord.com/api/v10/users/@me/guilds/${DISCORD_GUILD_ID}/member`) {
-            return script.member === null ? unknownMember() : Response.json(script.member);
+            return script.memberFailure?.() ?? (script.member === null ? unknownMember() : Response.json(script.member));
         }
         const botLookup = url.match(new RegExp(`^https://discord\\.com/api/v10/guilds/${DISCORD_GUILD_ID}/members/(\\d+)$`));
         if (botLookup !== null) {

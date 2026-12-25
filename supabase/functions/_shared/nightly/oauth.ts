@@ -121,7 +121,16 @@ async function completeDeviceLogin(context: GatewayContext, deviceId: string, co
 async function loginFunding(context: GatewayContext, ids: Subjects, accessToken: string) {
     const paid = ids.account ? await context.checkWebsite(ids.account) : "unfunded";
     if (paid === "funded") return paid;
-    return qualifiesForNightly(await context.discord.currentMemberIfPresent(accessToken)) ? "funded" : paid;
+    try {
+        return qualifiesForNightly(await context.discord.currentMemberIfPresent(accessToken)) ? "funded" : paid;
+    } catch (error) {
+        // Unknown Guild on /users/@me can mean the user cannot see the guild. Ask the bot
+        // about the authenticated Discord user before treating this as a guild outage.
+        if (!(error instanceof GatewayError) || error.upstream?.upstream_status !== 404 ||
+            error.upstream.upstream_code !== 10004 || !ids.discord) throw error;
+        const roles = await context.checkDiscord(ids.discord);
+        return roles === "unfunded" ? paid : roles;
+    }
 }
 
 /** Parks the device for the signed-in user and tells the website to show the sponsor-code form. */
