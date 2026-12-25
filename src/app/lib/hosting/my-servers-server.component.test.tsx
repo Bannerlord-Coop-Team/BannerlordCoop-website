@@ -793,6 +793,30 @@ it.each([
     expect(parsed.runtimeInsightWarning?.fieldPath).toBe("runtimeInsight.allowedActions");
 });
 
+it.each(["mod_load_failed", "game_crashed_during_load"])("accepts a guarded retry for %s without a mod diagnosis", async failureCode => {
+    const value = { ...summary, operationState: "failed", observedGameState: "failed",
+        runtimeInsight: { ...runtimeInsight, failureCode, allowedActions: ["start", "stop"], start: { ...failedStartInsight, failureCode } } };
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), value));
+    expectSummary(await getMyServerSummary(TOKEN, server.serverId), value);
+});
+
+it.each([
+    { name: "subscription hold", posture: { subscriptionHold: { state: "held", reason: "subscription-funding-lapsed",
+        removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } }, insight: {} },
+    { name: "unresolved drift", posture: { operationState: "drifted" }, insight: {} },
+    { name: "unknown game", posture: { observedGameState: "unknown" }, insight: { failureCode: "mod_load_failed" } },
+    { name: "stopped intent", posture: {}, insight: { desiredState: "stopped" } },
+    { name: "crash loop", posture: {}, insight: { crashLoopDetected: true } },
+    { name: "other failure", posture: {}, insight: { failureCode: "operation_failed" } },
+])("rejects combined load retry actions for $name", async ({ posture, insight }) => {
+    const value = { ...summary, operationState: "failed", observedGameState: "failed", ...posture,
+        runtimeInsight: { ...runtimeInsight, allowedActions: ["start", "stop"], ...insight } };
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), value));
+    const parsed = await getMyServerSummary(TOKEN, server.serverId);
+    expect(parsed.runtimeInsight).toEqual({ ...value.runtimeInsight, allowedActions: [] });
+    expect(parsed.runtimeInsightWarning?.fieldPath).toBe("runtimeInsight.allowedActions");
+});
+
 const failedModSummary = {
     ...summary, operationState: "failed", observedGameState: "failed",
     runtimeInsight: {
