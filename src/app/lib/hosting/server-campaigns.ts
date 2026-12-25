@@ -22,15 +22,24 @@ export async function listMyServerCampaigns(accessToken: string, serverId: strin
     const seen = new Set<string>();
     let cursor: string | null = null;
     let head: CampaignPage | null = null;
+    let includeModIds = true;
     for (let page = 0; page < MAXIMUM_PAGES; page += 1) {
-        const current: CampaignPage = parseCampaignPage(await requestMyServersApi(accessToken, {
+        const read = () => requestMyServersApi(accessToken, {
             method: "GET",
             configureEndpoint(url) {
                 url.searchParams.set("resource", "saves");
+                if (includeModIds) url.searchParams.set("includeModIds", "true");
                 url.searchParams.set("serverId", serverId);
                 url.searchParams.set("limit", String(PAGE_LIMIT));
                 if (cursor !== null) url.searchParams.set("cursor", cursor);
             },
+        });
+        const current = parseCampaignPage(await read().catch(error => {
+            // An older Edge or control plane rejects the extra field. Retry only this read in its original shape.
+            if (!includeModIds || !(error instanceof MyServersApiError) || !error.parsedEnvelope || error.retryable
+                || error.status !== 400 || error.code !== "invalid_request") throw error;
+            includeModIds = false;
+            return read();
         }));
         if (current.serverId !== serverId) throw new Error("Campaign page belongs to another server");
         head ??= current;

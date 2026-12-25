@@ -12,7 +12,9 @@ import { DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../../../../supabase/funct
 import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
 const runnerUpdateMessage = campaignResetStatusMessage({ serverId: "server", jobId: "job", state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, createTranslator("en", serverTestMessages["managed-server"]).t);
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), change: vi.fn(), resetStatus: vi.fn(), deleteSave: vi.fn(), deletionStatus: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mods: vi.fn(), list: vi.fn(), change: vi.fn(), resetStatus: vi.fn(), deleteSave: vi.fn(), deletionStatus: vi.fn(), refresh: vi.fn() }));
+vi.mock("./ServerManagementWorkspace", () => ({ useServerWorkspaceSectionShown: () => true }));
+vi.mock("@/app/lib/hosting/server-mods-transport", () => ({ createBrowserServerModCatalog: () => ({ listServerMods: mocks.mods }) }));
 vi.mock("next/navigation", () => { const router = { refresh: mocks.refresh }; return { useRouter: () => router }; });
 vi.mock("@/app/servers/managed-server-campaign-actions", () => ({ listManagedServerCampaigns: mocks.list, changeManagedServerCampaign: mocks.change, readManagedServerCampaignReset: mocks.resetStatus }));
 vi.mock("@/app/servers/managed-server-save-actions", () => ({ deleteManagedServerSave: mocks.deleteSave, readManagedServerSaveDeletion: mocks.deletionStatus }));
@@ -51,6 +53,35 @@ async function render(status: OwnerFileStatus | null = stopped, canDelete = fals
 }
 function button(label: string) { const found = [...container.querySelectorAll("button")].find((el) => el.textContent === label); if (!found) throw Error(`Missing button ${label}`); return found; }
 function dialog() { return container.querySelector("dialog")!; }
+
+it("compares imported mods on each read without blocking selection or guessing on a failed read", async () => {
+    await render();
+    expect(mocks.mods).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Mods at import");
+    const modIds = ["forestguard", "red riders", "banners", "archers"];
+    const items = [campaigns.items[0], { ...campaigns.items[1], modIds }];
+    mocks.list.mockResolvedValue({ ok: true, campaigns: { ...campaigns, items } });
+    mocks.mods.mockResolvedValueOnce({ mods: [{ id: "ForestGuard", enabled: true }, { id: "Red Riders", enabled: false },
+        { id: "Banners", enabled: true, runsOn: "players" }] });
+    await render({ ...stopped, updatedAt: "2026-10-02T12:01:00.000Z" });
+    expect(container.textContent).toContain("Mods at import · ForestGuard, Red Riders, Banners, archers");
+    expect(container.textContent).toContain("Missing on this server · archers");
+    expect(container.textContent).toContain("Disabled on this server · Red Riders");
+    expect(container.textContent).toContain("Players only · Banners");
+    expect(container.textContent).toContain("may not load without these mods");
+    expect(button("Use this campaign").disabled).toBe(false);
+    mocks.change.mockResolvedValue({ ok: true, selection: { serverId, activeSaveId: importedId } });
+    mocks.list.mockResolvedValue({ ok: true, campaigns: { ...campaigns, items, activeSaveId: importedId } });
+    mocks.mods.mockResolvedValueOnce({ mods: modIds.map(id => ({ id, enabled: true })) });
+    await act(async () => button("Use this campaign").click());
+    expect(container.textContent).toContain("Campaign selected");
+    expect(container.textContent).not.toContain("may not load");
+    mocks.mods.mockRejectedValueOnce(new Error("Offline"));
+    mocks.list.mockResolvedValue({ ok: true, campaigns: { ...campaigns, items } });
+    await act(async () => button("Refresh list").click());
+    expect(container.textContent).toContain("Mods are unavailable");
+    expect(container.textContent).not.toContain("Missing on this server");
+});
 
 it("lists campaigns with the selection marked and enables changes after reading expanded stopped status", async () => {
     await render({ ...stopped, operationState: "running", observedGameState: "running" });

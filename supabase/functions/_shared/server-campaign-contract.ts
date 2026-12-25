@@ -1,3 +1,4 @@
+import { isOwnerModId, MOD_MAXIMUM_INSTALLED_OWNER_MODS } from "./server-mods-contract.ts";
 import { requireUuid } from "./server-file-contract.ts";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -19,6 +20,7 @@ export type CampaignSummary = {
     importedBy: "system" | "owner";
     /** The save's War Sails mode read from its header; null when unknown, absent from older control planes. */
     warSails?: boolean | null;
+    modIds?: string[];
 };
 
 export type CampaignPage = {
@@ -81,7 +83,9 @@ const CAMPAIGN_KEYS = ["byteSize", "createdAt", "displayName", "importedBy", "la
 
 /** Validates one listed campaign; the War Sails label is optional so older control planes still parse. */
 function parseCampaignSummary(value: unknown): CampaignSummary {
-    if (!isRecord(value) || !hasExactKeys(value, Object.hasOwn(value, "warSails") ? [...CAMPAIGN_KEYS, "warSails"] : CAMPAIGN_KEYS)) throw new Error("Invalid campaign");
+    if (!isRecord(value) || !hasExactKeys(value, [...CAMPAIGN_KEYS, ...["warSails", "modIds"].filter(key => Object.hasOwn(value, key))])) throw new Error("Invalid campaign");
+    if (Object.hasOwn(value, "modIds") && (!Array.isArray(value.modIds) || value.modIds.length > MOD_MAXIMUM_INSTALLED_OWNER_MODS
+        || !value.modIds.every(isOwnerModId))) throw new Error("Invalid campaign mods");
     if (Object.hasOwn(value, "warSails") && value.warSails !== null && typeof value.warSails !== "boolean") throw new Error("Invalid campaign War Sails mode");
     requireUuid(value.saveId);
     if (typeof value.displayName !== "string" || value.displayName.length < 1 || value.displayName.length > 128 || /[\p{Cc}\p{Cf}]/u.test(value.displayName)) throw new Error("Invalid campaign name");
