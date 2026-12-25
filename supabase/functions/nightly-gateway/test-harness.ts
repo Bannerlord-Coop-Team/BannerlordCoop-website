@@ -207,14 +207,14 @@ export function failingDatabase(failure: () => unknown): GatewayDatabase {
 export function noLog(): void {}
 
 /** A handler over the shared database (or a wrapper of it) and a Discord script, plus its logs and pool. */
-export function gatewayHandler(database: PgliteQueries, script: DiscordScript, clock = () => NOW * 1000) {
+export function gatewayHandler(database: PgliteQueries, script: DiscordScript, clock = () => NOW * 1000, softRetirement = true) {
     const logs: Record<string, unknown>[] = [];
     const pool = new SingleConnectionPool(database);
     const handler = createNightlyGatewayHandler({
         websiteKey: WEBSITE_KEY,
         discord: { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN },
         fetch: discordFetch(script),
-        softRetirement: true,
+        softRetirement,
         checkWebsite: script.websiteFunding,
         database: pooledGatewayDatabase(pool),
         clock,

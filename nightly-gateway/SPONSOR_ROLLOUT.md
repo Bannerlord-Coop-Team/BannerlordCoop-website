@@ -1,0 +1,100 @@
+# Nightly sponsorship release
+
+The release owner records a separate GO and UTC start for each numbered stage. The Coop orchestrator alone retargets the next draft to main, checks the reviewed diff and green Verify and Workers results, and merges. No live step before the rollout and backup clear. Do not expose identities, codes, credentials, bodies or query strings in evidence. Record revisions, aggregate counts and outcome only.
+
+Use the verified project and an approved checkout. Keep the previous Worker version ID and installer assets. Prepare from the approved main revision after each merge. Treat migration and the two function deploys as one uninterrupted change. Leave the Worker on `discord` and `NIGHTLY_SOFT_RETIREMENT` unset or paused until their separate gates. Never deploy an intermediate #569 reader. Budget 2–3 hours after approval with adequate traffic, plus CI and any holds. Low traffic can push the switch to another day.
+
+## Before traffic changes
+
+1. **CI and backup, 10–20 minutes excluding queue time.** Require the PostgreSQL concurrency step and eight successful saved Linux installs in Verify on the final stack. Require the Windows 5.1 fixture on #573. In an isolated GitHub runner the Linux check compares the public script to the canonical script at pre-cutover main `76899b1cd1dd88cfd261792fb65b0cc9b43c9148`. It installs a synthetic client via local HTTPS with a seeded Discord seat and a current Discord code on each of original, updated Discord, website, and Discord again. Auth and payment providers, browser approval and artifact storage use fixtures. Windows runs mocked device flows separately. Neither job approves a live device.
+
+   The database operator verifies current PITR coverage and takes a consistent backup of both private schemas through the approved encrypted backup service. Include grants, both seat tables, codes, device sessions, downloads, OAuth and portal sessions, plus schema and trigger definitions. Record the UTC recovery point and verify the archive index and a restore to isolated storage. For a preconfigured protected backup host with a read-only service and encrypted destination the equivalent commands are
+
+   ```sh
+   umask 077
+   pg_dump --dbname="service=$READONLY_SERVICE" --format=custom --schema=nightly_gateway --schema=nightly_gateway_v2 --file="$PROTECTED_ARCHIVE"
+   pg_restore --list "$PROTECTED_ARCHIVE" > "$PROTECTED_INDEX"
+   ```
+
+   Never save the archive to the checkout, CI artifacts or chat. Stop before DDL if the backup is unavailable or unverified. Save the preflight traffic baseline described below. Prepare the two Edge deploys in advance. Confirm the website is ready to consume original Discord IDs and website UUIDs before any new responses.
+
+2. **Website compatibility, 2–5 minutes plus observation.** With the release owner's approval merge #568–571 in order without deploying the migration or functions individually. Confirm the website build for #571 is serving the compatible decoder and both sign-in routes. This preflight avoids a decoder gap when the new functions respond. On a UI failure before DDL restore the prior website build and stop. Observe for 15 minutes.
+
+3. **Migration and both functions in Discord mode, 3–8 minutes plus observation.** Before DDL the database operator checks `supabase migration list --linked` and `supabase db push --linked --dry-run`. Require exactly `20261225061000_nightly_gateway_sponsor_reservations.sql` pending. Capture before counts. Apply `supabase db push --linked`, confirm the ledger and immediately capture after counts. Website seats, website codes, Discord seats and Discord grants lock in that order through commit. A one-second lock timeout aborts the transaction. Check counts and ledger before retrying. Do not repair history or remove the guard.
+
+   Within minutes the Edge operator deploys the **same approved #571-or-later source** with #570's locked payment recheck to both functions. Verify both deployed revisions, configuration, logs and website behavior. Check an in-flight sign-in and subsequent credential issue through the aggregates. Leave rotation, removal and withdrawal disabled. Existing claims stay open.
+
+   ```sh
+   supabase functions deploy nightly-gateway --project-ref "$PROJECT_REF" --use-api
+   supabase functions deploy nightly-gateway-v2 --project-ref "$PROJECT_REF" --use-api
+   supabase functions list --project-ref "$PROJECT_REF"
+   ```
+
+   Repeat counts after both deploys. On partial deploy finish the compatible pair promptly and hold further changes. Reconcile unexpected changes against live claims. Keep retirement paused, correct forward and leave the schema intact. Never roll back to a reader that ignores retirements or private keys. Observe for 15 minutes.
+
+4. **Saved sessions on Discord, 5–10 minutes plus observation.** Merge #572 only with GO. Website operator verifies the tagged activation redirect. Edge operator redeploys `nightly-gateway` using the command above and verifies the new poll reader has fully replaced its predecessor. The Worker operator runs the following from #572. This version retains the old installer files.
+
+   ```sh
+   npm run gateway:check
+   npm run gateway:dry-run
+   git diff --exit-code -- nightly-gateway/public
+   npx --yes wrangler@4.40.2 deploy --config nightly-gateway/wrangler.jsonc --var NIGHTLY_DEVICE_FLOW:discord
+   npx --yes wrangler@4.40.2 deployments list --config nightly-gateway/wrangler.jsonc
+   ```
+
+   Save this compatible Discord deployment ID. Check logs for new v1 sessions and functioning polls. If routing fails, keep Discord mode and both readers, correct the Worker or website redirect and repeat. Observe for 15 minutes. Hold here until the traffic gate passes.
+
+## Later changes
+
+5. **Website mode, 2–5 minutes plus observation.** After a separate GO the Worker operator repeats the #572 deploy with `--var NIGHTLY_DEVICE_FLOW:website`. Confirm the version and that saved v1 starts now reach the v2 function. Tagged links and pending polls keep their original destination. On a stop signal revert new starts to Discord immediately as described below. Observe for 15 minutes before merging scripts.
+
+6. **Publish scripts, 5–10 minutes plus observation.** Merge #573 only after GO. Raw GitHub fallback changes at merge. Repeat the Worker checks and deploy from #573 in website mode. Check served payload digests against the approved assets and watch v2 sign-ins and download issues. For rollback restore the #572 Discord Worker and asset bundle and arrange a reviewed fallback correction on main. Cached v2 scripts still use the website. Observe for 15 minutes.
+
+7. **One portal, 5–10 minutes plus observation.** Merge #574 with GO. Verify website publication, the single management link and old bookmark redirects. Repeat Worker checks and deploy from #574 in website mode. Redeploy the v1 function from #574 to retire its code issuer, verify the approved v2 revision still contains #570's recheck and confirm previous versions have drained. Hold and correct a broken redirect or portal forward. Keep one issuer and both readers. Observe for 15 minutes.
+
+8. **Retirement last, 2–5 minutes plus observation.** Only after a separate GO, passing website traffic, confirmation of #570's final payment recheck in both deployed functions and zero old-version requests for a full platform maximum request lifetime, the Edge operator runs `supabase secrets set NIGHTLY_SOFT_RETIREMENT=enabled --project-ref "$PROJECT_REF"`. Confirm both revisions observe it. Check counts and error totals for 15 minutes. To stop withdrawals, rotations and removals use the same command with `paused`. This preserves claims and never restores already retired rights. Keep both updated readers.
+
+## Read-only evidence and decision rules
+
+For production SQL the release observer uses only `node "$QRO" "$SELECT" 1600 --project "$PROJECT_REF"`, with QRO pointing to the approved qro.mjs. Run the following unchanged before and after DDL and after deployment. Record all values with UTC. The prior Dec 24 CT observation was 827 Discord seats, 419 Discord code hashes, 9 website seats and 9 website codes. Immediate before and after counts are pending. After DDL also repeat with `revoked_at is null` on each table and `code_retired_at is null` on the grant count. A stored hash alone does not establish eligibility.
+
+```sql
+select now() as observed_utc,
+ (select count(*) from nightly_gateway.sponsorships) as discord_seats,
+ (select count(*) from nightly_gateway.supporter_grants where sponsor_code_hash is not null) as discord_codes,
+ (select count(*) from nightly_gateway_v2.sponsorships) as website_seats,
+ (select count(*) from nightly_gateway_v2.sponsor_codes) as website_codes
+```
+
+Watch each stage from its UTC start for at least 15 minutes. Use read-only, time-filtered Edge and Worker analytics, split by function version, path and status. Compare with the same UTC interval on each of the previous three days. Record started sessions (201), approved devices (approved or consumed), refused devices (denied or declined), waiting devices and downloads issued (consumed, one credential per device). Use the following cohort check, substituting the actual UTC start epoch for `START_EPOCH`. Repeat with the same starting point 10 minutes after the interval closes so the last device can finish.
+
+```sql
+select flow,count(*) started,
+ count(*) filter(where status in ('approved','consumed')) approved,
+ count(*) filter(where status in ('denied','declined')) refused,
+ count(*) filter(where status in ('pending','awaiting-sponsor')) waiting,
+ count(*) filter(where status='consumed') issued
+from (
+ select 'discord' flow,status,created_at from nightly_gateway.device_sessions
+ union all select 'website',status,created_at from nightly_gateway_v2.device_sessions
+) d
+where created_at >= START_EPOCH and created_at < START_EPOCH + 900
+group by flow
+```
+
+Group the structured `nightly_gateway_request_failed` and `nightly_gateway_v2_request_failed` events by route and error code. Separate access denied, role/funding required, invalid sponsor code, full pool, already sponsored, expired, provider unavailable and internal errors. Exclude expected 428 pending polls. Count 503s separately from refusals. Repeated requests are not unique users. Failed approvals can leave a device waiting, so never infer a refusal reason from a database status alone. No raw log exports. Historical v2 rows may already be purged. Use retained 201 start and 200 token counts in logs for matched intervals, and mark missing approval or refusal data unavailable. Never treat missing history as zero.
+
+- **Advance** only with at least 5 matured starts and 3 issued downloads on the affected flow, no unexplained failures and no stop signal. Sum adjacent 15-minute windows as needed and compare like-for-like prior windows. With fewer observations report “insufficient traffic” and hold the next step, especially the website switch. If a matched baseline is missing, record the gap and require explicit release-owner assessment before proceeding.
+- **Hold immediately** on an unexplained seat or code count drop, any confirmed loss of valid access or an unverified deployment. Pause retirement if active. Before the switch stay on Discord and correct forward.
+- **Return new starts to Discord** on one confirmed regression for a valid seat/code, two failed session starts or token issues from separate attempts within five minutes due to gateway 5xx, zero issues after three approvals have had time to poll, or a drop of at least 30 percentage points in issued/started with at least five matured starts in both current and historical samples. A normal decline or a repeated poll alone is insufficient. Investigate a shared dependency outage even if both modes fail.
+- **Rollback timing.** The Worker operator redeploys the compatible checkout with `--var NIGHTLY_DEVICE_FLOW:discord`, or restores the saved #572 Discord version and assets using `npx --yes wrangler@4.40.2 rollback "$DISCORD_VERSION" --config nightly-gateway/wrangler.jsonc`. Target 1–3 minutes from decision to observed routing, not a propagation guarantee. Confirm deployment ID and the first new v1 start in Edge logs. Existing sessions, links and downloads keep their own routes and lifetimes. Observe another 15 minutes and record the actual delay.
+
+## Accepted limits and recovery
+
+- If a sponsor lapses while versions overlap, a previously issued credential can survive until its normal one-hour expiry. A refused legacy delete can require retry, and an in-flight installer can require restart.
+- An old reader can admit multiple extra seats, including two above ten. Preserve them and block fresh admissions until the shared total falls below ten.
+- A Discord role restored between the last lookup and withdrawal may require an authorized manual restoration as described below.
+- A removal form left open can remove a renewed seat for the same original friend ID. Reload the portal before removing a friend.
+- After rollback a saved v1 payload needs a linked Discord to prove a website-only seat. Saved launchers fetch current payloads and still need website sign-in while those payloads use v2.
+
+For a confirmed mistaken withdrawal, pause retirement and verify current eligibility and original ownership privately. Obtain separate incident approval for the database operator. Compare the pre-event backup and current rows by original owner, friend, source, claim generation, code hash and exact withdrawal time. Under the same ordered identity locks as the gateway, use a transaction to clear `revoked_at` by UPDATE only on the matching original grant, seats and website code. Clear `code_retired_at` only for a Discord code that was current immediately before this withdrawal and has no replacement. Require unchanged claim IDs, hashes, timestamps and expected row counts. If any row has been reused, intentionally removed or replaced, or evidence is uncertain, roll back and escalate. Never restore an entire database over live data or revive download or login credentials. Verify counts and fresh approval before resuming retirement.

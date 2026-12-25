@@ -105,8 +105,7 @@ Outcomes returned by `/oauth/complete`:
 
 ## 7. Rollout (each step after explicit approval)
 
-1. Verify the backup and publish the compatible website decoder. In one quiet session apply the [additive migration](../nightly-gateway/V2_CONTRACT.md#sponsorship-storage-and-rollout) and deploy both updated functions minutes apart. Record before and after counts.
-2. Leave retirement disabled until both prior revisions drain. Claims stay open. Enable retirement only after confirming the new readers and checking existing seats and downloads.
-3. Publish the tagged activation redirect and dual poll reader. Test a saved installer and a current code with `NIGHTLY_DEVICE_FLOW=discord`, then `website`, and again after rollback in staging. Preserve both readers and the original data.
-4. Publish the matching Linux and Windows scripts, then the single website portal and legacy redirects. Retire the old code creation route. Keep both claim routes.
-5. For rollback of new v1 sessions select `discord`. Native v2 clients keep using the website. To restore the previous installer payloads, also restore the compatible Worker assets and correct the GitHub fallback. Never restore functions that ignore retirements.
+Follow the [sponsorship release runbook](../nightly-gateway/SPONSOR_ROLLOUT.md).
+Start with both readers in Discord mode. Switch to website approval separately after observing enough traffic.
+Enable retirement last, with #570's final payment recheck verified in both deployed functions and all old versions drained.
+Keep both compatible readers on rollback.
