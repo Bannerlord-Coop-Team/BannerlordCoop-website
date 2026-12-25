@@ -439,14 +439,19 @@ function progress(phase: string, state = "running", label = phase) {
     return { serverId: progressServerId, jobId: progressJobId, phase, state, progress: label };
 }
 
-it.each(["failed", "retry-wait"] as const)("restores truthful %s progress after page reload without dispatching Start", async state => {
+it.each([
+    { state: "failed", retryAllowed: false },
+    { state: "failed", retryAllowed: true },
+    { state: "retry-wait", retryAllowed: false },
+] as const)("restores $state progress after reload without dispatching Start (retry allowed $retryAllowed)", async ({ state, retryAllowed }) => {
     vi.useFakeTimers();
     request.mockClear();
     const receipt = { action: "start" as const, jobId: progressJobId, state, phase: state, progress: `Attempt 2 of 5. ${state === "failed" ? "Automatic Start retries have stopped." : "Next retry: 2026-09-20T12:05:00.000Z."}`,
         attemptCount: 2, maximumAttempts: 5, nextRetryAt: state === "retry-wait" ? "2026-09-20T12:05:00.000Z" : null,
         stoppedRetrying: state === "failed", failureCode: state === "failed" ? "game_crashed_during_load" as const : null,
         recommendedAction: state === "failed" ? "review-backups" as const : null };
-    const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: "2026-09-20T12:00:00.000Z", allowedActions: state === "failed" ? ["stop"] : [],
+    const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: "2026-09-20T12:00:00.000Z",
+        allowedActions: retryAllowed ? ["start", "stop"] : state === "failed" ? ["stop"] : [],
         crashLoopDetected: false, failureCode: receipt.failureCode, recommendedAction: receipt.recommendedAction,
         failureMessage: state === "failed" ? "The game crashed while loading your campaign." : null,
         recommendation: state === "failed" ? "Review available backups before choosing recovery." : null, start: receipt };
@@ -461,7 +466,7 @@ it.each(["failed", "retry-wait"] as const)("restores truthful %s progress after 
             expect(container.textContent).not.toContain("Waiting to retry");
         } else expect(container.textContent).toContain("Next retry:");
         const buttons = [...container.querySelectorAll("button")];
-        expect(buttons.find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(true);
+        expect(buttons.find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(!retryAllowed);
         expect(buttons.find(button => button.textContent === "Stop")?.disabled).toBe(state !== "failed");
         expect(buttons.find(button => button.textContent === "Restart")?.disabled).toBe(true);
         expect(request).not.toHaveBeenCalled();
