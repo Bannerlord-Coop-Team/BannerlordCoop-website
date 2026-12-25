@@ -200,19 +200,16 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
             const bytes = await readServerModArchive(archive, index * MOD_UPLOAD_CHUNK_BYTES, modChunkLength(totalBytes, index));
             const sha256 = await dependencies.sha256(bytes);
             let sends = 0;
-            const send = (refreshSession: boolean) => {
+            const send = () => call(refreshSession => {
                 sends += 1;
                 return transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal: stopped });
-            };
+            }, MODS_RETRY_WINDOW_MILLISECONDS, stopped);
             try {
-                await call(send, MODS_RETRY_WINDOW_MILLISECONDS, stopped);
+                await send();
             } catch (error) {
                 if (!overlapped || !retryWithoutOverlap(error)) throw error;
                 // A relay ahead of us can spend our timeout or temporarily count against free space twice.
-                retryAlone.push(async () => {
-                    await call(send, 0, stopped);
-                    await acknowledge(bytes.byteLength);
-                });
+                retryAlone.push(() => send().then(() => acknowledge(bytes.byteLength)));
                 return;
             }
             overlap = sends === 1 && now() - acknowledgedAt <= MOD_CHUNK_OVERLAP_MILLISECONDS;

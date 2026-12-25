@@ -181,7 +181,7 @@ async function heldChunks(chunkCount: number, signal?: AbortSignal) {
     const puts: { index: number; bytes: Uint8Array; signal: AbortSignal; answer: (reply: Reply) => void }[] = [];
     const routes: string[] = [];
     const progress: number[] = [];
-    const time = { now: 0 };
+    const time = { now: 0, sleeps: [] as number[] };
     const upload = archive((chunkCount - 1) * MOD_UPLOAD_CHUNK_BYTES + 5);
     const installed = state(await webSha256(upload.bytes));
     const catalog = createServerModCatalog({
@@ -197,7 +197,7 @@ async function heldChunks(chunkCount: number, signal?: AbortSignal) {
         },
         // Synchronous hashing keeps concurrent puts in order and lets one event loop turn drain every ready send.
         sha256: async bytes => createHash("sha256").update(bytes).digest("hex"),
-        randomUUID: () => "00000000-0000-4000-8000-000000000001", sleep: async () => {}, now: () => time.now,
+        randomUUID: () => "00000000-0000-4000-8000-000000000001", sleep: async ms => { time.sleeps.push(ms); }, now: () => time.now,
     });
     const result = catalog.uploadServerMod(SERVER_ID, REVISION, upload, ({ sentBytes }) => progress.push(sentBytes), { signal });
     result.catch(() => undefined);
@@ -264,6 +264,40 @@ test("recovers when the 110 s and 155 s relays outlast both Edge attempts for th
     assert.deepEqual(await sent(5), [0, 1, 2, 2, 2]);
     assert.equal(puts[4].bytes, puts[2].bytes);
     time.now = 265_000;
+    puts[4].answer(accepted);
+    assert.deepEqual(await result, installed);
+});
+
+test("two 200 s relays give the second chunk a fresh retry window when it goes alone", async () => {
+    const { puts, time, result, installed, sent, accepted } = await overlappedChunks();
+    const timeout = refused("control_plane_unavailable", true);
+    time.now = 120_000;
+    puts[1].answer(timeout);
+    puts[2].answer(timeout);
+    assert.deepEqual(await sent(5), [0, 1, 2, 1, 2]);
+    time.now = 200_000;
+    puts[3].answer(accepted);
+    await sent(5);
+    time.now = 241_000;
+    puts[4].answer(timeout);
+    assert.deepEqual(await sent(6), [0, 1, 2, 1, 2, 2]);
+    time.now = 361_000;
+    puts[5].answer(timeout);
+    assert.deepEqual(await sent(7), [0, 1, 2, 1, 2, 2, 2]);
+    assert.deepEqual(time.sleeps, [1_000, 1_000, 1_000]);
+    time.now = 400_000;
+    puts[6].answer(accepted);
+    assert.deepEqual(await result, installed);
+});
+
+test("backs off on busy when resending a chunk alone after a storage refusal", async () => {
+    const { puts, time, result, installed, sent, accepted } = await overlappedChunks();
+    puts[2].answer(refused("mod_host_storage_low"));
+    puts[1].answer(accepted);
+    assert.deepEqual(await sent(4), [0, 1, 2, 2]);
+    puts[3].answer(refused("busy", true));
+    assert.deepEqual(await sent(5), [0, 1, 2, 2, 2]);
+    assert.deepEqual(time.sleeps, [1_000]);
     puts[4].answer(accepted);
     assert.deepEqual(await result, installed);
 });
