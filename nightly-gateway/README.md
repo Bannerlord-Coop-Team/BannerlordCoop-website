@@ -26,8 +26,8 @@ Both readers check the original seat and current identities again at issue. See
 ### Saved installers
 
 The Worker variable `NIGHTLY_DEVICE_FLOW` selects the destination of **new**
-`POST /v1/device/sessions` calls. The default `discord` keeps the original path.
-Set `website` only after both Edge readers and the website redirect are live.
+`POST /v1/device/sessions` calls. Deploy the default `website` only after both
+Edge readers and the website redirect are live. Override it with `discord` for rollback.
 The old response still starts with the caller's own origin and `/activate?code=`.
 The marker `&v=2` takes that browser to website approval. An untagged link starts
 Discord sign-in for a live legacy device. With no live match the website checks

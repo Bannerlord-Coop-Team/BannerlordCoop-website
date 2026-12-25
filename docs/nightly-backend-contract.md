@@ -22,8 +22,8 @@ Rule of thumb: **only the Edge Function calls Discord, and only the Worker reads
 
 Native website calls always use `/v2/device/*` and `/v2/activate`. See
 [the v2 contract](../nightly-gateway/V2_CONTRACT.md). For saved scripts, the Worker
-setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The default
-`discord` uses the existing OAuth route. With `website`, the Worker creates a v2
+setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The rollback
+override `discord` uses the existing OAuth route. By default `website` creates a v2
 device and appends `&v=2` to the v1 verification URI. The website sends only its
 normalized user code to `/nightly/v2/activate`. Both links work after switching back.
 An untagged old activation link continues Discord OAuth for a live v1 device. When
