@@ -97,7 +97,21 @@ test("nightly cutover on separate PostgreSQL connections", { timeout: 60_000 }, 
         await pending;
         assert.equal((await seats(db, owner, "sponsor")).length, 1);
     });
-    await t.test("a delayed negative check cannot withdraw newly funded rights or an intervening claim", async () => {
+    await t.test("the final payment recheck protects unchanged rights when funding resumes", async () => {
+        await reset();
+        await claim(other, current);
+        const checks: boolean[] = [];
+        const renewed: Access = { ...access, checkWebsite: async (account, tx) => {
+            assert.equal(account, website);
+            checks.push(!!tx);
+            return tx ? "funded" : "unfunded";
+        } };
+        await assert.rejects(eligible(renewed, owner), { status: 503 });
+        assert.deepEqual(checks, [false, true]);
+        assert.equal((await seats(db, owner, "sponsor")).length, 1);
+        assert.equal((await pool.query("select 1 from nightly_gateway_v2.sponsor_codes where revoked_at is null")).rowCount, 1);
+    });
+    await t.test("a delayed negative check cannot withdraw an intervening claim", async () => {
         await reset();
         let stale = true;
         const late: Access = { ...access, checkWebsite: async () => {

@@ -21,6 +21,14 @@ export async function createDeviceSession(context: V2Context): Promise<Response>
     const deviceSecret = randomToken(context.random);
     const userCode = randomUserCode(context.random);
     const now = context.now();
+    // Purges sessions whose download token has expired too. ARRAY(...) runs the subquery once, so LIMIT bounds the batch.
+    await context.db.query(
+        `DELETE FROM nightly_gateway_v2.device_sessions WHERE id = ANY(ARRAY(
+            SELECT id FROM nightly_gateway_v2.device_sessions WHERE expires_at < $1
+            ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+         ))`,
+        [now - DOWNLOAD_SESSION_SECONDS],
+    );
     await context.db.query(
         `INSERT INTO nightly_gateway_v2.device_sessions (id, device_secret_hash, user_code, status, created_at, expires_at)
          VALUES ($1, $2, $3, 'pending', $4, $5)`,

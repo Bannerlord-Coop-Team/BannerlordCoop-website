@@ -39,6 +39,21 @@ jobs:
           sudo apt-get install --yes p7zip-full
       - run: npm ci --no-audit --no-fund
       - run: npx tsx --test tests/nightly-postgres.ts
+      - name: Install with the unchanged pre-cutover Linux payload
+        run: |
+          git fetch --no-tags --depth=1 origin 76899b1cd1dd88cfd261792fb65b0cc9b43c9148
+          mkdir .saved-v1
+          git archive FETCH_HEAD installer/install-linux.sh nightly-gateway/public/install-linux.sh nightly-gateway/src \
+            supabase/functions/{_shared/{nightly,edge-http.ts,discord-support.ts},nightly-gateway/test-harness.ts} | tar -xC .saved-v1
+          cd .saved-v1
+          cmp installer/install-linux.sh nightly-gateway/public/install-linux.sh
+          host=nightly.bannerlordcoop.com
+          echo "127.0.0.1 $host" | sudo tee -a /etc/hosts
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem \
+            -subj "/CN=$host" -addext "subjectAltName=DNS:$host" 2>/dev/null
+          cd ..
+          NO_PROXY="$host" npx tsx tests/nightly-saved-installer.mjs
+          mv .saved-v1 "$RUNNER_TEMP/saved-v1"
       - run: npx next typegen
       - run: npx tsc --noEmit
       - run: npm run lint
