@@ -27,8 +27,8 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
     const unconfirmedResetMessage = t("campaigns.resetOutcomeHelp", { supportLink: DISCORD_SUPPORT_URL });
     const router = useRouter();
     const [campaigns, setCampaigns] = useState<Campaigns | null>(null);
-    const snapshot = useContext(WorkspaceMods)?.snapshot;
-    const catalog = snapshot?.serverId === serverId ? snapshot.catalog : undefined;
+    const mods = useContext(WorkspaceMods);
+    const catalog = mods?.snapshot?.serverId === serverId ? mods.snapshot.catalog : undefined;
     const [loadError, setLoadError] = useState("");
     const [message, setMessage] = useState("");
     const [pending, startTransition] = useTransition();
@@ -191,7 +191,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             {stopHint && <p className="text-xs leading-5 text-foreground-muted">{stopHint}</p>}
             <div className="ml-auto flex flex-wrap gap-2">
-                <button type="button" className={fileButtonClass} disabled={busy} onClick={() => setVersion((value) => value + 1)}><RefreshCw aria-hidden className="size-4" />Refresh list</button>
+                <button type="button" className={fileButtonClass} disabled={busy} onClick={() => { mods?.publish(null); setVersion(value => value + 1); }}><RefreshCw aria-hidden className="size-4" />Refresh list</button>
                 <DisabledControlHint disabled={newCampaignDisabled} message={newCampaignHint}>
                     <button type="button" className={fileButtonClass} disabled={newCampaignDisabled} onClick={() => { setNewMode("classic"); setConfirming(true); }}><Sparkles aria-hidden className="size-4" />New campaign</button>
                 </DisabledControlHint>
@@ -234,7 +234,7 @@ function CampaignMods({ ids, catalog }: { ids: string[]; catalog: ReadonlyMap<st
     });
     return <div className="mt-1 max-w-prose break-words text-sm text-foreground-muted" aria-live="polite">
         <p>{t("campaigns.importMods")} · {names.join(", ")}</p>
-        {!catalog && <p>{t("campaigns.checkMods")}</p>}
+        {!catalog && <p>{t("campaigns.checkMods")} <span className="whitespace-nowrap">{t("mods.heading")} → {t("mods.refresh")}</span></p>}
         {players.length > 0 && <p>{t("mods.runsOn.players")} · {players.join(", ")}</p>}
         {(missing.length > 0 || disabled.length > 0) && <div className="text-amber-200">
             {missing.length > 0 && <p>{t("campaigns.missingMods")} · {missing.join(", ")}</p>}

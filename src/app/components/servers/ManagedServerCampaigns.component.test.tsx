@@ -79,12 +79,16 @@ it("only compares campaigns with confirmed Mods tab reads and never queues one f
     expect(container.textContent).toContain("may not load without these mods");
     expect(button("Use this campaign").disabled).toBe(false);
     await click("Refresh list");
+    expect(container.textContent).not.toContain("may not load");
+    expect(container.textContent).toContain("Mods at import · forestguard, red riders, banners, archers, Bannerlord.Harmony");
+    expect(container.textContent).toContain("Mods → Refresh");
     expect(mocks.mods).toHaveBeenCalledTimes(1);
     mocks.mods.mockResolvedValueOnce({ mods: sampleServerMods(modIds.slice(0, 4).map(id => sampleOwnerMod(id))) });
     await click("Mods");
     await click("Refresh");
     await click("Save & config");
     expect(container.textContent).not.toContain("may not load");
+    expect(container.textContent).not.toContain("Mods → Refresh");
     expect(mocks.mods).toHaveBeenCalledTimes(2);
 });
 
