@@ -11,7 +11,7 @@ import type { Translator } from "@/app/lib/localization/types";
 import { useSaveDeletion } from "./use-save-deletion";
 import { DisabledControlHint } from "./DisabledControlHint";
 import { fileButtonClass, fileIconButtonClass, filePrimaryButtonClass } from "./server-file-styles";
-import { workspaceBadgeClass, workspaceListClass } from "./server-workspace-ui";
+import { workspaceBadgeClass, workspaceListClass, workspaceNoticeClass } from "./server-workspace-ui";
 import type { CampaignPage } from "../../../../supabase/functions/_shared/server-campaign-contract";
 import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
 
@@ -198,9 +198,10 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
         {deletion.canRecover && canDelete && <button type="button" className={fileButtonClass} onClick={deletion.recover}>Recover deletion request</button>}
         {deletion.statusUnknown && canDelete && <button type="button" className={fileButtonClass} onClick={() => void deletion.checkUnknown()}>Check campaigns to recover</button>}
         {deletion.canRetryUnknown && canDelete && <button type="button" className={fileButtonClass} onClick={deletion.retryUnknown}>Try again</button>}
-        <dialog ref={dialogRef} aria-labelledby="new-campaign-heading" onClose={() => setConfirming(false)} className="w-full max-w-md rounded-lg border border-white/10 bg-surface p-5 text-foreground backdrop:bg-black/60">
+        <dialog ref={dialogRef} aria-labelledby="new-campaign-heading" aria-describedby="new-campaign-saves new-campaign-mods" onClose={() => setConfirming(false)} className="w-full max-w-md rounded-lg border border-white/10 bg-surface p-5 text-foreground backdrop:bg-black/60">
             <h3 id="new-campaign-heading" className="text-base font-semibold">Start a new campaign?</h3>
-            <p className="mt-2 text-sm leading-6 text-foreground-muted">This deletes every campaign on this server and creates a fresh one. Export your save first if you want to keep it. The server stays stopped until you start it.</p>
+            <p id="new-campaign-saves" className="mt-2 text-sm leading-6 text-foreground-muted">This deletes every campaign on this server and creates a fresh one. Export your save first if you want to keep it. The server stays stopped until you start it.</p>
+            <p id="new-campaign-mods" className={`mt-3 ${workspaceNoticeClass}`}>{t("campaigns.resetModsWarning")}</p>
             {warSailsCapable && <NewCampaignModeChoice mode={newMode} disabled={pending} onChange={setNewMode} />}
             {warSailsUnknown && <p className="mt-2 text-sm leading-6 text-foreground-muted">{t("campaigns.mode.unknownHelp")} {t("campaigns.mode.unknownReset")}</p>}
             <div className="mt-4 flex flex-wrap justify-end gap-2">

@@ -164,8 +164,8 @@ it("keeps an upload unknown when a suspended reconciliation read cannot confirm 
 });
 
 /** Renders the panel and waits for its first load. */
-async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean; warSails?: boolean | Promise<boolean> } = {}) {
-    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} warSails={props.warSails} /></TestLocalization>));
+async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean; warSails?: boolean | Promise<boolean>; beforeFirstStart?: boolean } = {}) {
+    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} warSails={props.warSails} beforeFirstStart={props.beforeFirstStart} /></TestLocalization>));
 }
 
 /** Reads the rendered load order as mod names. */
@@ -525,10 +525,21 @@ it("describes keyboard reordering to assistive technology without visible help t
     expect(help.textContent).toBe("Use the up and down arrow keys to move this mod.");
 });
 
+it("warns beside Upload before the first start and clears the warning after setup", async () => {
+    const catalog = createMockServerModCatalog(mods());
+    await render(catalog, { beforeFirstStart: true });
+    const warning = button("Upload mod folder")!.getAttribute("aria-describedby");
+    expect(document.getElementById(warning!)?.textContent).toContain("Starting the server for the first time can remove uploaded mods.");
+    await render(catalog, { beforeFirstStart: false });
+    expect(document.getElementById(warning!)).toBeNull();
+    expect(button("Upload mod folder")!.hasAttribute("aria-describedby")).toBe(false);
+});
+
 it("is read-only without mod access and never loads the list", async () => {
     const catalog = createMockServerModCatalog(mods());
     const list = vi.spyOn(catalog, "listServerMods");
-    await render(catalog, { canEdit: false });
+    await render(catalog, { canEdit: false, beforeFirstStart: true });
+    expect(container.textContent).not.toContain("Starting the server for the first time");
     expect(list).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Only the server owner and managers can view and change mods.");
     expect(container.textContent).toContain("Mod support is experimental and may have bugs.");

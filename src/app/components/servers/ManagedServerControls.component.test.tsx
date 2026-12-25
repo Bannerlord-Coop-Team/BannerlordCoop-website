@@ -180,7 +180,7 @@ it.each([
 it("reports an accepted Restart honestly instead of an exit code", async () => {
     request.mockReset().mockResolvedValue({ exitCode: 0 });
     const result = await serverActions.operateManagedServer({ serverId: "22222222-2222-4222-8222-222222222222", action: "restart-game" });
-    expect(result).toEqual({ ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes." });
+    expect(result).toEqual({ ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes." });
     request.mockReset().mockRejectedValue(new MyServersApiError("server_api_unavailable", "Unavailable", true));
     expect(await serverActions.operateManagedServer({ serverId: "22222222-2222-4222-8222-222222222222", action: "restart-game" })).toEqual({
         ok: false, checkStatus: true, message: "We couldn’t confirm that your Restart request went through, so we’re checking your server’s status…",
@@ -1083,7 +1083,7 @@ it("shows Restart progress immediately, then explains the wait when no live cons
         expect(container.querySelector('[aria-current="step"]')!.textContent).toContain("Restart requested");
         expect([...container.querySelectorAll("button")].every(button => button.disabled)).toBe(true);
         await act(async () => complete({ exitCode: 0 }));
-        expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes.");
+        expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes.");
         expect(container.textContent).not.toContain("code 0");
         expect(container.querySelector("ol")).toBeNull();
         expect(container.querySelectorAll("button")[2].disabled).toBe(false);

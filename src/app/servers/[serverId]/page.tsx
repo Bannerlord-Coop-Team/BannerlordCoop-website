@@ -218,7 +218,8 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
     >
         <ManagedServerSections userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} managers={managers} campaignReads={campaignReads} />
         <ServerWorkspacePanel section="Mods">
-            <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
+            <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"}
+                beforeFirstStart={server.installedVersion === null} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
         </ServerWorkspacePanel>
     </ServerManagementWorkspace></ManagedServerMoveProvider>;
 }

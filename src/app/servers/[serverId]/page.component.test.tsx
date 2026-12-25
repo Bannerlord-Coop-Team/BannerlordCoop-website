@@ -195,6 +195,12 @@ it.each([
     else expect(html).toContain(`Version</dt><dd class="font-medium text-foreground">${shown}`);
 });
 
+it.each([[null, true], [undefined, false], ["0.1.6", false]] as const)("warns uploaders only when installed version %j confirms no first install", async (installedVersion, warn) => {
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, operationState: "stopped", observedGameState: "stopped", installedVersion });
+    const mods = await findServerElement(await page(), "ManagedServerMods");
+    expect(mods?.props).toMatchObject({ beforeFirstStart: warn });
+});
+
 // Resolve the page's server components, leaving client components for React to render.
 function findServerElement(node: ReactNode, name: "ServerManagementWorkspace"): Promise<ReactElement<{ name?: ReactNode; summary?: string; address?: string | null; notice?: ReactNode; banner?: ReactNode; visibility: ReactElement<ComponentProps<typeof ServerVisibilitySetting>> }> | null>;
 function findServerElement(node: ReactNode, name: "ServerSettingsPanel"): Promise<ReactElement<ComponentProps<typeof ServerSettingsPanel>> | null>;
