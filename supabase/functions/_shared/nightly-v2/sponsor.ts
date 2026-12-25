@@ -1,7 +1,8 @@
 import { firstRow, type GatewayQueries } from "../nightly/database.ts";
 import { MAXIMUM_SPONSOR_CODE_LENGTH, normalizeSponsorCode } from "../nightly/formats.ts";
 import { findSupporterByCodeHash } from "../nightly/grants.ts";
-import { lockPool } from "../nightly/sponsor-pool.ts";
+import { lockPool, type Pool, POOL_SEATS, resolvePool } from "../nightly/sponsor-pool.ts";
+import { withdrawSeat } from "../nightly/withdrawals.ts";
 import { GatewayError, json } from "../nightly/http.ts";
 import { SPONSORED_ACCOUNT_LIMIT } from "../nightly/policy.ts";
 import { randomSponsorCode, sha256 } from "../nightly/tokens.ts";
@@ -53,19 +54,39 @@ function repeatClaim(device: Device | null, accountId: string): Response {
     return json({ outcome: "sponsored-approved" });
 }
 
-/** `POST /v2/sponsor/portal`: a funded sponsor's seats, oldest first, with display names. */
+type PortalSeat = {
+    account_id: string | null;
+    reserved_for: string | null;
+    created_at: number;
+    metadata: Record<string, unknown> | null;
+};
+
+/** Bind the removal handle to one sponsor and reservation. Never send Discord IDs to the page. */
+async function reservationHandle(account: string, seat: PortalSeat): Promise<string> {
+    return "reserved-" + await sha256(JSON.stringify(["nightly-seat", account, seat.reserved_for, seat.created_at]));
+}
+
+async function portalSeats(db: GatewayQueries, pool: Pool): Promise<PortalSeat[]> {
+    const result = await db.query<PortalSeat>(
+        `SELECT seat.*, friend.raw_user_meta_data AS metadata FROM (${POOL_SEATS}) seat
+          LEFT JOIN auth.users AS friend ON friend.id = seat.account_id
+          ORDER BY seat.created_at, seat.account_id, seat.reserved_for`,
+        [pool.account, pool.reference, pool.discord],
+    );
+    return result.rows;
+}
+
+/** List website seats and unlinked Discord reservations, oldest first. */
 export async function sponsorPortal(context: V2Context, accountId: string): Promise<Response> {
     await assertFunded(context, accountId);
-    const seats = await context.db.query<{ account_id: string; created_at: number; metadata: Record<string, unknown> | null }>(
-        `SELECT seat.sponsored_account_id::text AS account_id, seat.created_at, friend.raw_user_meta_data AS metadata
-         FROM nightly_gateway_v2.sponsorships AS seat LEFT JOIN auth.users AS friend ON friend.id = seat.sponsored_account_id
-         WHERE seat.supporter_account_id = $1 AND seat.revoked_at IS NULL ORDER BY seat.created_at`,
-        [accountId],
-    );
-    return json({
-        seats: seats.rows.map(({ metadata, ...seat }) => ({ ...seat, label: displayName(metadata) })),
-        seat_limit: SPONSORED_ACCOUNT_LIMIT,
-    });
+    const pool = await resolvePool(context.db, { account: accountId });
+    const seats = [];
+    for (const seat of await portalSeats(context.db, pool)) {
+        const id = seat.account_id ?? await reservationHandle(accountId, seat);
+        const label = seat.account_id ? displayName(seat.metadata) : `Discord reservation · ${id.slice(-6)}`;
+        seats.push({ account_id: id, label, created_at: seat.created_at });
+    }
+    return json({ seats, seat_limit: SPONSORED_ACCOUNT_LIMIT, discord_linked: pool.discord !== null });
 }
 
 /** `POST /v2/sponsor/code`: replaces a funded sponsor's code; it is returned once and stored only as a hash. */
@@ -91,9 +112,20 @@ export async function createSponsorCode(context: V2Context, accountId: string): 
 
 /** `POST /v2/sponsor/remove`: frees one of a funded sponsor's seats and ends that friend's downloads under them. */
 export async function removeSponsoredAccount(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
-    const friendId = requireUuid(body.account_id);
+    const id = body.account_id;
+    const reservation = typeof id === "string" && /^reserved-[0-9a-f]{64}$/u.test(id);
+    const friendId = reservation ? null : requireUuid(id);
     await assertFunded(context, accountId);
-    await context.db.transaction((tx) => removeSeat(tx, { accountId: friendId, sponsorId: accountId }, context.now()));
+    await context.db.transaction(async (tx) => {
+        if (friendId) return removeSeat(tx, { accountId: friendId, sponsorId: accountId }, context.now());
+        const pool = await lockPool(tx, { account: accountId });
+        for (const seat of await portalSeats(tx, pool)) {
+            if (seat.reserved_for && await reservationHandle(accountId, seat) === id) {
+                return withdrawSeat(tx, { account: accountId }, { discord: seat.reserved_for }, context.now());
+            }
+        }
+        throw new GatewayError(400, "reservation_changed");
+    });
     return json({ removed: true });
 }
 

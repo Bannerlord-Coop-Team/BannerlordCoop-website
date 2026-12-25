@@ -82,3 +82,39 @@ test("removal during funding cannot copy a stale reservation back", async () => 
     };
     assert.equal((await approve(FRIEND, await start())).body.outcome, "needs-sponsor");
 });
+
+test("one portal shows both kinds of seats once and only their owner can release a reservation", async () => {
+    const { website, approve, start, script } = await linkedPair();
+    const unlinked = "6".repeat(18);
+    await seedSeat(db, discordSponsor, unlinked, NOW - 100);
+    await approve(FRIEND, await start());
+    const portal = await website(SPONSOR, "/v2/sponsor/portal");
+    const seats = portal.body.seats as { account_id: string; created_at: number }[];
+    assert.equal(portal.body.discord_linked, true);
+    assert.equal(seats.length, 2);
+    assert.equal(seats[1]!.account_id, FRIEND);
+    assert.equal(seats[1]!.created_at, NOW - 50);
+    assert.equal(JSON.stringify(portal.body).includes(unlinked), false);
+    const removal = { account_id: seats[0]!.account_id };
+    assert.match(removal.account_id, /^reserved-[0-9a-f]{64}$/u);
+    script.funded.add(OTHER);
+    const remove = (id: string) => website(id, "/v2/sponsor/remove", removal);
+    assert.equal((await remove(OTHER)).body.error, "reservation_changed");
+    assert.equal((await remove(SPONSOR)).status, 200);
+    assert.equal((await remove(SPONSOR)).body.error, "reservation_changed");
+    assert.equal((await db.query("select 1 from nightly_gateway.sponsorships where revoked_at is null")).rows.length, 1);
+    assert.equal((await approve(FRIEND, await start())).body.outcome, "sponsored-approved");
+});
+
+test("an old reservation handle cannot remove a friend who linked since the portal loaded", async () => {
+    const { website } = await linkedPair();
+    const unlinked = "5".repeat(18);
+    await seedSeat(db, discordSponsor, unlinked, NOW - 100);
+    const portal = await website(SPONSOR, "/v2/sponsor/portal");
+    const [reservation] = portal.body.seats as { account_id: string }[];
+    await db.query("insert into auth.identities values ($1, 'discord', $2)", [OTHER, unlinked]);
+    const result = await website(SPONSOR, "/v2/sponsor/remove", { account_id: reservation!.account_id });
+    assert.equal(result.body.error, "reservation_changed");
+    const updated = await website(SPONSOR, "/v2/sponsor/portal");
+    assert.equal((updated.body.seats as { account_id: string }[])[0]!.account_id, OTHER);
+});

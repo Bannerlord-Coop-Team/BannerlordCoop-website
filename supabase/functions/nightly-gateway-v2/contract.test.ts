@@ -51,7 +51,7 @@ test("the installer through the real Worker and the website's real client agree 
     assert.ok(code.ok);
     assert.equal((await friend.claimSponsorship(parked.value.deviceId, code.value)).ok, true);
     assert.deepEqual(await sponsor.sponsorPortal(), {
-        ok: true, value: { seats: [{ accountId: FRIEND, label: "Friend", createdAt: new Date(NOW * 1000) }], seatLimit: 10 },
+        ok: true, value: { seats: [{ accountId: FRIEND, label: "Friend", createdAt: new Date(NOW * 1000) }], seatLimit: 10, discordLinked: false },
     });
     assert.equal((await sponsor.removeSeat(FRIEND)).ok, true);
 

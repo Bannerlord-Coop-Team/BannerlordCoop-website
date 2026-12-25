@@ -10,9 +10,9 @@ export type V2ApproveOutcome =
     | { outcome: "approved" | "sponsored-approved" }
     | { outcome: "needs-sponsor"; deviceId: string; previousSponsorRevoked: boolean };
 
-/** One sponsored website account; the label is its display name, or null when it has none. */
+/** One website seat or Discord reservation. The removal handle is opaque to the browser. */
 export type V2Seat = { accountId: string; label: string | null; createdAt: Date | null };
-export type V2PortalData = { seats: V2Seat[]; seatLimit: number };
+export type V2PortalData = { seats: V2Seat[]; seatLimit: number; discordLinked?: boolean };
 
 /** The v2 routes, each called as the signed-in website account the client was built for. */
 export type NightlyV2Client = ReturnType<typeof createNightlyV2Client>;
@@ -52,5 +52,7 @@ function decodePortal(reply: Record<string, unknown>): V2PortalData | undefined 
         if (!isRecord(seat) || typeof seat.account_id !== "string") return undefined;
         seats.push({ accountId: seat.account_id, label: typeof seat.label === "string" ? seat.label : null, createdAt: seatDate(seat.created_at) });
     }
-    return { seats, seatLimit: reply.seat_limit };
+    const data: V2PortalData = { seats, seatLimit: reply.seat_limit };
+    if (typeof reply.discord_linked === "boolean") data.discordLinked = reply.discord_linked;
+    return data;
 }

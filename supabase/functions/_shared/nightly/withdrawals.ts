@@ -24,6 +24,9 @@ async function expireDownloads(tx: GatewayQueries, now: number, sponsor: Identit
 export async function withdrawSeat(tx: GatewayQueries, owner: Identity, friend: Identity, now: number): Promise<void> {
     const pool = await lockPool(tx, owner);
     const member = await resolvePool(tx, friend);
+    if ("account" in owner && "discord" in friend && member.account) {
+        throw new GatewayError(400, "reservation_changed");
+    }
     const legacy = firstRow(await tx.query<{
         supporter_discord_user_id: string; sponsored_discord_user_id: string;
         linked_sponsor_id: string | null; linked_account_id: string | null;

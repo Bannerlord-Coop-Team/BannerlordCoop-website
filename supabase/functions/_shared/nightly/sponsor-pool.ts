@@ -40,18 +40,26 @@ export async function lockPool(tx: GatewayQueries, owner: Identity): Promise<Poo
     return resolvePool(tx, owner);
 }
 
+/** Share one definition of a seat with the portal. Preserve the earliest date on carry-over. */
+export const POOL_SEATS = `
+    SELECT account_id, CASE WHEN account_id IS NULL THEN discord_id END AS reserved_for, min(created_at) AS created_at
+    FROM (
+        SELECT sponsored_account_id AS account_id, NULL::text AS discord_id, created_at
+          FROM nightly_gateway_v2.sponsorships
+         WHERE supporter_account_id IN ($1, $2) AND revoked_at IS NULL
+        UNION ALL
+        SELECT coalesce(s.linked_account_id, friend.user_id), s.sponsored_discord_user_id, s.created_at
+          FROM nightly_gateway.sponsorships s
+          LEFT JOIN auth.identities friend ON friend.provider = 'discord' AND friend.provider_id = s.sponsored_discord_user_id
+         WHERE s.supporter_discord_user_id = $3 AND s.revoked_at IS NULL
+           AND (s.linked_sponsor_id IS NULL OR s.linked_sponsor_id IN ($1, $2))
+    ) combined
+    GROUP BY account_id, CASE WHEN account_id IS NULL THEN discord_id END`;
+
 /** A carried seat counts once. Unlinked friends still reserve one place each. */
 async function usedSeats(tx: GatewayQueries, pool: Pool): Promise<number> {
     const count = await tx.query<{ used: number }>(
-        `SELECT count(*)::int AS used FROM (
-            SELECT sponsored_account_id::text FROM nightly_gateway_v2.sponsorships
-             WHERE supporter_account_id IN ($1, $2) AND revoked_at IS NULL
-            UNION
-            SELECT coalesce(s.linked_account_id::text, friend.user_id::text, s.sponsored_discord_user_id)
-              FROM nightly_gateway.sponsorships s
-              LEFT JOIN auth.identities friend ON friend.provider = 'discord' AND friend.provider_id = s.sponsored_discord_user_id
-             WHERE s.supporter_discord_user_id = $3 AND s.revoked_at IS NULL
-        ) seats`,
+        `SELECT count(*)::int AS used FROM (${POOL_SEATS}) seats`,
         [pool.account, pool.reference, pool.discord],
     );
     return count.rows[0]!.used;
