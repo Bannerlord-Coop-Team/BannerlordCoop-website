@@ -9,6 +9,8 @@ import { GENERIC_ERROR_MESSAGE } from "@/app/lib/nightly/messages";
 import type { ClaimFormState, CreateCodeState, RemoveSeatState } from "@/app/lib/nightly/flows";
 import { SponsorClaimForm } from "./SponsorClaimForm";
 import { SponsorPortal } from "./SponsorPortal";
+import { V2Activation } from "./V2Activation";
+import { V2SponsorPortal } from "./V2SponsorPortal";
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -33,6 +35,33 @@ afterEach(async () => {
     container?.remove();
     root = null;
     container = null;
+});
+
+it("counts reservations, preserves an over-limit pool and submits only the selected handle", async () => {
+    const handle = "reserved-" + "a".repeat(64);
+    const seats = Array.from({ length: 11 }, (_, index) => ({
+        accountId: index === 0 ? handle : String(index), label: `Seat ${index}`, createdAt: null,
+    }));
+    const removeSeat = vi.fn(async (id: string) => ({ error: id ? null : "Missing seat" }));
+    const view = await mount(<V2SponsorPortal data={{ seats, seatLimit: 10, discordLinked: true }}
+        createCode={vi.fn()} removeSeat={removeSeat} />);
+    expect(view.querySelectorAll("li")).toHaveLength(11);
+    expect(view.textContent).toContain("Everyone listed keeps access");
+    expect(view.textContent).toContain("Reserved until");
+    await submit(view.querySelector("li form")!);
+    expect(removeSeat.mock.calls[0]?.[0]).toBe(handle);
+});
+
+it("lets a friend link Discord and recheck the same installer without spending another seat", async () => {
+    const approve = vi.fn(async () => ({ kind: "needs-sponsor" as const, deviceId: "device", previousSponsorRevoked: false }));
+    const claim = vi.fn();
+    const view = await mount(<V2Activation userCode="installer" approve={approve} claim={claim} decline={vi.fn()} />);
+    await submit(view.querySelector("form")!);
+    expect(view.querySelector('a[href="/account"]')?.getAttribute("target")).toBe("_blank");
+    const retry = [...view.querySelectorAll("form")].find((form) => form.textContent?.includes("Check access again"));
+    await submit(retry!);
+    expect(approve).toHaveBeenCalledTimes(2);
+    expect(claim).not.toHaveBeenCalled();
 });
 
 it.each(locales)("shows localized inline generic Nightly ticket guidance in %s", async locale => {

@@ -48,12 +48,17 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `POST /v2/device/approve` | `{user_code}` | `200 {outcome: "approved"}` · `{outcome: "sponsored-approved"}` · `{outcome: "needs-sponsor", device_id, previous_sponsor_revoked}` · `400 invalid_code` / `expired` |
 | `POST /v2/device/decline` | `{device_id}` | `200 {outcome: "declined"}` · `400 expired` |
 | `POST /v2/sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}` · `400 invalid_sponsor_code` / `expired` · `409 seats_full` / `already_sponsored` |
-| `POST /v2/sponsor/portal` | `{}` | `200 {seats: [{account_id, label, created_at}], seat_limit}` · `403 funding_required` |
+| `POST /v2/sponsor/portal` | `{}` | `200 {seats: [{account_id, label, created_at}], seat_limit, discord_linked}` · `403 funding_required` |
 | `POST /v2/sponsor/code` | `{}` | `200 {sponsor_code}`, shown once, replaces the previous one · `403 funding_required` |
-| `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `403 funding_required` |
+| `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `400 reservation_changed` · `403 funding_required` |
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
 - `label` is the account's display name or `null`; `created_at` is epoch seconds.
+- The sponsor portal counts linked pairs once, using the earliest seat date. For an unlinked friend,
+  `account_id` is an opaque reservation handle and `label` is a short reservation label. Removal
+  checks the current sponsor and reservation again. Reload on `reservation_changed`.
+- Friends can link Discord in a separate tab and retry approval on the original device. A seat
+  already linked to another login requires signing in with that Discord account on a fresh session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
 - Repeating a successful `approve` or `claim` answers the same outcome.
 - `already_sponsored` means a seat under another sponsor who is still funded.

@@ -2,7 +2,6 @@
 
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import type { ClaimFormState } from "@/app/lib/nightly/flows";
-import { LINK_FUNDING_TEXT } from "@/app/lib/nightly/v2-messages";
 import Link from "next/link";
 import { useActionState, type ReactNode } from "react";
 import { HelpPanel } from "./NightlyNotes";
@@ -29,7 +28,7 @@ export function V2Activation({ userCode, approve, claim, decline }: {
 }) {
     const [state, formAction] = useActionState<V2ActivateState>(approve.bind(null, userCode), { kind: "confirm", error: null });
     if (state.kind === "needs-sponsor") {
-        return <V2SponsorStep deviceId={state.deviceId} previousSponsorRevoked={state.previousSponsorRevoked} claim={claim} decline={decline} />;
+        return <V2SponsorStep deviceId={state.deviceId} previousSponsorRevoked={state.previousSponsorRevoked} claim={claim} decline={decline} retry={formAction} />;
     }
     return (
         <>
@@ -47,17 +46,18 @@ export function V2Activation({ userCode, approve, claim, decline }: {
 }
 
 /** The sponsor step: claim a friend's seat, or decline so the installer stops. */
-function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
+function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline, retry }: {
     deviceId: string;
     previousSponsorRevoked: boolean;
     claim: V2ClaimAction;
     decline: V2DeclineAction;
+    retry: () => void;
 }) {
     const [declined, declineAction] = useActionState<V2DeclineState>(decline.bind(null, deviceId), { error: null });
     return (
         <>
             <h1 className={headingClass}>One more step to <span className="text-crimson">ride.</span></h1>
-            <p className={ledeClass}>This account has no linked membership or supporter role that includes nightly builds.</p>
+            <p className={ledeClass}>Enter a sponsor code or check an existing seat. Codes shared through Discord still work.</p>
             {previousSponsorRevoked && (
                 <HelpPanel title="Previous sponsor access ended">
                     The friend who sponsored this account no longer has a membership. Enter a new sponsor code below.
@@ -71,7 +71,15 @@ function V2SponsorStep({ deviceId, previousSponsorRevoked, claim, decline }: {
                 <LoadingButton className={textButtonClass} pendingText="Declining…">I don&rsquo;t have a sponsor</LoadingButton>
                 {declined.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={declined.error} /></p>}
             </form>
-            <LinkMembershipHelp>Already a supporter? {LINK_FUNDING_TEXT}, then run the installer again.</LinkMembershipHelp>
+            <HelpPanel title="Already have access?" action={(
+                <form action={retry}>
+                    <LoadingButton className={secondaryButtonClass} pendingText="Checking…">Check access again</LoadingButton>
+                </form>
+            )}>
+                <Link className="text-gold underline" href="/account" prefetch={false} target="_blank" rel="noopener noreferrer">Open your account in a new tab</Link>
+                {" "}and link the Discord account your friend sponsored or your own membership. Return here to check again.
+                If Discord is linked to another login, restart the installer and sign in with that Discord account.
+            </HelpPanel>
         </>
     );
 }
