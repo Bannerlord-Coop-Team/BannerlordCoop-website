@@ -25,7 +25,7 @@ Installers call the gateway host. The Worker forwards these two routes to the Ed
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `POST /v1/device/sessions` | form `client=installer` | `201 {device_code, user_code, verification_uri, expires_in: 600, interval: 3}`. The Edge Function returns everything except `verification_uri`, which the Worker adds. | `5xx` |
-| `POST /v1/device/token` | form `device_code=<43 chars>` | `200 {access_token: <43 chars>, token_type: "Bearer", expires_in: 3600}` | `400 invalid_request`/`expired_token`, `428 authorization_pending`, `403 access_denied`/`supporter_role_required`, `409 already_used`, `502 discord_*` (with `upstream_status`, `upstream_code`), `500 internal_error` |
+| `POST /v1/device/token` | form `device_code=<43 chars>` | `200 {access_token: <43 chars>, token_type: "Bearer", expires_in: 3600}` | `400 invalid_request`/`expired_token`, `428 authorization_pending`, `403 access_denied`/`supporter_role_required`, `409 already_used`, `503 entitlement_unavailable` (with `upstream_status`, `upstream_code`), `500 internal_error` |
 
 - **`verification_uri`** is `<origin>/activate?code=XXXX-XXXX` on the allowlisted host the installer used, or the canonical host for anything else. Old and new installers both receive a URI on their own host, so the installer host check keeps passing.
 - **`GET /activate?code=`** on the Worker answers `302` to `https://bannerlordcoop.com/nightly/activate?code=…`.

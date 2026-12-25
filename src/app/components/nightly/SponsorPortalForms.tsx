@@ -20,7 +20,7 @@ export function CreateSponsorCodeForm({ action, hasSeats }: { action: CreateCode
                 <LoadingButton className={primaryButtonClass} pendingText="Creating…">
                     {hasSeats ? "Create a new code" : "Create sponsor code"} <span aria-hidden="true">&rarr;</span>
                 </LoadingButton>
-                <p className="max-w-md text-xs leading-5 text-foreground-dim">This turns off any earlier code.</p>
+                <p className="max-w-md text-xs leading-5 text-foreground-dim">This turns off earlier codes for this account.</p>
             </form>
             {state.error !== null && <p role="alert" className={alertClass}><NightlyErrorText message={state.error} /></p>}
             {state.code !== null && (
@@ -35,12 +35,12 @@ export function CreateSponsorCodeForm({ action, hasSeats }: { action: CreateCode
 }
 
 /** Removes one sponsored Discord account through the injected action. */
-export function RemoveSeatForm({ action, discordUserId }: { action: RemoveSeatAction; discordUserId: string }) {
+export function RemoveSeatForm({ action, discordUserId, label }: { action: RemoveSeatAction; discordUserId: string; label?: string | null }) {
     const [state, formAction] = useActionState(action, { error: null });
     return (
         <form action={formAction} className="flex flex-col items-start gap-1 sm:items-end">
             <input type="hidden" name={SEAT_USER_FIELD} value={discordUserId} />
-            <LoadingButton className={textButtonClass} pendingText="Removing…" aria-label={`Remove access for Discord account ${discordUserId}`}>
+            <LoadingButton className={textButtonClass} pendingText="Removing…" aria-label={`Remove access for ${label ?? "Discord account " + discordUserId}`}>
                 Remove access
             </LoadingButton>
             {state.error !== null && <p role="alert" className="max-w-xs text-xs leading-5 text-[#cf555c]"><NightlyErrorText message={state.error} /></p>}

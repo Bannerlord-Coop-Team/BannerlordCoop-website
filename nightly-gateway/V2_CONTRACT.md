@@ -1,7 +1,7 @@
 # Nightly access v2 contract
 
 V2 signs installers in with a **website account** and approves accounts that have a funding source.
-V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged beside it.
+V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) continues during the transition.
 
 | Part | Where |
 |---|---|
@@ -22,7 +22,7 @@ V1 (`/v1/device/*`, Discord sign-in, `install.cmd`) keeps running unchanged besi
 - Adapters are asked in that order until one says `funded`. Without one, any `unavailable` makes the answer `503 entitlement_unavailable`, which denies and revokes nothing.
 - An account whose own funding is `unavailable` is still approved under a funded sponsor.
 - Afdian supporters qualify through their Discord role.
-- An unfunded account whose linked Discord holds a v1 seat gets the same seat under that sponsor's website account. Removing it in v2 removes both.
+- A linked account may use its Discord seat in place. Each original seat is independent, including historical duplicates.
 
 ## Installer routes
 
@@ -47,12 +47,18 @@ Next.js server only, JSON, with `x-nightly-website-key` and `authorization: Bear
 | `POST /v2/device/approve` | `{user_code}` | `200 {outcome: "approved"}` · `{outcome: "sponsored-approved"}` · `{outcome: "needs-sponsor", device_id, previous_sponsor_revoked}` · `400 invalid_code` / `expired` |
 | `POST /v2/device/decline` | `{device_id}` | `200 {outcome: "declined"}` · `400 expired` |
 | `POST /v2/sponsorship/claim` | `{device_id, sponsor_code}` | `200 {outcome: "sponsored-approved"}` · `400 invalid_sponsor_code` / `expired` · `409 seats_full` / `already_sponsored` |
-| `POST /v2/sponsor/portal` | `{}` | `200 {seats: [{account_id, label, created_at}], seat_limit}` · `403 funding_required` |
+| `POST /v2/sponsor/portal` | `{}` | `200 {seats: [{account_id, label, created_at}], seat_limit, discord_linked}` · `403 funding_required` |
 | `POST /v2/sponsor/code` | `{}` | `200 {sponsor_code}`, shown once, replaces the previous one · `403 funding_required` |
-| `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `403 funding_required` |
+| `POST /v2/sponsor/remove` | `{account_id}` | `200 {removed: true}` · `400 reservation_changed` · `403 funding_required` |
 
 - Any route: `401 unauthorized` (website key), `401 authorization_expired` (user token), `400 invalid_request`, `413 request_too_large`, `503 entitlement_unavailable`, `500 internal_error` (also an Auth outage).
 - `label` is the account's display name or `null`; `created_at` is epoch seconds.
+- Each portal displays all active rows held by the sponsor, including both historical entries for
+  a friend. Both `account_id` and the older portal's `discord_user_id` carry the original friend ID.
+  Remove an entry by that exact ID under the sponsor lock. Never translate a friend's current link.
+  Publish the website decoder first so that the Discord page accepts website IDs too.
+- Friends can link Discord in a separate tab and retry approval on the original device. Signing in
+  to another website account requires starting a fresh device session.
 - `needs-sponsor` ties the device to that account; any other account gets `400 expired`.
 - Repeating a successful `approve` or `claim` answers the same outcome.
 - `already_sponsored` means a seat under another sponsor who is still funded.
@@ -90,3 +96,44 @@ Permanent row guards on both seat tables, Discord grants and website codes enfor
 the transaction, including a cascading grant removal. Neither gateway schema has a
 foreign key to Auth users. Account deletion keeps the existing retention behaviour.
 Run the migration and deploy both readers in one quiet session, minutes apart.
+
+## Combined seats and staged deployment
+
+Keep `NIGHTLY_SOFT_RETIREMENT` unset throughout the cutover. Never enable retirement on #569 alone.
+Apply the migration and deploy **both** Edge functions with the final payment recheck from #570 or later.
+Updated readers understand retired rows and issue against a checked seat. They return retryable 503
+on replacements and removals while the old instances drain. Claims stay open. Uncertain funding never retires
+anything. Wait for both previous revisions to drain and verify both readers, including a device and
+download opened before the deploy. Verify website mode and both deployed rechecks.
+Set `NIGHTLY_SOFT_RETIREMENT=enabled` on both functions last, after all older revisions drain.
+Keep both readers deployed even if retirement is paused again. Pre-migration binaries ignore retired rows.
+
+An account can use each identity it currently proves. A Discord role or a website payment suffices.
+Check identities again under ordered transaction locks on positive and negative results. Each active
+row spends one place. Even above ten, existing rights continue. Only new admissions are blocked.
+New claims use v2 storage with the code issuer and the claimant as proved. Neither a login nor a link
+creates a seat. Removal targets the original row and its downloads only. Unknown Guild and provider
+outages give 503 if no other source qualifies.
+
+A link committed after the identity check can leave an extra seat or a previous code live until the next replacement.
+A friend who unlinks Discord mid-approval may need to restart the installer to use another seat.
+
+During the short overlap an in-flight installer may need a restart and a pool can exceed ten by multiple seats.
+A refused legacy deletion rolls back the old request. Retry after both previous revisions drain.
+
+## Shared code redemption
+
+Both claim routes accept an existing Discord or website code, including a code owned by
+a Discord sponsor with no website account. A hash with multiple owners fails closed.
+An explicit replacement retires the codes of all identities the sponsor currently proves
+and stores a single replacement hash in v2. A later unlink leaves the code and each seat
+with the identity that issued it. Redeeming a Discord code never assigns ownership to a
+website account merely because the sponsor happens to be linked at the time.
+
+Deploy both handlers together. Claims stay open. Enable replacements only at the final retirement step above.
+Keep this pair or later readers on rollback so a saved installer can
+redeem the same replacement as a website user.
+
+A negative check may retire only unchanged rights. Detect intervening writes by their PostgreSQL
+row versions. Reconfirm Discord immediately before the transaction and re-read database payment
+evidence under the sponsor lock. A changed right, link or uncertain result requires a fresh check.

@@ -112,9 +112,11 @@ test("the website client drives device sign-in, a sponsor claim and the sponsor 
     if (portal.outcome !== "portal") return;
     assert.equal(portal.expiresIn, 86_400);
 
-    assert.deepEqual(value(await client.sponsorPortal(portal.session)), {
-        seats: [{ discordUserId: FRIEND, createdAt: new Date(NOW * 1000) }],
-    });
+    const listed = value(await client.sponsorPortal(portal.session)).seats;
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0]!.discordUserId, FRIEND);
+    assert.equal(listed[0]!.label, `Discord account ${FRIEND}`);
+    assert.deepEqual(listed[0]!.createdAt, new Date(NOW * 1000));
     const newCode = value(await client.createSponsorCode(portal.session));
     assert.match(newCode, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
     assert.notEqual(newCode, SPONSOR_CODE);

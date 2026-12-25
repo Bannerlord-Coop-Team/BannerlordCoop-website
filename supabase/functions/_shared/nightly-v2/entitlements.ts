@@ -11,7 +11,7 @@ export type FundingAnswer = "funded" | "unfunded" | "unavailable";
 /** One source that can grant nightly access to a website account; a failed read may throw. */
 export interface EntitlementAdapter {
     readonly name: string;
-    check(accountId: string): Promise<FundingAnswer>;
+    check(accountId: string, tx?: GatewayQueries): Promise<FundingAnswer>;
 }
 
 /** Every funding source together. */
@@ -20,10 +20,10 @@ export class Entitlements {
     constructor(private readonly adapters: readonly EntitlementAdapter[], private readonly log: GatewayLog) {}
 
     /** The first yes decides; without one, any source that failed or can't tell makes the answer "unavailable". */
-    async check(accountId: string): Promise<FundingAnswer> {
+    async check(accountId: string, tx?: GatewayQueries): Promise<FundingAnswer> {
         let answer: FundingAnswer = "unfunded";
         for (const adapter of this.adapters) {
-            const given = await this.ask(adapter, accountId);
+            const given = await this.ask(adapter, accountId, tx);
             if (given === "funded") return given;
             if (given === "unavailable") answer = given;
         }
@@ -31,9 +31,9 @@ export class Entitlements {
     }
 
     /** One adapter's answer; a failed read is "unavailable". Either way the log names the source that couldn't tell. */
-    private async ask(adapter: EntitlementAdapter, accountId: string): Promise<FundingAnswer> {
+    private async ask(adapter: EntitlementAdapter, accountId: string, tx?: GatewayQueries): Promise<FundingAnswer> {
         try {
-            const answer = await adapter.check(accountId);
+            const answer = await adapter.check(accountId, tx);
             if (answer === "unavailable") this.log({ event: "nightly_v2_entitlement_unconfirmed", adapter: adapter.name });
             return answer;
         } catch (error) {
@@ -58,8 +58,8 @@ export class PatreonAdapter implements EntitlementAdapter {
      * The evidence is about hosting, so a patron below $20 is `nonqualifying` there, with the paid tier still listed. A
      * $20+ tier listed as `nonqualifying` was refunded or declined.
      */
-    async check(accountId: string): Promise<FundingAnswer> {
-        const evidence = firstRow(await this.db.query<{ funded: boolean; uncertain: boolean }>(
+    async check(accountId: string, db = this.db): Promise<FundingAnswer> {
+        const evidence = firstRow(await db.query<{ funded: boolean; uncertain: boolean }>(
             `WITH head AS (
                 SELECT evidence FROM public.membership_heads WHERE account_id = $1 AND link_state = 'linked'
              ), link AS (
@@ -102,8 +102,8 @@ export class BoostyAdapter implements EntitlementAdapter {
     constructor(private readonly db: GatewayQueries) {}
 
     /** The sync also stores no level when it is unsure, so only `paidAccessEndedAt` proves that a subscription ended. */
-    async check(accountId: string): Promise<FundingAnswer> {
-        const head = firstRow(await this.db.query<{ evidence: { tierIds?: string[]; verifiedAt?: string; paidAccessEndedAt?: string } }>(
+    async check(accountId: string, db = this.db): Promise<FundingAnswer> {
+        const head = firstRow(await db.query<{ evidence: { tierIds?: string[]; verifiedAt?: string; paidAccessEndedAt?: string } }>(
             "SELECT evidence FROM public.membership_provider_heads WHERE account_id = $1 AND provider = 'boosty' AND link_state = 'linked'",
             [accountId],
         ));
@@ -127,7 +127,20 @@ export class DiscordRolesAdapter implements EntitlementAdapter {
             [accountId],
         );
         if (identities.length !== 1) return "unfunded";
-        const member = await readGuildMember(identities[0]!.provider_id, this.botToken, this.fetchImplementation);
+        return this.checkMember(identities[0]!.provider_id);
+    }
+
+    async checkMember(discordId: string): Promise<FundingAnswer> {
+        const member = await readGuildMember(discordId, this.botToken, this.fetchImplementation);
         return qualifiesForNightly(member) ? "funded" : "unfunded";
     }
+}
+
+/** Both protocols use the same funding decision for a linked identity. */
+export function websiteFunding(db: GatewayQueries, token: string, fetcher: typeof fetch, log: GatewayLog) {
+    const discord = new DiscordRolesAdapter(db, token, fetcher);
+    return {
+        entitlements: new Entitlements([new PatreonAdapter(db), new BoostyAdapter(db)], log),
+        discordEntitlements: new Entitlements([{ name: discord.name, check: (id) => discord.checkMember(id) }], log),
+    };
 }

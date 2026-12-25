@@ -1,5 +1,5 @@
 import {
-    isDiscordSnowflake,
+    isSeatId,
     MAXIMUM_SPONSOR_CODE_LENGTH,
     normalizeSponsorCode,
 } from "../../../../supabase/functions/_shared/nightly/formats";
@@ -90,7 +90,7 @@ export async function removeSeatActionResult(
 ): Promise<ActionResult<RemoveSeatState>> {
     if (!request.sameOrigin) return { state: { error: GENERIC_ERROR_MESSAGE } };
     if (request.session === null) return SESSION_EXPIRED_RESULT;
-    if (!isDiscordSnowflake(discordUserId)) {
+    if (!isSeatId(discordUserId)) {
         return { state: { error: nightlyErrorMessage("sponsor-remove", "invalid_request") } };
     }
     const result = await client.removeSponsoredAccount(request.session, discordUserId);

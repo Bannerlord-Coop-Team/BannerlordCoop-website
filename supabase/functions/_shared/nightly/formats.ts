@@ -39,3 +39,8 @@ export function normalizeUserCode(value: string): string {
 export function normalizeSponsorCode(value: string): string {
     return value.trim().toUpperCase();
 }
+
+/** A seat always names the original friend, even after a Discord link changes. */
+export function isSeatId(value: unknown): value is string {
+    return typeof value === "string" && (isDiscordSnowflake(value) || DEVICE_ID_PATTERN.test(value));
+}

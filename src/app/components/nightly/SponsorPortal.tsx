@@ -19,8 +19,8 @@ export function SponsorPortal({ data, createCode, removeSeat }: {
                 <div>
                     <h1 className={headingClass}>Your <span className="text-crimson">warband.</span></h1>
                     <p className={ledeClass}>
-                        Create a code for friends to use during installation. Their access remains tied to your current
-                        qualifying {QUALIFYING_ROLES_TEXT} Discord role.
+                        Friends can use your code during installation. Each entry counts as one seat.
+                        Removing an entry ends access through that seat only.
                     </p>
                 </div>
                 <div className="inline-flex shrink-0 items-center gap-3 self-start border border-gold/25 bg-gold/[0.04] px-4 py-3 lg:self-auto" aria-label={`${used} of ${SPONSORED_ACCOUNT_LIMIT} seats used`}>
@@ -51,14 +51,14 @@ function SeatRow({ seat, index, removeSeat }: { seat: SponsorSeat; index: number
         <li className="grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-3 py-4 sm:grid-cols-[3rem_minmax(0,1fr)_auto]">
             <span className="font-mono text-xs text-foreground-dim">{String(index + 1).padStart(2, "0")}</span>
             <span className="flex min-w-0 flex-col gap-1">
-                <span className="font-label text-[0.65rem] uppercase tracking-[0.13em] text-foreground-dim">Discord account</span>
-                <code className="break-all font-mono text-sm text-foreground">{seat.discordUserId}</code>
+                <span className="font-label text-[0.65rem] uppercase tracking-[0.13em] text-foreground-dim">{seat.label ? "Sponsored account" : "Discord account"}</span>
+                <code className="break-all font-mono text-sm text-foreground">{seat.label ?? seat.discordUserId}</code>
                 {seat.createdAt !== null && (
                     <span className="text-xs text-foreground-dim">Added {seatDateFormat.format(seat.createdAt)}</span>
                 )}
             </span>
             <div className="col-start-2 sm:col-start-auto">
-                <RemoveSeatForm action={removeSeat} discordUserId={seat.discordUserId} />
+                <RemoveSeatForm action={removeSeat} discordUserId={seat.discordUserId} label={seat.label ?? null} />
             </div>
         </li>
     );

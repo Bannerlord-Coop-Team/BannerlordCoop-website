@@ -178,10 +178,12 @@ class DiscordHttpApi implements DiscordApi {
         return parseMemberReply(await this.get(path, `Bearer ${accessToken}`));
     }
 
-    /** GETs a REST endpoint, or null when Discord answers 404; other failures are gateway errors. */
+    /** Only an explicitly missing member or user is conclusive. Unknown Guild is an outage. */
     private async getIfPresent(path: string, authorization: string): Promise<unknown | null> {
         const reply = await this.get(path, authorization);
-        if (reply.response.status === 404) return null;
+        const { upstream_code: code } = discordFailure(reply.response, reply.text);
+        if (reply.response.status === 404 && (code === 10007 || code === 10013)) return null;
+        if (reply.response.status === 404) throw new GatewayError(503, "entitlement_unavailable", discordFailure(reply.response, reply.text));
         return parseMemberReply(reply);
     }
 

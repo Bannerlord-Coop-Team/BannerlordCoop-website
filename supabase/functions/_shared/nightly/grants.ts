@@ -1,7 +1,7 @@
-import { firstRow, type GatewayQueries } from "./database.ts";
+import type { GatewayQueries } from "./database.ts";
+import { subjectKey, type Subjects } from "./sponsor-pool.ts";
 
-// The single owner of nightly_gateway.supporter_grants: recording an eligible member's grant, revoking it,
-// and storing or resolving the hash of their sponsor code. Deleting a grant cascades to seats and portal sessions.
+// Record eligible members and resolve the current, non-retired code hash.
 
 /** Records (or refreshes) an eligible member's supporter grant; refresh tokens are no longer stored. */
 export async function storeSupporterGrant(queries: GatewayQueries, supporterId: string, now: number): Promise<void> {
@@ -11,34 +11,38 @@ export async function storeSupporterGrant(queries: GatewayQueries, supporterId: 
          ON CONFLICT (supporter_discord_user_id) DO UPDATE SET
            encrypted_refresh_token = NULL,
            token_nonce = NULL,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at, revoked_at = NULL`,
         [supporterId, now],
     );
 }
 
-/** Deletes a supporter's grant, which cascades to their seats and sponsor-portal sessions. */
-export async function revokeSupporterGrant(tx: GatewayQueries, supporterId: string): Promise<void> {
-    await tx.query("DELETE FROM nightly_gateway.supporter_grants WHERE supporter_discord_user_id = $1", [supporterId]);
-}
-
-/** Replaces a supporter's sponsor-code hash, so only the newest code redeems. */
-export async function replaceSponsorCodeHash(
-    queries: GatewayQueries,
-    supporterId: string,
-    codeHash: string,
-    now: number,
-): Promise<void> {
-    await queries.query(
-        "UPDATE nightly_gateway.supporter_grants SET sponsor_code_hash = $1, updated_at = $2 WHERE supporter_discord_user_id = $3",
-        [codeHash, now, supporterId],
+/** Both claim protocols consult the same set of current hashes. Ambiguity proves nothing. */
+export async function resolveOwner(db: GatewayQueries, hash: string): Promise<string | null> {
+    const result = await db.query<{ owner: string }>(
+        `SELECT supporter_discord_user_id AS owner FROM nightly_gateway.supporter_grants
+          WHERE sponsor_code_hash = $1 AND code_retired_at IS NULL AND revoked_at IS NULL
+         UNION ALL
+         SELECT coalesce(d.discord_id, c.supporter_account_id::text) FROM nightly_gateway_v2.sponsor_codes c
+           LEFT JOIN nightly_gateway_v2.discord_subjects d ON d.subject_id = c.supporter_account_id
+          WHERE c.code_hash = $1 AND c.revoked_at IS NULL`, [hash],
     );
+    return result.rows.length === 1 ? result.rows[0]!.owner : null;
 }
 
-/** Returns the supporter whose current sponsor code has this hash, or null when no grant has it. */
-export async function findSupporterByCodeHash(queries: GatewayQueries, codeHash: string): Promise<string | null> {
-    const grant = firstRow(await queries.query<{ supporter_discord_user_id: string }>(
-        "SELECT supporter_discord_user_id FROM nightly_gateway.supporter_grants WHERE sponsor_code_hash = $1",
-        [codeHash],
-    ));
-    return grant?.supporter_discord_user_id ?? null;
+/** After the owner lock, retire all codes held together and issue one replacement in v2. Seats do not move. */
+export async function rotateCode(tx: GatewayQueries, owner: Subjects, hash: string, now: number): Promise<void> {
+    const discordKey = owner.discord ? await subjectKey(tx, owner.discord) : null;
+    await tx.query(
+        `UPDATE nightly_gateway_v2.sponsor_codes SET revoked_at = $1
+          WHERE supporter_account_id IN ($2, $3) AND revoked_at IS NULL`, [now, owner.account, discordKey],
+    );
+    await tx.query(
+        `UPDATE nightly_gateway.supporter_grants SET code_retired_at = $1
+          WHERE supporter_discord_user_id = $2 AND sponsor_code_hash IS NOT NULL AND code_retired_at IS NULL`, [now, owner.discord],
+    );
+    await tx.query(
+        `INSERT INTO nightly_gateway_v2.sponsor_codes (supporter_account_id, code_hash, updated_at) VALUES ($1, $2, $3)
+         ON CONFLICT (supporter_account_id) DO UPDATE SET code_hash = excluded.code_hash, updated_at = excluded.updated_at, revoked_at = NULL`,
+        [owner.subject === owner.discord ? discordKey : owner.subject, hash, now],
+    );
 }

@@ -33,11 +33,12 @@ const TABLES = ["device_sessions", "supporter_grants", "sponsorships", "download
 /** Which gateway migrations to apply: all of them, or only those ordered before the named migration. */
 export type GatewaySchemaOptions = { before?: string };
 
-/** The previous handlers run against their own schema. The migration suite applies and exercises the guard separately. */
-export async function createGatewayDatabase(options: GatewaySchemaOptions = { before: "20261225080000_nightly_gateway_sponsor_reservations" }): Promise<PGlite> {
+/** Apply all migrations unless the caller is checking a specific upgrade boundary. */
+export async function createGatewayDatabase(options: GatewaySchemaOptions = {}): Promise<PGlite> {
     const migrations = migrationsBefore(await gatewayMigrations(), options.before);
     const database = new PGlite();
-    await database.exec("create role anon; create role authenticated;");
+    await database.exec(`create role anon; create role authenticated; create schema auth;
+        create table auth.identities (user_id uuid, provider text, provider_id text, unique (provider, provider_id));`);
     for (const name of migrations) await applyMigration(database, name);
     return database;
 }
@@ -68,7 +69,7 @@ export async function applyMigration(database: PGlite, name: string): Promise<vo
 
 /** Empties every gateway table between tests. */
 export async function clearGatewayTables(database: PGlite): Promise<void> {
-    await database.exec(`truncate ${TABLES.map((table) => `${GATEWAY_SCHEMA}.${table}`).join(", ")} cascade`);
+    await database.exec(`truncate nightly_gateway_v2.device_proofs, nightly_gateway_v2.discord_subjects, nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.download_sessions, auth.identities, ${TABLES.map((table) => `${GATEWAY_SCHEMA}.${table}`).join(", ")} cascade`);
 }
 
 /** The scripted Discord: who signs in, their guild membership, and the bot's view of each sponsor. */
@@ -79,6 +80,7 @@ export type DiscordScript = {
     /** Bot lookups by user ID; absent IDs are not in the guild. */
     bot: Record<string, { roles: string[] }>;
     tokenFailure?: () => Response;
+    websiteFunding?: (id: string) => Promise<"funded" | "unfunded" | "unavailable">;
     botFailure?: () => Response;
     /** Runs before each bot lookup is answered, e.g. to change the database mid-request. */
     beforeBotLookup?: (userId: string) => Promise<void>;
@@ -212,6 +214,8 @@ export function gatewayHandler(database: PgliteQueries, script: DiscordScript, c
         websiteKey: WEBSITE_KEY,
         discord: { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN },
         fetch: discordFetch(script),
+        softRetirement: true,
+        checkWebsite: script.websiteFunding,
         database: pooledGatewayDatabase(pool),
         clock,
         log: (event) => logs.push(event),

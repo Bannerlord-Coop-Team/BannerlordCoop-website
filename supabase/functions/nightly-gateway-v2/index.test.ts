@@ -69,7 +69,7 @@ test("an unfunded friend redeems a sponsor code for one seat, may repeat the cla
     assert.deepEqual(await holdings(), { seats: 1, codes: 1, downloads: 2 });
 });
 
-test("funding that can't be read is 503 everywhere, and costs a sponsor no seat, code or download", async () => {
+test("a payment provider outage returns 503 and costs a sponsor no seat, code or download", async () => {
     const { script, start, approve, website, poll, park, claim, code, holdings } = await sponsoredFriend();
     const waiting = await start();
     await approve(FRIEND, waiting);
@@ -121,7 +121,7 @@ test("a friend removed by their sponsor gets no token, before a poll or during o
     }
 });
 
-test("a friend's v1 seat carries over at their first sign-in, and removing it ends both", async () => {
+test("a friend's Discord seat works without copying it into the website table", async () => {
     const { script, start, approve, website, park, holdings } = await v2Gateway(database);
     const [sponsorDiscord, friendDiscord] = ["987654321098765432", "123456789012345678"];
     await database.query("insert into auth.identities values ($1, 'discord', $2), ($3, 'discord', $4)", [SPONSOR, sponsorDiscord, FRIEND, friendDiscord]);
@@ -132,11 +132,11 @@ test("a friend's v1 seat carries over at their first sign-in, and removing it en
     assert.deepEqual(await approve(FRIEND, await start()), TRY_LATER);
     script.unreadable.clear();
     assert.deepEqual(await approve(FRIEND, await start()), SPONSORED);
-    assert.equal((await holdings())?.seats, 1);
-
-    await website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND });
-    await park(FRIEND);
     assert.equal((await holdings())?.seats, 0);
+    await website(SPONSOR, "/v2/sponsor/remove", { account_id: FRIEND });
+    assert.deepEqual(await approve(FRIEND, await start()), SPONSORED);
+    await database.query("delete from auth.identities where user_id = $1", [FRIEND]);
+    await park(FRIEND);
 });
 
 test("another account can't approve, claim or decline a device, even when both sign in at once", async () => {

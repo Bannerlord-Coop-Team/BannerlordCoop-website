@@ -11,6 +11,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
     invalid_code: INVALID_INSTALLER_CODE_MESSAGE,
     expired: "That installer code has expired.",
     invalid_sponsor_code: "That sponsor code is not valid.",
+    reservation_changed: "This reservation has changed. Reload the portal to see the current seats.",
     seats_full: "That sponsor has no open seats left.",
     already_sponsored: "This account already has a sponsor with an active membership.",
     funding_required: FUNDING_REQUIRED_MESSAGE,
