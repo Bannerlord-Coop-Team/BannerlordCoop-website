@@ -82,3 +82,15 @@ estimates. The cost at deployment is independent of the number of existing seats
 A Discord sponsor reference is an internal UUID for eligibility checks when no website identity
 exists. It cannot sign in. Only verified identity links may bind a reservation. A null
 `revoked_at` marks a live row. Retiring a grant's code leaves its seats intact.
+
+## Shared pool
+
+Deploy both Edge readers together after the reservation migration. Older readers ignore revocations,
+so never roll one back in isolation once retained rows are in use. The gateways take the same
+transaction advisory lock for seat changes, then resolve verified links and count the union of
+active accounts and still unlinked Discord friends. No Discord call holds that lock. Never evict
+a friend to meet the limit after linking. An exact reservation can carry over even above ten.
+
+Removal in either portal retires the pair on both sides and expires their downloads. A sponsored
+poll must lock an active seat before it issues a credential. An unavailable sponsor check returns
+503 and leaves eligibility untouched.

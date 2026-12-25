@@ -37,7 +37,8 @@ export type GatewaySchemaOptions = { before?: string };
 export async function createGatewayDatabase(options: GatewaySchemaOptions = {}): Promise<PGlite> {
     const migrations = migrationsBefore(await gatewayMigrations(), options.before);
     const database = new PGlite();
-    await database.exec("create role anon; create role authenticated;");
+    await database.exec(`create role anon; create role authenticated; create schema auth;
+        create table auth.identities (user_id uuid, provider text, provider_id text, unique (provider, provider_id));`);
     for (const name of migrations) await applyMigration(database, name);
     return database;
 }

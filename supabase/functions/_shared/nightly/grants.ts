@@ -1,7 +1,6 @@
 import { firstRow, type GatewayQueries } from "./database.ts";
 
-// The single owner of nightly_gateway.supporter_grants: recording an eligible member's grant, revoking it,
-// and storing or resolving the hash of their sponsor code. Deleting a grant cascades to seats and portal sessions.
+// Record eligible members and resolve the current, non-retired code hash.
 
 /** Records (or refreshes) an eligible member's supporter grant; refresh tokens are no longer stored. */
 export async function storeSupporterGrant(queries: GatewayQueries, supporterId: string, now: number): Promise<void> {
@@ -11,14 +10,9 @@ export async function storeSupporterGrant(queries: GatewayQueries, supporterId: 
          ON CONFLICT (supporter_discord_user_id) DO UPDATE SET
            encrypted_refresh_token = NULL,
            token_nonce = NULL,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at, revoked_at = NULL`,
         [supporterId, now],
     );
-}
-
-/** Deletes a supporter's grant, which cascades to their seats and sponsor-portal sessions. */
-export async function revokeSupporterGrant(tx: GatewayQueries, supporterId: string): Promise<void> {
-    await tx.query("DELETE FROM nightly_gateway.supporter_grants WHERE supporter_discord_user_id = $1", [supporterId]);
 }
 
 /** Replaces a supporter's sponsor-code hash, so only the newest code redeems. */
@@ -29,7 +23,7 @@ export async function replaceSponsorCodeHash(
     now: number,
 ): Promise<void> {
     await queries.query(
-        "UPDATE nightly_gateway.supporter_grants SET sponsor_code_hash = $1, updated_at = $2 WHERE supporter_discord_user_id = $3",
+        "UPDATE nightly_gateway.supporter_grants SET sponsor_code_hash = $1, updated_at = $2, code_retired_at = NULL WHERE supporter_discord_user_id = $3 AND revoked_at IS NULL",
         [codeHash, now, supporterId],
     );
 }
@@ -37,7 +31,7 @@ export async function replaceSponsorCodeHash(
 /** Returns the supporter whose current sponsor code has this hash, or null when no grant has it. */
 export async function findSupporterByCodeHash(queries: GatewayQueries, codeHash: string): Promise<string | null> {
     const grant = firstRow(await queries.query<{ supporter_discord_user_id: string }>(
-        "SELECT supporter_discord_user_id FROM nightly_gateway.supporter_grants WHERE sponsor_code_hash = $1",
+        "SELECT supporter_discord_user_id FROM nightly_gateway.supporter_grants WHERE sponsor_code_hash = $1 AND code_retired_at IS NULL AND revoked_at IS NULL",
         [codeHash],
     ));
     return grant?.supporter_discord_user_id ?? null;

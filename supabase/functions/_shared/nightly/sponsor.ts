@@ -1,7 +1,8 @@
 import type { GatewayContext } from "./context.ts";
 import { firstRow, type GatewayQueries } from "./database.ts";
 import { approveDevice, findClaimableDevice } from "./device.ts";
-import { revokeFriendDownloads, revokeFriendDownloadsUnder } from "./downloads.ts";
+import { lockPool, reserveSeat } from "./sponsor-pool.ts";
+import { withdrawSeat } from "./withdrawals.ts";
 import { assertSponsorEligible, revokeSponsorIfIneligible } from "./eligibility.ts";
 import {
     DEVICE_ID_PATTERN,
@@ -12,16 +13,12 @@ import {
 } from "./formats.ts";
 import { findSupporterByCodeHash, replaceSponsorCodeHash } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
-import { SPONSOR_SESSION_SECONDS, SPONSORED_ACCOUNT_LIMIT } from "./policy.ts";
+import { SPONSOR_SESSION_SECONDS } from "./policy.ts";
 import { type RandomBytes, randomSponsorCode, randomToken, sha256 } from "./tokens.ts";
 
-// The single owner of nightly_gateway.sponsorships and nightly_gateway.sponsor_sessions: the website's
-// sponsor routes, the seat queries the OAuth flow needs, and opening and resolving sponsor-portal sessions.
+// Discord sponsor routes and sponsor-portal sessions. Both protocols use the same pool lock.
 
 type SupporterRow = { supporter_discord_user_id: string };
-
-/** How a claim changes the friend's seat: keep the claiming sponsor's, take a free one, or replace a revoked holder's. */
-type SeatPlan = { kind: "already-held" } | { kind: "free" } | { kind: "replace"; revokedHolderId: string };
 
 /** A well-formed `/sponsorship/claim` body: a device session ID and a plausibly sized sponsor code. */
 type ClaimRequest = { device_id: string; sponsor_code: string };
@@ -41,11 +38,19 @@ export async function claimSponsorship(context: GatewayContext, body: Record<str
     if (!isValidClaimRequest(body)) throw new GatewayError(400, "invalid_request");
     const device = await findClaimableDevice(context.db, body.device_id, context.now());
     if (device === null) throw new GatewayError(400, "expired");
-    const sponsorId = await eligibleSponsorForCode(context, body.sponsor_code);
-    const seat = await planSeat(context, device.userId, sponsorId);
+    const codeHash = await sha256(normalizeSponsorCode(body.sponsor_code));
+    const sponsorId = await eligibleSponsorForCode(context, codeHash);
+    await checkPreviousSeat(context, device.userId, sponsorId);
     const now = context.now();
     await context.db.transaction(async (tx) => {
-        await applySeatPlan(tx, device.userId, sponsorId, seat, now);
+        await reserveSeat(tx, { discord: sponsorId }, { discord: device.userId });
+        if (await findSupporterByCodeHash(tx, codeHash) !== sponsorId) throw new GatewayError(403, "invalid_sponsor_code");
+        const waiting = await tx.query(
+            `SELECT 1 FROM nightly_gateway.device_sessions WHERE id = $1 AND discord_user_id = $2
+              AND status = 'awaiting-sponsor' AND expires_at >= $3 FOR UPDATE`, [body.device_id, device.userId, context.now()],
+        );
+        if (!waiting.rows.length) throw new GatewayError(400, "expired");
+        await takeSeat(tx, device.userId, sponsorId, now);
         await approveDevice(tx, body.device_id, device.userId, sponsorId, now);
     });
     return json({ outcome: "sponsored-approved" });
@@ -57,7 +62,7 @@ export async function sponsorPortal(context: GatewayContext, body: Record<string
     await assertSponsorEligible(context, sponsorId);
     const seats = await context.db.query<{ sponsored_discord_user_id: string; created_at: number }>(
         `SELECT sponsored_discord_user_id, created_at FROM nightly_gateway.sponsorships
-         WHERE supporter_discord_user_id = $1 ORDER BY created_at`,
+         WHERE supporter_discord_user_id = $1 AND revoked_at IS NULL ORDER BY created_at`,
         [sponsorId],
     );
     return json({
@@ -69,7 +74,12 @@ export async function sponsorPortal(context: GatewayContext, body: Record<string
 export async function createSponsorCode(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
     const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
     const code = randomSponsorCode(context.random);
-    await replaceSponsorCodeHash(context.db, sponsorId, await sha256(code), context.now());
+    const hash = await sha256(code);
+    await context.db.transaction(async (tx) => {
+        await lockPool(tx, { discord: sponsorId });
+        await requireSponsorSession(tx, body.session, context.now());
+        await replaceSponsorCodeHash(tx, sponsorId, hash, context.now());
+    });
     return json({ code });
 }
 
@@ -79,8 +89,8 @@ export async function removeSponsoredAccount(context: GatewayContext, body: Reco
     const friendId = body.discord_user_id;
     if (!isDiscordSnowflake(friendId)) throw new GatewayError(400, "invalid_request");
     await context.db.transaction(async (tx) => {
-        await deleteSeat(tx, sponsorId, friendId);
-        await revokeFriendDownloadsUnder(tx, friendId, sponsorId);
+        await withdrawSeat(tx, { discord: sponsorId }, { discord: friendId }, context.now());
+        await requireSponsorSession(tx, body.session, context.now());
     });
     return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
@@ -88,7 +98,7 @@ export async function removeSponsoredAccount(context: GatewayContext, body: Reco
 /** Returns the supporter whose seat a friend holds, or null when nobody sponsors them. */
 export async function findSeatHolder(queries: GatewayQueries, friendId: string): Promise<string | null> {
     const seat = firstRow(await queries.query<SupporterRow>(
-        "SELECT supporter_discord_user_id FROM nightly_gateway.sponsorships WHERE sponsored_discord_user_id = $1",
+        "SELECT supporter_discord_user_id FROM nightly_gateway.sponsorships WHERE sponsored_discord_user_id = $1 AND revoked_at IS NULL",
         [friendId],
     ));
     return seat?.supporter_discord_user_id ?? null;
@@ -121,56 +131,29 @@ async function requireSponsorSession(queries: GatewayQueries, token: unknown, no
 }
 
 /** Finds the supporter behind a sponsor code and re-checks their live Discord eligibility. */
-async function eligibleSponsorForCode(context: GatewayContext, sponsorCode: string): Promise<string> {
-    const sponsorId = await findSupporterByCodeHash(context.db, await sha256(normalizeSponsorCode(sponsorCode)));
+async function eligibleSponsorForCode(context: GatewayContext, codeHash: string): Promise<string> {
+    const sponsorId = await findSupporterByCodeHash(context.db, codeHash);
     if (sponsorId === null) throw new GatewayError(403, "invalid_sponsor_code");
     await assertSponsorEligible(context, sponsorId);
     return sponsorId;
 }
 
-/**
- * Decides a claim's seat change before its transaction, re-checking another holder's live Discord roles (which
- * revokes a holder who lapsed). Another holder who is still eligible is `409 already_sponsored`.
- */
-async function planSeat(context: GatewayContext, friendId: string, sponsorId: string): Promise<SeatPlan> {
-    const holderId = await findSeatHolder(context.db, friendId);
-    if (holderId === null) return { kind: "free" };
-    if (holderId === sponsorId) return { kind: "already-held" };
-    const holderStillEligible = await revokeSponsorIfIneligible(context, holderId);
-    if (holderStillEligible) throw new GatewayError(409, "already_sponsored");
-    return { kind: "replace", revokedHolderId: holderId };
+/** Check a different sponsor before opening the seat transaction. */
+async function checkPreviousSeat(context: GatewayContext, friendId: string, sponsorId: string): Promise<void> {
+    const holder = await findSeatHolder(context.db, friendId);
+    if (holder && holder !== sponsorId && await revokeSponsorIfIneligible(context, holder)) {
+        throw new GatewayError(409, "already_sponsored");
+    }
 }
 
-/** Applies a seat plan inside the claim's transaction: frees a revoked holder's seat, then takes one if needed. */
-async function applySeatPlan(tx: GatewayQueries, friendId: string, sponsorId: string, plan: SeatPlan, now: number): Promise<void> {
-    if (plan.kind === "already-held") return;
-    if (plan.kind === "replace") await releaseRevokedSeat(tx, friendId, plan.revokedHolderId);
-    await takeSeat(tx, friendId, sponsorId, now);
-}
-
-/** Frees the friend's seat under a revoked holder and ends every download session the friend still holds. */
-async function releaseRevokedSeat(tx: GatewayQueries, friendId: string, holderId: string): Promise<void> {
-    await deleteSeat(tx, holderId, friendId);
-    await revokeFriendDownloads(tx, friendId);
-}
-
-/** Deletes the seat a supporter gives a friend, if there is one. */
-async function deleteSeat(tx: GatewayQueries, supporterId: string, friendId: string): Promise<void> {
+/** Reuse a revoked row only for an explicit claim. An existing live seat is idempotent. */
+async function takeSeat(tx: GatewayQueries, friendId: string, sponsorId: string, now: number): Promise<void> {
     await tx.query(
-        "DELETE FROM nightly_gateway.sponsorships WHERE supporter_discord_user_id = $1 AND sponsored_discord_user_id = $2",
-        [supporterId, friendId],
+        `INSERT INTO nightly_gateway.sponsorships AS seat (supporter_discord_user_id, sponsored_discord_user_id, created_at)
+         VALUES ($1, $2, $3) ON CONFLICT (sponsored_discord_user_id) DO UPDATE SET
+            supporter_discord_user_id = excluded.supporter_discord_user_id, created_at = excluded.created_at,
+            revoked_at = NULL, linked_account_id = NULL, linked_sponsor_id = NULL WHERE seat.revoked_at IS NOT NULL`,
+        [sponsorId, friendId, now],
     );
-}
-
-/** Gives the friend a seat under the sponsor; a full sponsor is `409 seats_full`. */
-async function takeSeat(queries: GatewayQueries, friendId: string, sponsorId: string, now: number): Promise<void> {
-    // The enforce_sponsorship_limit trigger also skips the insert at the limit, serializing concurrent claims.
-    const inserted = await queries.query(
-        `INSERT INTO nightly_gateway.sponsorships (supporter_discord_user_id, sponsored_discord_user_id, created_at)
-         SELECT $1, $2, $3
-         WHERE (SELECT COUNT(*) FROM nightly_gateway.sponsorships WHERE supporter_discord_user_id = $1) < $4
-         ON CONFLICT DO NOTHING`,
-        [sponsorId, friendId, now, SPONSORED_ACCOUNT_LIMIT],
-    );
-    if (inserted.rowCount !== 1) throw new GatewayError(409, "seats_full");
+    if (await findSeatHolder(tx, friendId) !== sponsorId) throw new GatewayError(409, "seats_full");
 }

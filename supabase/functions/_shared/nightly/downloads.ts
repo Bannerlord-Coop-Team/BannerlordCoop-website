@@ -1,6 +1,6 @@
 import type { GatewayQueries } from "./database.ts";
 
-// The single writer of nightly_gateway.download_sessions: issuing a download session and revoking them.
+// The issuer for nightly_gateway.download_sessions: issuing a download session.
 // External reader: the Worker's authorizeDownload looks sessions up by token_hash (SHA-256 hex of the access
 // token) and checks expires_at (epoch seconds), so those two columns are a contract with the Worker.
 
@@ -21,23 +21,5 @@ export async function insertDownloadSession(tx: GatewayQueries, session: NewDown
             (token_hash, device_session_id, discord_user_id, supporter_discord_user_id, created_at, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [session.tokenHash, session.deviceId, session.userId, session.sponsorId, session.createdAt, session.expiresAt],
-    );
-}
-
-/** Ends every download session issued under a supporter, their own and their sponsored friends' alike. */
-export async function revokeDownloadsForSupporter(tx: GatewayQueries, supporterId: string): Promise<void> {
-    await tx.query("DELETE FROM nightly_gateway.download_sessions WHERE supporter_discord_user_id = $1", [supporterId]);
-}
-
-/** Ends every download session a friend holds, whichever supporter issued it. */
-export async function revokeFriendDownloads(tx: GatewayQueries, friendId: string): Promise<void> {
-    await tx.query("DELETE FROM nightly_gateway.download_sessions WHERE discord_user_id = $1", [friendId]);
-}
-
-/** Ends only the friend's download sessions issued under one supporter. */
-export async function revokeFriendDownloadsUnder(tx: GatewayQueries, friendId: string, supporterId: string): Promise<void> {
-    await tx.query(
-        "DELETE FROM nightly_gateway.download_sessions WHERE discord_user_id = $1 AND supporter_discord_user_id = $2",
-        [friendId, supporterId],
     );
 }

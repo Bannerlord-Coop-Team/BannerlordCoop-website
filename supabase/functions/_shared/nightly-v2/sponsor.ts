@@ -35,7 +35,7 @@ function approveWithSeat(context: V2Context, deviceId: string, seat: Seat, codeH
         if (!(await markApproved(tx, deviceId, seat, now))) return false;
         await takeSeat(tx, seat, now);
         // A code replaced or withdrawn meanwhile takes no seat. Locked after the seat, the order a revoke deletes them in.
-        const code = await tx.query("SELECT 1 FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1 FOR SHARE", [codeHash]);
+        const code = await tx.query("SELECT 1 FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1 AND revoked_at IS NULL FOR SHARE", [codeHash]);
         if (code.rows.length === 0) throw new GatewayError(400, "invalid_sponsor_code");
         return true;
     });
@@ -54,7 +54,7 @@ export async function sponsorPortal(context: V2Context, accountId: string): Prom
     const seats = await context.db.query<{ account_id: string; created_at: number; metadata: Record<string, unknown> | null }>(
         `SELECT seat.sponsored_account_id::text AS account_id, seat.created_at, friend.raw_user_meta_data AS metadata
          FROM nightly_gateway_v2.sponsorships AS seat LEFT JOIN auth.users AS friend ON friend.id = seat.sponsored_account_id
-         WHERE seat.supporter_account_id = $1 ORDER BY seat.created_at`,
+         WHERE seat.supporter_account_id = $1 AND seat.revoked_at IS NULL ORDER BY seat.created_at`,
         [accountId],
     );
     return json({
@@ -69,7 +69,7 @@ export async function createSponsorCode(context: V2Context, accountId: string): 
     const code = randomSponsorCode(context.random);
     await context.db.query(
         `INSERT INTO nightly_gateway_v2.sponsor_codes (supporter_account_id, code_hash, updated_at) VALUES ($1, $2, $3)
-         ON CONFLICT (supporter_account_id) DO UPDATE SET code_hash = excluded.code_hash, updated_at = excluded.updated_at`,
+         ON CONFLICT (supporter_account_id) DO UPDATE SET code_hash = excluded.code_hash, updated_at = excluded.updated_at, revoked_at = NULL`,
         [accountId, await sha256(code), context.now()],
     );
     return json({ sponsor_code: code });
@@ -79,14 +79,14 @@ export async function createSponsorCode(context: V2Context, accountId: string): 
 export async function removeSponsoredAccount(context: V2Context, accountId: string, body: Record<string, unknown>): Promise<Response> {
     const friendId = requireUuid(body.account_id);
     await assertFunded(context, accountId);
-    await context.db.transaction((tx) => removeSeat(tx, { accountId: friendId, sponsorId: accountId }));
+    await context.db.transaction((tx) => removeSeat(tx, { accountId: friendId, sponsorId: accountId }, context.now()));
     return json({ removed: true });
 }
 
 /** Returns the sponsor whose current code has this hash, or null. */
 async function findSponsorByCode(context: V2Context, codeHash: string): Promise<string | null> {
     const code = firstRow(await context.db.query<{ sponsor_id: string }>(
-        "SELECT supporter_account_id::text AS sponsor_id FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1",
+        "SELECT supporter_account_id::text AS sponsor_id FROM nightly_gateway_v2.sponsor_codes WHERE code_hash = $1 AND revoked_at IS NULL",
         [codeHash],
     ));
     return code?.sponsor_id ?? null;

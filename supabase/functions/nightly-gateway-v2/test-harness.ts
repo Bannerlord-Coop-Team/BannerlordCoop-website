@@ -29,7 +29,7 @@ type StartedDevice = { deviceCode: string; userCode: string };
 /** Creates a database with every gateway migration and a stub of the Auth tables the routes read. */
 export async function createV2Database(): Promise<PGlite> {
     const database = await createGatewayDatabase();
-    await database.exec("create schema auth; create table auth.users (id uuid primary key, raw_user_meta_data jsonb); create table auth.identities (user_id uuid, provider text, provider_id text);");
+    await database.exec("create table auth.users (id uuid primary key, raw_user_meta_data jsonb);");
     return database;
 }
 
@@ -59,8 +59,9 @@ function scriptedFunding(script: V2Script): EntitlementAdapter {
 
 /** The v2 handler over an emptied schema where only SPONSOR is funded, its script, and the installer's and website's calls. */
 export async function v2Gateway(database: PGlite) {
-    await database.exec(`truncate nightly_gateway_v2.device_sessions, nightly_gateway_v2.download_sessions,
-        nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes`);
+    await database.exec(`truncate nightly_gateway.device_sessions, nightly_gateway_v2.device_sessions, nightly_gateway_v2.download_sessions,
+        nightly_gateway_v2.sponsorships, nightly_gateway_v2.sponsor_codes, nightly_gateway_v2.discord_sponsors,
+        auth.identities, nightly_gateway.supporter_grants cascade`);
     const script: V2Script = { funded: new Set([SPONSOR]), unreadable: new Set(), now: NOW, authDown: false };
     const handler = createNightlyGatewayV2Handler({
         websiteKey: WEBSITE_KEY,
@@ -101,8 +102,8 @@ export async function v2Gateway(database: PGlite) {
         newCode: async (sponsorId = SPONSOR) => (await website(sponsorId, "/v2/sponsor/code")).body.sponsor_code,
         /** How much one sponsor holds: seats, code and issued downloads. */
         holdings: async (sponsorId = SPONSOR) => (await rows<{ seats: number; codes: number; downloads: number }>(database, `select
-            (select count(*)::int from nightly_gateway_v2.sponsorships where supporter_account_id = $1) as seats,
-            (select count(*)::int from nightly_gateway_v2.sponsor_codes where supporter_account_id = $1) as codes,
-            (select count(*)::int from nightly_gateway_v2.download_sessions where sponsor_account_id = $1) as downloads`, [sponsorId]))[0],
+            (select count(*)::int from nightly_gateway_v2.sponsorships where supporter_account_id = $1 and revoked_at is null) as seats,
+            (select count(*)::int from nightly_gateway_v2.sponsor_codes where supporter_account_id = $1 and revoked_at is null) as codes,
+            (select count(*)::int from nightly_gateway_v2.download_sessions where sponsor_account_id = $1 and expires_at >= $2 and expires_at > created_at) as downloads`, [sponsorId, script.now]))[0],
     };
 }

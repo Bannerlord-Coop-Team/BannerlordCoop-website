@@ -1,20 +1,18 @@
 import type { GatewayContext } from "./context.ts";
-import { revokeDownloadsForSupporter } from "./downloads.ts";
-import { revokeSupporterGrant } from "./grants.ts";
+import { withdrawSponsor } from "./withdrawals.ts";
 import { GatewayError } from "./http.ts";
 import { qualifiesForNightly } from "./policy.ts";
 
 /**
  * Re-checks a sponsor's live Discord roles and returns whether they still qualify. An ineligible sponsor's
- * grant (cascading to seats and portal sessions) and download sessions are deleted; Discord failures throw.
+ * grant, seats and sessions are revoked. Discord failures leave every record alone.
  */
 export async function revokeSponsorIfIneligible(context: GatewayContext, supporterId: string): Promise<boolean> {
-    const member = await context.discord.botGuildMember(supporterId);
-    if (qualifiesForNightly(member)) return true;
-    await context.db.transaction(async (tx) => {
-        await revokeDownloadsForSupporter(tx, supporterId);
-        await revokeSupporterGrant(tx, supporterId);
+    const member = await context.discord.botGuildMember(supporterId).catch((error: unknown) => {
+        throw new GatewayError(503, "entitlement_unavailable", error instanceof GatewayError ? error.upstream : undefined);
     });
+    if (qualifiesForNightly(member)) return true;
+    await context.db.transaction((tx) => withdrawSponsor(tx, { discord: supporterId }, context.now()));
     return false;
 }
 

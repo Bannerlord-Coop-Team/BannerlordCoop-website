@@ -198,6 +198,7 @@ test("a failed rollback behind a gateway error is a 500, and the gateway keeps s
     const pg = await createGatewayDatabase();
     try {
         await seedGrant(pg, SPONSOR);
+        await seedSeat(pg, SPONSOR, FRIEND);
         const approved = await seedDevice(pg, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
         await seedDownloadSession(pg, FRIEND, SPONSOR, "r".repeat(43), approved.id);
         const failingRollback = {

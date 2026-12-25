@@ -189,6 +189,14 @@ async function issueDownloadToken(context: GatewayContext, deviceId: string, now
             [deviceId],
         ));
         if (device === null) throw new GatewayError(409, "already_used");
+        if (device.discord_user_id !== device.sponsor_discord_user_id) {
+            const seat = await tx.query(
+                `SELECT 1 FROM nightly_gateway.sponsorships WHERE supporter_discord_user_id = $1
+                  AND sponsored_discord_user_id = $2 AND revoked_at IS NULL FOR SHARE`,
+                [device.sponsor_discord_user_id, device.discord_user_id],
+            );
+            if (!seat.rows.length) throw new GatewayError(403, "access_denied");
+        }
         await insertDownloadSession(tx, {
             tokenHash,
             deviceId,
