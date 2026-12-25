@@ -931,6 +931,7 @@ test("a pool that cannot connect logs nightly_database_unavailable with the errn
         discord: { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN },
         fetch,
         database: pooledGatewayDatabase(refusingPool),
+        softRetirement: true,
         clock: () => NOW * 1000,
         log: (event) => logs.push(event),
     });
@@ -942,7 +943,7 @@ test("a pool that cannot connect logs nightly_database_unavailable with the errn
         event: "nightly_gateway_request_failed", path: "/functions/v1/nightly-gateway/v1/device/sessions", ...unavailable,
     }, "a single-statement route");
 
-    leasesLeft = 1; // The session lookup gets its connection; the removal's transaction does not.
+    leasesLeft = 2; // Session and identity reads succeed. The removal transaction cannot connect.
     const removed = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
     assert.deepEqual([removed.status, await body(removed)], [500, { error: "internal_error" }]);
     assert.equal(leasesLeft, 0);
