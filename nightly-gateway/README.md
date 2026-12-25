@@ -26,8 +26,8 @@ Both readers check the original seat and current identities again at issue. See
 ### Saved installers
 
 The Worker variable `NIGHTLY_DEVICE_FLOW` selects the destination of **new**
-`POST /v1/device/sessions` calls. The default `discord` keeps the original path.
-Set `website` only after both Edge readers and the website redirect are live.
+`POST /v1/device/sessions` calls. Deploy the default `website` only after both
+Edge readers and the website redirect are live. Override it with `discord` for rollback.
 The old response still starts with the caller's own origin and `/activate?code=`.
 The marker `&v=2` takes that browser to website approval. An untagged link starts
 Discord sign-in for a live legacy device. With no live match the website checks
@@ -49,7 +49,9 @@ software cannot prevent that.
 The gateway serves the double-clickable Windows launcher at `/install.cmd`,
 the Linux launcher at `/install.sh`, and the underlying public installers at
 `/install.ps1` and `/install-linux.sh` so the live nightly-access page always
-has a working entry point. Each launcher downloads the latest script and keeps
+has a working entry point. Both current scripts use the website device API,
+including the Windows curl fallback. A polling 503 retries the same device.
+Each launcher downloads the latest script and keeps
 errors visible. Both installers ship the Windows client and Windows dedicated
 server; Linux testers run those files through Wine or Proton. Run
 `npm run gateway:sync-installer` after changing the canonical files under

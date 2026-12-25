@@ -22,8 +22,8 @@ Rule of thumb: **only the Edge Function calls Discord, and only the Worker reads
 
 Native website calls always use `/v2/device/*` and `/v2/activate`. See
 [the v2 contract](../nightly-gateway/V2_CONTRACT.md). For saved scripts, the Worker
-setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The default
-`discord` uses the existing OAuth route. With `website`, the Worker creates a v2
+setting `NIGHTLY_DEVICE_FLOW` selects only where new v1 sessions begin. The rollback
+override `discord` uses the existing OAuth route. By default `website` creates a v2
 device and appends `&v=2` to the v1 verification URI. The website sends only its
 normalized user code to `/nightly/v2/activate`. Both links work after switching back.
 An untagged old activation link continues Discord OAuth for a live v1 device. When
@@ -105,7 +105,7 @@ Outcomes returned by `/oauth/complete`:
 
 ## 6. Installers and pipelines
 
-- **`installer/install.ps1`, `installer/install-linux.sh`:** the gateway host is `nightly.bannerlordcoop.com`, set once and used by every host, path and verification-URI check.
+- The current PowerShell and Bash payloads use `/v2/device/sessions` and `/v2/device/token`. This includes the PowerShell curl fallback for session creation. Both require the exact `https://nightly.bannerlordcoop.com/v2/activate?code=` URL for the returned user code and retry a transient 503 on the same device until expiry. Manifests, artifacts and pin URLs keep their existing versions.
 - **Launchers:** `install.cmd`, `install.sh` and the pin launcher use the new primary host; the GitHub raw fallback is unchanged. Launchers always fetch the latest script, so installer changes reach everyone at once.
 - **Website links:** the download modal points at `/nightly`, and `next.config.ts` redirects use the shared host constant.
 - **Other repos (follow-ups):** Coop `.github/workflows/nightly-release.yml` `NIGHTLY_GATEWAY_ORIGIN`, and the Control Plane's `src/adapters/nightly-gateway-pin.ts` and `src/domain/nightly-delivery.ts`, move to `https://nightly.bannerlordcoop.com`. Both hosts keep working, so these don't block rollout.
