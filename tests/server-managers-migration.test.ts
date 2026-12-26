@@ -30,7 +30,7 @@ async function migratedDatabase() {
         create function cron.schedule(text, text, text) returns bigint language sql as 'select 1::bigint';
         create table vault.decrypted_secrets (name text, decrypted_secret text);
     `);
-    const migration = await readFile("supabase/migrations/20261221120000_server_managers.sql", "utf8");
+    const migration = await readFile("supabase/migrations/20261226120000_server_managers.sql", "utf8");
     await db.exec(migration.replaceAll(/^create extension .*$/gmu, ""));
     await db.query("insert into public.manager_permissions values ($1, $2, $3)", [FRIEND, SERVER, OWNER]);
     return db;
