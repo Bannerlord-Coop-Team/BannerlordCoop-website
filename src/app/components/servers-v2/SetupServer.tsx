@@ -1,51 +1,46 @@
 "use client";
 
-import { Server } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { linkPatreonAccount } from "@/app/account/actions";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { offerPrimaryButton, offerSecondaryButton, ServerOfferCard } from "@/app/components/ui/ServerOfferCard";
 import { V2_MAX_NAME_LENGTH, type V2ErrorCode, type V2Funding, type V2NewServer, type V2RegionCapacity, type V2Visibility } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2Route, type V2Result } from "./client";
 import { ChannelField, CHANNELS, chosenRegion, Field, RegionField, VisibilityField } from "./fields";
-import { buttonClass, inputClass, primaryButtonClass, saveButtonClass } from "./styles";
-import { Card, DialogActions, Modal } from "./ui";
+import { inputClass, primaryButtonClass } from "./styles";
+import { DialogActions, Modal } from "./ui";
 
 /** Offers someone without a server to set one up, or first to become a member. */
 export function SetupServer({ funding }: { funding: V2Result<V2Funding> }) {
     const { t } = useTranslations("server-v2");
-    return <Card headingId="setup-server" icon={Server} title={t("setup.title")}>
-        {!funding.ok ? <p role="alert" className="text-sm leading-6 text-red-300">{t(`error.${funding.code}`)}</p>
-            : funding.data.is_funded ? <SetupOffer /> : <MembershipOffer />}
-    </Card>;
-}
-
-/** Explains the card's next step beside its buttons. */
-function Offer({ text, children }: { text: string; children: ReactNode }) {
-    return <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm leading-6 text-foreground-muted">{text}</p>
-        <div className="flex shrink-0 flex-wrap gap-2">{children}</div>
-    </div>;
+    if (!funding.ok) return <ServerOfferCard title={t("setup.title")} hint={<span role="alert" className="text-red-300">{t(`error.${funding.code}`)}</span>} />;
+    return funding.data.is_funded ? <SetupOffer /> : <MembershipOffer />;
 }
 
 /** Opens the popup that sets up a server. */
 function SetupOffer() {
-    const { t } = useTranslations("server-v2");
+    const { t, number } = useTranslations("servers");
     const [open, setOpen] = useState(false);
     return <>
-        <Offer text={t("setup.help")}><button type="button" onClick={() => setOpen(true)} className={saveButtonClass}>{t("setup.button")}</button></Offer>
+        <ServerOfferCard label={t("onboarding.quotaLabel")} title={t("onboarding.availableTitle")} hint={t("onboarding.availableHint")} note={t("onboarding.unused", { count: 1, countLabel: number(1) })}>
+            <button type="button" onClick={() => setOpen(true)} className={`${offerPrimaryButton} shrink-0`}>{t("onboarding.setup")} <ArrowRight aria-hidden="true" className="size-4" /></button>
+        </ServerOfferCard>
         {open && <SetupDialog onClose={() => setOpen(false)} />}
     </>;
 }
 
-/** Leads to the memberships, or to linking the Patreon account that already has one. */
+/** Leads to renting a server, or to linking the Patreon account that already pays for one. */
 function MembershipOffer() {
     const { t } = useTranslations("server-v2");
-    return <Offer text={t("setup.linkOrJoin")}>
-        <form action={linkPatreonAccount}><button type="submit" className={buttonClass}>{t("membership.linkPatreon")}</button></form>
-        <Link href="/hosting" className={saveButtonClass}>{t("membership.link")}</Link>
-    </Offer>;
+    return <ServerOfferCard title={t("setup.title")} hint={t("setup.linkOrJoin")}>
+        <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
+            <form action={linkPatreonAccount}><button type="submit" className={`${offerSecondaryButton} w-full`}>{t("membership.linkPatreon")}</button></form>
+            <Link href="/hosting" className={offerPrimaryButton}>{t("membership.rent")} <ArrowRight aria-hidden="true" className="size-4" /></Link>
+        </div>
+    </ServerOfferCard>;
 }
 
 /** Asks what the new server should be, creates it and opens its page, which shows the installation. */

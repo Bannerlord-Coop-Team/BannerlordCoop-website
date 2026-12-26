@@ -4,6 +4,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { MembershipNextStep } from "./MembershipNextStep";
 import { offeredRegions, RegionSelector } from "@/app/components/ui/RegionSelector";
 import { discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
+import { offerLabel as labelStyle, offerPrimaryButton as primaryButton, offerSecondaryButton as secondaryButton, ServerOfferCard } from "@/app/components/ui/ServerOfferCard";
 import type { WebsiteOnboardingSummary } from "@/app/lib/hosting/membership-onboarding";
 import { ArrowRight, CircleHelp, LoaderCircle, Server, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
@@ -18,9 +19,6 @@ import { NIGHTLY_INSTALLER_GUIDE_URL } from "@/app/lib/nightly/links";
 import { useModalDialog } from "@/app/lib/use-modal-dialog";
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
-const primaryButton = `inline-flex min-h-11 items-center justify-center gap-2 rounded-sm bg-gold px-5 py-3 font-label text-sm font-semibold uppercase tracking-[0.1em] text-background transition-colors hover:bg-[#c3b07b] disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`;
-const secondaryButton = `inline-flex min-h-11 items-center justify-center gap-2 rounded-sm border border-white/15 px-4 py-2 text-sm text-foreground-muted hover:border-gold/50 hover:text-foreground disabled:opacity-60 ${focusRing}`;
-const labelStyle = "font-label text-xs font-semibold uppercase tracking-[0.16em] text-gold";
 const REFRESH_FEEDBACK_MIN_MS = 300;
 const releaseChannelInfo = {
     stable: "Released to Steam every 1–4 weeks.",
@@ -217,19 +215,10 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         {message && <p role="status" className="mt-4 text-sm text-gold">{message}</p>}
     </>;
     return <div ref={fallbackRef} tabIndex={-1} className="outline-none">
-        {(intent || result) && !canOffer ? null : canOffer ? <section aria-labelledby="available-server-heading" className="relative mt-7 overflow-hidden rounded-sm border border-gold/40 bg-[radial-gradient(ellipse_at_top_right,rgba(170,151,96,0.18),transparent_65%)] p-5 sm:p-8">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex items-start gap-4 sm:gap-5">
-                    <div className="hidden size-14 shrink-0 items-center justify-center rounded-sm border border-gold/30 bg-gold/10 sm:flex"><Server aria-hidden="true" className="size-7 text-gold" strokeWidth={1.4} /></div>
-                    <div><p className={labelStyle}>{t("onboarding.quotaLabel")}</p>
-                        <h2 id="available-server-heading" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">{t("onboarding.availableTitle")}</h2>
-                        <p className="mt-2 max-w-xl text-sm leading-6 text-foreground-muted">{t("onboarding.availableHint")}</p>
-                        <p className="mt-4 flex items-center gap-2 text-xs text-gold"><ShieldCheck aria-hidden="true" className="size-4" />{t("onboarding.unused", { count: setupSummary.eligibility.remaining, countLabel: number(setupSummary.eligibility.remaining) })}</p>
-                    </div>
-                </div>
-                <button type="button" disabled={busy || intent !== null} onClick={() => openSetup()} className={`${primaryButton} shrink-0`}>{t("onboarding.setup")} <ArrowRight aria-hidden="true" className="size-4" /></button>
-            </div>
-        </section> : websiteSummary ? (ready && !storageError ? <MembershipNextStep summary={staleSnapshot !== null && summary === staleSnapshot ? { ...websiteSummary, status: "unavailable", nextAction: "retry_status" } : websiteSummary} /> : <p role="status" className="mt-7 text-sm">{t("onboarding.checking")}</p>) : <div role="status" className="mt-7 border border-white/10 bg-surface px-5 py-4 text-sm text-foreground-muted">
+        {(intent || result) && !canOffer ? null : canOffer ? <div className="mt-7"><ServerOfferCard label={t("onboarding.quotaLabel")} title={t("onboarding.availableTitle")} hint={t("onboarding.availableHint")}
+            note={t("onboarding.unused", { count: setupSummary.eligibility.remaining, countLabel: number(setupSummary.eligibility.remaining) })}>
+            <button type="button" disabled={busy || intent !== null} onClick={() => openSetup()} className={`${primaryButton} shrink-0`}>{t("onboarding.setup")} <ArrowRight aria-hidden="true" className="size-4" /></button>
+        </ServerOfferCard></div> : websiteSummary ? (ready && !storageError ? <MembershipNextStep summary={staleSnapshot !== null && summary === staleSnapshot ? { ...websiteSummary, status: "unavailable", nextAction: "retry_status" } : websiteSummary} /> : <p role="status" className="mt-7 text-sm">{t("onboarding.checking")}</p>) : <div role="status" className="mt-7 border border-white/10 bg-surface px-5 py-4 text-sm text-foreground-muted">
             {summary === null || summary.unavailableReason !== null || summary === staleSnapshot
                 ? t("onboarding.unavailable")
                 : summary.eligibility.reason === "quota_exhausted" ? t("onboarding.quotaUsed") : t("onboarding.noQuota")}

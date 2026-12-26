@@ -22,7 +22,7 @@ async function openSetup() {
     const { container, unmount } = await render(<SetupServer funding={{ ok: true, data: { is_funded: true } }} />);
     // A form is only submitted while it is in a document.
     document.body.replaceChildren(container);
-    const click = (name: string) => act(async () => [...container.querySelectorAll("button")].find(({ textContent }) => textContent === name)!.click());
+    const click = (name: string) => act(async () => [...container.querySelectorAll("button")].find(({ textContent }) => textContent?.trim() === name)!.click());
     await click("Set up server");
     return { container, unmount, click, field: <T extends HTMLElement>(label: string) => container.querySelector<T>(`dialog [aria-label="${label}"]`)! };
 }

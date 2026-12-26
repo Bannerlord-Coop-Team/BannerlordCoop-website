@@ -18,15 +18,15 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it.each([
     { who: "a member who only manages or deleted servers", servers: [managed, deleted], funding: funded, button: true, links: [] },
     { who: "someone who owns a server", servers: [own], funding: funded, button: false, links: [] },
-    { who: "someone without a membership", servers: [], funding: unfunded, button: false, links: ["Link Patreon account", "/hosting"] },
+    { who: "someone without a membership", servers: [], funding: unfunded, button: false, links: ["Link Patreon", "/hosting"] },
     { who: "someone whose membership can't be checked", servers: [], funding: Response.json({ error_code: "FUNDING_UNKNOWN" }, { status: 503 }), button: false, links: [], says: "The membership could not be checked right now" },
 ])("shows $who the right way to a server", async ({ servers, funding, button, links, says }) => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/v2/funding") ? funding.clone()
         : url.endsWith("/status") ? Response.json({ error_code: "HOST_UNREACHABLE" }, { status: 503 }) : Response.json(url.endsWith("/v2/servers") ? servers : { servers: [], has_more: false })));
 
     const { container, unmount } = await render(await ServersRoute({ searchParams: Promise.resolve({}) }));
-    const card = container.querySelector('section[aria-labelledby="setup-server"]');
-    expect([...container.querySelectorAll("button")].some(({ textContent }) => textContent === "Set up server")).toBe(button);
+    const card = container.querySelector('section[aria-labelledby="available-server-heading"]');
+    expect([...container.querySelectorAll("button")].some(({ textContent }) => textContent?.trim() === "Set up server")).toBe(button);
     expect([...card?.querySelectorAll("form button, a") ?? []].map((way) => way.getAttribute("href") ?? way.textContent)).toEqual(links);
     if (says) expect(card!.textContent).toContain(says);
     await unmount();
