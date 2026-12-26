@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import type { V2DisplayStatus, V2ErrorCode, V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import messages from "@/app/lib/localization/dictionaries/en/server-v2.json";
+import servers from "@/app/lib/localization/dictionaries/en/servers.json";
 import { ServerPage } from "./ServerPage";
 import type { Tab } from "./tabs";
 
@@ -13,7 +14,7 @@ Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLDialogElement) 
 
 /** A server of the signed-in owner as the API returns it. */
 export const server: V2ServerView = {
-    server_guid: "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10", user_id: "owner", name: "Iron Vale", region_code: "eu", visibility: "private", release_channel: "stable", image_digest: null,
+    server_guid: "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10", user_id: "owner", name: "Iron Vale", region_code: "germany", visibility: "private", release_channel: "stable", image_digest: null,
     slot_id: "slot-1", public_ipv4: null, external_port: 7210, grace_started_at: null, deleted_at: null, crash_notices: [],
 };
 
@@ -26,7 +27,7 @@ export function displayStatus(kind: V2DisplayStatus["kind"], change: Partial<V2D
 export async function render(element: ReactNode) {
     const container = document.createElement("div");
     const root = createRoot(container);
-    await act(async () => root.render(<LocalizationProvider locale="en" messages={{ "server-v2": messages, cheats: {} }}>{element}</LocalizationProvider>));
+    await act(async () => root.render(<LocalizationProvider locale="en" messages={{ "server-v2": messages, cheats: {}, servers }}>{element}</LocalizationProvider>));
     return { container, unmount: () => act(async () => root.unmount()) };
 }
 

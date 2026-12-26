@@ -15,21 +15,30 @@ it("says what sleep does to players and to the address before the server falls a
 });
 
 it("moves the server only to a Region that has a free Slot, its own unless another is chosen", async () => {
-    const page = await openPage("settings", "RUNNING", { answers: { move: [{ region_code: "asia", free_slots: 3 }, { region_code: "eu", free_slots: 2 }, { region_code: "us", free_slots: 0 }] } });
+    const page = await openPage("settings", "RUNNING", { answers: { move: [{ region_code: "japan", free_slots: 3 }, { region_code: "germany", free_slots: 2 }, { region_code: "france", free_slots: 0 }] } });
     await page.click("Move…");
-    expect([...page.container.querySelectorAll<HTMLOptionElement>("dialog option")].map(({ textContent, disabled }) => [textContent, disabled]))
-        .toEqual([["asia · Free places: 3", false], ["eu · Free places: 2", false], ["us · Free places: 0", true]]);
-    const choice = page.container.querySelector<HTMLSelectElement>("dialog select")!;
-    expect(choice.value).toBe("eu");
-    choice.value = "asia";
-    await act(async () => choice.dispatchEvent(new Event("change", { bubbles: true })));
+    const choice = (region: string) => page.container.querySelector<HTMLInputElement>(`dialog [name="region"][value="${region}"]`)!;
+    expect(choice("germany").checked).toBe(true);
+    await act(async () => choice("france").click());
+    expect(page.button("Move server")!.disabled).toBe(true);
+    await page.click("Asia");
     await page.click("Move server");
-    expect(page.asked).toEqual([["move", { region_code: "asia" }]]);
+    expect(page.asked).toEqual([["move", { region_code: "japan" }]]);
+    await page.unmount();
+});
+
+it("shows the server's own Region as full when no other machine is there", async () => {
+    const page = await openPage("settings", "RUNNING", { answers: { move: [{ region_code: "us-east", free_slots: 1 }] } });
+    await page.click("Move…");
+    expect(page.container.querySelector<HTMLInputElement>('dialog [name="region"]:checked')!.value).toBe("us-east");
+    await page.click("Europe");
+    expect(page.container.querySelector("dialog")!.textContent).toContain("This Region is full.");
+    expect(page.button("Move server")!.disabled).toBe(true);
     await page.unmount();
 });
 
 it("starts no move while no other machine has room", async () => {
-    const page = await openPage("settings", "RUNNING", { answers: { move: [{ region_code: "eu", free_slots: 0 }] } });
+    const page = await openPage("settings", "RUNNING", { answers: { move: [{ region_code: "germany", free_slots: 0 }] } });
     await page.click("Move…");
     expect(page.text()).toContain("No other machine has room for this server right now.");
     expect(page.button("Move server")!.disabled).toBe(true);

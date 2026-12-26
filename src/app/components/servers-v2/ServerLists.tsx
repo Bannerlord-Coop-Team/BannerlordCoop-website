@@ -3,7 +3,8 @@
 import { Lock, LockOpen, Moon, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { joinAddress, type V2DisplayStatus, type V2ErrorCode, type V2PublicServer, type V2PublicServers } from "@/app/lib/control-plane-v2/contract";
+import { useRegionLabel } from "@/app/components/ui/RegionSelector";
+import { joinAddress, type V2DisplayStatus, type V2ErrorCode, type V2Funding, type V2PublicServer, type V2PublicServers } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, type V2Result } from "./client";
 import { SetupServer } from "./SetupServer";
@@ -13,14 +14,14 @@ import { Card, CopyButton } from "./ui";
 
 /** A server the viewer owns or manages. */
 export type OwnServer = { guid: string; name: string; isOwner: boolean; isDeleted: boolean };
-type ServerListsProps = { /** Null while signed out. */ mine: V2Result<OwnServer[]> | null; signInUrl: string; publicServers: V2Result<V2PublicServers>; /** The page of public servers shown, from 1. */ page: number };
+type ServerListsProps = { /** Null while signed out. */ mine: V2Result<OwnServer[]> | null; /** Null unless the viewer owns no server. */ funding: V2Result<V2Funding> | null; signInUrl: string; publicServers: V2Result<V2PublicServers>; /** The page of public servers shown, from 1. */ page: number };
 
-/** The viewer's own servers above the public ones, which anyone sees; who owns none, as everyone may own one, can set it up. */
-export function ServerLists({ mine, signInUrl, publicServers, page }: ServerListsProps) {
+/** The viewer's own servers above the public ones, which anyone sees; who owns none can set one up. */
+export function ServerLists({ mine, funding, signInUrl, publicServers, page }: ServerListsProps) {
     const { t } = useTranslations("server-v2");
     return <main className="min-h-svh bg-background"><div className="site-container space-y-5 py-5 sm:py-6">
         <h1 className="font-display text-2xl font-semibold sm:text-4xl">{t("list.title")}</h1>
-        {mine?.ok && !mine.data.some(({ isOwner, isDeleted }) => isOwner && !isDeleted) && <SetupServer />}
+        {funding !== null && <SetupServer funding={funding} />}
         <Card headingId="my-servers" title={t("list.mine")}>
             <MyServers mine={mine} signInUrl={signInUrl} />
         </Card>
@@ -86,12 +87,13 @@ function OwnStatus({ guid }: { guid: string }) {
 /** One public server and what a player needs to join it. */
 function PublicRow({ server }: { server: V2PublicServer }) {
     const { t } = useTranslations("server-v2");
+    const regionLabel = useRegionLabel();
     const address = joinAddress(server);
     const LockIcon = server.password_set ? Lock : LockOpen;
     return <li className="space-y-2 px-4 py-3 text-sm">
         <h3 className="min-w-0"><ServerName name={server.name} /></h3>
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-foreground-muted">
-            <span>{t("move.region")}: {server.region_code}</span>
+            <span>{t("move.region")}: {regionLabel(server.region_code)}</span>
             <span className="inline-flex items-center gap-1.5"><LockIcon aria-hidden="true" className="size-3.5" />{t(server.password_set ? "list.passwordNeeded" : "list.noPassword")}</span>
             {server.sleeping && <span className="inline-flex items-center gap-1.5"><Moon aria-hidden="true" className="size-3.5" />{t("state.sleeping")}</span>}
         </p>

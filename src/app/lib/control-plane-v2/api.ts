@@ -42,6 +42,11 @@ export function createV2Server(accessToken: string, newServer: string): Promise<
     return fetchV2(v2Address("servers"), { method: "POST", body: newServer, headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" } });
 }
 
+/** Whether the signed-in user may have a server. */
+export function readV2Funding(accessToken: string): Promise<Response> {
+    return fetchV2(v2Address("funding"), { headers: { authorization: `Bearer ${accessToken}` } });
+}
+
 /** The Regions a new server can go to. */
 export function listV2Regions(accessToken: string): Promise<Response> {
     return fetchV2(v2Address("regions"), { headers: { authorization: `Bearer ${accessToken}` } });

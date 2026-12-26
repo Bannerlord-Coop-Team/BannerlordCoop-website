@@ -31,7 +31,7 @@ export default async function ServerRoute({ params, searchParams }: ServerRouteP
     const [serverReply, statusReply, locale, { tab }] = await Promise.all([
         callV2(caller, ""), callV2(caller, "status"), getLocale(), searchParams,
     ]);
-    const messages = await getMessages(["server-v2", "cheats"], locale);
+    const messages = await getMessages(["server-v2", "cheats", "servers"], locale);
     if (!serverReply.ok) {
         const code = readErrorCode(await serverReply.json().catch(() => null));
         return <LocalizationProvider locale={locale} messages={messages}><ServerProblem code={code} tab={parseTab(tab)} /></LocalizationProvider>;

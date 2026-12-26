@@ -2,26 +2,50 @@
 
 import { Server } from "lucide-react";
 import Link from "next/link";
+import { linkPatreonAccount } from "@/app/account/actions";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
-import { V2_MAX_NAME_LENGTH, type V2ErrorCode, type V2NewServer, type V2RegionCapacity, type V2Visibility } from "@/app/lib/control-plane-v2/contract";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { V2_MAX_NAME_LENGTH, type V2ErrorCode, type V2Funding, type V2NewServer, type V2RegionCapacity, type V2Visibility } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2Route, type V2Result } from "./client";
-import { ChannelField, CHANNELS, Field, RegionField, regionWithRoom, VisibilityField } from "./fields";
-import { inputClass, primaryButtonClass, saveButtonClass } from "./styles";
+import { ChannelField, CHANNELS, chosenRegion, Field, RegionField, VisibilityField } from "./fields";
+import { buttonClass, inputClass, primaryButtonClass, saveButtonClass } from "./styles";
 import { Card, DialogActions, Modal } from "./ui";
 
-/** Offers someone without a server to set one up. */
-export function SetupServer() {
+/** Offers someone without a server to set one up, or first to become a member. */
+export function SetupServer({ funding }: { funding: V2Result<V2Funding> }) {
+    const { t } = useTranslations("server-v2");
+    return <Card headingId="setup-server" icon={Server} title={t("setup.title")}>
+        {!funding.ok ? <p role="alert" className="text-sm leading-6 text-red-300">{t(`error.${funding.code}`)}</p>
+            : funding.data.is_funded ? <SetupOffer /> : <MembershipOffer />}
+    </Card>;
+}
+
+/** Explains the card's next step beside its buttons. */
+function Offer({ text, children }: { text: string; children: ReactNode }) {
+    return <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm leading-6 text-foreground-muted">{text}</p>
+        <div className="flex shrink-0 flex-wrap gap-2">{children}</div>
+    </div>;
+}
+
+/** Opens the popup that sets up a server. */
+function SetupOffer() {
     const { t } = useTranslations("server-v2");
     const [open, setOpen] = useState(false);
-    return <Card headingId="setup-server" icon={Server} title={t("setup.title")}>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm leading-6 text-foreground-muted">{t("setup.help")}</p>
-            <button type="button" onClick={() => setOpen(true)} className={`${saveButtonClass} shrink-0`}>{t("setup.button")}</button>
-        </div>
+    return <>
+        <Offer text={t("setup.help")}><button type="button" onClick={() => setOpen(true)} className={saveButtonClass}>{t("setup.button")}</button></Offer>
         {open && <SetupDialog onClose={() => setOpen(false)} />}
-    </Card>;
+    </>;
+}
+
+/** Leads to the memberships, or to linking the Patreon account that already has one. */
+function MembershipOffer() {
+    const { t } = useTranslations("server-v2");
+    return <Offer text={t("setup.linkOrJoin")}>
+        <form action={linkPatreonAccount}><button type="submit" className={buttonClass}>{t("membership.linkPatreon")}</button></form>
+        <Link href="/hosting" className={saveButtonClass}>{t("membership.link")}</Link>
+    </Offer>;
 }
 
 /** Asks what the new server should be, creates it and opens its page, which shows the installation. */
@@ -37,15 +61,15 @@ function SetupDialog({ onClose }: { onClose: () => void }) {
     const [creating, setCreating] = useState(false);
     const [refusal, setRefusal] = useState<V2ErrorCode | null>(null);
     useEffect(() => { void requestV2Route<V2RegionCapacity[]>("regions").then(setRegions); }, []);
-    const region = regionWithRoom(regions, preferred);
+    const region = chosenRegion(regions, preferred);
 
     /** Creates the server; the dialog stays busy until the page of the new server has opened. */
     async function create(event: FormEvent) {
         event.preventDefault();
-        if (region === undefined || creating) return;
+        if (!region?.free_slots || creating) return;
         setCreating(true);
         setRefusal(null);
-        const newServer: V2NewServer = { name: name.trim(), region_code: region, visibility, release_channel: channel };
+        const newServer: V2NewServer = { name: name.trim(), region_code: region.region_code, visibility, release_channel: channel };
         const result = await requestV2Route<{ server_guid: string }>("servers", "POST", newServer);
         if (result.ok) return router.push(`/v2/servers/${result.data.server_guid}`);
         setCreating(false);
@@ -62,7 +86,7 @@ function SetupDialog({ onClose }: { onClose: () => void }) {
                 {refusal !== null && <Refusal code={refusal} />}
             </div>
             <DialogActions onCancel={onClose}>
-                <button type="submit" disabled={name.trim() === "" || region === undefined || creating} className={primaryButtonClass}>{t(creating ? "setup.creating" : "setup.confirm")}</button>
+                <button type="submit" disabled={name.trim() === "" || !region?.free_slots || creating} className={primaryButtonClass}>{t(creating ? "setup.creating" : "setup.confirm")}</button>
             </DialogActions>
         </form>
     </Modal>;
@@ -78,5 +102,5 @@ function Refusal({ code }: { code: V2ErrorCode }) {
 /** Leads to where one becomes a member. */
 export function MembershipLink() {
     const { t } = useTranslations("server-v2");
-    return <Link href="/support" className="text-gold underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-gold">{t("membership.link")}</Link>;
+    return <Link href="/hosting" className="text-gold underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-gold">{t("membership.link")}</Link>;
 }

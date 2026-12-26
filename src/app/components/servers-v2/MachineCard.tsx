@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { V2RegionCapacity } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, type V2Result } from "./client";
-import { Field, RegionField, regionWithRoom } from "./fields";
+import { Field, chosenRegion, RegionField } from "./fields";
 import { buttonClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, DialogActions, Modal } from "./ui";
 import { isAsleep, isReady, type ServerView } from "./use-server";
@@ -40,21 +40,28 @@ function MachineAction({ help, children }: { help: string; children: ReactNode }
     </div>;
 }
 
+/** The Regions with the server's own first; the API leaves that one out when no other machine is there, so it counts as full. */
+function homeFirst(found: V2Result<V2RegionCapacity[]>, home: string): V2Result<V2RegionCapacity[]> {
+    if (!found.ok) return found;
+    const isHome = ({ region_code }: V2RegionCapacity) => region_code === home;
+    return { ok: true, data: [found.data.find(isHome) ?? { region_code: home, free_slots: 0 }, ...found.data.filter((region) => !isHome(region))] };
+}
+
 /** Offers the Regions the server can move to right now and says what a move does. */
 function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }) {
     const { t } = useTranslations("server-v2");
     const { server_guid: serverGuid, region_code: home } = view.state.server;
     /** Null until loaded. */
     const [found, setFound] = useState<V2Result<V2RegionCapacity[]> | null>(null);
-    const [chosen, setChosen] = useState(home);
-    useEffect(() => { void requestV2<V2RegionCapacity[]>(serverGuid, "move").then(setFound); }, [serverGuid]);
+    const [chosen, setChosen] = useState<string | null>(null);
+    useEffect(() => { void requestV2<V2RegionCapacity[]>(serverGuid, "move").then((answer) => setFound(homeFirst(answer, home))); }, [serverGuid, home]);
 
-    const region = regionWithRoom(found, chosen);
+    const region = chosenRegion(found, chosen);
 
     /** Starts the move, whose progress the page shows above its tabs. */
     function move() {
         onClose();
-        void view.operate("machine", "move", { region_code: region });
+        void view.operate("machine", "move", { region_code: region?.region_code });
     }
 
     return <Modal title={t("move.title")} onClose={onClose}>
@@ -63,7 +70,7 @@ function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }
             <Field label={t("move.region")}><RegionField found={found} value={region} none={t("move.none")} onChange={setChosen} /></Field>
         </div>
         <DialogActions onCancel={onClose}>
-            <button type="button" disabled={region === undefined || !isReady(view.state)} onClick={move} className={primaryButtonClass}>{t("move.confirm")}</button>
+            <button type="button" disabled={!region?.free_slots || !isReady(view.state)} onClick={move} className={primaryButtonClass}>{t("move.confirm")}</button>
         </DialogActions>
     </Modal>;
 }

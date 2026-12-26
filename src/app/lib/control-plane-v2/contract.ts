@@ -89,6 +89,7 @@ export type V2Backup = {
 };
 
 /** A Region and how many servers its machines have room for. */
+export type V2Funding = { is_funded: boolean };
 export type V2RegionCapacity = { region_code: string; free_slots: number };
 
 /** One file of a save; `selected` marks those of the campaign the server plays from its next start.

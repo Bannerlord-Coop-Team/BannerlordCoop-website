@@ -4,8 +4,8 @@ import { headers } from "next/headers";
 import type { V2Result } from "@/app/components/servers-v2/client";
 import { ServerLists, type OwnServer } from "@/app/components/servers-v2/ServerLists";
 import { getLoginUrl } from "@/app/lib/auth/redirect";
-import { listMyV2Servers, listPublicV2Servers } from "@/app/lib/control-plane-v2/api";
-import { readErrorCode, type V2PublicServers, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
+import { listMyV2Servers, listPublicV2Servers, readV2Funding } from "@/app/lib/control-plane-v2/api";
+import { readErrorCode, type V2Funding, type V2PublicServers, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { LocalizationProvider } from "@/app/lib/localization/client";
 import { getLocale, getMessages, getTranslations } from "@/app/lib/localization/server";
 import { getSupabaseServerViewer } from "@/app/lib/supabase/server";
@@ -26,9 +26,11 @@ export default async function ServersRoute({ searchParams }: { searchParams: Pro
         // Behind Cloudflare only the first header is sure to be the visitor, who can send any x-forwarded-for; other hosts fill in that one.
         listPublicV2Servers(page, requestHeaders.get("cf-connecting-ip") ?? requestHeaders.get("x-forwarded-for")).then(read<V2PublicServers>),
         viewer === null ? null : readMine(viewer.userId, viewer.accessToken),
-        getMessages(["server-v2"], locale),
+        getMessages(["server-v2", "servers"], locale),
     ]);
-    return <LocalizationProvider locale={locale} messages={messages}><ServerLists mine={mine} signInUrl={getLoginUrl("/v2/servers")} publicServers={publicServers} page={page} /></LocalizationProvider>;
+    const ownsNone = mine?.ok && !mine.data.some(({ isOwner, isDeleted }) => isOwner && !isDeleted);
+    const funding = viewer !== null && ownsNone ? await readV2Funding(viewer.accessToken).then(read<V2Funding>) : null;
+    return <LocalizationProvider locale={locale} messages={messages}><ServerLists mine={mine} funding={funding} signInUrl={getLoginUrl("/v2/servers")} publicServers={publicServers} page={page} /></LocalizationProvider>;
 }
 
 /** Who is signed in; null for nobody, also when the sign-in ended elsewhere, because anyone may see the public servers. */

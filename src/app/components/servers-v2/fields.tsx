@@ -1,5 +1,6 @@
 import { Globe2, LockKeyhole } from "lucide-react";
 import type { ReactNode } from "react";
+import { offeredRegions, RegionSelector } from "@/app/components/ui/RegionSelector";
 import type { V2RegionCapacity, V2Visibility } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import type { V2Result } from "./client";
@@ -39,20 +40,29 @@ export function VisibilityField({ value: chosen, disabled, onChange }: { value: 
         </label>)}</div>;
 }
 
-/** The Region a server goes to: the preferred one while it has room, else the first that does; undefined when none has. */
-export function regionWithRoom(found: V2Result<V2RegionCapacity[]> | null, preferred: string | null): string | undefined {
-    const free = found?.ok ? found.data.filter(({ free_slots }) => free_slots > 0) : [];
-    return (free.find(({ region_code }) => region_code === preferred) ?? free.at(0))?.region_code;
+/** A Region as the selector takes it. */
+function asOption({ region_code, free_slots }: V2RegionCapacity) {
+    return { region: region_code, available: free_slots > 0 };
 }
 
-/** Chooses a Region by its free places, or says why there is none to choose. */
+/** The chosen Region, or the first with room until one is; undefined when none has room. */
+export function chosenRegion(found: V2Result<V2RegionCapacity[]> | null, chosen: string | null): V2RegionCapacity | undefined {
+    const regions = found?.ok ? found.data : [];
+    const offered = offeredRegions(regions.map(asOption));
+    const first = regions.find(({ region_code, free_slots }) => free_slots > 0 && offered.includes(region_code));
+    return first && (regions.find(({ region_code }) => region_code === chosen) ?? first);
+}
+
+/** Chooses a Region, says so when it is full, or says why there is none to choose. */
 export function RegionField({ found, value, none, disabled = false, onChange }: {
-    /** Null until loaded. */ found: V2Result<V2RegionCapacity[]> | null; value: string | undefined; /** What to say when no Region has room. */ none: string; disabled?: boolean; onChange: (region: string) => void;
+    /** Null until loaded. */ found: V2Result<V2RegionCapacity[]> | null; value: V2RegionCapacity | undefined; /** What to say when no Region has room. */ none: string; disabled?: boolean; onChange: (region: string) => void;
 }) {
     const { t } = useTranslations("server-v2");
     if (found === null) return <p role="status">{t("move.loading")}</p>;
     if (!found.ok) return <p role="alert" className="text-red-300">{t(`error.${found.code}`)}</p>;
     if (value === undefined) return <p role="status">{none}</p>;
-    return <select aria-label={t("move.region")} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} className={inputClass}>{found.data.map(({ region_code, free_slots }) =>
-        <option key={region_code} value={region_code} disabled={free_slots === 0}>{`${region_code} · ${t("move.free", { count: free_slots })}`}</option>)}</select>;
+    return <fieldset disabled={disabled}>
+        <RegionSelector regions={found.data.map(asOption)} selected={value.region_code} onSelect={onChange} />
+        {value.free_slots === 0 && <p role="status" className="mt-2 text-amber-200">{t("move.full")}</p>}
+    </fieldset>;
 }
