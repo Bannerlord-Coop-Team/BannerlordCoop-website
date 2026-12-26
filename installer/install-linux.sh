@@ -143,17 +143,21 @@ token_poll_decision() {
     if [ "$status" = 428 ] || [ "$error" = authorization_pending ]; then
         return 0
     fi
-    if [ "$status" = 403 ] || [ "$error" = access_denied ] || [ "$error" = supporter_role_required ]; then
-        die "Discord access was denied. The Tester role, a current Patreon, Boosty, or Afdian supporter role, or an active sponsored-account seat is required."
+    if [ "$status" = 503 ] || { [ "$status" = 200 ] && [ "$error" = entitlement_unavailable ]; }; then
+        printf 'Nightly access could not be checked yet. Retrying...\n'
+        return 0
+    fi
+    if [ "$status" = 403 ] || [ "$error" = funding_required ] || [ "$error" = access_denied ] || [ "$error" = supporter_role_required ]; then
+        die "Nightly access was denied. Sign in with an eligible website account, link your membership or Discord, or use a sponsor code."
     fi
     if [ "$status" = 409 ] || [ "$error" = already_used ]; then
-        die "This Discord verification was already used. Close extra installer windows and run the installer again."
+        die "This website verification was already used. Close extra installer windows and run the installer again."
     fi
     if [ "$status" = 400 ] || [ "$status" = 401 ] || [ "$error" = expired_token ] || [ "$error" = invalid_request ]; then
-        die "The Discord verification expired. Run the installer again to start a new check."
+        die "The website verification expired. Run the installer again to start a new check."
     fi
     [ "$status" != 200 ] || die "The nightly authorization token is invalid."
-    die "Could not check Discord verification (HTTP $status). Run the installer again."
+    die "Could not check website verification (HTTP $status). Run the installer again."
 }
 
 check_url() {
@@ -360,11 +364,11 @@ select_server_path() {
 }
 
 printf '\nNightly access verification\n'
-printf 'Nightly builds are for Testers, current Patreon, Boosty, or Afdian supporters, and up to 10 Discord accounts sponsored by each eligible member.\n'
-printf 'A browser will open so Discord can verify access for this install or update.\n'
+printf 'Sign in to your Bannerlord Co-op website account to approve this installer.\n'
+printf 'If a friend sponsored you on Discord, link that Discord account. Existing sponsor codes still work.\n'
 
 sess=$(curl -fsS --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 30 \
-    -X POST "$GATEWAY/v1/device/sessions" \
+    -X POST "$GATEWAY/v2/device/sessions" \
     -H 'Content-Type: application/x-www-form-urlencoded' -d 'client=installer') \
     || die "Could not reach the nightly authorization service."
 DEVICE_CODE=$(printf '%s' "$sess" | json_get device_code)
@@ -379,7 +383,7 @@ case "$USER_CODE" in
     *) die "The nightly authorization service returned an invalid response." ;;
 esac
 case "$VERIFY_URI" in
-    "$GATEWAY/activate?"*) ;;
+    "$GATEWAY/v2/activate?code=$USER_CODE") ;;
     *) die "The nightly authorization service returned an invalid response." ;;
 esac
 is_num "$INTERVAL" || INTERVAL=3
@@ -387,7 +391,7 @@ is_num "$INTERVAL" || INTERVAL=3
 is_num "$EXPIRES" || EXPIRES=600
 [ "$EXPIRES" -gt 600 ] && EXPIRES=600
 printf 'Verification code: %s\n' "$USER_CODE"
-printf 'Opening Discord verification in your browser...\n'
+printf 'Opening website verification in your browser...\n'
 if command -v xdg-open >/dev/null 2>&1; then
     (xdg-open "$VERIFY_URI" >/dev/null 2>&1 &)
 fi
@@ -398,10 +402,13 @@ AUTH_WORK=$(mktemp -d "${TMPDIR:-/tmp}/bannerlordcoop-auth-XXXXXX") \
 trap 'rm -rf "$AUTH_WORK"' EXIT
 deadline=$(( $(date +%s) + EXPIRES ))
 while [ "$(date +%s)" -lt "$deadline" ]; do
+    remaining=$(( deadline - $(date +%s) ))
+    [ "$INTERVAL" -lt "$remaining" ] || break
     sleep "$INTERVAL"
+    [ "$(date +%s)" -lt "$deadline" ] || break
     tf="$AUTH_WORK/token.json"
     st=$(curl -sS --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 30 -o "$tf" -w '%{http_code}' \
-        -X POST "$GATEWAY/v1/device/token" \
+        -X POST "$GATEWAY/v2/device/token" \
         -H 'Content-Type: application/x-www-form-urlencoded' \
         --data-urlencode "device_code=$DEVICE_CODE") \
         || die "Could not reach the nightly authorization service."
@@ -409,7 +416,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     rm -f "$tf"
     [ -z "$TOKEN" ] || break
 done
-[ -n "$TOKEN" ] || die "Discord verification timed out. Run the installer again when you are ready to authorize it."
+[ -n "$TOKEN" ] || die "Website verification timed out. Run the installer again when you are ready to authorize it."
 printf 'Nightly access verified.\n'
 
 AUTH=(-H "Authorization: Bearer $TOKEN")

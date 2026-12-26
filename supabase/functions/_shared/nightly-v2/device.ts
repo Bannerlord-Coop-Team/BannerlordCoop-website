@@ -41,10 +41,15 @@ export async function createDeviceSession(context: V2Context): Promise<Response>
 export async function pollDeviceSession(context: V2Context, request: Request): Promise<Response> {
     const deviceSecret = (await readForm(request)).get("device_code") ?? "";
     if (!SECRET_TOKEN_PATTERN.test(deviceSecret)) throw new GatewayError(400, "invalid_request");
+    return pollWebsiteSession(context, await sha256(deviceSecret));
+}
+
+/** A saved installer may still send its website session to the older token endpoint. */
+export async function pollWebsiteSession(context: V2Context, secretHash: string): Promise<Response> {
     const device = firstRow(await context.db.query<{ id: string; status: string; actor: string; sponsor_id: string; expires_at: number }>(
         `SELECT id::text AS id, status, account_id AS actor, sponsor_account_id::text AS sponsor_id, expires_at
          FROM nightly_gateway_v2.device_sessions WHERE device_secret_hash = $1`,
-        [await sha256(deviceSecret)],
+        [secretHash],
     ));
     const now = context.now();
     if (device === null || device.expires_at < now) throw new GatewayError(400, "expired_token");

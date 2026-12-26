@@ -221,12 +221,12 @@ test("retired gateway pages redirect to the website on both gateway hosts", asyn
     const cases = [
         { method: "GET", path: "/", status: 302, location: "https://bannerlordcoop.com/nightly" },
         { method: "GET", path: "/activate?code=AB2D-EF3H", status: 302, location: "https://bannerlordcoop.com/nightly/activate?code=AB2D-EF3H" },
-        { method: "GET", path: "/sponsor", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor" },
-        { method: "GET", path: "/sponsor/login", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor/login" },
+        { method: "GET", path: "/sponsor", status: 301, location: "https://bannerlordcoop.com/nightly/v2/sponsor" },
+        { method: "GET", path: "/sponsor/login", status: 301, location: "https://bannerlordcoop.com/nightly/v2/sponsor" },
         { method: "GET", path: "/oauth/callback?code=abc&state=xyz", status: 301, location: "https://bannerlordcoop.com/nightly/callback?code=abc&state=xyz" },
-        { method: "POST", path: "/v1/sponsorship/claim", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor" },
-        { method: "POST", path: "/v1/sponsor/code", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor" },
-        { method: "POST", path: "/v1/sponsor/remove", status: 301, location: "https://bannerlordcoop.com/nightly/sponsor" },
+        { method: "POST", path: "/v1/sponsorship/claim", status: 301, location: "https://bannerlordcoop.com/nightly/v2/sponsor" },
+        { method: "POST", path: "/v1/sponsor/code", status: 301, location: "https://bannerlordcoop.com/nightly/v2/sponsor" },
+        { method: "POST", path: "/v1/sponsor/remove", status: 301, location: "https://bannerlordcoop.com/nightly/v2/sponsor" },
     ];
     for (const origin of [CANONICAL_GATEWAY_ORIGIN, LEGACY_GATEWAY_ORIGIN]) {
         for (const entry of cases) {

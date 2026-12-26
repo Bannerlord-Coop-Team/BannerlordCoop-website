@@ -117,10 +117,6 @@ test("the website client drives device sign-in, a sponsor claim and the sponsor 
     assert.equal(listed[0]!.discordUserId, FRIEND);
     assert.equal(listed[0]!.label, `Discord account ${FRIEND}`);
     assert.deepEqual(listed[0]!.createdAt, new Date(NOW * 1000));
-    const newCode = value(await client.createSponsorCode(portal.session));
-    assert.match(newCode, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-    assert.notEqual(newCode, SPONSOR_CODE);
-
     assert.deepEqual(await client.removeSponsoredAccount(portal.session, FRIEND), { ok: true, value: null });
     assert.deepEqual(value(await client.sponsorPortal(portal.session)), { seats: [] });
     assert.deepEqual(await client.sponsorPortal("x".repeat(43)), { ok: false, status: 401, code: "authorization_expired" });
