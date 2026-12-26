@@ -2,12 +2,14 @@
 
 import { DiscordSupportText } from "@/app/components/ui/DiscordSupportLink";
 import { DISCORD_SUPPORT_URL } from "../../../../supabase/functions/_shared/discord-support";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useContext, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { changeManagedServerCampaign, listManagedServerCampaigns, readManagedServerCampaignReset } from "@/app/servers/managed-server-campaign-actions";
 import { useTranslations } from "@/app/lib/localization/client";
 import type { Translator } from "@/app/lib/localization/types";
+import type { ServerMod } from "@/app/lib/hosting/server-mods";
+import { WorkspaceMods } from "./ServerManagementWorkspace";
 import { useSaveDeletion } from "./use-save-deletion";
 import { DisabledControlHint } from "./DisabledControlHint";
 import { fileButtonClass, fileIconButtonClass, filePrimaryButtonClass } from "./server-file-styles";
@@ -25,6 +27,8 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
     const unconfirmedResetMessage = t("campaigns.resetOutcomeHelp", { supportLink: DISCORD_SUPPORT_URL });
     const router = useRouter();
     const [campaigns, setCampaigns] = useState<Campaigns | null>(null);
+    const mods = useContext(WorkspaceMods);
+    const catalog = mods?.snapshot?.serverId === serverId ? mods.snapshot.catalog : undefined;
     const [loadError, setLoadError] = useState("");
     const [message, setMessage] = useState("");
     const [pending, startTransition] = useTransition();
@@ -170,6 +174,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
                     <div className="min-w-0">
                         <p className="flex min-w-0 items-center gap-2 text-sm font-medium"><span className="truncate">{campaign.displayName}</span>{active && <span className={workspaceBadgeClass}>Selected</span>}<CampaignModeBadge warSails={campaign.warSails} /></p>
                         <p className="mt-1 text-sm text-foreground-muted">{campaign.importedBy === "system" ? "Created by hosting" : "Imported"} · {new Date(campaign.createdAt).toLocaleDateString()} · {formatBytes(campaign.byteSize)}</p>
+                        {!!campaign.modIds?.length && <CampaignMods ids={campaign.modIds} catalog={catalog} />}
                         {switchNote && <p className="mt-1 text-xs leading-5 text-foreground-muted">{switchNote}</p>}
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -186,7 +191,7 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             {stopHint && <p className="text-xs leading-5 text-foreground-muted">{stopHint}</p>}
             <div className="ml-auto flex flex-wrap gap-2">
-                <button type="button" className={fileButtonClass} disabled={busy} onClick={() => setVersion((value) => value + 1)}><RefreshCw aria-hidden className="size-4" />Refresh list</button>
+                <button type="button" className={fileButtonClass} disabled={busy} onClick={() => { mods?.publish(null); setVersion(value => value + 1); }}><RefreshCw aria-hidden className="size-4" />Refresh list</button>
                 <DisabledControlHint disabled={newCampaignDisabled} message={newCampaignHint}>
                     <button type="button" className={fileButtonClass} disabled={newCampaignDisabled} onClick={() => { setNewMode("classic"); setConfirming(true); }}><Sparkles aria-hidden className="size-4" />New campaign</button>
                 </DisabledControlHint>
@@ -209,6 +214,33 @@ export function ManagedServerCampaigns({ userId, serverId, status, canDelete = f
                 <button type="button" className={filePrimaryButtonClass} disabled={pending || !stopped} onClick={() => change(warSailsCapable && newMode === "warSails" ? { action: "reset-campaign", warSails: true } : { action: "reset-campaign" })}>{pending ? "Starting…" : "Delete saves and start fresh"}</button>
             </div>
         </dialog>
+    </div>;
+}
+
+/** Compare the imported snapshot with the current server load order without affecting selection. */
+function CampaignMods({ ids, catalog }: { ids: string[]; catalog: ReadonlyMap<string, ServerMod> | undefined }) {
+    const { t } = useTranslations("managed-server");
+    const missing: string[] = [], disabled: string[] = [], players: string[] = [];
+    const names = ids.map(id => {
+        const key = id.toLowerCase();
+        const mod = catalog?.get(key);
+        // The server image supplies Harmony independently of the optional player module.
+        if (mod?.runsOn === "players") players.push(mod.id);
+        else if (catalog && key !== "bannerlord.harmony") {
+            if (!mod) missing.push(id);
+            else if (!mod.enabled) disabled.push(mod.id);
+        }
+        return mod?.id ?? id;
+    });
+    return <div className="mt-1 max-w-prose break-words text-sm text-foreground-muted" aria-live="polite">
+        <p>{t("campaigns.importMods")} · {names.join(", ")}</p>
+        {!catalog && <p>{t("campaigns.checkMods")} <span className="whitespace-nowrap">{t("mods.heading")} → {t("mods.refresh")}</span></p>}
+        {players.length > 0 && <p>{t("mods.runsOn.players")} · {players.join(", ")}</p>}
+        {(missing.length > 0 || disabled.length > 0) && <div className="text-amber-200">
+            {missing.length > 0 && <p>{t("campaigns.missingMods")} · {missing.join(", ")}</p>}
+            {disabled.length > 0 && <p>{t("campaigns.disabledMods")} · {disabled.join(", ")}</p>}
+            <p>{t("campaigns.modWarning")}</p>
+        </div>}
     </div>;
 }
 

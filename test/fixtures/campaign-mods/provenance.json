@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1, "contract": "managed-hosting.campaign-mods", "fixtureSha256": "b22afeda60eabe9e9fac5c33d8f3195e03a88e51f0d1c9188113eed8664b831a",
+  "producer": {"captureHead": "7dfd14b77232346cce9479a6c2e8681a142358cb", "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2609"},
+  "consumer": {"captureHead": "e2a8897214858b9bf8dacb97ad5ac4fc1debda67", "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/580"}
+}
