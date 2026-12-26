@@ -68,7 +68,7 @@ type UpstreamRequest =
     | OnboardingMutationRequest
     | { operation: "my-servers"; input: { cursor: string | null; limit: number } }
     | { operation: "server-backups"; input: { serverId: string; cursor: string | null; limit: number } }
-    | { operation: "server-saves"; input: { serverId: string; cursor: string | null; limit: number } }
+    | { operation: "server-saves"; input: { serverId: string; cursor: string | null; limit: number; includeModIds?: true } }
     | { operation: "server-save-generations"; input: { serverId: string; saveId: string } }
     | { operation: "restore-save-generation"; input: Omit<SaveGenerationRestoreMutation, "action"> }
     | { operation: "select-save"; input: { serverId: string; saveId: string; expectedUpdatedAt: string } }
@@ -422,8 +422,11 @@ function listRequest(request: Request): UpstreamRequest {
     }
 
     if (resource === "saves") {
-        assertQueryParameters(url, ["cursor", "limit", "resource", "serverId"]);
-        return { operation: "server-saves", input: { serverId: readServerId(url), ...readPageInput(url, MAXIMUM_CAMPAIGN_LIMIT) } };
+        assertQueryParameters(url, ["cursor", "limit", "resource", "serverId", "includeModIds"]);
+        const include = url.searchParams.get("includeModIds");
+        if (include !== null && include !== "true") throw new Error("Invalid campaign mod option");
+        return { operation: "server-saves", input: { serverId: readServerId(url), ...readPageInput(url, MAXIMUM_CAMPAIGN_LIMIT),
+            ...(include ? { includeModIds: true as const } : {}) } };
     }
     if (resource === "save-generations") {
         assertQueryParameters(url, ["resource", "saveId", "serverId"]);

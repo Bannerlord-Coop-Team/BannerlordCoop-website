@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createMyServersHandler } from "../../../../supabase/functions/_shared/my-servers.ts";
-import { getMyServerCampaignResetStatus, resetMyServerCampaign } from "./server-campaigns.ts";
+import { getMyServerCampaignResetStatus, listMyServerCampaigns, resetMyServerCampaign } from "./server-campaigns.ts";
 import { MyServersApiError } from "./my-servers.ts";
 
 const fixtureBytes = readFileSync(new URL("../../../../test/fixtures/campaign-reset/v1.json", import.meta.url));
@@ -18,6 +18,37 @@ afterEach(() => {
     globalThis.fetch = originalFetch;
     for (const [name, value] of [["NEXT_PUBLIC_SUPABASE_URL", previous.url], ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", previous.key]]) {
         if (value === undefined) delete process.env[name!]; else process.env[name!] = value;
+    }
+});
+
+test("campaign list replays the paired HTTP exchanges and retries only an old reader refusal", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://website.fixture.invalid";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "synthetic-publishable-key-for-campaigns";
+    const { request, response, empty } = JSON.parse(readFileSync(new URL("../../../../test/fixtures/campaign-mods/v1.json", import.meta.url), "utf8"));
+    const requests: unknown[] = [];
+    let reply = response;
+    const edge = createMyServersHandler({ allowedOrigins: ["https://website.fixture.invalid"], controlPlaneUrl: "https://cp.fixture.invalid", waitUntil: () => undefined,
+        fetchImplementation: async (_, init) => {
+            const body = JSON.parse(String(init?.body));
+            requests.push({ ...body, requestId: request.requestId });
+            if (!reply && body.input.includeModIds) return Response.json({ version: 1, requestId: body.requestId, ok: false,
+                error: { code: "invalid_request", retryable: false, message: "Invalid request" } }, { status: 400 });
+            return Response.json({ ...(reply ?? empty), requestId: body.requestId });
+        } });
+    globalThis.fetch = async (input, init) => edge(new Request(input, init));
+    const list = () => listMyServerCampaigns("synthetic-owner-token", request.input.serverId);
+    assert.deepEqual((await list()).items, response.result.items);
+    reply = empty;
+    assert.deepEqual((await list()).items, []);
+    reply = null;
+    assert.deepEqual((await list()).items, []);
+    const legacy = structuredClone(request);
+    delete legacy.input.includeModIds;
+    assert.deepEqual(requests, [request, request, request, legacy]);
+    for (const ids of [["Native"], ["<script>"], ["x".repeat(65)], Array(129).fill("mod")]) {
+        reply = structuredClone(response);
+        reply.result.items[0].modIds = ids;
+        await assert.rejects(list(), (error: unknown) => error instanceof MyServersApiError && error.code === "invalid_response");
     }
 });
 

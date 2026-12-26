@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 
-import { Suspense, use, useEffect, useEffectEvent, useId, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from "react";
+import { Suspense, use, useContext, useEffect, useEffectEvent, useId, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from "react";
 import { Download, FlaskConical, Lock, Menu, Puzzle, RefreshCw, Trash2, Upload } from "lucide-react";
 
 import { useTranslations } from "@/app/lib/localization/client";
@@ -17,7 +17,7 @@ import {
 import { createBrowserServerModCatalog } from "@/app/lib/hosting/server-mods-transport";
 import { WAR_SAILS_MODULE } from "@/app/lib/hosting/war-sails";
 import { MOD_INSTALLED_QUOTA_BYTES, MOD_MAXIMUM_ENABLED_OWNER_MODS } from "../../../../supabase/functions/_shared/server-mods-contract";
-import { useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
+import { useServerWorkspaceSectionShown, WorkspaceMods } from "./ServerManagementWorkspace";
 import { archiveProblemMessage, describeModIssue, lockedRunsOnMessage, modsErrorMessage } from "./server-mods-messages";
 import { fileButtonClass, fileIconButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { WorkspaceCard, workspaceNoticeClass } from "./server-workspace-ui";
@@ -67,6 +67,13 @@ export function ServerModsPanel({ serverId, catalog, canEdit, active = true, onC
     const [busy, setBusy] = useState<Busy>(null);
     const [saving, setSaving] = useState(false);
     const [loadFailed, setLoadFailed] = useState<string | null>(null);
+    // Only share confirmed state. Invalidate it while an edit or refresh is unresolved.
+    const publish = useContext(WorkspaceMods)?.publish;
+    useEffect(() => {
+        if (!publish || !canEdit || !loaded || loadFailed || busy || saving) return;
+        publish({ serverId, catalog: new Map(loaded.mods.map(mod => [mod.id.toLowerCase(), mod])) });
+        return () => publish(null);
+    }, [publish, serverId, canEdit, loaded, loadFailed, busy, saving]);
     const [progress, setProgress] = useState<ServerModUploadProgress | null>(null);
     const [draggingId, setDraggingId] = useState<string | null>(null);
     const [announcement, setAnnouncement] = useState("");
