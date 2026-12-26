@@ -1,4 +1,4 @@
-import { callV2, readV2Caller, v2Error } from "@/app/lib/control-plane-v2/api";
+import { callV2, forwardV2, readV2Caller, v2Error } from "@/app/lib/control-plane-v2/api";
 import { V2_CONFIG_FILES } from "@/app/lib/control-plane-v2/contract";
 
 export const dynamic = "force-dynamic";
@@ -28,14 +28,10 @@ async function relay(request: Request, context: Context): Promise<Response> {
     const target = isPiece ? path + new URL(request.url).search : path;
     const contentType = isPiece ? "application/octet-stream" : "application/json";
     const body = isPiece ? request.body : await request.text();
-    const reply = await callV2(caller, target, {
+    return forwardV2(await callV2(caller, target, {
         method: request.method,
         ...(body ? { body, duplex: "half", headers: { "content-type": contentType } } : {}),
-    });
-    return new Response(reply.body, {
-        status: reply.status,
-        headers: { "cache-control": "no-store", "content-type": reply.headers.get("content-type") ?? "application/json" },
-    });
+    }));
 }
 
 export { relay as DELETE, relay as GET, relay as PATCH, relay as POST, relay as PUT };

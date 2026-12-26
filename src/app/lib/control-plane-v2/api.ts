@@ -37,6 +37,24 @@ export function listMyV2Servers(accessToken: string): Promise<Response> {
     return fetchV2(v2Address("servers"), { headers: { authorization: `Bearer ${accessToken}` } });
 }
 
+/** Creates the signed-in user's server. */
+export function createV2Server(accessToken: string, newServer: string): Promise<Response> {
+    return fetchV2(v2Address("servers"), { method: "POST", body: newServer, headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" } });
+}
+
+/** The Regions a new server can go to. */
+export function listV2Regions(accessToken: string): Promise<Response> {
+    return fetchV2(v2Address("regions"), { headers: { authorization: `Bearer ${accessToken}` } });
+}
+
+/** Hands the browser the API's answer unchanged. */
+export function forwardV2(reply: Response): Response {
+    return new Response(reply.body, {
+        status: reply.status,
+        headers: { "cache-control": "no-store", "content-type": reply.headers.get("content-type") ?? "application/json" },
+    });
+}
+
 /** One page of the public servers. The API limits each visitor by the address `forwardedFor` ends with. */
 export function listPublicV2Servers(page: number, forwardedFor: string | null): Promise<Response> {
     return fetchV2(v2Address(`public-servers?page=${page}`), { headers: forwardedFor === null ? {} : { "x-forwarded-for": forwardedFor } });
@@ -57,13 +75,20 @@ async function fetchV2(address: string, init: RequestInit): Promise<Response> {
     }
 }
 
-/** Resolves who is calling a browser route and for which server, or the refusal to send. The API verifies the token itself. */
+/** Resolves who is calling a browser route and for which server, or the refusal to send. */
 export async function readV2Caller(request: Request, rawServerGuid: string): Promise<V2Caller | Response> {
     const serverGuid = parseServerGuid(rawServerGuid);
+    if (serverGuid === null) return v2Error(404, "NOT_FOUND");
+    const accessToken = await readV2AccessToken(request);
+    return accessToken instanceof Response ? accessToken : { serverGuid, accessToken };
+}
+
+/** The token of the user calling a browser route, or the refusal to send. The API verifies the token itself. */
+export async function readV2AccessToken(request: Request): Promise<string | Response> {
     const sameOrigin = request.method === "GET" ? sameOriginRequest(request) : sameOriginSubmission(request.headers);
-    if (controlPlaneV2Origin() === null || serverGuid === null || !sameOrigin) return v2Error(404, "NOT_FOUND");
+    if (controlPlaneV2Origin() === null || !sameOrigin) return v2Error(404, "NOT_FOUND");
     const session = await readSession();
-    return session ? { serverGuid, accessToken: session.access_token } : v2Error(401, "UNAUTHENTICATED");
+    return session ? session.access_token : v2Error(401, "UNAUTHENTICATED");
 }
 
 /** The visitor's sign-in; null without one, or when it ended elsewhere, as signing out on every device does. */

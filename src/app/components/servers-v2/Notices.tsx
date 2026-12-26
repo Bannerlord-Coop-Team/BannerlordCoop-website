@@ -7,6 +7,7 @@ import { useTranslations } from "@/app/lib/localization/client";
 import { useCrashReason } from "./CrashHistory";
 import { useDateTime } from "./format";
 import { RecoverServer } from "./RecoverServer";
+import { MembershipLink } from "./SetupServer";
 import { buttonClass } from "./styles";
 import type { Tab } from "./tabs";
 import { isRunning, type ServerView } from "./use-server";
@@ -60,7 +61,7 @@ export function ServerBanners({ view, isMaintainer = false }: { view: ServerView
     if (server.deleted_at !== null) return <Banner warning>{t("page.deleted", { date: when(server.deleted_at) })}</Banner>;
     return <>
         {problem && <Banner warning>{t(`error.${problem}`)} {t("page.stale")}</Banner>}
-        {server.grace_started_at !== null && <Banner warning title={t("grace.title")}>{t("grace.body", { date: when(Date.parse(server.grace_started_at) + GRACE_MILLISECONDS) })}</Banner>}
+        {server.grace_started_at !== null && <Banner warning title={t("grace.title")}>{t("grace.body", { date: when(Date.parse(server.grace_started_at) + GRACE_MILLISECONDS) })} <MembershipLink /></Banner>}
         {status?.kind === "HOST_UNREACHABLE" && <Banner warning title={t("unreachable.title")}>{t("unreachable.body")}<RecoverServer view={view} /></Banner>}
         {status?.kind === "HOST_OUT_OF_SERVICE" && <Banner title={t("state.outOfService")}>{t("error.HOST_OUT_OF_SERVICE")}{isMaintainer && <RecoverServer view={view} />}</Banner>}
         {crash && crash.occurred_at !== dismissedCrash && <Banner warning title={t("crash.title", { date: when(crash.occurred_at) })} onDismiss={() => setDismissedCrash(crash.occurred_at)}>{why(crash)} {t("crash.body")}</Banner>}

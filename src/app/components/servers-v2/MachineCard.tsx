@@ -2,10 +2,11 @@
 
 import { Moon, Server, Truck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import type { V2MoveDestination } from "@/app/lib/control-plane-v2/contract";
+import type { V2RegionCapacity } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, type V2Result } from "./client";
-import { buttonClass, inputClass, primaryButtonClass } from "./styles";
+import { Field, RegionField, regionWithRoom } from "./fields";
+import { buttonClass, primaryButtonClass } from "./styles";
 import { ActionNotice, Card, DialogActions, Modal } from "./ui";
 import { isAsleep, isReady, type ServerView } from "./use-server";
 
@@ -44,13 +45,11 @@ function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }
     const { t } = useTranslations("server-v2");
     const { server_guid: serverGuid, region_code: home } = view.state.server;
     /** Null until loaded. */
-    const [found, setFound] = useState<V2Result<V2MoveDestination[]> | null>(null);
+    const [found, setFound] = useState<V2Result<V2RegionCapacity[]> | null>(null);
     const [chosen, setChosen] = useState(home);
-    useEffect(() => { void requestV2<V2MoveDestination[]>(serverGuid, "move").then(setFound); }, [serverGuid]);
+    useEffect(() => { void requestV2<V2RegionCapacity[]>(serverGuid, "move").then(setFound); }, [serverGuid]);
 
-    const regions = found?.ok ? found.data : [];
-    const free = regions.filter(({ free_slots }) => free_slots > 0);
-    const region = (free.find(({ region_code }) => region_code === chosen) ?? free.at(0))?.region_code;
+    const region = regionWithRoom(found, chosen);
 
     /** Starts the move, whose progress the page shows above its tabs. */
     function move() {
@@ -61,11 +60,7 @@ function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }
     return <Modal title={t("move.title")} onClose={onClose}>
         <div className="mt-5 space-y-4 text-sm leading-6">
             <p className="text-foreground-muted">{t("move.warning")}</p>
-            {found === null && <p role="status">{t("move.loading")}</p>}
-            {found?.ok === false && <p role="alert" className="text-red-300">{t(`error.${found.code}`)}</p>}
-            {found?.ok && region === undefined && <p role="status">{t("move.none")}</p>}
-            {region !== undefined && <label className="block">{t("move.region")}<select value={region} onChange={(event) => setChosen(event.target.value)} className={`${inputClass} mt-2`}>{regions.map(({ region_code, free_slots }) =>
-                <option key={region_code} value={region_code} disabled={free_slots === 0}>{`${region_code} · ${t("move.free", { count: free_slots })}`}</option>)}</select></label>}
+            <Field label={t("move.region")}><RegionField found={found} value={region} none={t("move.none")} onChange={setChosen} /></Field>
         </div>
         <DialogActions onCancel={onClose}>
             <button type="button" disabled={region === undefined || !isReady(view.state)} onClick={move} className={primaryButtonClass}>{t("move.confirm")}</button>

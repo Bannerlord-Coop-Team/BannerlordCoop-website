@@ -3,10 +3,15 @@ import { readErrorCode, type V2ErrorCode } from "@/app/lib/control-plane-v2/cont
 /** `saveName` is the missing world of a SAVE_NOT_FOUND; no other error has one. */
 export type V2Result<T> = { ok: true; data: T } | { ok: false; code: V2ErrorCode; saveName?: string };
 
+/** Calls the website's V2 routes of one server. */
+export function requestV2<T>(serverGuid: string, path: string, method = "GET", body?: object): Promise<V2Result<T>> {
+    return requestV2Route(`servers/${serverGuid}${path && `/${path}`}`, method, body);
+}
+
 /** Calls one of the website's V2 routes; every failure, including a lost connection, becomes an error code. */
-export async function requestV2<T>(serverGuid: string, path: string, method = "GET", body?: object): Promise<V2Result<T>> {
+export async function requestV2Route<T>(route: string, method = "GET", body?: object): Promise<V2Result<T>> {
     try {
-        const response = await fetch(`/api/v2/servers/${serverGuid}${path && `/${path}`}`, {
+        const response = await fetch(`/api/v2/${route}`, {
             method,
             cache: "no-store",
             ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),

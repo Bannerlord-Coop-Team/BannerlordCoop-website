@@ -67,6 +67,9 @@ export type V2ServerMessage =
     /** `command` is set for typed ones, which every viewer sees; `continues` says that more of the same answer follows. */
     | { type: "command_result"; id: string; outcome: V2CommandOutcome; command: string | null; output: string | null; continues: boolean };
 
+/** What a new server needs; `release_channel` is a tag of the game server's image. */
+export type V2NewServer = { name: string; region_code: string; visibility: V2Visibility; release_channel: string };
+
 /** Something the viewer asks of the game: a typed command, or a press on a speed button. */
 export type V2GameRequest = { type: "command"; text: string } | { type: "set_speed"; speed: V2GameSpeed };
 
@@ -85,8 +88,8 @@ export type V2Backup = {
     saves: string[];
 };
 
-/** A Region with other machines than the server's own, and how many servers they have room for. */
-export type V2MoveDestination = { region_code: string; free_slots: number };
+/** A Region and how many servers its machines have room for. */
+export type V2RegionCapacity = { region_code: string; free_slots: number };
 
 /** One file of a save; `selected` marks those of the campaign the server plays from its next start.
  * `saved_at` and `campaign_day`, the days since the campaign began, are null for files other than a `.sav` and when unreadable. */

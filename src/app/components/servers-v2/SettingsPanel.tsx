@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe2, LockKeyhole, Search, Settings2 } from "lucide-react";
+import { Search, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { V2_MAX_NAME_LENGTH, type V2ServerView } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
@@ -11,21 +11,13 @@ import { MachineCard } from "./MachineCard";
 import { ManagersCard } from "./ManagersCard";
 import { OperationNotice } from "./Notices";
 import { PasswordCard } from "./PasswordCard";
+import { ChannelField, CHANNELS, useChannelLabel, VisibilityField } from "./fields";
 import { inputClass, noticeClass } from "./styles";
 import { ActionNotice, Card, CopyButton, SaveBar } from "./ui";
 import { isReady, type ServerView } from "./use-server";
 
-/** The release channels the website offers; a server on another tag also keeps its own. */
-const CHANNELS = ["stable", "nightly"];
 /** `sha256:` and enough of the hash to tell two releases apart. */
 const SHORT_DIGEST_LENGTH = 19;
-const VISIBILITIES = [{ value: "private", icon: LockKeyhole }, { value: "public", icon: Globe2 }] as const;
-
-/** Names a release channel; a tag without a name is shown as it is. */
-function useChannelLabel() {
-    const { t } = useTranslations("server-v2");
-    return (channel: string) => CHANNELS.includes(channel) ? t(`channel.${channel}`) : channel;
-}
 
 /** The settings tab; only the owner sees managers and deletion. */
 export function SettingsPanel({ view, blocked, isOwner }: { view: ServerView; /** Why files are out of reach, or null. */ blocked: string | null; isOwner: boolean }) {
@@ -84,7 +76,6 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         if (accepted) setChannel(null);
     }
 
-    const chosen = visibility ?? server.visibility;
     const rows = [
         {
             id: "name", label: t("settings.name"), text: server.name,
@@ -95,16 +86,12 @@ function ServerSettingsCard({ view }: { view: ServerView }) {
         },
         {
             id: "visibility", label: t("visibility.label"), text: `${t("visibility.private")} ${t("visibility.public")}`,
-            control: <div role="radiogroup" aria-label={t("visibility.label")} className="grid gap-2 sm:grid-cols-2">{VISIBILITIES.map(({ value, icon: Icon }) =>
-                <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 hover:border-gold/40 ${chosen === value ? "border-gold/50 bg-gold/5" : "border-white/15"}`}>
-                    <input type="radio" name="visibility" disabled={saving} checked={chosen === value} onChange={() => setVisibility(value)} className="mt-1 accent-gold" />
-                    <span><span className="flex items-center gap-2 text-sm font-medium"><Icon className={`size-4 ${chosen === value ? "text-gold" : "text-foreground-muted"}`} aria-hidden="true" />{t(`visibility.${value}`)}</span><span className="mt-0.5 block text-xs leading-5 text-foreground-muted">{t(`visibility.${value}Help`)}</span></span>
-                </label>)}</div>,
+            control: <VisibilityField value={visibility ?? server.visibility} disabled={saving} onChange={setVisibility} />,
         },
         {
             id: "channel", label: t("settings.channel"), text: CHANNELS.map(channelLabel).join(" "),
             control: <>
-                <select aria-label={t("settings.channel")} value={channel ?? server.release_channel} disabled={!ready || saving} onChange={(event) => setChannel(event.target.value)} className={inputClass}>{[...new Set([server.release_channel, ...CHANNELS])].map((value) => <option key={value} value={value}>{channelLabel(value)}</option>)}</select>
+                <ChannelField value={channel ?? server.release_channel} current={server.release_channel} disabled={!ready || saving} onChange={setChannel} />
                 {newChannel !== null && <p className={`mt-3 ${noticeClass}`}>{t("settings.channelHelp")}</p>}
             </>,
         },

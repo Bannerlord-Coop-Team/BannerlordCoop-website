@@ -7,6 +7,8 @@ import { AuthApiError } from "@supabase/supabase-js";
 import { admitConsole } from "@/app/lib/control-plane-v2/console-entry";
 import { GET, POST, PUT } from "./[[...path]]/route";
 import { GET as GET_CONSOLE } from "./console/route";
+import { GET as GET_REGIONS } from "../../regions/route";
+import { POST as CREATE } from "../route";
 
 const GUID = "3f2a9c1e-5b7d-4e0a-9c31-7d2e8b4f6a10";
 const SITE = "https://site.example";
@@ -51,6 +53,20 @@ it("forwards the viewer's token and returns the API's refusal unchanged", async 
     expect([response.status, await response.json()]).toEqual([409, { error_code: "BUSY" }]);
     expect(api.mock.calls[0][0]).toBe(`https://v2.example/v2/servers/${GUID}/backup`);
     expect(api.mock.calls[0][1]?.headers).toEqual({ authorization: "Bearer user-jwt" });
+});
+
+it("creates a server and lists the Regions as the signed-in viewer only", async () => {
+    api.mockImplementation(async () => Response.json({ server_guid: GUID }, { status: 202 }));
+    const create = (headers = {}) => CREATE(browserRequest("", { method: "POST", body: '{"name":"Oak Hall"}', headers }));
+    expect((await create({ "sec-fetch-site": "cross-site" })).status).toBe(404);
+    session.read = () => null;
+    expect([(await create()).status, (await GET_REGIONS(browserRequest(""))).status]).toEqual([401, 401]);
+    expect(api).not.toHaveBeenCalled();
+
+    session.read = () => ({ access_token: "user-jwt" });
+    expect([(await create()).status, (await GET_REGIONS(browserRequest(""))).status]).toEqual([202, 202]);
+    expect(api.mock.calls.map(([address, init]) => [address, init?.body, new Headers(init?.headers).get("authorization")])).toEqual([
+        ["https://v2.example/v2/servers", '{"name":"Oak Hall"}', "Bearer user-jwt"], ["https://v2.example/v2/regions", undefined, "Bearer user-jwt"]]);
 });
 
 it("passes a piece of an upload on unchanged, with the address that says where it belongs", async () => {

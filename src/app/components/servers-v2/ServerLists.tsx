@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { joinAddress, type V2DisplayStatus, type V2ErrorCode, type V2PublicServer, type V2PublicServers } from "@/app/lib/control-plane-v2/contract";
 import { useTranslations } from "@/app/lib/localization/client";
 import { requestV2, type V2Result } from "./client";
+import { SetupServer } from "./SetupServer";
 import { StatePill } from "./StatePill";
 import { buttonClass, emptyClass, listClass } from "./styles";
 import { Card, CopyButton } from "./ui";
@@ -14,11 +15,12 @@ import { Card, CopyButton } from "./ui";
 export type OwnServer = { guid: string; name: string; isOwner: boolean; isDeleted: boolean };
 type ServerListsProps = { /** Null while signed out. */ mine: V2Result<OwnServer[]> | null; signInUrl: string; publicServers: V2Result<V2PublicServers>; /** The page of public servers shown, from 1. */ page: number };
 
-/** The viewer's own servers above the public ones, which anyone sees. */
+/** The viewer's own servers above the public ones, which anyone sees; who owns none, as everyone may own one, can set it up. */
 export function ServerLists({ mine, signInUrl, publicServers, page }: ServerListsProps) {
     const { t } = useTranslations("server-v2");
     return <main className="min-h-svh bg-background"><div className="site-container space-y-5 py-5 sm:py-6">
         <h1 className="font-display text-2xl font-semibold sm:text-4xl">{t("list.title")}</h1>
+        {mine?.ok && !mine.data.some(({ isOwner, isDeleted }) => isOwner && !isDeleted) && <SetupServer />}
         <Card headingId="my-servers" title={t("list.mine")}>
             <MyServers mine={mine} signInUrl={signInUrl} />
         </Card>
