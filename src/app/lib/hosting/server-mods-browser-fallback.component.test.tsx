@@ -53,7 +53,7 @@ for (const storage of ["absent", "open throws"] as const) {
                 return Response.json({ ok: true, result: { receivedChunks: 1, receivedBytes: archive.bytes.byteLength } });
             }
             expect(init?.method).toBe("POST");
-            expect(init?.headers).toEqual({ "content-type": "application/json" });
+            expect(init?.headers).toEqual({ "content-type": "application/json", "x-mod-server-dependencies": "1" });
             const body = JSON.parse(init?.body as string);
             if (requests.length === 1) {
                 expect(body).toEqual({ requestId: createId, serverId: SERVER_ID, expectedRevision: REVISION,

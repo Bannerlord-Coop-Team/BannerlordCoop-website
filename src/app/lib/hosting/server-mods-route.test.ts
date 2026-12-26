@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import dependencyList from "../../../../tests/fixtures/mod-server-dependencies.v1.json" with { type: "json" };
+import { createServerModsHttpTransport } from "./server-mods-transport";
 import { createMyServersHandler } from "../../../../supabase/functions/_shared/my-servers";
 import { serverModsApi, type ServerModsApi } from "./server-mods-api";
 import { MODS_REFRESH_SESSION_HEADER } from "./server-mods";
@@ -103,6 +105,25 @@ test("relays a list end to end through the Edge Function to the fixed adapter pa
     assert.deepEqual(await response.json(), { ok: true, result: state() });
     assert.equal(upstream[0].url, "https://control-plane.example.test/api/v1/mods/list");
     assert.equal(upstream[0].headers.get("authorization"), `Bearer ${TOKEN}`);
+});
+
+test("passes the server dependency opt-in and the paired list through the browser, route and Edge Function", async () => {
+    const { request, headers, response } = dependencyList;
+    const edge = createMyServersHandler({
+        allowedOrigins: [SITE], controlPlaneUrl: "https://control-plane.example.test", waitUntil: () => {},
+        fetchImplementation: async (input, init) => {
+            const upstream = new Request(input, init);
+            assert.equal(upstream.headers.get("x-mod-server-dependencies"), headers["x-mod-server-dependencies"]);
+            assert.deepEqual(await upstream.json(), request);
+            return Response.json({ ...response, requestId: upstream.headers.get("x-request-id") });
+        },
+    });
+    globalThis.fetch = (async (url, init) => edge(new Request(url, init))) as typeof fetch;
+    const { json } = handlers(serverModsApi);
+    const transport = createServerModsHttpTransport(async (_, init) =>
+        json(...jsonRequest("list", JSON.parse(String(init?.body)), init?.headers as Record<string, string>)));
+    const result = await transport.send(SERVER_ID, { route: "list", body: request }, { refreshSession: false });
+    assert.deepEqual(result, { ok: true, result: response.result });
 });
 
 test("relays a mutation end to end under the body requestId, which the Edge Function requires in the header", async () => {

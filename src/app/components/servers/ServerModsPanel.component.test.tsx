@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import dependencyList from "../../../../tests/fixtures/mod-server-dependencies.v1.json";
+import { parseModsState } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
 import { ServerModsPanel } from "./ServerModsPanel";
 import {
@@ -699,6 +701,34 @@ it("shows where each owner mod runs, locks Harmony, and lists players-only mods 
         "Client UIClientUi v1.0.3Players only: not run on the server",
         "GammaGamma v3.1.0",
     ]);
+});
+
+it("names the one server dependency in the paired list and updates the warning as the owner edits", async () => {
+    const catalog = createMockServerModCatalog(parseModsState(dependencyList.response.result).mods);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render(catalog);
+    const warnings = () => [...container.querySelectorAll('[role="status"]')].map(p => p.textContent).filter(text => text?.includes("required on the server"));
+    expect(warnings()).toEqual(["XorberaxLegacy lists Mod Configuration Menu as required on the server. Change Mod Configuration Menu from “Players only” to “Server and players”, or turn off XorberaxLegacy."]);
+    await chooseRunsOn("Mod Configuration Menu", "server");
+    expect(warnings()).toEqual([]);
+    await click(checkbox("Mod Configuration Menu"));
+    expect(warnings()).toEqual([expect.stringContaining("Turn on Mod Configuration Menu")]);
+    await chooseRunsOn("XorberaxLegacy", "players");
+    expect(warnings()).toEqual([]);
+});
+
+it("uses missing IDs, avoids locked controls and ignores disabled mods and legacy hints", async () => {
+    await render(createMockServerModCatalog(runsOnMods({
+        ClientUi: locked("submodule-invalid"),
+        "Bannerlord.Harmony": { dependsOn: ["Legacy"] },
+        Gamma: { serverDependencies: ["Missing", "clientui"], dependsOn: ["Missing", "clientui", "Optional"] },
+        Delta: { serverDependencies: ["Unused"] },
+    })));
+    expect(container.textContent).toContain("Gamma lists Missing as required on the server. Upload Missing");
+    expect(container.textContent).toContain("Gamma lists Client UI as required on the server. Client UI is locked");
+    expect(container.textContent).not.toContain("Legacy");
+    expect(container.textContent).not.toContain("Unused");
+    expect(container.textContent).not.toContain("Optional");
 });
 
 it("warns before making a mod whose default is the server players only, and sends runsOn only for that mod", async () => {
