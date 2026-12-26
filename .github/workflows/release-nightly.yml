@@ -1,0 +1,47 @@
+name: Release nightly access
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha: { description: Approved full main commit SHA, required: true, type: string }
+      action: { required: true, type: choice, options: [check, deploy, retirement] }
+      discord_seats_before: { description: Discord seat count before migration (check and deploy), type: string }
+      dry_run:
+        description: Check only (required off for any change)
+        type: boolean
+        default: true
+      retirement: { type: choice, options: [paused, enabled], default: paused }
+
+permissions:
+  contents: read
+concurrency:
+  group: nightly-access-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund --silent
+      - uses: supabase/setup-cli@v1
+        if: inputs.action != 'check' && !inputs.dry_run
+        with:
+          version: 2.120.0
+      - name: Run approved nightly step
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          ACTION: ${{ inputs.action }}
+          DISCORD_SEATS_BEFORE: ${{ inputs.discord_seats_before }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RETIREMENT: ${{ inputs.retirement }}
+        run: node scripts/release-nightly.mjs

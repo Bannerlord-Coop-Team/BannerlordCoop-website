@@ -1,3 +1,4 @@
+import { MOD_SERVER_DEPENDENCIES_HEADER } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "../../../../supabase/functions/_shared/server-release-contract";
 import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
 import { parseSaveDeletionStatus } from "../../../../supabase/functions/_shared/server-save-deletion-contract";
@@ -13,7 +14,7 @@ import type {
     MyServerSaveGenerationList,
     MyServerSavePage,
     MyServerSaveSummary,
-    MyServerSummary,
+    MyServerListItem,
 } from "@/app/lib/control-plane/types";
 
 import { parseOnboardingIntent, parseOnboardingResult, type OnboardingIntent, type OnboardingResult } from "../../../../supabase/functions/_shared/server-onboarding-contract";
@@ -131,8 +132,8 @@ export async function listAllMyServers(
     accessToken: string,
     signal?: AbortSignal,
     readPage = requestMyServers,
-): Promise<MyServerSummary[]> {
-    const servers: MyServerSummary[] = [];
+): Promise<MyServerListItem[]> {
+    const servers: MyServerListItem[] = [];
     const seenIds = new Set<string>();
     let cursor: string | null = null;
 
@@ -479,6 +480,7 @@ export async function requestMyServersApi(
         method: "GET" | "POST" | "PUT";
         body?: string | Uint8Array<ArrayBuffer>;
         chunkSha256?: string;
+        includeServerDependencies?: boolean;
         requestId?: string;
         maximumResponseBytes?: number;
         timeoutMilliseconds?: number;
@@ -501,6 +503,7 @@ export async function requestMyServersApi(
                 apikey: publishableKey,
                 authorization: `Bearer ${accessToken}`,
                 ...(contentType === null ? {} : { "content-type": contentType }),
+                ...(request.includeServerDependencies ? { [MOD_SERVER_DEPENDENCIES_HEADER]: "1" } : {}),
                 ...(request.chunkSha256 === undefined ? {} : { "x-chunk-sha256": request.chunkSha256 }),
                 "x-request-id": requestId,
             },
@@ -587,12 +590,12 @@ export function myServersEndpoint(messages = {
     return { endpoint, publishableKey };
 }
 
-function parseServerPage(value: unknown): HostingPage<MyServerSummary> {
+function parseServerPage(value: unknown): HostingPage<MyServerListItem> {
     if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > 100) throw invalidResponse();
     if (value.nextCursor !== null && (typeof value.nextCursor !== "string"
         || value.nextCursor.length < 1 || value.nextCursor.length > 2_048)) throw invalidResponse();
     return {
-        items: value.items as MyServerSummary[],
+        items: value.items as MyServerListItem[],
         nextCursor: value.nextCursor as string | null,
     };
 }

@@ -1,0 +1,24 @@
+name: Verify Windows nightly installer
+
+on:
+  pull_request:
+    branches: [main, 'sponsor/**']
+    paths:
+      - 'installer/install.ps1'
+      - 'tests/install.Tests.ps1'
+      - '.github/workflows/verify-nightly-installer.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the installer with Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\install.Tests.ps1

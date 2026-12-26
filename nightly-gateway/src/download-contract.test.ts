@@ -11,6 +11,7 @@ import {
     seedGrant,
     singleConnectionDatabase,
 } from "../../supabase/functions/nightly-gateway/test-harness.ts";
+import { SPONSOR as FUNDED_ACCOUNT, v2Gateway } from "../../supabase/functions/nightly-gateway-v2/test-harness.ts";
 import { authorizeDownload } from "./downloads";
 import { GatewayError } from "./http";
 import { createWorkerSchemaDatabase, workerDatabase } from "./postgres-test-database";
@@ -80,4 +81,20 @@ test("an expired Edge download session is an expired authorization", async () =>
     const token = await issueEdgeDownloadSession("B", now - 2 * DOWNLOAD_SESSION_SECONDS, now - DOWNLOAD_SESSION_SECONDS);
 
     await assert.rejects(authorizeDownload(bearerRequest(token), workerDatabase(database)), isAuthorizationExpired);
+});
+
+test("the Worker accepts a live v2 download token and refuses an expired one", async () => {
+    const { script, start, approve, poll } = await v2Gateway(database);
+    // Signs a funded account's installer in at the given time and returns its token.
+    const issue = async (now: number) => {
+        script.now = now;
+        const device = await start();
+        await approve(FUNDED_ACCOUNT, device);
+        return (await poll(device)).body.access_token as string;
+    };
+    const live = await issue(nowSeconds());
+    const expired = await issue(nowSeconds() - 2 * DOWNLOAD_SESSION_SECONDS);
+
+    assert.deepEqual(await authorizeDownload(bearerRequest(live), workerDatabase(database)), { kind: "nightly" });
+    await assert.rejects(authorizeDownload(bearerRequest(expired), workerDatabase(database)), isAuthorizationExpired);
 });

@@ -26,6 +26,22 @@ test.describe("homepage display", () => {
         expect(hasHorizontalOverflow).toBe(false);
     });
 
+    test("opens the download modal from /#download and from the footer link, and closes it on Back", async ({ page }) => {
+        const dialog = page.getByRole("dialog", {name: "Choose A Platform",});
+
+        await page.goto("/#download");
+        await expect(dialog).toHaveCount(1);
+        await expect(dialog).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(page).toHaveURL(/\/$/);
+
+        await page.getByRole("contentinfo").getByRole("link", {name: "Download",}).click();
+        await expect(dialog).toBeVisible();
+        await page.goBack();
+        await expect(dialog).toHaveCount(0);
+    });
+
     test("provides working homepage calls to action", async ({ page }) => {
         await page.goto("/");
 

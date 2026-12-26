@@ -1,7 +1,6 @@
 import {
     DEVICE_ID_PATTERN,
-    isDiscordSnowflake,
-    SPONSOR_CODE_PATTERN,
+    isSeatId,
     WEBSITE_KEY_HEADER,
 } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
@@ -28,7 +27,7 @@ export type OAuthOutcome =
     | { outcome: "needs-sponsor"; claim: PendingClaim }
     | { outcome: "portal"; session: string; expiresIn: number };
 
-export type SponsorSeat = { discordUserId: string; createdAt: Date | null };
+export type SponsorSeat = { discordUserId: string; createdAt: Date | null; label?: string };
 export type SponsorPortalData = { seats: SponsorSeat[] };
 
 export type NightlyFetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -39,7 +38,6 @@ export type NightlyClient = {
     completeOAuth(code: string, state: string): Promise<NightlyResult<OAuthOutcome>>;
     claimSponsorship(deviceId: string, sponsorCode: string): Promise<NightlyResult<null>>;
     sponsorPortal(session: string): Promise<NightlyResult<SponsorPortalData>>;
-    createSponsorCode(session: string): Promise<NightlyResult<string>>;
     removeSponsoredAccount(session: string, discordUserId: string): Promise<NightlyResult<null>>;
 };
 
@@ -66,7 +64,7 @@ const DISCORD_AUTHORIZE_PATHS = new Set(["/oauth2/authorize", "/api/oauth2/autho
 /** Decodes a success body; undefined marks a body that does not match the contract. */
 type Decoder<T> = (body: unknown) => T | undefined;
 /** The injected dependencies one call runs against. */
-type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger };
+type Transport = { config: NightlyConfig; fetcher: NightlyFetch; log: NightlyLogger; authorization?: string };
 /** A response body: parsed JSON (undefined when empty, oversized or malformed), or the error that broke its stream. */
 type BodyRead = { readable: true; body: unknown } | { readable: false; error: unknown };
 
@@ -87,14 +85,13 @@ export function createNightlyClient(
         claimSponsorship: (deviceId, sponsorCode) =>
             call("/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeSponsoredApproval),
         sponsorPortal: (session) => call("/sponsor/portal", { session }, decodePortal),
-        createSponsorCode: (session) => call("/sponsor/code", { session }, decodeSponsorCode),
         removeSponsoredAccount: (session, discordUserId) =>
             call("/sponsor/remove", { session, discord_user_id: discordUserId }, decodeEmpty),
     };
 }
 
 /** Sends one call and turns the reply into a result, logging each failure once and never exposing the raw body. */
-async function callFunction<T>(transport: Transport, path: string, body: unknown, decode: Decoder<T>): Promise<NightlyResult<T>> {
+export async function callFunction<T>(transport: Transport, path: string, body: unknown, decode: Decoder<T>): Promise<NightlyResult<T>> {
     const { log } = transport;
     let response: Response;
     try {
@@ -123,13 +120,14 @@ async function callFunction<T>(transport: Transport, path: string, body: unknown
 }
 
 /** Sends the authenticated JSON POST to one contract route. */
-function post({ config, fetcher }: Transport, path: string, body: unknown): Promise<Response> {
+function post({ config, fetcher, authorization }: Transport, path: string, body: unknown): Promise<Response> {
     return fetcher(`${config.functionUrl}${path}`, {
         method: "POST",
         headers: {
             accept: "application/json",
             "content-type": "application/json",
             [WEBSITE_KEY_HEADER]: config.websiteKey,
+            ...(authorization !== undefined && { authorization }),
         },
         body: JSON.stringify(body),
         cache: "no-store",
@@ -224,7 +222,7 @@ function failure(status: number, code: string): NightlyFailure {
 }
 
 /** Narrows unknown JSON to a plain object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -285,24 +283,20 @@ export function decodePortal(body: unknown): SponsorPortalData | undefined {
     return { seats };
 }
 
-/** Validates one seat row; undefined unless it is a record with a snowflake id (a bad date only reads as unknown). */
+/** Accept both reader revisions during rollout. A label is never a removal key. */
 function decodeSeat(row: unknown): SponsorSeat | undefined {
-    if (!isRecord(row) || !isDiscordSnowflake(row.discord_user_id)) return undefined;
-    return { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
+    if (!isRecord(row) || !isSeatId(row.discord_user_id)) return undefined;
+    const seat: SponsorSeat = { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
+    if (typeof row.label === "string") seat.label = row.label;
+    return seat;
 }
 
 /** Reads a seat timestamp sent as Unix seconds; anything else, or an out-of-range value, reads as unknown. */
-function seatDate(value: unknown): Date | null {
+export function seatDate(value: unknown): Date | null {
     if (typeof value !== "number") return null;
     const date = new Date(value * 1000);
     if (Number.isNaN(date.getTime())) return null;
     return date;
-}
-
-/** Validates the freshly created sponsor code. */
-function decodeSponsorCode(body: unknown): string | undefined {
-    if (!isRecord(body) || typeof body.code !== "string" || !SPONSOR_CODE_PATTERN.test(body.code)) return undefined;
-    return body.code;
 }
 
 /** Accepts the `204` (or any empty success) of a removal. */

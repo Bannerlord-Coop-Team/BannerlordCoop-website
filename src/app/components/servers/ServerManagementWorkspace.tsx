@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, useSyncE
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, Copy, Database, Eye, EyeOff, FileJson, Play, Puzzle, RotateCw, Search, Settings2, Square, Terminal } from "lucide-react";
 
+import type { ServerMod } from "@/app/lib/hosting/server-mods";
 import commandsData from "@/app/cheats/commands.json";
 import { isPublishedCheat } from "@/app/cheats/debugOnly";
 import { idLookupOutputs } from "@/app/cheats/idLookups";
@@ -22,6 +23,8 @@ const sections = [
 ] as const;
 type Section = ServerWorkspaceSection;
 const COPY_FEEDBACK_MILLISECONDS = 2_000;
+type ModSnapshot = { serverId: string; catalog: ReadonlyMap<string, ServerMod> } | null;
+export const WorkspaceMods = createContext<{ snapshot: ModSnapshot; publish: (next: ModSnapshot) => void } | null>(null);
 const WorkspaceContext = createContext<{ current: Section; initial: Section; revealAddress: () => void; address: string | null }>({ current: "Console", initial: "Console", revealAddress: () => {}, address: null });
 const subscribe = () => () => {};
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-3 py-2 text-sm text-foreground hover:border-gold/50 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40";
@@ -178,6 +181,7 @@ export function ServerManagementWorkspace({ name, address, summary, status, visi
     initialSection?: Section; interactionLocked?: boolean; children: ReactNode;
 }) {
     const { t } = useTranslations("server-common");
+    const [snapshot, publish] = useState<ModSnapshot>(null);
     const [section, setSection] = useState<Section>(initialSection);
     const [showAddress, setShowAddress] = useState(false);
     const [addressEmphasis, setAddressEmphasis] = useState(false);
@@ -262,7 +266,7 @@ export function ServerManagementWorkspace({ name, address, summary, status, visi
             <nav aria-label={t("managementWorkspace.serverWorkspace")} className="mb-4 grid grid-cols-5 border-b border-white/10 sm:flex sm:gap-1">
                 {sections.map(({ name: label, label: messageKey, icon: Icon }) => <button key={label} disabled={interactionLocked && label !== "Console"} aria-current={activeSection === label ? "page" : undefined} onClick={() => selectSection(label)} className={`inline-flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-1 py-2 text-xs sm:min-h-12 sm:flex-row sm:gap-2 sm:px-4 sm:text-sm focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40 ${activeSection === label ? "border-gold text-gold" : "border-transparent text-foreground-muted hover:text-foreground"}`}><Icon className="size-4" aria-hidden="true" />{t(messageKey)}</button>)}
             </nav>
-            <div className="space-y-5">{children}</div>
+            <WorkspaceMods.Provider value={{ snapshot, publish }}><div className="space-y-5">{children}</div></WorkspaceMods.Provider>
         </div>
     </main></WorkspaceContext.Provider>;
 }

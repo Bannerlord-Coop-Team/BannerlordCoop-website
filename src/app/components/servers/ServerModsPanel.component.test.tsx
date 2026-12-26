@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import dependencyList from "../../../../tests/fixtures/mod-server-dependencies.v1.json";
+import { parseModsState } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
 import { ServerModsPanel } from "./ServerModsPanel";
 import {
@@ -59,6 +61,75 @@ it("keeps inline progress and Pause beside the list, restores Resume after inter
     expect(button("Upload mod folder")?.disabled).toBe(false);
 });
 
+function interruptedUpload(completionStarted = false) {
+    const catalog = createMockServerModCatalog(mods());
+    let pending: PendingServerModUpload | null = {
+        serverId: SERVER_ID, expectedRevision: catalog.state.revision, createRequestId: "create", completeRequestId: "complete", completionStarted,
+        archive: { manifest: { id: "OldMod", name: "Old Mod", version: "v1" }, fileCount: 2, uncompressedBytes: 2, bytes: new Uint8Array([1, 2]) },
+    };
+    catalog.pendingServerModUpload = async () => pending;
+    catalog.discardServerModUpload = vi.fn(async () => { pending = null; return "local" as const; });
+    return catalog;
+}
+
+it("offers Discard beside Resume and unlocks a different folder even when the server is unreachable", async () => {
+    const catalog = interruptedUpload();
+    await render(catalog);
+    expect(button("Resume upload")).toBeDefined();
+    expect(button("Upload mod folder")?.disabled).toBe(true);
+    await click(button("Discard upload")!);
+    expect(catalog.discardServerModUpload).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Upload removed from this browser");
+    expect(button("Resume upload")).toBeUndefined();
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    await chooseFolder({ "NextMod/SubModule.xml": submodule("NextMod", "Next Mod", "v1") });
+    expect(order()).toContain("Next Mod");
+    expect(order()).toContain("Alpha");
+});
+
+it("cancels an active upload beside Pause and ignores late progress and failures", async () => {
+    const catalog = interruptedUpload();
+    const late = Promise.withResolvers<never>();
+    const resume = vi.fn<NonNullable<ServerModCatalog["resumeServerModUpload"]>>((_, report) => {
+        report?.({ phase: "uploading", sentBytes: 1, totalBytes: 2 });
+        return late.promise;
+    });
+    catalog.resumeServerModUpload = resume;
+    await render(catalog);
+    await click(button("Resume upload")!);
+    expect(button("Pause upload")).toBeDefined();
+    await click(button("Cancel upload")!);
+    expect(resume.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    await act(async () => {
+        resume.mock.calls[0][1]?.({ phase: "uploading", sentBytes: 2, totalBytes: 2 });
+        late.reject(new ServerModsError("upload_paused"));
+    });
+    expect(button("Cancel upload")).toBeUndefined();
+    expect(button("Resume upload")).toBeUndefined();
+    expect(container.textContent).not.toContain("Upload paused");
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+});
+
+it.each(["installing", "verifying"] as const)("keeps cancellation unavailable after reload and while %s", async phase => {
+    const catalog = interruptedUpload(true);
+    const outcome = Promise.withResolvers<typeof catalog.state>();
+    catalog.resumeServerModUpload = async (_, report) => {
+        report?.({ phase, sentBytes: 2, totalBytes: 2 });
+        return outcome.promise;
+    };
+    await render(catalog);
+    expect(button("Discard upload")).toBeUndefined();
+    expect(button("Resume upload")).toBeUndefined();
+    await click(button("Check upload status")!);
+    expect(button("Cancel upload")).toBeUndefined();
+    expect(button("Pause upload")).toBeUndefined();
+    catalog.pendingServerModUpload = async () => null;
+    await act(async () => outcome.resolve(catalog.state));
+    expect(button("Upload mod folder")?.disabled).toBe(false);
+    expect(catalog.discardServerModUpload).not.toHaveBeenCalled();
+});
+
 it("shows the measured host refusal and the 5 GB current-set storage meter", async () => {
     const catalog = createMockServerModCatalog(sampleServerMods([sampleOwnerMod("Existing", { sizeBytes: 4_000_000_000 })]));
     await render(catalog);
@@ -95,8 +166,8 @@ it("keeps an upload unknown when a suspended reconciliation read cannot confirm 
 });
 
 /** Renders the panel and waits for its first load. */
-async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean; warSails?: boolean | Promise<boolean> } = {}) {
-    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} warSails={props.warSails} /></TestLocalization>));
+async function render(catalog: ServerModCatalog, props: { canEdit?: boolean; active?: boolean; warSails?: boolean | Promise<boolean>; beforeFirstStart?: boolean } = {}) {
+    await act(async () => root.render(<TestLocalization><ServerModsPanel serverId={SERVER_ID} catalog={catalog} canEdit={props.canEdit ?? true} active={props.active ?? true} warSails={props.warSails} beforeFirstStart={props.beforeFirstStart} /></TestLocalization>));
 }
 
 /** Reads the rendered load order as mod names. */
@@ -456,10 +527,21 @@ it("describes keyboard reordering to assistive technology without visible help t
     expect(help.textContent).toBe("Use the up and down arrow keys to move this mod.");
 });
 
+it("warns beside Upload before the first start and clears the warning after setup", async () => {
+    const catalog = createMockServerModCatalog(mods());
+    await render(catalog, { beforeFirstStart: true });
+    const warning = button("Upload mod folder")!.getAttribute("aria-describedby");
+    expect(document.getElementById(warning!)?.textContent).toContain("Starting the server for the first time can remove uploaded mods.");
+    await render(catalog, { beforeFirstStart: false });
+    expect(document.getElementById(warning!)).toBeNull();
+    expect(button("Upload mod folder")!.hasAttribute("aria-describedby")).toBe(false);
+});
+
 it("is read-only without mod access and never loads the list", async () => {
     const catalog = createMockServerModCatalog(mods());
     const list = vi.spyOn(catalog, "listServerMods");
-    await render(catalog, { canEdit: false });
+    await render(catalog, { canEdit: false, beforeFirstStart: true });
+    expect(container.textContent).not.toContain("Starting the server for the first time");
     expect(list).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Only the server owner and managers can view and change mods.");
     expect(container.textContent).toContain("Mod support is experimental and may have bugs.");
@@ -619,6 +701,34 @@ it("shows where each owner mod runs, locks Harmony, and lists players-only mods 
         "Client UIClientUi v1.0.3Players only: not run on the server",
         "GammaGamma v3.1.0",
     ]);
+});
+
+it("names the one server dependency in the paired list and updates the warning as the owner edits", async () => {
+    const catalog = createMockServerModCatalog(parseModsState(dependencyList.response.result).mods);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render(catalog);
+    const warnings = () => [...container.querySelectorAll('[role="status"]')].map(p => p.textContent).filter(text => text?.includes("required on the server"));
+    expect(warnings()).toEqual(["XorberaxLegacy lists Mod Configuration Menu as required on the server. Change Mod Configuration Menu from “Players only” to “Server and players”, or turn off XorberaxLegacy."]);
+    await chooseRunsOn("Mod Configuration Menu", "server");
+    expect(warnings()).toEqual([]);
+    await click(checkbox("Mod Configuration Menu"));
+    expect(warnings()).toEqual([expect.stringContaining("Turn on Mod Configuration Menu")]);
+    await chooseRunsOn("XorberaxLegacy", "players");
+    expect(warnings()).toEqual([]);
+});
+
+it("uses missing IDs, avoids locked controls and ignores disabled mods and legacy hints", async () => {
+    await render(createMockServerModCatalog(runsOnMods({
+        ClientUi: locked("submodule-invalid"),
+        "Bannerlord.Harmony": { dependsOn: ["Legacy"] },
+        Gamma: { serverDependencies: ["Missing", "clientui"], dependsOn: ["Missing", "clientui", "Optional"] },
+        Delta: { serverDependencies: ["Unused"] },
+    })));
+    expect(container.textContent).toContain("Gamma lists Missing as required on the server. Upload Missing");
+    expect(container.textContent).toContain("Gamma lists Client UI as required on the server. Client UI is locked");
+    expect(container.textContent).not.toContain("Legacy");
+    expect(container.textContent).not.toContain("Unused");
+    expect(container.textContent).not.toContain("Optional");
 });
 
 it("warns before making a mod whose default is the server players only, and sends runsOn only for that mod", async () => {

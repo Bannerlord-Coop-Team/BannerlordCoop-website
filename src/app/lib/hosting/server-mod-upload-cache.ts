@@ -46,10 +46,10 @@ async function read<T>(store: string, key: IDBValidKey): Promise<T | undefined> 
     });
 }
 
-async function mutate(store: string, work: (objects: IDBObjectStore) => void): Promise<void> {
+async function mutate(store: string, work: (objects: IDBObjectStore) => void, related: string[] = []): Promise<void> {
     const db = await database();
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction(store, "readwrite");
+        const transaction = db.transaction([store, ...related], "readwrite");
         work(transaction.objectStore(store));
         transaction.oncomplete = () => resolve();
         transaction.onerror = transaction.onabort = () => reject(new ServerModsError("browser_storage_unavailable"));
@@ -206,11 +206,34 @@ export const browserModResumeStore: ServerModResumeStore = {
         if (archiveId === undefined) return;
         const { archive: preparedArchive, ...record } = upload;
         void preparedArchive;
-        await mutate(UPLOADS, store => store.put({ ...record, archiveId }, upload.serverId));
+        await mutate(UPLOADS, store => {
+            const archive = store.transaction.objectStore(ARCHIVES).getKey(archiveId);
+            const current = store.get(upload.serverId);
+            current.onsuccess = () => {
+                const saved = current.result as UploadRecord | undefined;
+                // Another tab may already have discarded this archive or submitted it for installation.
+                if (!archive.result || (saved && (saved.archiveId !== archiveId || (saved.completionStarted && !upload.completionStarted)))) {
+                    store.transaction.abort();
+                    return;
+                }
+                store.put({ ...record, archiveId }, upload.serverId);
+            };
+        }, [ARCHIVES]);
     },
-    async clear(serverId) {
-        const record = await read<UploadRecord>(UPLOADS, serverId);
-        await mutate(UPLOADS, store => store.delete(serverId));
-        if (record !== undefined) await discardPreparedModArchive(record.archiveId);
+    async clear(serverId, archiveId, discard) {
+        if (archiveId === null) return; // Memory-only uploads have no saved archive.
+        // Compare and delete in one transaction so an old tab cannot clear a replacement.
+        await mutate(UPLOADS, store => {
+            const current = store.get(serverId);
+            current.onsuccess = () => {
+                const saved = current.result as UploadRecord | undefined;
+                if (!saved || (archiveId !== undefined && saved.archiveId !== archiveId)) return;
+                if (discard && saved.completionStarted) { store.transaction.abort(); return; }
+                store.delete(serverId);
+                if (!UUID.test(saved.archiveId)) return;
+                store.transaction.objectStore(ARCHIVES).delete(saved.archiveId);
+                store.transaction.objectStore(PARTS).delete(IDBKeyRange.bound([saved.archiveId, 0], [saved.archiveId, Number.MAX_SAFE_INTEGER]));
+            };
+        }, [ARCHIVES, PARTS]);
     },
 };

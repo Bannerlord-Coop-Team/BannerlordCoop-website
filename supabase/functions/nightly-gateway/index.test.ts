@@ -182,7 +182,7 @@ test("website routes require the shared website key", async () => {
     const script = discordScript();
     const { handler } = gatewayHandler(database, script);
     for (const key of [null, "", "w".repeat(47), "x".repeat(48), `${WEBSITE_KEY}x`]) {
-        for (const path of ["/oauth/start", "/oauth/complete", "/sponsorship/claim", "/sponsor/portal", "/sponsor/code", "/sponsor/remove"]) {
+        for (const path of ["/oauth/start", "/oauth/complete", "/sponsorship/claim", "/sponsor/portal", "/sponsor/remove"]) {
             const response = await handler(websiteRequest(path, { purpose: "sponsor-portal" }, key));
             assert.equal(response.status, 401, `${path} ${key}`);
             assert.deepEqual(await body(response), { error: "unauthorized" });
@@ -230,11 +230,17 @@ test("polling reports invalid, expired, and pending device sessions with the ins
     const awaiting = await seedDevice(database, { suffix: "W", status: "awaiting-sponsor", discordUserId: FRIEND });
     assert.deepEqual(await poll(awaiting.secret), [428, "authorization_pending"]);
     const denied = await seedDevice(database, { suffix: "D", status: "denied" });
+    // A matching denied or expired row wins even if another session has the same hash.
+    await database.query(`insert into nightly_gateway_v2.device_sessions (id, device_secret_hash, user_code, status, created_at, expires_at)
+        select gen_random_uuid(), device_secret_hash, user_code, 'pending', $1::bigint, $1::bigint + 600
+          from nightly_gateway.device_sessions where id in ($2, $3)`, [NOW, expired.id, denied.id]);
     assert.deepEqual(await poll(denied.secret), [403, "access_denied"]);
+    assert.deepEqual(await poll(expired.secret), [400, "expired_token"]);
 });
 
 test("an approved session trades for one 1-hour download token after re-checking the sponsor", async () => {
     await seedGrant(database, SPONSOR);
+    await seedSeat(database, SPONSOR, FRIEND);
     const script = discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } });
     const { handler } = gatewayHandler(database, script);
     const approved = await seedDevice(database, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
@@ -261,6 +267,7 @@ test("an approved session trades for one 1-hour download token after re-checking
 
 test("a poll that loses the issue race to an existing download session is 409 already_used and changes nothing", async () => {
     await seedGrant(database, SPONSOR);
+    await seedSeat(database, SPONSOR, FRIEND);
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
     const approved = await seedDevice(database, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
     await seedDownloadSession(database, FRIEND, SPONSOR, "r".repeat(43), approved.id);
@@ -273,6 +280,7 @@ test("a poll that loses the issue race to an existing download session is 409 al
 
 test("a poll that loses the consuming update to a concurrent poll is 409 already_used and issues nothing", async () => {
     await seedGrant(database, SPONSOR);
+    await seedSeat(database, SPONSOR, FRIEND);
     const approved = await seedDevice(database, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
     const script = discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } });
     script.beforeBotLookup = async () => {
@@ -286,7 +294,19 @@ test("a poll that loses the consuming update to a concurrent poll is 409 already
     assert.equal(await count("download_sessions", "device_session_id = $1", [approved.id]), 0);
 });
 
-test("a sponsor who lost the role at token issue loses grants and download sessions", async () => {
+test("a direct poll cannot issue after another request retires its grant during the role check", async () => {
+    await seedGrant(database, SPONSOR);
+    const approved = await seedDevice(database, { status: "approved", discordUserId: SPONSOR, sponsorId: SPONSOR });
+    const { handler } = gatewayHandler(database, discordScript({
+        bot: { [SPONSOR]: { roles: [PATREON_ROLE] } },
+        beforeBotLookup: async () => { await database.query("update nightly_gateway.supporter_grants set revoked_at = $1", [NOW]); },
+    }));
+    assert.equal((await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`))).status, 403);
+    assert.equal(await count("download_sessions"), 0);
+    assert.equal((await device(approved.id))!.status, "approved");
+});
+
+test("a sponsor who lost the role at token issue loses active grants and downloads without erasing records", async () => {
     await seedGrant(database, SPONSOR);
     await seedSeat(database, SPONSOR, FRIEND);
     await seedDownloadSession(database, FRIEND, SPONSOR);
@@ -294,31 +314,44 @@ test("a sponsor who lost the role at token issue loses grants and download sessi
     const approved = await seedDevice(database, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
     const response = await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`));
     assert.deepEqual([response.status, await body(response)], [403, { error: "supporter_role_required" }]);
-    assert.equal(await count("supporter_grants"), 0);
-    assert.equal(await count("sponsorships"), 0);
-    assert.equal(await count("download_sessions"), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
+    assert.equal(await count("sponsorships", "revoked_at is null"), 0);
+    assert.equal(await count("download_sessions", "expires_at >= $1", [NOW]), 0);
+    assert.equal(await count("supporter_grants"), 1);
+    assert.equal(await count("sponsorships"), 1);
+    assert.equal(await count("download_sessions"), 1);
 });
 
-test("Discord failures propagate upstream_status and upstream_code", async () => {
-    await seedGrant(database, SPONSOR);
+test("a Discord outage including Unknown Guild preserves the active grant, hash, seat and retry", async () => {
+    const code = crypto.randomUUID().toUpperCase();
+    await seedGrant(database, SPONSOR, code);
+    await seedSeat(database, SPONSOR, FRIEND);
     const script = discordScript({
         botFailure: () => Response.json({ message: "Missing Access", code: 50001 }, { status: 403 }),
     });
     const { handler, logs } = gatewayHandler(database, script);
     const approved = await seedDevice(database, { status: "approved", discordUserId: FRIEND, sponsorId: SPONSOR });
     const response = await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`));
-    assert.equal(response.status, 502);
-    assert.deepEqual(await body(response), { error: "discord_membership_required", upstream_status: 403, upstream_code: 50001 });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await body(response), { error: "entitlement_unavailable", upstream_status: 403, upstream_code: 50001 });
     assert.equal((await device(approved.id))!.status, "approved", "a Discord outage never consumes the session");
     assert.equal(await count("supporter_grants"), 1, "a Discord outage never revokes the sponsor");
     assert.deepEqual(logs.at(-1), {
         event: "nightly_gateway_request_failed", path: "/functions/v1/nightly-gateway/v1/device/token",
-        error: "discord_membership_required", upstream_status: 403, upstream_code: 50001,
+        error: "entitlement_unavailable", upstream_status: 403, upstream_code: 50001,
     });
 
     script.botFailure = () => new Response("<html>bad gateway</html>", { status: 502 });
     const htmlFailure = await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`));
-    assert.deepEqual(await body(htmlFailure), { error: "discord_membership_required", upstream_status: 502 });
+    assert.deepEqual(await body(htmlFailure), { error: "entitlement_unavailable", upstream_status: 502 });
+
+    script.botFailure = () => Response.json({ code: 10004 }, { status: 404 });
+    assert.equal((await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`))).status, 503);
+    assert.equal(await count("supporter_grants", "revoked_at is null and code_retired_at is null and sponsor_code_hash = $1", [await sha256(code)]), 1);
+    assert.equal(await count("sponsorships", "revoked_at is null"), 1);
+    delete script.botFailure;
+    script.bot[SPONSOR] = { roles: [PATREON_ROLE] };
+    assert.equal((await handler(installerRequest("/v1/device/token", `device_code=${approved.secret}`))).status, 200);
 
     const state = await seedPortalState(database);
     script.tokenFailure = () => Response.json({ error: "invalid_grant" }, { status: 400 });
@@ -446,11 +479,84 @@ test("Discord server membership is optional for a friend who needs a sponsor cod
         outcome: "needs-sponsor", device_id: pending.id, username: "Sponsored Friend", previous_sponsor_revoked: false,
     });
     assert.deepEqual(await device(pending.id), { status: "awaiting-sponsor", discord_user_id: FRIEND, sponsor_discord_user_id: null, authorized_at: null });
-    assert.equal(await count("supporter_grants"), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
     const discordCalls = script.calls.length;
     const replay = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
     assert.deepEqual([replay.status, await body(replay)], [400, { error: "expired" }]);
     assert.equal(script.calls.length, discordCalls);
+});
+
+function unknownGuild(): Response {
+    return Response.json({ code: 10004 }, { status: 404 });
+}
+
+test("OAuth Unknown Guild lets a bot-confirmed nonmember reach the code form but not the sponsor portal", async () => {
+    const script = discordScript({ memberFailure: unknownGuild });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.equal((await body(response)).outcome, "needs-sponsor");
+    assert.equal((await device(pending.id))!.status, "awaiting-sponsor");
+    assert.ok(script.calls.at(-1)!.url.endsWith(`/members/${FRIEND}`));
+    const portal = await handler(websiteRequest("/oauth/complete", { code: "code", state: await seedPortalState(database) }));
+    assert.deepEqual([portal.status, await body(portal)], [403, { error: "supporter_role_required" }]);
+    assert.equal(await count("supporter_grants"), 0);
+});
+
+test("OAuth Unknown Guild still permits an existing friend's seat and download", async () => {
+    await seedGrant(database, SPONSOR);
+    await seedSeat(database, SPONSOR, FRIEND);
+    const script = discordScript({ memberFailure: unknownGuild, bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.deepEqual(await body(response), { outcome: "sponsored-approved" });
+    assert.equal((await handler(installerRequest("/v1/device/token", `device_code=${pending.secret}`))).status, 200);
+    assert.equal(await count("sponsorships", "revoked_at is null"), 1);
+});
+
+test("OAuth Unknown Guild accepts a qualifying role verified by the bot for the signed-in user", async () => {
+    const script = discordScript({ memberFailure: unknownGuild, bot: { [FRIEND]: { roles: [PATREON_ROLE] } } });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.deepEqual(await body(response), { outcome: "approved" });
+    assert.equal((await device(pending.id))!.sponsor_discord_user_id, FRIEND);
+});
+
+test("Unknown Guild from both OAuth and the bot stays retryable and preserves the pending device and seat", async () => {
+    await seedGrant(database, SPONSOR);
+    await seedSeat(database, SPONSOR, FRIEND);
+    const script = discordScript({ memberFailure: unknownGuild, botFailure: unknownGuild });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.deepEqual([response.status, await body(response)], [
+        503, { error: "entitlement_unavailable", upstream_status: 404, upstream_code: 10004 },
+    ]);
+    assert.ok(script.calls.at(-1)!.url.endsWith(`/members/${FRIEND}`));
+    assert.equal((await device(pending.id))!.status, "pending");
+    assert.equal(await count("sponsorships", "revoked_at is null"), 1);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 1);
+});
+
+test("confirmed Discord nonmembership does not override uncertain website funding", async () => {
+    await database.query("insert into auth.identities values ($1, 'discord', $2)", [crypto.randomUUID(), FRIEND]);
+    const script = discordScript({ memberFailure: unknownGuild, websiteFunding: async () => "unavailable" });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.deepEqual([response.status, await body(response)], [503, { error: "entitlement_unavailable" }]);
+    assert.equal((await device(pending.id))!.status, "pending");
+});
+
+test("a generic OAuth membership 404 does not fall back to the bot", async () => {
+    const script = discordScript({ memberFailure: () => new Response(null, { status: 404 }) });
+    const { handler } = gatewayHandler(database, script);
+    const pending = await seedDevice(database);
+    const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
+    assert.equal(response.status, 503);
+    assert.ok(script.calls.at(-1)!.url.endsWith("/member"));
 });
 
 test("a guild member without a qualifying role also needs a sponsor code", async () => {
@@ -470,9 +576,12 @@ test("losing a sponsor role revokes the seat and reports previous_sponsor_revoke
     assert.deepEqual(await body(response), {
         outcome: "needs-sponsor", device_id: pending.id, username: "Sponsored Friend", previous_sponsor_revoked: true,
     });
-    assert.equal(await count("supporter_grants"), 0);
-    assert.equal(await count("sponsorships"), 0);
-    assert.equal(await count("download_sessions"), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
+    assert.equal(await count("sponsorships", "revoked_at is null"), 0);
+    assert.equal(await count("download_sessions", "expires_at >= $1", [NOW]), 0);
+    assert.equal(await count("supporter_grants"), 1);
+    assert.equal(await count("sponsorships"), 1);
+    assert.equal(await count("download_sessions"), 1);
     assert.equal((await device(pending.id))!.status, "awaiting-sponsor");
 });
 
@@ -483,7 +592,7 @@ test("a sponsor who left the guild entirely is treated as revoked", async () => 
     const pending = await seedDevice(database);
     const response = await handler(websiteRequest("/oauth/complete", { code: "code", state: pending.state }));
     assert.equal((await body(response)).previous_sponsor_revoked, true);
-    assert.equal(await count("supporter_grants"), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
 });
 
 test("a portal login returns a one-use 24-hour sponsor session", async () => {
@@ -508,12 +617,12 @@ test("a portal login returns a one-use 24-hour sponsor session", async () => {
 test("a portal login requires guild membership and a qualifying role", async () => {
     const notMember = gatewayHandler(database, discordScript({ user: { id: SPONSOR, username: "Sponsor" } }));
     const outside = await notMember.handler(websiteRequest("/oauth/complete", { code: "code", state: await seedPortalState(database, "a".repeat(43)) }));
-    assert.deepEqual([outside.status, await body(outside)], [403, { error: "discord_membership_required", upstream_status: 404, upstream_code: 10007 }]);
+    assert.deepEqual([outside.status, await body(outside)], [403, { error: "supporter_role_required" }]);
     const roleless = gatewayHandler(database, discordScript({ user: { id: SPONSOR, username: "Sponsor" }, member: { roles: [] } }));
     const noRole = await roleless.handler(websiteRequest("/oauth/complete", { code: "code", state: await seedPortalState(database, "b".repeat(43)) }));
     assert.deepEqual([noRole.status, await body(noRole)], [403, { error: "supporter_role_required" }]);
-    assert.equal(await count("sponsor_sessions"), 0);
-    assert.equal(await count("supporter_grants"), 0);
+    assert.equal(await count("sponsor_sessions", "expires_at >= $1", [NOW]), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
 });
 
 test("an existing sponsor signing in again keeps their sponsor code, seats, and portal sessions", async () => {
@@ -618,8 +727,12 @@ test("a sponsor code claims a seat and approves the device", async () => {
     const response = await handler(websiteRequest("/sponsorship/claim", { device_id: awaiting.id, sponsor_code: "  spon-sorc-ode2 " }));
     assert.deepEqual([response.status, await body(response)], [200, { outcome: "sponsored-approved" }]);
     assert.deepEqual(await device(awaiting.id), { status: "approved", discord_user_id: FRIEND, sponsor_discord_user_id: SPONSOR, authorized_at: NOW });
-    assert.deepEqual(await rows(database, "select supporter_discord_user_id, sponsored_discord_user_id, created_at from nightly_gateway.sponsorships"), [
-        { supporter_discord_user_id: SPONSOR, sponsored_discord_user_id: FRIEND, created_at: NOW },
+    assert.equal(await count("sponsorships"), 0);
+    assert.deepEqual(await rows(database, `select owner.discord_id as sponsor, member.discord_id as friend, s.created_at
+        from nightly_gateway_v2.sponsorships s
+        join nightly_gateway_v2.discord_subjects owner on owner.subject_id = s.supporter_account_id
+        join nightly_gateway_v2.discord_subjects member on member.subject_id = s.sponsored_account_id`), [
+        { sponsor: SPONSOR, friend: FRIEND, created_at: NOW },
     ]);
 });
 
@@ -645,7 +758,7 @@ test("claims reject unknown codes and sponsors who lost their role", async () =>
     assert.deepEqual([unknown.status, await body(unknown)], [403, { error: "invalid_sponsor_code" }]);
     const ineligible = await handler(websiteRequest("/sponsorship/claim", { device_id: awaiting.id, sponsor_code: "SPON-SORC-ODE2" }));
     assert.deepEqual([ineligible.status, await body(ineligible)], [403, { error: "supporter_role_required" }]);
-    assert.equal(await count("supporter_grants"), 0);
+    assert.equal(await count("supporter_grants", "revoked_at is null"), 0);
     assert.equal((await device(awaiting.id))!.status, "awaiting-sponsor");
 });
 
@@ -665,10 +778,11 @@ test("a seat held by a revoked sponsor is replaced by the new sponsor", async ()
     const { handler, awaiting } = await claimSetup({ [SPONSOR]: { roles: [PATREON_ROLE] }, [OTHER_SPONSOR]: { roles: [] } });
     const response = await handler(websiteRequest("/sponsorship/claim", { device_id: awaiting.id, sponsor_code: "SPON-SORC-ODE2" }));
     assert.deepEqual(await body(response), { outcome: "sponsored-approved" });
-    assert.deepEqual(await rows(database, "select supporter_discord_user_id from nightly_gateway.sponsorships where sponsored_discord_user_id = $1", [FRIEND]), [
-        { supporter_discord_user_id: SPONSOR },
-    ]);
-    assert.equal(await count("download_sessions"), 0);
+    assert.equal(await count("sponsorships", "revoked_at is not null"), 1);
+    assert.deepEqual(await rows(database, `select owner.discord_id as sponsor from nightly_gateway_v2.sponsorships s
+        join nightly_gateway_v2.discord_subjects owner on owner.subject_id = s.supporter_account_id where revoked_at is null`),
+    [{ sponsor: SPONSOR }]);
+    assert.equal(await count("download_sessions", "expires_at >= $1", [NOW]), 0);
 });
 
 test("a sponsor's eleventh claim is seats_full", async () => {
@@ -694,7 +808,7 @@ test("sponsor routes require a live sponsor session", async () => {
     await seedGrant(database, SPONSOR);
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
     const expiredSession = await seedSponsorSession(database, SPONSOR, NOW - 1, "x".repeat(43));
-    for (const path of ["/sponsor/portal", "/sponsor/code", "/sponsor/remove"]) {
+    for (const path of ["/sponsor/portal", "/sponsor/remove"]) {
         for (const [session, error] of [
             [undefined, "authorization_required"],
             ["short", "authorization_required"],
@@ -714,12 +828,10 @@ test("the portal lists seats in claim order and leaves the seat limit to the sha
     const session = await seedSponsorSession(database, SPONSOR);
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
     const response = await handler(websiteRequest("/sponsor/portal", { session }));
-    assert.deepEqual([response.status, await body(response)], [200, {
-        seats: [
-            { discord_user_id: "222222222222222222", created_at: NOW - 30 },
-            { discord_user_id: FRIEND, created_at: NOW - 20 },
-        ],
-    }]);
+    assert.equal(response.status, 200);
+    const seats = (await body(response)).seats as { created_at: number; discord_user_id: string }[];
+    assert.deepEqual(seats.map((seat) => seat.created_at), [NOW - 30, NOW - 20]);
+    assert.equal(seats[1]!.discord_user_id, FRIEND);
 });
 
 test("the portal is 403 for a sponsor who lost the role, and their session ends", async () => {
@@ -729,28 +841,24 @@ test("the portal is 403 for a sponsor who lost the role, and their session ends"
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [] } } }));
     const response = await handler(websiteRequest("/sponsor/portal", { session }));
     assert.deepEqual([response.status, await body(response)], [403, { error: "supporter_role_required" }]);
-    assert.equal(await count("sponsor_sessions"), 0);
-    assert.equal(await count("sponsorships"), 0);
+    assert.equal(await count("sponsor_sessions", "expires_at >= $1", [NOW]), 0);
+    assert.equal(await count("sponsorships", "revoked_at is null"), 0);
     const again = await handler(websiteRequest("/sponsor/portal", { session }));
     assert.deepEqual([again.status, await body(again)], [401, { error: "authorization_expired" }]);
 });
 
-test("a created sponsor code is shown once, stored hashed, and redeemable", async () => {
-    await seedGrant(database, SPONSOR, "OLDC-ODEA-AAAA");
+test("the retired Discord code route cannot replace a valid code, even with a live portal session", async () => {
+    const code = crypto.randomUUID().toUpperCase();
+    await seedGrant(database, SPONSOR, code);
     const session = await seedSponsorSession(database, SPONSOR);
     const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
     const response = await handler(websiteRequest("/sponsor/code", { session }));
-    assert.equal(response.status, 200);
-    const { code } = await body(response) as { code: string };
-    assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-    assert.deepEqual(await rows(database, "select sponsor_code_hash, updated_at from nightly_gateway.supporter_grants"), [
-        { sponsor_code_hash: await sha256(code), updated_at: NOW },
-    ]);
-    const awaiting = await seedDevice(database, { status: "awaiting-sponsor", discordUserId: FRIEND });
-    const old = await handler(websiteRequest("/sponsorship/claim", { device_id: awaiting.id, sponsor_code: "OLDC-ODEA-AAAA" }));
-    assert.equal((await body(old)).error, "invalid_sponsor_code");
-    const claimed = await handler(websiteRequest("/sponsorship/claim", { device_id: awaiting.id, sponsor_code: code }));
-    assert.deepEqual(await body(claimed), { outcome: "sponsored-approved" });
+    assert.deepEqual([response.status, await body(response)], [404, { error: "not_found" }]);
+    assert.equal(await count("supporter_grants", "code_retired_at is null and sponsor_code_hash = $1", [await sha256(code)]), 1);
+    assert.equal((await rows(database, "select 1 from nightly_gateway_v2.sponsor_codes")).length, 0);
+    const waiting = await seedDevice(database, { status: "awaiting-sponsor", discordUserId: FRIEND });
+    const claim = await handler(websiteRequest("/sponsorship/claim", { device_id: waiting.id, sponsor_code: code }));
+    assert.equal((await body(claim)).outcome, "sponsored-approved");
 });
 
 test("removing a seat frees it and ends that friend's download sessions under this sponsor, never another sponsor's seat", async () => {
@@ -762,18 +870,18 @@ test("removing a seat frees it and ends that friend's download sessions under th
     await seedDownloadSession(database, FRIEND, SPONSOR, "1".repeat(43));
     await seedDownloadSession(database, FRIEND, OTHER_SPONSOR, "2".repeat(43));
     const session = await seedSponsorSession(database, SPONSOR);
-    const { handler } = gatewayHandler(database, discordScript());
+    const { handler } = gatewayHandler(database, discordScript({ bot: { [SPONSOR]: { roles: [PATREON_ROLE] } } }));
     const invalid = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: "nope" }));
     assert.deepEqual([invalid.status, await body(invalid)], [400, { error: "invalid_request" }]);
     const response = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
     assert.equal(response.status, 204);
     assert.equal(await response.text(), "");
-    const foreign = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: otherFriend }));
-    assert.equal(foreign.status, 204);
-    assert.deepEqual(await rows(database, "select supporter_discord_user_id, sponsored_discord_user_id from nightly_gateway.sponsorships"), [
+    const stale = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
+    assert.equal((await body(stale)).error, "reservation_changed");
+    assert.deepEqual(await rows(database, "select supporter_discord_user_id, sponsored_discord_user_id from nightly_gateway.sponsorships where revoked_at is null"), [
         { supporter_discord_user_id: OTHER_SPONSOR, sponsored_discord_user_id: otherFriend },
     ]);
-    assert.deepEqual(await rows(database, "select supporter_discord_user_id from nightly_gateway.download_sessions"), [
+    assert.deepEqual(await rows(database, "select supporter_discord_user_id from nightly_gateway.download_sessions where expires_at >= $1", [NOW]), [
         { supporter_discord_user_id: OTHER_SPONSOR },
     ]);
 });
@@ -894,6 +1002,7 @@ test("a pool that cannot connect logs nightly_database_unavailable with the errn
         discord: { clientId: CLIENT_ID, clientSecret: "s".repeat(32), botToken: BOT_TOKEN },
         fetch,
         database: pooledGatewayDatabase(refusingPool),
+        softRetirement: true,
         clock: () => NOW * 1000,
         log: (event) => logs.push(event),
     });
@@ -905,7 +1014,7 @@ test("a pool that cannot connect logs nightly_database_unavailable with the errn
         event: "nightly_gateway_request_failed", path: "/functions/v1/nightly-gateway/v1/device/sessions", ...unavailable,
     }, "a single-statement route");
 
-    leasesLeft = 1; // The session lookup gets its connection; the removal's transaction does not.
+    leasesLeft = 2; // Session and identity reads succeed. The removal transaction cannot connect.
     const removed = await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: FRIEND }));
     assert.deepEqual([removed.status, await body(removed)], [500, { error: "internal_error" }]);
     assert.equal(leasesLeft, 0);

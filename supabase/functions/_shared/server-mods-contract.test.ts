@@ -65,11 +65,14 @@ test("accepts each route's exact body and rejects unknown fields and bad identit
     }
     assert.throws(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION, serverId: SERVER }));
     assert.doesNotThrow(() => parseModsRequest("complete", { requestId: REQUEST, uploadId: UPLOAD, expectedRevision: REVISION }));
+    assert.doesNotThrow(() => parseModsRequest("abandon", { requestId: REQUEST, serverId: SERVER, uploadId: UPLOAD }));
+    assert.throws(() => parseModsRequest("abandon", { requestId: REQUEST, uploadId: UPLOAD }));
+    assert.throws(() => parseModsRequest("abandon", { requestId: REQUEST, serverId: SERVER, uploadId: UPLOAD, actor: {} }));
     assert.doesNotThrow(() => parseModsRequest("status", { serverId: SERVER, uploadId: UPLOAD }));
     assert.doesNotThrow(() => parseModsRequest("delete", { requestId: REQUEST, serverId: SERVER, expectedRevision: REVISION, modId: "SomeMod" }));
     assert.throws(() => parseModsRequest("delete", { requestId: "not-a-uuid", serverId: SERVER, expectedRevision: REVISION, modId: "SomeMod" }));
-    assert.deepEqual(["list", "load-order", "uploads", "complete", "status", "delete"].map((route) => isModMutationRoute(route as never)),
-        [false, true, true, true, false, true]);
+    assert.deepEqual(["list", "load-order", "uploads", "complete", "abandon", "status", "delete"].map((route) => isModMutationRoute(route as never)),
+        [false, true, true, true, true, false, true]);
 });
 
 test("bounds chunk queries and digests and computes chunk geometry", () => {
@@ -94,6 +97,12 @@ test("validates mod lists strictly", () => {
     assert.throws(() => parseModsState(state([entry({ name: "line\nbreak" })])));
     assert.throws(() => parseModsState({ ...state(), mods: [] }));
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
+});
+
+test("rejects malformed, reserved, duplicate and oversized server dependency lists", () => {
+    for (const serverDependencies of ["One", [".."], ["Native"], ["One", "one"], Array.from({ length: 65 }, (_, i) => "Mod" + i)]) {
+        assert.throws(() => parseModsState(state([entry({ serverDependencies })])));
+    }
 });
 
 test("reads spaced module ids and spaced or legacy dependency ids in catalogs", () => {

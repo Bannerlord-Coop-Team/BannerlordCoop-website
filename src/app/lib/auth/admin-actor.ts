@@ -10,7 +10,7 @@ export const NAVBAR_LOOKUP = "navbar-lookup";
 export type AdminNavigationIdentity = { actor: User | null; siteViewer: { user: User | null } | typeof NAVBAR_LOOKUP };
 
 /** Auth errors that mean no usable session, as opposed to an outage or rate limit. */
-function isSignedOutAuthError(error: AuthError) {
+export function isSignedOutAuthError(error: AuthError) {
     return isAuthSessionMissingError(error) || (isAuthApiError(error) && error.status < 500 && error.status !== 429);
 }
 

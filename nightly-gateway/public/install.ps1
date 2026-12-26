@@ -7,7 +7,7 @@ try { [Net.ServicePointManager]::Expect100Continue = $false } catch { }
 $script:NightlyGatewayHost = 'nightly.bannerlordcoop.com'
 $script:NightlyGatewayUri = "https://$($script:NightlyGatewayHost)"
 $script:InstallerUri = "$($script:NightlyGatewayUri)/install.ps1"
-$script:NightlyActivationPattern = "^$([regex]::Escape($script:NightlyGatewayUri))/activate\?"
+$script:NightlyActivationPrefix = "$($script:NightlyGatewayUri)/v2/activate?code="
 $script:ClientManifestUri = "$($script:NightlyGatewayUri)/v1/manifests/client"
 $script:ReleaseManifestUri = "$($script:NightlyGatewayUri)/v1/manifests/release"
 $script:NightlyManifestVersionHeader = 'X-Bannerlord-Coop-Nightly-Version'
@@ -195,7 +195,7 @@ function Test-NightlyDeviceSessionResponse {
     if ($null -eq $Response -or $Response -is [string] -or $Response -is [xml]) { return $false }
     return [string]$Response.device_code -cmatch '^[A-Za-z0-9_-]{43}$' -and
         [string]$Response.user_code -cmatch '^[A-Z2-9]{4}-[A-Z2-9]{4}$' -and
-        [string]$Response.verification_uri -cmatch $script:NightlyActivationPattern
+        [string]$Response.verification_uri -ceq ($script:NightlyActivationPrefix + [string]$Response.user_code)
 }
 
 function Get-NightlyDeviceSessionShape {
@@ -219,7 +219,7 @@ function Get-NightlyDeviceSessionShape {
     $uri = [string]$Response.verification_uri
     $deviceValid = ($deviceCode -cmatch '^[A-Za-z0-9_-]{43}$').ToString().ToLowerInvariant()
     $userValid = ($userCode -cmatch '^[A-Z2-9]{4}-[A-Z2-9]{4}$').ToString().ToLowerInvariant()
-    $uriValid = ($uri -cmatch $script:NightlyActivationPattern).ToString().ToLowerInvariant()
+    $uriValid = ($uri -ceq ($script:NightlyActivationPrefix + $userCode)).ToString().ToLowerInvariant()
     $expires = [string]$Response.expires_in
     $interval = [string]$Response.interval
     if ($expires -notmatch '^\d{1,5}$') { $expires = 'invalid' }
@@ -598,7 +598,7 @@ function Show-NightlyPhoneVerification {
     )
 
     Write-Host ''
-    Write-Host "$ToolName is running, so Discord on this PC may not load." -ForegroundColor Yellow
+    Write-Host "$ToolName is running, so the website may not load on this PC." -ForegroundColor Yellow
     Write-Host 'Scan this QR with your phone using mobile data, not this Wi-Fi.'
     Write-Host $VerificationUri -ForegroundColor Yellow
     Write-Host (Get-QrCodeText $VerificationUri)
@@ -833,7 +833,7 @@ function Get-NightlyDeviceSessionFromCurl {
             --user-agent 'BannerlordCoopInstaller' `
             -X POST --data 'client=installer' `
             -H 'Content-Type: application/x-www-form-urlencoded' `
-            "$($script:NightlyGatewayUri)/v1/device/sessions" 2>$null
+            "$($script:NightlyGatewayUri)/v2/device/sessions" 2>$null
         $exitCode = $LASTEXITCODE
         $body = [string]($output | Out-String)
         $httpStatus = 'unknown'
@@ -904,13 +904,13 @@ function Test-NightlyTransientPollFailure {
     param([int]$StatusCode, [string]$ErrorCode)
 
     if ($StatusCode -eq 0) { return $true }
-    if ($StatusCode -eq 408 -or $StatusCode -eq 429) { return $true }
+    if ($StatusCode -eq 408 -or $StatusCode -eq 429 -or $StatusCode -eq 503) { return $true }
     if ($StatusCode -lt 500) { return $false }
     if (-not $ErrorCode) { return $true }
     return $ErrorCode -cin @('internal_error', 'function_unreachable', 'function_response_invalid')
 }
 
-# Classifies one Discord verification check into Continue, Accept, Retry or Fail.
+# Classifies one website verification check into Continue, Accept, Retry or Fail.
 # Every non-Accept outcome carries a message, so callers never need to rethrow.
 function Get-NightlyTokenPollDecision {
     param(
@@ -938,18 +938,21 @@ function Get-NightlyTokenPollDecision {
     if ($statusCode -eq 428 -or $errorCode -ceq 'authorization_pending') {
         return [pscustomobject]@{ Action = 'Continue'; Token = ''; Message = '' }
     }
-    if ($statusCode -eq 403 -or $errorCode -ceq 'access_denied' -or $errorCode -ceq 'supporter_role_required') {
+    if ($null -eq $ErrorRecord -and $errorCode -ceq 'entitlement_unavailable') {
+        return [pscustomobject]@{ Action = 'Retry'; Token = ''; Message = 'Nightly access could not be checked yet.' }
+    }
+    if ($statusCode -eq 403 -or $errorCode -ceq 'funding_required' -or $errorCode -ceq 'access_denied' -or $errorCode -ceq 'supporter_role_required') {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'Discord access was denied. The Tester role, a current Patreon, Boosty, or Afdian supporter role, or an active sponsored-account seat is required.'
+            Message = 'Nightly access was denied. Sign in with an eligible website account, link your membership or Discord, or use a sponsor code.'
         }
     }
     if ($statusCode -eq 409 -or $errorCode -ceq 'already_used') {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'This Discord verification was already used. Close extra installer windows and run the installer again.'
+            Message = 'This website verification was already used. Close extra installer windows and run the installer again.'
         }
     }
     if ($statusCode -eq 400 -or $statusCode -eq 401 -or
@@ -957,7 +960,7 @@ function Get-NightlyTokenPollDecision {
         return [pscustomobject]@{
             Action = 'Fail'
             Token = ''
-            Message = 'The Discord verification expired. Run the installer again to start a new check.'
+            Message = 'The website verification expired. Run the installer again to start a new check.'
         }
     }
     if ($null -eq $ErrorRecord) {
@@ -984,15 +987,15 @@ function Get-NightlyTokenPollDecision {
     return [pscustomobject]@{
         Action = 'Fail'
         Token = ''
-        Message = "The Discord verification check failed. Details: $detail"
+        Message = "The website verification check failed. Details: $detail"
     }
 }
 
 function Get-NightlyAccessToken {
     Write-Host ''
     Write-Host 'Nightly access verification' -ForegroundColor Cyan
-    Write-Host 'Nightly builds are for Testers, current Patreon, Boosty, or Afdian supporters, and up to 10 Discord accounts sponsored by each eligible member.'
-    Write-Host 'A browser will open so Discord can verify access for this install or update.'
+    Write-Host 'Sign in to your Bannerlord Co-op website account to approve this installer.'
+    Write-Host 'If a friend sponsored you on Discord, link that Discord account. Existing sponsor codes still work.'
 
     $session = $null
     $lastRecord = $null
@@ -1000,7 +1003,7 @@ function Get-NightlyAccessToken {
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
             $session = ConvertTo-NightlyJsonObject (Invoke-RestMethod -Method Post `
-                -Uri "$($script:NightlyGatewayUri)/v1/device/sessions" `
+                -Uri "$($script:NightlyGatewayUri)/v2/device/sessions" `
                 -ContentType 'application/x-www-form-urlencoded' -Body 'client=installer')
             $lastRecord = $null
             $sessionAttempts += Get-NightlySessionAttemptSummary "powershell$attempt" $session $null
@@ -1025,22 +1028,24 @@ function Get-NightlyAccessToken {
     Write-Host "Verification code: $($session.user_code)" -ForegroundColor Yellow
     $verificationUri = [string]$session.verification_uri
     Write-Host "Verification link: $verificationUri"
-    Write-Host 'If Discord desktop does not complete verification, open that link in a web browser.'
+    Write-Host 'If the browser does not open, use the verification link above.'
     if (Test-NightlyPhoneQrRecommended) {
         $dpiTool = Get-NightlyDpiToolName (Get-NightlyObservedProcessNames)
         if (-not $dpiTool) { $dpiTool = 'GoodbyeDPI' }
         Show-NightlyPhoneVerification -VerificationUri $verificationUri -ToolName $dpiTool
     }
-    Write-Host 'Opening Discord verification in your browser...'
+    Write-Host 'Opening website verification in your browser...'
     Start-Process $verificationUri
 
     $deadline = [datetimeoffset]::UtcNow.AddSeconds([Math]::Min(600, [int]$session.expires_in))
     $lastRetryDetail = ''
-    while ([datetimeoffset]::UtcNow -lt $deadline) {
-        Start-Sleep -Seconds ([Math]::Max($script:NightlyTokenPollMinimumSeconds, [int]$session.interval))
+    $interval = [Math]::Max($script:NightlyTokenPollMinimumSeconds, [int]$session.interval)
+    while (($deadline - [datetimeoffset]::UtcNow).TotalSeconds -gt $interval) {
+        Start-Sleep -Seconds $interval
+        if ([datetimeoffset]::UtcNow -ge $deadline) { break }
         $decision = $null
         try {
-            $token = Invoke-RestMethod -Method Post -Uri "$($script:NightlyGatewayUri)/v1/device/token" `
+            $token = Invoke-RestMethod -Method Post -Uri "$($script:NightlyGatewayUri)/v2/device/token" `
                 -ContentType 'application/x-www-form-urlencoded' `
                 -Body @{ device_code = [string]$session.device_code }
             $decision = Get-NightlyTokenPollDecision -Response $token
@@ -1060,9 +1065,9 @@ function Get-NightlyAccessToken {
         throw $decision.Message
     }
     if ($lastRetryDetail) {
-        throw "Discord verification timed out after repeated check failures. Last error: $lastRetryDetail"
+        throw "Website verification timed out after repeated check failures. Last error: $lastRetryDetail"
     }
-    throw 'Discord verification timed out. Run the installer again when you are ready to authorize it.'
+    throw 'Website verification timed out. Run the installer again when you are ready to authorize it.'
 }
 
 function Get-NightlyHeaders {
@@ -2369,7 +2374,7 @@ function Get-InstallationSupportLines {
 
     $lines = @()
     if ($FailureMessage -match 'The nightly authorization token is invalid') {
-        $lines += 'If Discord desktop did not complete verification, run the installer again and open its verification link in a web browser.'
+        $lines += 'Run the installer again and open the website verification link in a browser.'
     } elseif ($FailureMessage -match '(?i)7-Zip failed to extract|CRC Failed') {
         $lines += 'The downloaded archive failed 7-Zip integrity checks. Run the installer again. If it repeats, include this exact message in your support ticket.'
     } elseif ([string]::IsNullOrWhiteSpace($FailureMessage) -or

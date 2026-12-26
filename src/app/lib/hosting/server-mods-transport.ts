@@ -1,4 +1,5 @@
 import {
+    MOD_SERVER_DEPENDENCIES_HEADER,
     isModErrorCode,
     isModId,
     isModIssue,
@@ -23,11 +24,11 @@ export function createServerModsHttpTransport(fetchImplementation: typeof fetch 
         async send(serverId, request: ModsRequest, { refreshSession }) {
             const response = await attempt(() => fetchImplementation(`/api/servers/${encodeURIComponent(serverId)}/mods?route=${encodeURIComponent(request.route)}`, {
                 method: "POST",
-                headers: { "content-type": "application/json", ...(refreshSession ? { [MODS_REFRESH_SESSION_HEADER]: "1" } : {}) },
+                headers: { "content-type": "application/json", [MOD_SERVER_DEPENDENCIES_HEADER]: "1", ...(refreshSession ? { [MODS_REFRESH_SESSION_HEADER]: "1" } : {}) },
                 body: JSON.stringify(request.body),
                 cache: "no-store",
                 credentials: "same-origin",
-                signal: AbortSignal.timeout(JSON_TIMEOUT_MILLISECONDS),
+                signal: AbortSignal.timeout(request.route === "abandon" ? 5_000 : JSON_TIMEOUT_MILLISECONDS),
             }));
             return response.ok === false ? response : readResult(response.value, result => parseModsResult(request.route, result, request));
         },

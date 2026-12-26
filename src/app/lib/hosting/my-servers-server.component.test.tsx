@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getMyServerManagers, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary, getMyServerStartStatus, getServerOnboarding, listAllMyServers } from "./my-servers-server";
 import { onboardingRegion, onboardingSummary } from "../../../../tests/onboarding-fixtures";
+import myServersCapture from "../../../../tests/fixtures/my-servers-v1.json";
 
 const TOKEN = "access-token-with-enough-characters";
 const headers = { "content-type": "application/json" };
@@ -25,6 +26,18 @@ function expectSummary(actual: unknown, expected: Record<string, unknown>, insig
     if (Object.hasOwn(expected, "runtimeInsight") || !insightRequested) expect(parsed.runtimeInsightWarning).toBeUndefined();
     else expect(parsed.runtimeInsightWarning).toEqual({ fieldPath: "runtimeInsight", reason: "not provided" });
 }
+
+it("sends the captured My Servers request and accepts the control plane's response with a sleeping server", async () => {
+    const { request, responses: { asleep } } = myServersCapture;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+        const { requestId, ...body } = input(init);
+        expect(new URL(String(url)).pathname).toBe(request.path);
+        expect(init?.method).toBe(request.method);
+        expect({ ...body, requestId: request.body.requestId }).toEqual(request.body);
+        return Response.json({ ...asleep, requestId });
+    });
+    expect(await listAllMyServers(TOKEN)).toEqual(asleep.result.items);
+});
 
 it("reads every owner page afresh through the fixed route with current roles and optional join fields", async () => {
     const requestIds = new Set<string>();
@@ -753,6 +766,7 @@ it.each([
 
 it.each([
     { name: "cold sleeper", operationState: "suspended", observedGameState: "stopped", desiredState: "running", allowedActions: ["start", "stop"], subscriptionHold: null },
+    { name: "native sleeper", operationState: "suspended", observedGameState: "unknown", desiredState: "running", allowedActions: ["start", "stop"], subscriptionHold: null },
     { name: "grace hold", operationState: "suspended", observedGameState: "stopped", desiredState: "stopped", allowedActions: [], subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
     { name: "admin hold", operationState: "suspended", observedGameState: "stopped", desiredState: "stopped", allowedActions: [], subscriptionHold: null },
     { name: "running", operationState: "running", observedGameState: "running", desiredState: "running", allowedActions: ["stop", "restart-game"], subscriptionHold: null },
@@ -768,6 +782,7 @@ it.each([
 it.each([
     { observedGameState: "running", subscriptionHold: null },
     { observedGameState: "stopped", subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
+    { observedGameState: "unknown", subscriptionHold: { state: "held", reason: "subscription-funding-lapsed", removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } },
 ])("disables combined sleeper actions outside the cold-sleep context %j", async context => {
     vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), {
         ...summary, operationState: "suspended", ...context,
@@ -775,6 +790,30 @@ it.each([
     }));
     const parsed = await getMyServerSummary(TOKEN, server.serverId);
     expect(parsed.runtimeInsight).toEqual({ ...runtimeInsight, allowedActions: [] });
+    expect(parsed.runtimeInsightWarning?.fieldPath).toBe("runtimeInsight.allowedActions");
+});
+
+it.each(["mod_load_failed", "game_crashed_during_load"])("accepts a guarded retry for %s without a mod diagnosis", async failureCode => {
+    const value = { ...summary, operationState: "failed", observedGameState: "failed",
+        runtimeInsight: { ...runtimeInsight, failureCode, allowedActions: ["start", "stop"], start: { ...failedStartInsight, failureCode } } };
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), value));
+    expectSummary(await getMyServerSummary(TOKEN, server.serverId), value);
+});
+
+it.each([
+    { name: "subscription hold", posture: { subscriptionHold: { state: "held", reason: "subscription-funding-lapsed",
+        removalDueAt: "2026-11-01T00:00:00.000Z", canExportSave: true } }, insight: {} },
+    { name: "unresolved drift", posture: { operationState: "drifted" }, insight: {} },
+    { name: "unknown game", posture: { observedGameState: "unknown" }, insight: { failureCode: "mod_load_failed" } },
+    { name: "stopped intent", posture: {}, insight: { desiredState: "stopped" } },
+    { name: "crash loop", posture: {}, insight: { crashLoopDetected: true } },
+    { name: "other failure", posture: {}, insight: { failureCode: "operation_failed" } },
+])("rejects combined load retry actions for $name", async ({ posture, insight }) => {
+    const value = { ...summary, operationState: "failed", observedGameState: "failed", ...posture,
+        runtimeInsight: { ...runtimeInsight, allowedActions: ["start", "stop"], ...insight } };
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => accepted(input(init), value));
+    const parsed = await getMyServerSummary(TOKEN, server.serverId);
+    expect(parsed.runtimeInsight).toEqual({ ...value.runtimeInsight, allowedActions: [] });
     expect(parsed.runtimeInsightWarning?.fieldPath).toBe("runtimeInsight.allowedActions");
 });
 

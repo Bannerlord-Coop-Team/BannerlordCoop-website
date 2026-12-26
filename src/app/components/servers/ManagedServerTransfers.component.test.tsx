@@ -30,8 +30,8 @@ beforeEach(() => {
     container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-async function render(current = status, owner = true, userId = "owner") {
-    await act(async () => root.render(<TestLocalization>{<ManagedServerTransfers userId={userId} serverId={current.serverId} status={current} canImportConfig={owner} canEditConfig={owner} canExportSave={owner} />} </TestLocalization>));
+async function render(current = status, owner = true, userId = "owner", installedVersion?: string) {
+    await act(async () => root.render(<TestLocalization>{<ManagedServerTransfers userId={userId} serverId={current.serverId} installedVersion={installedVersion} status={current} canImportConfig={owner} canEditConfig={owner} canExportSave={owner} />} </TestLocalization>));
     await act(async () => vi.advanceTimersByTimeAsync(0));
 }
 function button(label: string) { const found = [...container.querySelectorAll("button")].find((el) => el.textContent === label); if (!found) throw Error(`Missing button ${label}`); return found; }
@@ -232,22 +232,24 @@ it("rejects malformed stored fingerprints and cross-server identity", () => {
     expect(() => readFileIntent("a".repeat(2049), status.serverId)).toThrow();
 });
 
+// Picks one configuration file in the open import dialog and asks for its review.
+async function chooseConfigFile(contents: string) {
+    const file = new File([contents], "config.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => contents });
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await click("Review import");
+}
+
 it("guides individual imports, catches choosing the wrong file, and previews only the selected settings", async () => {
-    await render(); await click("Import config");
+    await render(status, true, "owner", "0.1.10"); await click("Import config");
     expect(container.textContent).toContain("1. Which file are you importing?");
     expect(container.textContent).toContain("DedicatedServer");
     expect(container.textContent).toContain("You do not need to open or edit it");
-    async function choose(contents: string) {
-        const file = new File([contents], "config.json", { type: "application/json" });
-        Object.defineProperty(file, "text", { value: async () => contents });
-        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
-        Object.defineProperty(input, "files", { configurable: true, value: [file] });
-        await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
-        await click("Review import");
-    }
-    await choose('{"modOptions":{"autoPauseEnabled":false}}');
+    await chooseConfigFile('{"modOptions":{"autoPauseEnabled":false}}');
     expect(container.textContent).toContain("This looks like mod-config.json");
-    await choose('{// Original file\n"autosaveMinutes":10,"password":"never-show-this",}');
+    await chooseConfigFile('{// Original file\n"autosaveMinutes":10,"password":"never-show-this",}');
     expect(container.textContent).toContain("Importing server settings only");
     expect(container.textContent).toContain("Your gameplay settings will stay the same");
     expect(container.textContent).toContain("Server password");
@@ -255,10 +257,34 @@ it("guides individual imports, catches choosing the wrong file, and previews onl
     await click("Back");
     const choice = container.querySelector<HTMLSelectElement>("dialog select")!;
     await act(async () => { choice.value = "mod"; choice.dispatchEvent(new Event("change", { bubbles: true })); });
-    await choose('{"modOptions":{"autoPauseEnabled":false}}');
+    await chooseConfigFile('{"modOptions":{"autoPauseEnabled":false},"advancedStart":{"king":false}}');
+    expect(container.textContent).toContain("Starting options › King: On → Off");
     expect(container.textContent).toContain("Importing gameplay settings only");
     expect(container.textContent).toContain("Your server settings will stay the same");
     expect(container.textContent).toContain("Auto Pause Enabled: On → Off");
+    expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+it.each(["0.1.9", undefined])("refuses mod and server-only imports leaving any start override before review on build %s but reviews start resets", async (installedVersion) => {
+    const current = { ...status, managedConfig: { ...status.managedConfig, modConfig: { ...status.managedConfig.modConfig,
+        advancedStart: { ...status.managedConfig.modConfig.advancedStart, trader: false } } } };
+    await render(current, true, "owner", installedVersion); await click("Import config");
+    const choice = container.querySelector<HTMLSelectElement>("dialog select")!;
+    await act(async () => { choice.value = "mod"; choice.dispatchEvent(new Event("change", { bubbles: true })); });
+    const dialog = () => container.querySelector("dialog")!.textContent;
+    await chooseConfigFile('{"advancedStart":{"king":false}}');
+    expect(dialog()).toContain("Starting options require Coop 0.1.10");
+    await chooseConfigFile('{"modOptions":{"autoPauseEnabled":false}}');
+    expect(dialog()).toContain("Starting options require Coop 0.1.10");
+    await chooseConfigFile('{"advancedStart":{"trader":true},"modOptions":{"autoPauseEnabled":false}}');
+    expect(dialog()).not.toContain("Starting options require Coop 0.1.10");
+    expect(dialog()).toContain("Starting options › Trader: Off → On");
+    expect(dialog()).toContain("Auto Pause Enabled: On → Off");
+    await click("Back");
+    const serverChoice = container.querySelector<HTMLSelectElement>("dialog select")!;
+    await act(async () => { serverChoice.value = "server"; serverChoice.dispatchEvent(new Event("change", { bubbles: true })); });
+    await chooseConfigFile('{"autosaveMinutes":20}');
+    expect(dialog()).toContain("Starting options require Coop 0.1.10");
     expect(mocks.submit).not.toHaveBeenCalled();
 });
 
@@ -484,8 +510,8 @@ it("downloads two correctly named native JSON files in one ZIP that each import 
     expect(JSON.parse(strFromU8(entries["mod-config.json"]))).toEqual(managedConfig.modConfig);
     for (const part of ["server", "mod"] as const) {
         const imported = readConfigurationFile(strFromU8(entries[`${part}-config.json`]), part);
-        // War Sails belongs to the campaign, so re-importing the gameplay file reports it as not imported.
-        expect(imported.ignoredSettings).toEqual(part === "mod" ? ["warSails"] : []);
+        // War Sails belongs to the campaign and the import leaves these two player options alone, so it reports all three.
+        expect(imported.ignoredSettings.sort()).toEqual(part === "mod" ? ["playerWoundedBattleEntry", "showPlayerNameplates", "warSails"] : []);
         expect(applyConfigurationImport(managedConfig, imported.input)).toEqual(managedConfig);
     }
     expect(container.textContent).toContain("Extract All");
@@ -680,4 +706,11 @@ it.each([true, false])("offers only export during a subscription hold when rescu
     expect(button("Export save").disabled).toBe(!subscriptionRescue);
     expect(button("Import save").disabled).toBe(true);
     expect(button("Import config").disabled).toBe(true);
+});
+
+it("shows saved starts on supported read-only servers without fetching editable files", async () => {
+    await render(status, false, "manager", "0.1.10");
+    expect(container.querySelector("#config-advancedStart-king:disabled")).not.toBeNull();
+    expect(container.textContent).not.toContain("Starting options require Coop");
+    expect(mocks.read).not.toHaveBeenCalled();
 });

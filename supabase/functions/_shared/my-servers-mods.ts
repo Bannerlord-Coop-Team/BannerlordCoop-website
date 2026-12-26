@@ -5,6 +5,7 @@ import {
     MAXIMUM_MODS_SMALL_RESPONSE_BYTES,
     MAXIMUM_MODS_STATE_RESPONSE_BYTES,
     MOD_CHUNK_PATH,
+    MOD_SERVER_DEPENDENCIES_HEADER,
     MOD_CHUNK_RESOURCE,
     MOD_JSON_ROUTES,
     MOD_UPLOAD_CHUNK_BYTES,
@@ -77,7 +78,10 @@ export function createModsForwarder(options: ModsForwarderOptions) {
         }
         return relay({
             endpoint: new URL(MOD_JSON_ROUTES[parsed.route], options.controlPlaneOrigin),
-            init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.body) },
+            init: { method: "POST", headers: {
+                "content-type": "application/json",
+                ...(request.headers.get(MOD_SERVER_DEPENDENCIES_HEADER) === "1" ? { [MOD_SERVER_DEPENDENCIES_HEADER]: "1" } : {}),
+            }, body: JSON.stringify(parsed.body) },
             token: context.token, requestId, timeoutMilliseconds: jsonTimeout, cors: context.cors,
             maximumResponseBytes: stateRoute(parsed.route) ? MAXIMUM_MODS_STATE_RESPONSE_BYTES : MAXIMUM_MODS_SMALL_RESPONSE_BYTES,
             parseResult: (result) => parseModsResult(parsed.route, result, parsed),

@@ -51,9 +51,9 @@ url = next((arg for arg in args if arg.startswith("https://")), url)
 with (root / "requests.jsonl").open("a") as handle:
     handle.write(json.dumps(url) + "\n")
 status, body = 200, None
-if url.endswith("/v1/device/sessions"):
+if url.endswith("/v2/device/sessions"):
     body = config["session"]
-elif url.endswith("/v1/device/token"):
+elif url.endswith("/v2/device/token"):
     counter = root / "polls"
     count = int(counter.read_text()) if counter.exists() else 0
     status, body = config["polls"][min(count, len(config["polls"]) - 1)]
@@ -121,7 +121,7 @@ class LinuxInstallerTests(unittest.TestCase):
             "session": {
                 "device_code": "D" * 43,
                 "user_code": "ABCD-2345",
-                "verification_uri": GATEWAY + "/activate?code=ABCD-2345",
+                "verification_uri": GATEWAY + "/v2/activate?code=ABCD-2345",
                 "interval": 3,
                 "expires_in": 600,
             },
@@ -258,16 +258,41 @@ class LinuxInstallerTests(unittest.TestCase):
         self.run_installer()
         self.assertEqual((self.root / "polls").read_text(), "3")
 
+    def test_website_funding_outage_retries_the_same_session_without_changing_download_routes(self):
+        self.legacy_client()
+        self.config["polls"] = [
+            [503, {"error": "entitlement_unavailable"}], [200, {"error": "entitlement_unavailable"}], [200, TOKEN],
+        ]
+        output = self.run_installer()
+        self.assertIn("Retrying", output)
+        self.assertEqual(self.requests.count(GATEWAY + "/v2/device/sessions"), 1)
+        self.assertEqual(self.requests.count(GATEWAY + "/v2/device/token"), 3)
+        self.assertIn(GATEWAY + "/v1/manifests/release", self.requests)
+
+    def test_poll_deadline_prevents_a_retry_after_session_expiry(self):
+        self.config["session"]["expires_in"] = 1
+        self.assertIn("timed out", self.run_installer(success=False))
+        self.assertFalse(any("/token" in url for url in self.requests))
+
+    def test_website_activation_must_match_the_returned_code_and_path(self):
+        expected = self.config["session"]["verification_uri"]
+        for invalid in [expected.replace("/v2/", "/"), expected + "&other=1", expected[:-1] + "6"]:
+            with self.subTest(uri=invalid):
+                self.config["session"]["verification_uri"] = invalid
+                self.assertIn("invalid response", self.run_installer(success=False))
+                self.assertFalse(any("/token" in url for url in self.requests))
+
     def test_auth_errors_stop_with_windows_messages(self):
         cases = [
             (200, {"error": "already_used"}, "already used"),
             (409, {}, "already used"),
             (200, {"error": "supporter_role_required"}, "access was denied"),
+            (200, {"error": "funding_required"}, "access was denied"),
             (403, {}, "access was denied"),
             (200, {"error": "expired_token"}, "verification expired"),
             (401, {}, "verification expired"),
             (200, {"access_token": "AA" + "!" * 41, "token_type": "Bearer"}, "token is invalid"),
-            (500, {}, "Could not check Discord verification"),
+            (500, {}, "Could not check website verification"),
         ]
         for status, body, message in cases:
             with self.subTest(status=status, body=body):
@@ -283,7 +308,7 @@ class LinuxInstallerTests(unittest.TestCase):
 
     def test_verification_uri_on_another_host_is_rejected(self):
         legacy = "https://bannerlordcoop-nightly-gateway.garrett-luskey.workers.dev"
-        self.config["session"]["verification_uri"] = legacy + "/activate?code=ABCD-2345"
+        self.config["session"]["verification_uri"] = legacy + "/v2/activate?code=ABCD-2345"
         self.assertIn("invalid response", self.run_installer(success=False))
         self.assertFalse(any("/token" in url for url in self.requests))
 

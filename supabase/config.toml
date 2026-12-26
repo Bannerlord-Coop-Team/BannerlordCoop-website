@@ -79,6 +79,10 @@ verify_jwt = false
 [functions.nightly-gateway]
 verify_jwt = false
 
+# Nightly access v2: the function checks the website key and the user's bearer token itself.
+[functions.nightly-gateway-v2]
+verify_jwt = false
+
 # Called anonymously by the mod; abuse is limited by the network-id blacklist and upload size caps.
 [functions.create-github-issue-bug-report]
 verify_jwt = false

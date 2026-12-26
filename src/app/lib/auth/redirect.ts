@@ -41,14 +41,19 @@ export function getLoginUrl(next?: string): string {
     return `/login?${new URLSearchParams({ next })}`;
 }
 
-/** Preserves an application destination through login, with query data encoded inside next. */
-export function getLoginRedirect(pathname: string, params: Record<string, string | string[] | undefined>) {
+/** Copies a page's search parameters into a query, keeping repeated values and dropping missing ones. */
+export function toSearchParams(params: Record<string, string | string[] | undefined>): URLSearchParams {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
-        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) {
-            query.append(key, item);
-        }
+        if (value === undefined) continue;
+        for (const item of [value].flat()) query.append(key, item);
     }
+    return query;
+}
+
+/** Preserves an application destination through login, with query data encoded inside next. */
+export function getLoginRedirect(pathname: string, params: Record<string, string | string[] | undefined>) {
+    const query = toSearchParams(params);
     const next = getSafeRelativePath(query.size ? `${pathname}?${query}` : pathname);
     return getLoginUrl(next);
 }

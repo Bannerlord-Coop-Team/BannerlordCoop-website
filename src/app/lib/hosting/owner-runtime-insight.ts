@@ -87,8 +87,11 @@ export function isOwnerRuntimeInsight(value: unknown, context?: { operationState
     if (Object.hasOwn(value, "modLoadFailure") && (!isModLoadFailure(value.modLoadFailure)
         || value.desiredState === "deleted" || (isRecord(value.start) && ["queued", "running", "retry-wait", "succeeded"].includes(value.start.state as string)))) return false;
     const canOfferStartAndStop = !context?.subscriptionHold && (
-        (typeof context?.operationState === "string" && context.observedGameState === "stopped"
+        // ControlPlane reports a natively sleeping game as "unknown" and an older cold sleeper as "stopped".
+        (typeof context?.operationState === "string" && ["stopped", "unknown"].includes(context.observedGameState as string)
             && isColdSleeping(context.operationState, typeof value.desiredState === "string" ? value.desiredState : undefined))
+        || (value.desiredState === "running" && context?.operationState === "failed" && context.observedGameState === "failed"
+            && (value.failureCode === "game_crashed_during_load" || value.failureCode === "mod_load_failed"))
         || (value.desiredState === "running" && value.failureCode === "mod_load_failed" && Object.hasOwn(value, "modLoadFailure")
             && (context?.operationState === "failed" || context?.operationState === "degraded")
             && (context.observedGameState === "failed" || context.observedGameState === "stopped"))

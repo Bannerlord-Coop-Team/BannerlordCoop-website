@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NightlyClient, NightlyFailure } from "./client";
-import {
-    claimActionResult,
-    createCodeActionResult,
-    loadPortalView,
-    removeSeatActionResult,
-} from "./flows";
+import { claimActionResult } from "./flows";
 import {
     GENERIC_ERROR_MESSAGE,
     nightlyErrorMessage,
@@ -14,20 +9,16 @@ import {
     ROLE_REQUIRED_MESSAGE,
 } from "./messages";
 
-const SESSION = "s".repeat(43);
 const CLAIM = { deviceId: "device-1", username: "friend", previousSponsorRevoked: false };
-const PORTAL = { seats: [{ discordUserId: "123456789012345678", createdAt: null }] };
 const CLAIM_REQUEST = { sameOrigin: true, claim: CLAIM };
-const SPONSOR_REQUEST = { sameOrigin: true, session: SESSION };
 const APPROVED = { redirect: { location: "/nightly/approved?via=sponsor", cookies: [{ name: "nightly_claim", value: "", maxAge: 0 }] } };
-const EXPIRED = { redirect: { location: "/nightly/sponsor?session=expired", cookies: [{ name: "nightly_sponsor", value: "", maxAge: 0 }] } };
 
 /** Builds a client stub whose methods fail loudly unless a test overrides them. */
 function stubClient(overrides: Partial<NightlyClient>): NightlyClient {
     const unexpected = async (): Promise<never> => { throw new Error("unexpected call"); };
     return {
         startDeviceOAuth: unexpected, startSponsorOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
-        sponsorPortal: unexpected, createSponsorCode: unexpected, removeSponsoredAccount: unexpected,
+        sponsorPortal: unexpected, removeSponsoredAccount: unexpected,
         ...overrides,
     };
 }
@@ -36,41 +27,6 @@ function stubClient(overrides: Partial<NightlyClient>): NightlyClient {
 function fail(status: number, code: string): NightlyFailure {
     return { ok: false, status, code };
 }
-
-test("portal view: no session shows login, success shows seats, 401 shows expired login, 403 explains lost eligibility", async () => {
-    assert.deepEqual(await loadPortalView(stubClient({}), null, false), { kind: "login", expired: false });
-    const sessions: string[] = [];
-    const seats = stubClient({ sponsorPortal: async (session) => { sessions.push(session); return { ok: true, value: PORTAL }; } });
-    assert.deepEqual(await loadPortalView(seats, SESSION, false), { kind: "seats", data: PORTAL });
-    assert.deepEqual(sessions, [SESSION]);
-    const expired = stubClient({ sponsorPortal: async () => fail(401, "authorization_expired") });
-    assert.deepEqual(await loadPortalView(expired, SESSION, false), { kind: "login", expired: true });
-    const ineligible = stubClient({ sponsorPortal: async () => fail(403, "supporter_role_required") });
-    assert.deepEqual(await loadPortalView(ineligible, SESSION, false), { kind: "ineligible", message: ROLE_REQUIRED_MESSAGE });
-    const down = stubClient({ sponsorPortal: async () => fail(502, "discord_unavailable") });
-    assert.deepEqual(await loadPortalView(down, SESSION, false), { kind: "error", message: GENERIC_ERROR_MESSAGE });
-});
-
-test("portal view: the expired notice an action asked for shows on the login view only, and a 401 shows it regardless", async () => {
-    assert.deepEqual(await loadPortalView(stubClient({}), null, true), { kind: "login", expired: true });
-    const seats = stubClient({ sponsorPortal: async () => ({ ok: true, value: PORTAL }) });
-    assert.deepEqual(await loadPortalView(seats, SESSION, true), { kind: "seats", data: PORTAL });
-    const expired = stubClient({ sponsorPortal: async () => fail(401, "authorization_expired") });
-    assert.deepEqual(await loadPortalView(expired, SESSION, true), { kind: "login", expired: true });
-});
-
-test("portal view: a rejected website key is an error, not an expired session", async () => {
-    const rejected = stubClient({ sponsorPortal: async () => fail(401, "unauthorized") });
-    assert.deepEqual(await loadPortalView(rejected, SESSION, false), { kind: "error", message: GENERIC_ERROR_MESSAGE });
-});
-
-test("sponsor actions show the generic error and keep the session cookie when the website key is rejected", async () => {
-    const codeRejected = stubClient({ createSponsorCode: async () => fail(401, "unauthorized") });
-    assert.deepEqual(await createCodeActionResult(codeRejected, SPONSOR_REQUEST), { state: { code: null, error: GENERIC_ERROR_MESSAGE } });
-    const removeRejected = stubClient({ removeSponsoredAccount: async () => fail(401, "unauthorized") });
-    const removal = await removeSeatActionResult(removeRejected, SPONSOR_REQUEST, "123456789012345678");
-    assert.deepEqual(removal, { state: { error: GENERIC_ERROR_MESSAGE } });
-});
 
 test("claim sends the cookie's device and the normalized code, and maps every contract error", async () => {
     const calls: string[][] = [];
@@ -101,32 +57,6 @@ test("claim rejects a missing claim cookie or an unusable code before calling th
     }
 });
 
-test("create code returns the code once, expires on 401 or a missing session and maps other errors", async () => {
-    assert.deepEqual(await createCodeActionResult(stubClient({}), { sameOrigin: true, session: null }), EXPIRED);
-    const created = stubClient({ createSponsorCode: async () => ({ ok: true, value: "AB2C-DEF3-GH45" }) });
-    assert.deepEqual(await createCodeActionResult(created, SPONSOR_REQUEST), { state: { code: "AB2C-DEF3-GH45", error: null } });
-    const expired = stubClient({ createSponsorCode: async () => fail(401, "authorization_expired") });
-    assert.deepEqual(await createCodeActionResult(expired, SPONSOR_REQUEST), EXPIRED);
-    const down = stubClient({ createSponsorCode: async () => fail(500, "internal_error") });
-    assert.deepEqual(await createCodeActionResult(down, SPONSOR_REQUEST), { state: { code: null, error: GENERIC_ERROR_MESSAGE } });
-});
-
-test("remove seat validates the Discord id, reloads on success, expires on 401 or a missing session and maps invalid_request", async () => {
-    const calls: string[][] = [];
-    const removed = stubClient({ removeSponsoredAccount: async (session, id) => { calls.push([session, id]); return { ok: true, value: null }; } });
-    assert.deepEqual(await removeSeatActionResult(removed, SPONSOR_REQUEST, "123456789012345678"), { redirect: { location: "/nightly/sponsor", cookies: [] } });
-    assert.deepEqual(calls, [[SESSION, "123456789012345678"]]);
-    assert.deepEqual(await removeSeatActionResult(stubClient({}), { sameOrigin: true, session: null }, "123456789012345678"), EXPIRED);
-    const invalid = { state: { error: nightlyErrorMessage("sponsor-remove", "invalid_request") } };
-    for (const bad of [null, "", "abc", "1234", "123456789012345678<"]) {
-        assert.deepEqual(await removeSeatActionResult(stubClient({}), SPONSOR_REQUEST, bad), invalid);
-    }
-    const expired = stubClient({ removeSponsoredAccount: async () => fail(401, "authorization_expired") });
-    assert.deepEqual(await removeSeatActionResult(expired, SPONSOR_REQUEST, "123456789012345678"), EXPIRED);
-    const rejected = stubClient({ removeSponsoredAccount: async () => fail(400, "invalid_request") });
-    assert.deepEqual(await removeSeatActionResult(rejected, SPONSOR_REQUEST, "123456789012345678"), invalid);
-});
-
 test("error messages use the gateway's wording per step and never echo the code", () => {
     assert.equal(nightlyErrorMessage("activate", "invalid_code"), "That installer code is invalid.");
     assert.equal(nightlyErrorMessage("activate", "expired"), "That installer code has expired.");
@@ -149,10 +79,4 @@ test("the error view falls back to the generic message for an unknown context or
 test("claim action refuses a cross-origin post without calling the Edge Function", async () => {
     const result = await claimActionResult(stubClient({}), { sameOrigin: false, claim: CLAIM }, "AAAA-BBBB-CCCC");
     assert.deepEqual(result, { state: { error: GENERIC_ERROR_MESSAGE } });
-});
-
-test("sponsor actions refuse cross-origin posts without calling the Edge Function", async () => {
-    const request = { sameOrigin: false, session: SESSION };
-    assert.deepEqual(await createCodeActionResult(stubClient({}), request), { state: { code: null, error: GENERIC_ERROR_MESSAGE } });
-    assert.deepEqual(await removeSeatActionResult(stubClient({}), request, "123456789012345678"), { state: { error: GENERIC_ERROR_MESSAGE } });
 });

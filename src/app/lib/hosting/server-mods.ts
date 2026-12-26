@@ -51,11 +51,14 @@ export interface PendingServerModUpload {
     session?: { uploadId: string; chunkBytes: number; chunkCount: number; expiresAt: string; replaces: boolean };
 }
 
+/** Local-only removal leaves server expiry to release an unreachable session. */
+export type ModUploadDiscardResult = "discarded" | "local" | "verify";
+
 /** Local resume metadata, separate from the control plane's authoritative receipts. */
 export interface ServerModResumeStore {
     get(serverId: string): Promise<PendingServerModUpload | null>;
     save(upload: PendingServerModUpload): Promise<void>;
-    clear(serverId: string): Promise<void>;
+    clear(serverId: string, archiveId?: string | null, discard?: boolean): Promise<void>;
 }
 
 /** Where an upload is: creating its session, sending chunks, installing on the runner, or confirming the result. */
@@ -71,6 +74,7 @@ export interface ServerModCatalog {
     deleteServerMod(serverId: string, expectedRevision: string, modId: string): Promise<ServerModsState>;
     uploadServerMod(serverId: string, expectedRevision: string, archive: ServerModArchive, onProgress?: (progress: ServerModUploadProgress) => void, options?: { signal?: AbortSignal }): Promise<ServerModsState>;
     pendingServerModUpload?(serverId: string): Promise<PendingServerModUpload | null>;
+    discardServerModUpload?(serverId: string, expected?: PendingServerModUpload): Promise<ModUploadDiscardResult>;
     resumeServerModUpload?(serverId: string, onProgress?: (progress: ServerModUploadProgress) => void, options?: { signal?: AbortSignal }): Promise<ServerModsState>;
 }
 
@@ -141,6 +145,22 @@ export function setServerModRunsOn(mods: readonly ServerMod[], id: string, runsO
 /** Whether the owner's players-only choice warrants a warning: the control plane's default for this mod is the server. */
 export function isPlayersOnlyAgainstDefault(mod: ServerMod): boolean {
     return mod.runsOn === "players" && mod.runsOnDefault === "server" && canChooseServerModRunsOn(mod);
+}
+
+/** Only the required predecessors are evidence of a server dependency. Older lists omit them. */
+export function serverModDependencyWarnings(mods: readonly ServerMod[]) {
+    const byId = new Map(mods.map(mod => [mod.id.toLowerCase(), mod]));
+    return mods.flatMap(mod => {
+        if (!isOwnerMod(mod) || !mod.enabled || mod.runsOn !== "server") return [];
+        return (mod.serverDependencies ?? []).flatMap(id => {
+            const dependency = byId.get(id.toLowerCase());
+            if (dependency && (!isOwnerMod(dependency) || dependency.runsOnLockReason === "server-provided"
+                || (dependency.enabled && dependency.runsOn !== "players"))) return [];
+            const reason = !dependency ? "missing" : dependency.runsOn === "players" && dependency.runsOnLocked ? "locked"
+                : !dependency.enabled ? "disabled" : "players";
+            return [{ key: mod.id + "/" + id, mod: mod.name, dependency: dependency?.name ?? id, reason }];
+        });
+    });
 }
 
 /** Returns the mods every player must install to join: each enabled owner mod, players-only ones included, in load order. */

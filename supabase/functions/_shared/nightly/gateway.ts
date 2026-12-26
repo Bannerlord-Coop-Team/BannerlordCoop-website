@@ -1,3 +1,6 @@
+import { websiteFunding } from "../nightly-v2/entitlements.ts";
+import { qualifiesForNightly } from "./policy.ts";
+import type { Access } from "./eligibility.ts";
 import type { GatewayContext } from "./context.ts";
 import { driverCode, type GatewayDatabase } from "./database.ts";
 import { createDeviceSession, pollDeviceSession } from "./device.ts";
@@ -7,7 +10,7 @@ import { WEBSITE_KEY_HEADER } from "./formats.ts";
 import { errorJson, GatewayError, json, readJsonObject } from "./http.ts";
 import type { GatewayLog } from "./log.ts";
 import { completeOAuth, startOAuth } from "./oauth.ts";
-import { claimSponsorship, createSponsorCode, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
+import { claimSponsorship, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
 import { cryptoRandomBytes, type RandomBytes, secretsEqual } from "./tokens.ts";
 
 const FUNCTION_PREFIXES = Object.freeze(["/functions/v1/nightly-gateway", "/nightly-gateway"]);
@@ -28,7 +31,6 @@ const WEBSITE_ROUTES: Readonly<Record<string, WebsiteRoute>> = Object.freeze({
     "/oauth/complete": completeOAuth,
     "/sponsorship/claim": claimSponsorship,
     "/sponsor/portal": sponsorPortal,
-    "/sponsor/code": createSponsorCode,
     "/sponsor/remove": removeSponsoredAccount,
 });
 
@@ -39,6 +41,8 @@ export type NightlyGatewayOptions = {
     fetch: typeof fetch;
     /** Pool-backed: each statement or transaction holds a connection only while it runs. */
     database: GatewayDatabase;
+    softRetirement?: boolean;
+    checkWebsite?: Access["checkWebsite"];
     /** Wall-clock milliseconds, like Date.now. */
     clock?: () => number;
     random?: RandomBytes;
@@ -50,9 +54,20 @@ export type NightlyGatewayOptions = {
 export function createNightlyGatewayHandler(options: NightlyGatewayOptions): (request: Request) => Promise<Response> {
     assertConfiguration(options);
     const clock = options.clock ?? Date.now;
+    const discord = createDiscordApi(options.discord, options.fetch);
+    const funding = websiteFunding(options.database, options.discord.botToken, options.fetch, options.log);
     const router = new GatewayRouter(options.websiteKey, {
         db: options.database,
-        discord: createDiscordApi(options.discord, options.fetch),
+        discord,
+        softRetirement: options.softRetirement ?? false,
+        checkWebsite: options.checkWebsite ?? ((id, tx) => funding.entitlements.check(id, tx)),
+        checkDiscord: async (id) => {
+            try {
+                return qualifiesForNightly(await discord.botGuildMember(id)) ? "funded" : "unfunded";
+            } catch (error) {
+                throw new GatewayError(503, "entitlement_unavailable", error instanceof GatewayError ? error.upstream : undefined);
+            }
+        },
         now: () => Math.floor(clock() / 1000),
         random: options.random ?? cryptoRandomBytes,
     });
@@ -116,7 +131,7 @@ function failureResponse(request: Request, error: unknown, log: GatewayLog): Res
 }
 
 /** Describes an unexpected failure by error class, safe snake_case message and driver code only, never other text. */
-function unexpectedCause(error: unknown): { cause: string; message?: string; code?: string; sqlstate?: string } {
+export function unexpectedCause(error: unknown): { cause: string; message?: string; code?: string; sqlstate?: string } {
     const cause = error instanceof Error ? error.name : typeof error;
     return { cause, ...safeMessage(error), ...driverCode(error) };
 }

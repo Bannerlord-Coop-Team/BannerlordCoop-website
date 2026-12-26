@@ -11,6 +11,21 @@ test("the PowerShell installer is synchronized with the gateway copy", () => {
     assert.ok(served.includes("General Help support ticket in our Discord (" + DISCORD_SUPPORT_URL + ")"));
 });
 
+test("both regular installers use website approval while manifests and artifacts retain their download API", () => {
+    const config = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+    assert.match(config, /"NIGHTLY_DEVICE_FLOW"\s*:\s*"website"/);
+    for (const name of ["install-linux.sh", "install.ps1"]) {
+        const script = readFileSync(new URL("../public/" + name, import.meta.url), "utf8");
+        assert.equal(script.split("/v2/device/sessions").length - 1, name === "install.ps1" ? 2 : 1);
+        assert.ok(script.includes("/v2/device/token"));
+        assert.ok(script.includes("/v2/activate?code="));
+        assert.ok(script.includes("entitlement_unavailable"));
+        assert.ok(script.includes("/v1/manifests/release"));
+        assert.ok(script.includes("/v1/artifacts/"));
+        assert.ok(!script.includes("/v1/device/"));
+    }
+});
+
 test("the Windows launcher is synchronized, falls back safely, and keeps failures visible", () => {
     const canonical = readFileSync(new URL("../../installer/install.cmd", import.meta.url), "utf8");
     const served = readFileSync(new URL("../public/install.cmd", import.meta.url), "utf8");
@@ -78,7 +93,7 @@ test("the Linux installer matches Windows nightly policy and ships Windows artif
     assert.match(installer, /Win64_Shipping_Client/);
     assert.match(installer, /DedicatedServer\.Windows/);
     assert.match(installer, /compatibleBaseFingerprints/);
-    assert.match(installer, /Discord access was denied/);
+    assert.match(installer, /Nightly access was denied/);
     assert.match(installer, /\|######\|/);
     assert.match(installer, /Press Enter to close the installer\./);
     assert.doesNotMatch(installer, /nightly-token|TOKEN_FILE|reuse-base|REUSE_BASE/);

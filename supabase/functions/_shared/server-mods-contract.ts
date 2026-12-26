@@ -29,6 +29,8 @@ export const MOD_MAXIMUM_ENABLED_OWNER_MODS = 32;
 export const MOD_MAXIMUM_INSTALLED_OWNER_MODS = 128;
 /** Native, SandBoxCore, SandBox and DedicatedServer.Linux, plus Coop, plus every owner mod. */
 export const MOD_MAXIMUM_LIST_ENTRIES = 4 + 1 + MOD_MAXIMUM_INSTALLED_OWNER_MODS;
+/** Pass the opt-in through each hop so a client with an older, strict parser never receives new keys. */
+export const MOD_SERVER_DEPENDENCIES_HEADER = "x-mod-server-dependencies";
 /** JSON request bodies the adapter accepts on the mods routes. */
 export const MAXIMUM_MODS_REQUEST_BYTES = 64 * 1_024;
 /** Responses carrying a whole mod list (list, load-order, delete, an installed status) stay within the adapter's bound. */
@@ -47,6 +49,7 @@ export const MOD_JSON_ROUTES = Object.freeze({
     "load-order": "/api/v1/mods/load-order",
     uploads: "/api/v1/mods/uploads",
     complete: "/api/v1/mods/uploads/complete",
+    abandon: "/api/v1/mods/uploads/abandon",
     status: "/api/v1/mods/uploads/status",
     delete: "/api/v1/mods/delete",
 } as const);
@@ -55,7 +58,7 @@ export type ModJsonRoute = keyof typeof MOD_JSON_ROUTES;
 export const MOD_CHUNK_PATH = "/api/v1/mods/uploads/chunk";
 
 /** Routes that carry a caller-generated `requestId` and replay on resend. */
-const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "delete"]);
+const MUTATION_ROUTES: ReadonlySet<ModJsonRoute> = new Set(["load-order", "uploads", "complete", "abandon", "delete"]);
 
 // Unanchored grammars shared by the field validators and the typed error-message parser. MOD_ID_CHARACTERS
 // bounds only characters and length, so every capture of it must also pass isModId.
@@ -107,6 +110,8 @@ export type ModEntry = {
     sizeBytes: number;
     sha256: string | null;
     dependsOn: string[];
+    /** Required owner mods only. The full dependsOn list also contains optional and load-order hints. */
+    serverDependencies?: string[];
     issues: string[];
     /** Absent from control planes that predate players-only mods; then the website offers no choice. */
     runsOn?: ModRunsOn;
@@ -137,6 +142,7 @@ export type ModsRequest =
     | { route: "load-order"; body: { requestId: string; serverId: string; expectedRevision: string; mods: ModOrderEntry[] } }
     | { route: "uploads"; body: { requestId: string; serverId: string; expectedRevision: string; manifest: ModUploadManifest; totalBytes: number; uncompressedBytes?: number; sha256: string } }
     | { route: "complete"; body: { requestId: string; uploadId: string; expectedRevision: string } }
+    | { route: "abandon"; body: { requestId: string; serverId: string; uploadId: string } }
     | { route: "status"; body: { serverId: string; uploadId: string; includeReceivedChunks?: true } }
     | { route: "delete"; body: { requestId: string; serverId: string; expectedRevision: string; modId: string } };
 
@@ -232,6 +238,12 @@ export function parseModsRequest(route: ModJsonRoute, value: unknown): ModsReque
             requireUuid(value.uploadId);
             requireRevision(value.expectedRevision);
             return { route, body: { requestId: value.requestId, uploadId: value.uploadId, expectedRevision: value.expectedRevision } };
+        case "abandon":
+            exact(value, ["requestId", "serverId", "uploadId"]);
+            requireUuid(value.requestId);
+            requireUuid(value.serverId);
+            requireUuid(value.uploadId);
+            return { route, body: { requestId: value.requestId, serverId: value.serverId, uploadId: value.uploadId } };
         case "status":
             exact(value, ["serverId", "uploadId", ...(value.includeReceivedChunks === undefined ? [] : ["includeReceivedChunks"])]);
             if (value.includeReceivedChunks !== undefined && value.includeReceivedChunks !== true) throw new Error("Invalid resume request");
@@ -270,7 +282,8 @@ export function parseModsResult(route: ModJsonRoute, value: unknown, request?: M
         case "uploads":
             return parseModUploadSession(value, request?.route === "uploads" ? request.body.totalBytes : undefined);
         case "complete":
-            return parseModUploadAccepted(value, request?.route === "complete" ? request.body.uploadId : undefined);
+        case "abandon":
+            return parseModUploadAccepted(value, request?.route === route ? request.body.uploadId : undefined);
         case "status":
             return parseModUploadStatus(value, request?.route === "status" ? request.body.uploadId : undefined);
     }
@@ -309,7 +322,7 @@ export function parseModChunkReceipt(value: unknown): ModChunkReceipt {
     return { receivedChunks: value.receivedChunks as number, receivedBytes: value.receivedBytes as number };
 }
 
-/** Validates the `202` result of `complete`; an unknown status is kept so the client can reconcile it. */
+/** Validates the result of `complete` or `abandon`; an unknown status is kept so the client can reconcile it. */
 export function parseModUploadAccepted(value: unknown, uploadId?: string): { uploadId: string; status: string } {
     if (!isRecord(value)) throw new Error("Invalid upload completion");
     exact(value, ["uploadId", "status"]);
@@ -363,7 +376,8 @@ function parseModEntry(value: unknown): ModEntry {
     const reportsRunsOn = [...ENTRY_RUNS_ON_KEYS, ENTRY_LOCK_REASON_KEY].some((key) => Object.hasOwn(value, key));
     const reportsReorderable = Object.hasOwn(value, "reorderable");
     const keys = runsOnEntryKeys(reportsRunsOn, value.runsOnLocked === true);
-    exact(value, reportsReorderable ? [...keys, "reorderable"] : keys);
+    const required = value.serverDependencies;
+    exact(value, [...keys, ...(reportsReorderable ? ["reorderable"] : []), ...(required === undefined ? [] : ["serverDependencies"])]);
     if (reportsReorderable && typeof value.reorderable !== "boolean") throw new Error("Invalid mod reorderable flag");
     if (!isModId(value.id) || !(isModName(value.name) || isModId(value.name))) throw new Error("Invalid mod identity");
     if (value.version !== "" && !isModVersion(value.version)) throw new Error("Invalid mod version");
@@ -374,10 +388,13 @@ function parseModEntry(value: unknown): ModEntry {
     if (value.sha256 !== null && !isSha256(value.sha256)) throw new Error("Invalid mod digest");
     // Older runners can report the parent component as dependency metadata. The catalog compares these ids as strings.
     if (!Array.isArray(value.dependsOn) || value.dependsOn.length > 64 || !value.dependsOn.every(id => id === ".." || isModId(id))) throw new Error("Invalid mod dependencies");
+    if (required !== undefined && (!Array.isArray(required) || required.length > 64 || !required.every(isOwnerModId)
+        || new Set(required.map(id => id.toLowerCase())).size !== required.length)) throw new Error("Invalid required server dependencies");
     if (!Array.isArray(value.issues) || value.issues.length > 64 || !value.issues.every(isModIssue)) throw new Error("Invalid mod issues");
     const entry: ModEntry = {
         id: value.id, name: value.name as string, version: value.version as string, enabled: value.enabled, pinned: value.pinned, required: value.required,
         sizeBytes: value.sizeBytes as number, sha256: value.sha256 as string | null, dependsOn: [...value.dependsOn], issues: [...value.issues as string[]],
+        ...(required === undefined ? {} : { serverDependencies: [...required] }),
         ...(reportsReorderable ? { reorderable: value.reorderable as boolean } : {}),
     };
     return reportsRunsOn ? { ...entry, ...parseRunsOnFields(value) } : entry;

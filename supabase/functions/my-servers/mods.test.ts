@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMyServersHandler } from "../_shared/my-servers.ts";
@@ -100,6 +101,18 @@ test("forwards each JSON route only to its allowlisted path", async () => {
         assert.equal(calls[0].url, `https://control-plane.example.test${paths[route]}`, route);
         assert.deepEqual(JSON.parse(new TextDecoder().decode(calls[0].body)), body, route);
     }
+});
+
+test("forwards an authenticated abandonment and validates the captured control-plane response", async () => {
+    const fixture = JSON.parse(readFileSync(new URL("../../../tests/fixtures/mod-upload-abandon.v1.json", import.meta.url), "utf8"));
+    const { body, response, path, method } = fixture;
+    const { handler, calls } = handlerWith(() => Response.json(response.body, { status: response.status }));
+    const reply = await handler(modsRequest("abandon", body, { requestId: body.requestId }));
+    assert.equal(reply.status, response.status);
+    assert.deepEqual((await reply.json()).result, response.body.result);
+    assert.equal(calls[0].url, `https://control-plane.example.test${path}`);
+    assert.equal(calls[0].method, method);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(calls[0].body)), body);
 });
 
 test("requires a mutation's header request ID to equal its body request ID", async () => {

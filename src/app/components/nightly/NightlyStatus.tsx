@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { DiscordHelpNote } from "./NightlySupport";
-import { finePrintClass, headingClass, ledeClass } from "./styles";
+import { headingClass, ledeClass } from "./styles";
 
 /** The colours and glyph of each status tone. */
 const TONES = {
@@ -26,7 +26,6 @@ export function NightlySuccess({ title, message, children }: { title: string; me
             <h1 className={headingClass}>{title}</h1>
             <p className={ledeClass}>{message}</p>
             {children}
-            <p className={finePrintClass}>You may safely close this tab once the installer continues.</p>
         </>
     );
 }

@@ -180,7 +180,7 @@ it.each([
 it("reports an accepted Restart honestly instead of an exit code", async () => {
     request.mockReset().mockResolvedValue({ exitCode: 0 });
     const result = await serverActions.operateManagedServer({ serverId: "22222222-2222-4222-8222-222222222222", action: "restart-game" });
-    expect(result).toEqual({ ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes." });
+    expect(result).toEqual({ ok: true, message: "Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes." });
     request.mockReset().mockRejectedValue(new MyServersApiError("server_api_unavailable", "Unavailable", true));
     expect(await serverActions.operateManagedServer({ serverId: "22222222-2222-4222-8222-222222222222", action: "restart-game" })).toEqual({
         ok: false, checkStatus: true, message: "We couldn’t confirm that your Restart request went through, so we’re checking your server’s status…",
@@ -439,14 +439,19 @@ function progress(phase: string, state = "running", label = phase) {
     return { serverId: progressServerId, jobId: progressJobId, phase, state, progress: label };
 }
 
-it.each(["failed", "retry-wait"] as const)("restores truthful %s progress after page reload without dispatching Start", async state => {
+it.each([
+    { state: "failed", retryAllowed: false },
+    { state: "failed", retryAllowed: true },
+    { state: "retry-wait", retryAllowed: false },
+] as const)("restores $state progress after reload without dispatching Start (retry allowed $retryAllowed)", async ({ state, retryAllowed }) => {
     vi.useFakeTimers();
     request.mockClear();
     const receipt = { action: "start" as const, jobId: progressJobId, state, phase: state, progress: `Attempt 2 of 5. ${state === "failed" ? "Automatic Start retries have stopped." : "Next retry: 2026-09-20T12:05:00.000Z."}`,
         attemptCount: 2, maximumAttempts: 5, nextRetryAt: state === "retry-wait" ? "2026-09-20T12:05:00.000Z" : null,
         stoppedRetrying: state === "failed", failureCode: state === "failed" ? "game_crashed_during_load" as const : null,
         recommendedAction: state === "failed" ? "review-backups" as const : null };
-    const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: "2026-09-20T12:00:00.000Z", allowedActions: state === "failed" ? ["stop"] : [],
+    const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: "2026-09-20T12:00:00.000Z",
+        allowedActions: retryAllowed ? ["start", "stop"] : state === "failed" ? ["stop"] : [],
         crashLoopDetected: false, failureCode: receipt.failureCode, recommendedAction: receipt.recommendedAction,
         failureMessage: state === "failed" ? "The game crashed while loading your campaign." : null,
         recommendation: state === "failed" ? "Review available backups before choosing recovery." : null, start: receipt };
@@ -461,7 +466,7 @@ it.each(["failed", "retry-wait"] as const)("restores truthful %s progress after 
             expect(container.textContent).not.toContain("Waiting to retry");
         } else expect(container.textContent).toContain("Next retry:");
         const buttons = [...container.querySelectorAll("button")];
-        expect(buttons.find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(true);
+        expect(buttons.find(button => button.textContent?.startsWith("Start"))?.disabled).toBe(!retryAllowed);
         expect(buttons.find(button => button.textContent === "Stop")?.disabled).toBe(state !== "failed");
         expect(buttons.find(button => button.textContent === "Restart")?.disabled).toBe(true);
         expect(request).not.toHaveBeenCalled();
@@ -1083,7 +1088,7 @@ it("shows Restart progress immediately, then explains the wait when no live cons
         expect(container.querySelector('[aria-current="step"]')!.textContent).toContain("Restart requested");
         expect([...container.querySelectorAll("button")].every(button => button.disabled)).toBe(true);
         await act(async () => complete({ exitCode: 0 }));
-        expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a couple of minutes.");
+        expect(container.textContent).toContain("Restarting. Players can rejoin once the campaign finishes loading, usually within a few minutes.");
         expect(container.textContent).not.toContain("code 0");
         expect(container.querySelector("ol")).toBeNull();
         expect(container.querySelectorAll("button")[2].disabled).toBe(false);

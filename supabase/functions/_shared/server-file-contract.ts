@@ -1,4 +1,4 @@
-import { parseConfigurationImport, wireConfigurationImport, type ConfigurationImport } from "./configuration-file-import.ts";
+import { parseConfigurationImport, wireConfigurationImport, type ConfigurationImportWire } from "./configuration-file-import.ts";
 import { parseManagedServerConfiguration, type ManagedServerConfiguration } from "./managed-server-configuration.ts";
 
 export const MAXIMUM_WEB_SAVE_BYTES = 30 * 1_048_576;
@@ -33,7 +33,7 @@ export type OwnerFileMutation = {
   serverId: string;
   expectedUpdatedAt: string;
 } & (
-  | ({ action: 'import-config' } & ConfigurationImport)
+  | ({ action: 'import-config' } & ConfigurationImportWire)
   | { action: 'export-save'; saveId: string }
   | { action: 'import-save'; displayName: string; files: { basename: string; base64: string }[] }
 );

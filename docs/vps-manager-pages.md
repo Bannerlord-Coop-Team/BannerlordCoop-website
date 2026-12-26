@@ -2,6 +2,8 @@
 
 `/admin/vps` shows vendor VPS inventory, orphans, run-rate, spend, account credit, invoices and the audit log read from the separate VPS Manager service (repo `BannerlordCoop.VpsManager`), and sends its writes: orders, VPS lifecycle actions and invoice payment.
 
+AI agents read and order through `/api/mcp` instead; see [agent access](agent-access.md).
+
 ## How it reads
 
 | Data | Source | Code |

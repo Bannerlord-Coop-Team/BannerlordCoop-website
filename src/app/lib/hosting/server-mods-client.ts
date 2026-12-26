@@ -8,7 +8,7 @@ import {
     type ModUploadSession,
     type ModUploadStatus,
 } from "../../../../supabase/functions/_shared/server-mods-contract";
-import { readServerModArchive, serverModArchiveSize, ServerModsError, type PendingServerModUpload, type ServerModArchive, type ServerModCatalog, type ServerModResumeStore, type ServerModsState, type ServerModUploadProgress } from "./server-mods";
+import { readServerModArchive, serverModArchiveSize, ServerModsError, type ModUploadDiscardResult, type PendingServerModUpload, type ServerModArchive, type ServerModCatalog, type ServerModResumeStore, type ServerModsState, type ServerModUploadProgress } from "./server-mods";
 
 // The API-backed ServerModCatalog. It follows the website transport contract's retry rules: identical
 // resends under the same requestId (or the same chunk index and digest), backoff on retryable failures
@@ -49,6 +49,8 @@ const ACTIVE_STATUSES: ReadonlySet<string> = new Set(MOD_UPLOAD_ACTIVE_STATUSES)
 export function createServerModCatalog(dependencies: ServerModCatalogDependencies): ServerModCatalog {
     const { transport, sleep, now, randomUUID } = dependencies;
     const pendingUploads = new Map<string, PendingServerModUpload>();
+    const transfers = new WeakMap<PendingServerModUpload, AbortController>();
+    const discards = new Map<string, Promise<ModUploadDiscardResult>>();
 
     function checkPaused(signal?: AbortSignal) {
         if (signal?.aborted) throw new ServerModsError("upload_paused");
@@ -59,8 +61,8 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         if (pending) return pending;
         try {
             const stored = await dependencies.resumeStore?.get(serverId);
-            if (stored) pendingUploads.set(serverId, stored);
-            return stored ?? null;
+            if (stored && !pendingUploads.has(serverId)) pendingUploads.set(serverId, stored);
+            return pendingUploads.get(serverId) ?? null;
         } catch {
             // Persistent resume is optional; a small in-memory archive must not require browser storage.
             return null;
@@ -72,9 +74,53 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         await dependencies.resumeStore?.save(upload);
     }
 
-    async function clear(serverId: string) {
+    async function clear(stored: PendingServerModUpload, discard = false) {
+        const { serverId, archive } = stored;
+        if (pendingUploads.get(serverId) !== stored) return;
         pendingUploads.delete(serverId);
-        await dependencies.resumeStore?.clear(serverId).catch(() => undefined);
+        const clearing = dependencies.resumeStore?.clear(serverId, archive.source?.id ?? null, discard);
+        if (discard) await clearing;
+        else await clearing?.catch(() => undefined);
+    }
+
+    async function abandon(serverId: string, uploadId: string) {
+        try {
+            const { status } = await route<{ status: string }>(serverId, { route: "abandon", body: { serverId, uploadId, requestId: randomUUID() } }, 0);
+            return status === "failed" || status === "expired" ? "discarded" : "verify";
+        } catch (error) {
+            return error instanceof ServerModsError && ["upload_expired", "upload_not_found"].includes(error.code) ? "discarded" : "local";
+        }
+    }
+
+    function discardServerModUpload(serverId: string, expected?: PendingServerModUpload) {
+        const existing = discards.get(serverId);
+        if (existing) return existing;
+        const action = discard(serverId, expected).finally(() => discards.delete(serverId));
+        discards.set(serverId, action);
+        return action;
+    }
+
+    async function discard(serverId: string, expected?: PendingServerModUpload): Promise<ModUploadDiscardResult> {
+        const pending = pendingUploads.get(serverId) ?? await pendingUpload(serverId);
+        if (!pending || (expected && expected !== pending)) return "discarded";
+        if (pending.completionStarted) return "verify";
+        transfers.get(pending)?.abort();
+        // A second tab may have started completion since this panel was opened.
+        if (pending.archive.source) {
+            const saved = await dependencies.resumeStore?.get(serverId).catch(() => null);
+            if (saved?.archive.source?.id === pending.archive.source.id && saved.completionStarted) {
+                pendingUploads.set(serverId, saved);
+                return "verify";
+            }
+        }
+        const result = pending.session ? await abandon(serverId, pending.session.uploadId) : "discarded";
+        if (pendingUploads.get(serverId) !== pending) return result;
+        if (result === "verify") {
+            // Completion won the race. Preserve the archive until status confirms the outcome.
+            pending.completionStarted = true;
+            await remember(pending);
+        } else await clear(pending, true);
+        return result;
     }
 
     /** Sends until success, a refusal, or the retry window ends; a 401 refreshes the session and retries once. */
@@ -99,8 +145,15 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
     }
 
     /** Sends one JSON route with the given retry window. */
-    function route<T>(serverId: string, request: ModsRequest, windowMilliseconds = MODS_RETRY_WINDOW_MILLISECONDS): Promise<T> {
-        return call(refreshSession => transport.send(serverId, request, { refreshSession }), windowMilliseconds) as Promise<T>;
+    function route<T>(serverId: string, request: ModsRequest, windowMilliseconds = MODS_RETRY_WINDOW_MILLISECONDS, cancel?: AbortSignal): Promise<T> {
+        return call(async refreshSession => {
+            const reply = await transport.send(serverId, request, { refreshSession });
+            // A create already on the wire may give us its session only after local discard.
+            if (cancel?.aborted && request.route === "uploads" && reply.ok) {
+                void abandon(serverId, (reply.result as ModUploadSession).uploadId);
+            }
+            return reply;
+        }, windowMilliseconds, cancel) as Promise<T>;
     }
 
     /** Lists the installed mods; `reconcile` uses the full window because an unknown outcome depends on it. */
@@ -109,7 +162,8 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
     }
 
     /** Sends every chunk in order, one at a time, resending the same index and digest after a retryable failure. */
-    async function sendChunks(serverId: string, session: ModUploadSession, archive: ServerModArchive, report: (progress: ServerModUploadProgress) => void, received: ReadonlySet<number>, signal?: AbortSignal) {
+    async function sendChunks(pending: PendingServerModUpload, session: ModUploadSession, report: (progress: ServerModUploadProgress) => void, received: ReadonlySet<number>, signal?: AbortSignal) {
+        const { serverId, archive } = pending;
         const totalBytes = serverModArchiveSize(archive);
         let sentBytes = [...received].reduce((sum, index) => sum + modChunkLength(totalBytes, index), 0);
         report({ phase: "uploading", sentBytes, totalBytes });
@@ -121,8 +175,10 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
             const sha256 = await dependencies.sha256(bytes);
             await call(refreshSession => transport.putChunk(serverId, { uploadId: session.uploadId, index, sha256, bytes }, { refreshSession, signal }), MODS_RETRY_WINDOW_MILLISECONDS, signal);
             sentBytes += bytes.byteLength;
-            const pending = pendingUploads.get(serverId);
-            if (pending) { pending.sentBytes = sentBytes; await remember(pending); }
+            checkPaused(signal);
+            pending.sentBytes = sentBytes;
+            await remember(pending);
+            checkPaused(signal);
             report({ phase: "uploading", sentBytes, totalBytes });
         }
     }
@@ -171,29 +227,32 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         checkPaused(options.signal);
         const totalBytes = serverModArchiveSize(archive);
         const sha256 = archive.source?.sha256 ?? await dependencies.sha256(archive.bytes);
-        let pending = await pendingUpload(serverId);
-        if (pending && pending.archive !== archive && (pending.archive.source === undefined || pending.archive.source.id !== archive.source?.id)) throw new ServerModsError("upload_busy");
-        if (!pending) {
-            pending = { serverId, archive, expectedRevision, createRequestId: randomUUID(), completeRequestId: randomUUID() };
-            await remember(pending);
+        const pending = await pendingUpload(serverId);
+        if (discards.has(serverId) || (pending && pending.archive !== archive && (!pending.archive.source || pending.archive.source.id !== archive.source?.id))) {
+            throw new ServerModsError("upload_busy");
         }
-        const stored = pending;
-        onProgress({ phase: "creating", sentBytes: 0, totalBytes });
+        const stored: PendingServerModUpload = pending ?? { serverId, archive, expectedRevision, createRequestId: randomUUID(), completeRequestId: randomUUID() };
+        const cancel = new AbortController();
+        transfers.set(stored, cancel);
+        if (!pending) await remember(stored);
+        checkPaused(cancel.signal);
+        const signal = options.signal ? AbortSignal.any([cancel.signal, options.signal]) : cancel.signal;
+        onProgress({ phase: stored.completionStarted ? "verifying" : "creating", sentBytes: stored.sentBytes ?? 0, totalBytes });
         let received: ReadonlySet<number> = new Set();
         const previousSession = stored.session;
         if (previousSession) {
             let status: ModUploadStatus | undefined;
             try {
-                status = await route<ModUploadStatus>(serverId, { route: "status", body: { serverId, uploadId: previousSession.uploadId, includeReceivedChunks: true } })
+                status = await route<ModUploadStatus>(serverId, { route: "status", body: { serverId, uploadId: previousSession.uploadId, includeReceivedChunks: true } }, MODS_RETRY_WINDOW_MILLISECONDS, cancel.signal)
                     .catch((error: unknown) => {
                         if (!(error instanceof ServerModsError) || error.code !== "invalid_request") throw error;
-                        return route<ModUploadStatus>(serverId, { route: "status", body: { serverId, uploadId: previousSession.uploadId } });
+                        return route<ModUploadStatus>(serverId, { route: "status", body: { serverId, uploadId: previousSession.uploadId } }, MODS_RETRY_WINDOW_MILLISECONDS, cancel.signal);
                     });
             } catch (error) {
                 if (!(error instanceof ServerModsError) || error.code !== "upload_not_found") throw error;
                 if (stored.completionStarted) {
                     const state = await reconcile(serverId, archive, sha256);
-                    await clear(serverId);
+                    await clear(stored);
                     return state;
                 }
                 // No completion was sent: a forgotten session cannot install. Reuse the cached archive for a new attempt.
@@ -203,12 +262,15 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
                 await remember(stored);
             }
             if (status !== undefined) {
-                if (status.status === "installed" && "state" in status) { await clear(serverId); return status.state; }
-                if (status.status === "rejected" && "error" in status) { await clear(serverId); throw new ServerModsError("upload_rejected", false, archive.manifest.id, status.error); }
-                if (status.status === "expired" || status.status === "failed") { await clear(serverId); throw new ServerModsError(`upload_${status.status}`, false, archive.manifest.id); }
+                if (status.status === "installed" && "state" in status) { await clear(stored); return status.state; }
+                if (status.status === "rejected" && "error" in status) { await clear(stored); throw new ServerModsError("upload_rejected", false, archive.manifest.id, status.error); }
+                if (status.status === "expired" || status.status === "failed") { await clear(stored); throw new ServerModsError(`upload_${status.status}`, false, archive.manifest.id); }
                 if (status.status !== "receiving") {
+                    stored.completionStarted = true;
+                    onProgress({ phase: "verifying", sentBytes: totalBytes, totalBytes });
+                    await remember(stored);
                     const state = await settle(serverId, previousSession.uploadId, archive, sha256);
-                    await clear(serverId);
+                    await clear(stored);
                     return state;
                 }
                 const indices = "receivedIndices" in status ? status.receivedIndices : undefined;
@@ -222,22 +284,24 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
                 totalBytes, uncompressedBytes: archive.uncompressedBytes, sha256,
             };
             try {
-                stored.session = await route<ModUploadSession>(serverId, { route: "uploads", body });
+                stored.session = await route<ModUploadSession>(serverId, { route: "uploads", body }, MODS_RETRY_WINDOW_MILLISECONDS, cancel.signal);
             } catch (error) {
                 if (!(error instanceof ServerModsError) || error.code !== "invalid_request") throw error;
                 // Reader-first website rollout: an older CP refuses the optional size hint before admission.
                 const { uncompressedBytes: sizeHint, ...legacyBody } = body;
                 void sizeHint;
-                stored.session = await route<ModUploadSession>(serverId, { route: "uploads", body: legacyBody });
+                stored.session = await route<ModUploadSession>(serverId, { route: "uploads", body: legacyBody }, MODS_RETRY_WINDOW_MILLISECONDS, cancel.signal);
             }
+            checkPaused(cancel.signal);
             await remember(stored);
         }
+        checkPaused(signal);
         const session = stored.session;
         if (session.chunkCount !== modChunkCount(totalBytes)) throw new ServerModsError("invalid_response", false);
-        await sendChunks(serverId, session, archive, onProgress, received, options.signal);
-        checkPaused(options.signal);
-        onProgress({ phase: "installing", sentBytes: totalBytes, totalBytes });
+        await sendChunks(stored, session, onProgress, received, signal);
+        checkPaused(signal);
         stored.completionStarted = true;
+        onProgress({ phase: "installing", sentBytes: totalBytes, totalBytes });
         await remember(stored);
         try {
             await route(serverId, { route: "complete", body: { requestId: stored.completeRequestId, uploadId: session.uploadId, expectedRevision: stored.expectedRevision } });
@@ -245,12 +309,12 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
             if (!(error instanceof ServerModsError) || !(error.retryable || error.code === "upload_not_found")) throw error;
             onProgress({ phase: "verifying", sentBytes: totalBytes, totalBytes });
             const state = await reconcile(serverId, archive, sha256);
-            await clear(serverId);
+            await clear(stored);
             return state;
         }
         onProgress({ phase: "verifying", sentBytes: totalBytes, totalBytes });
         const state = await settle(serverId, session.uploadId, archive, sha256);
-        await clear(serverId);
+        await clear(stored);
         return state;
     }
 
@@ -258,10 +322,12 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         try {
             return await performUpload(serverId, expectedRevision, archive, onProgress, options);
         } catch (error) {
-            // A refused admission has no server session or acknowledged bytes to resume.
-            if (error instanceof ServerModsError && error.code === "mod_host_storage_low"
-                && (await pendingUpload(serverId))?.session === undefined) await clear(serverId);
-            if (error instanceof ServerModsError && ["upload_rejected", "upload_failed", "upload_expired", "revision_conflict", "request_conflict", "upload_chunk_conflict", "invalid_request", "mod_storage_quota_exceeded"].includes(error.code)) await clear(serverId);
+            const pending = pendingUploads.get(serverId);
+            if (pending?.archive === archive && error instanceof ServerModsError) {
+                // A refused admission has no server session or acknowledged bytes to resume.
+                const refused = error.code === "mod_host_storage_low" && !pending.session;
+                if (refused || ["upload_rejected", "upload_failed", "upload_expired", "revision_conflict", "request_conflict", "upload_chunk_conflict", "invalid_request", "mod_storage_quota_exceeded"].includes(error.code)) await clear(pending);
+            }
             throw error;
         }
     }
@@ -273,6 +339,7 @@ export function createServerModCatalog(dependencies: ServerModCatalogDependencie
         deleteServerMod: (serverId, expectedRevision, modId) =>
             route(serverId, { route: "delete", body: { requestId: randomUUID(), serverId, expectedRevision, modId } }),
         uploadServerMod,
+        discardServerModUpload,
         pendingServerModUpload: pendingUpload,
         async resumeServerModUpload(serverId, onProgress, options) {
             const pending = await pendingUpload(serverId);

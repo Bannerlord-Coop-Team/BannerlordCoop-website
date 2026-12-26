@@ -16,6 +16,7 @@ import { workspaceNoticeClass } from "./server-workspace-ui";
 import { useRouter } from "next/navigation";
 import { checkManagedServerFile, downloadManagedServerSave, exportManagedServerConfig, readManagedServerFileStatus, submitManagedServerFile } from "@/app/servers/managed-server-file-actions";
 import { readConfigurationFile, applyConfigurationImport, type ConfigurationPart } from "../../../../supabase/functions/_shared/configuration-file-import";
+import { advancedStartLabel, advancedStartRefusal } from "@/app/lib/hosting/advanced-starts";
 import { MAXIMUM_WEB_CONFIG_BYTES, requireUuid, requireFileTimestamp, saveImportSizeIssue, type OwnerFileStatus, type OwnerFileResult } from "../../../../supabase/functions/_shared/server-file-contract";
 
 type Intent = {
@@ -223,12 +224,15 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             setIgnoredSettings(importedFile.ignoredSettings);
             if (!status) throw new Error(t("transfers.refreshThePageToLoadYourCurrentSettings"));
             const imported = applyConfigurationImport(status.managedConfig, importedFile.input, configurationImportMessages(t));
+            // ControlPlane checks the whole merged target, so even a server-only import is refused while saved overrides remain.
+            const startsRefusal = advancedStartRefusal(installedVersion, imported.modConfig, t);
+            if (startsRefusal) throw new Error(startsRefusal);
             const changes: string[] = [];
             // Collects configuration differences without exposing ignored values.
             function compare(before: unknown, after: unknown, prefix: string) {
                 if (after !== null && typeof after === "object") {
                     for (const [key, value] of Object.entries(after)) compare((before as Record<string, unknown> | undefined)?.[key], value, prefix ? `${prefix}.${key}` : key);
-                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: settingLabel(prefix.split(".").at(-1)!, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
+                } else if (before !== after) changes.push(t("transfers.settingChange", { setting: reviewLabel(prefix, t), before: settingValue(before, t, number), after: settingValue(after, t, number) }));
             }
             compare(status?.managedConfig, imported, "");
             return changes.length ? changes : [t("transfers.thisFileMatchesYourCurrentSettings")];
@@ -434,7 +438,8 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
             saveName={status ? status.activeSave?.displayName ?? t("transfers.noActiveCampaignSave") : undefined}
             campaigns={campaigns}
             configuration={status?.managedConfig}
-            configAccess={canEditConfig ? { serverId, userId, canEdit: true, installedVersion } : undefined}
+            installedVersion={installedVersion}
+            configAccess={canEditConfig ? { serverId, userId, canEdit: true } : undefined}
             saveActions={<>
                 <DisabledControlHint disabled={importSaveDisabled} message={importSaveHint}>
                     <button className={buttonClass} disabled={importSaveDisabled} onClick={() => openImport("import-save")}><Upload aria-hidden className="size-4" />{t("transfers.importSave")}</button>
@@ -502,6 +507,12 @@ function TransferSession({ userId, serverId, serverName, installedVersion, statu
     </div>;
 }
 
+// Resolves a changed setting's review label; start keys only make sense beside the starts title.
+function reviewLabel(path: string, t: Translator["t"]) {
+    const key = path.split(".").at(-1)!;
+    if (!path.startsWith("modConfig.advancedStart.")) return settingLabel(key, t);
+    return `${t("advancedStart.title")} › ${advancedStartLabel(key, t)}`;
+}
 // Resolves an approved configuration review label from its canonical key.
 function settingLabel(value: string, t: Translator["t"]) {
     try { return t(`configuration.reviewField.${value}`); }

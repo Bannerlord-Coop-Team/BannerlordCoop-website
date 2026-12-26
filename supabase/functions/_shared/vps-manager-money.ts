@@ -1,5 +1,6 @@
 // VPS Manager money rules shared by the /admin/vps pages and the vps-renewal-alert function (1 USD = 100,000,000 microcents).
 const MICROCENTS_PER_CENT = 1_000_000;
+export const MICROCENTS_PER_USD = 100 * MICROCENTS_PER_CENT;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 /** Rounds microcents half up to whole cents. */
