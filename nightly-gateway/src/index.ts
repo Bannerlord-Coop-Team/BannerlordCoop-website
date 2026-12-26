@@ -103,9 +103,13 @@ async function route(request: Request, env: Env, dependencies: ResolvedDependenc
     const redirect = websiteRedirectFor(request.method, url);
     if (redirect !== null) return redirectResponse(redirect.location, redirect.status);
     if (request.method === "POST" && FORWARDED_DEVICE_PATHS.includes(url.pathname)) {
+        // Only a new session can switch protocols. Never route polls by the current setting.
+        const savedWebsite = url.pathname === "/v1/device/sessions" && String(env.NIGHTLY_DEVICE_FLOW) === "website";
+        const path = savedWebsite ? "/v2/device/sessions" : url.pathname;
         return forwardDeviceRequest(request, {
             path: url.pathname,
-            url: deviceFunctionUrl(url.pathname.startsWith("/v2/") ? env.NIGHTLY_V2_FUNCTION_URL : env.NIGHTLY_FUNCTION_URL, url.pathname),
+            savedWebsite,
+            url: deviceFunctionUrl(path.startsWith("/v2/") ? env.NIGHTLY_V2_FUNCTION_URL : env.NIGHTLY_FUNCTION_URL, path),
             origin: resolveGatewayOrigin(url),
         }, dependencies.fetch);
     }

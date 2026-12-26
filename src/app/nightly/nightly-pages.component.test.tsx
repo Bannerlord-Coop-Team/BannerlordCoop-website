@@ -23,7 +23,6 @@ vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/app/lib/nightly/server", () => ({ getNightlyClient: () => mocks.client }));
 vi.mock("@/app/nightly/claim/actions", () => ({ claimSponsorSeat: vi.fn() }));
-vi.mock("@/app/nightly/sponsor/actions", () => ({ createSponsorCode: vi.fn(), removeSponsoredSeat: vi.fn() }));
 
 import { carryOut } from "./action-effects";
 import SponsorClaimPage from "./claim/page";
@@ -52,14 +51,13 @@ function params(values: Record<string, string> = {}) {
     return { searchParams: Promise.resolve(values) };
 }
 
-it("landing page links both installers and both sponsor portals", () => {
+it("landing page links both installers and exactly one website sponsor portal", () => {
     const view = render(<NightlyAccessPage />);
     const hrefs = [...view.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
         "/download/installer",
         "https://nightly.bannerlordcoop.com/install.sh",
         "/nightly/v2/sponsor",
-        "/nightly/sponsor",
         "https://discord.gg/bannerlordcoop",
     ]);
 });
@@ -109,28 +107,10 @@ it("claim page without a pending claim explains the authorization expired", asyn
     expect(view.querySelector('[role="alert"]')?.textContent).toBe("That installer authorization has expired.");
 });
 
-it("sponsor page renders the seat list, shows the expired login for a rejected session and offers re-login when ineligible", async () => {
+it("the old sponsor page redirects to the website portal even with an existing Discord session", () => {
     mocks.cookies.set("nightly_sponsor", SESSION);
-    mocks.client = { sponsorPortal: async () => ({ ok: true, value: { seats: [{ discordUserId: "123456789012345678", createdAt: null }] } }) };
-    const portal = render(await SponsorPage(params()));
-    expect(portal.querySelector('[aria-label="1 of 10 seats used"]')).not.toBeNull();
-    expect(portal.querySelector("code")?.textContent).toBe("123456789012345678");
-
-    mocks.client = { sponsorPortal: async () => ({ ok: false, status: 401, code: "authorization_expired" }) };
-    const expired = render(await SponsorPage(params()));
-    expect(expired.querySelector('[role="status"]')?.textContent).toContain("Your sponsor session has ended.");
-    expect(mocks.redirect).not.toHaveBeenCalled();
-
-    mocks.client = { sponsorPortal: async () => ({ ok: false, status: 403, code: "supporter_role_required" }) };
-    const ineligible = render(await SponsorPage(params()));
-    expect(ineligible.querySelector('a[href="/nightly/sponsor/login"]')?.textContent).toContain("Sign in again");
-});
-
-it("sponsor page shows the expired notice after an action dropped the session", async () => {
-    const view = render(await SponsorPage(params({ session: "expired" })));
-    expect(view.querySelector('[role="status"]')?.textContent).toContain("Your sponsor session has ended.");
-    const fresh = render(await SponsorPage(params()));
-    expect(fresh.querySelector('[role="status"]')).toBeNull();
+    expect(() => SponsorPage()).toThrow("redirect:/nightly/v2/sponsor");
+    expect(mocks.setCookie).not.toHaveBeenCalled();
 });
 
 it("a finished server action sets its plan's cookies with the route handlers' attributes, then redirects", async () => {
@@ -143,7 +123,7 @@ it("a finished server action sets its plan's cookies with the route handlers' at
 });
 
 it("a server action redirect without cookies only redirects, and a form state is returned as is", async () => {
-    await expect(carryOut({ redirect: { location: "/nightly/sponsor", cookies: [] } })).rejects.toThrow("redirect:/nightly/sponsor");
+    await expect(carryOut({ redirect: { location: "/nightly/v2/sponsor", cookies: [] } })).rejects.toThrow("redirect:/nightly/v2/sponsor");
     expect(mocks.setCookie).not.toHaveBeenCalled();
     expect(await carryOut({ state: { error: "x" } })).toEqual({ error: "x" });
 });

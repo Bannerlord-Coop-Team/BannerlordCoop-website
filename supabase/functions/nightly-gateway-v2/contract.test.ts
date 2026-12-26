@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CANONICAL_GATEWAY_ORIGIN, PUBLIC_MANUAL_SERVER_ORIGIN } from "../../../nightly-gateway/src/origins.ts";
 import { createNightlyV2Client } from "../../../src/app/lib/nightly/v2-client.ts";
-import { body, noLog, NOW, WEBSITE_KEY } from "../nightly-gateway/test-harness.ts";
-import { createV2Database, FRIEND, FUNCTION_URL, SPONSOR, v2Gateway } from "./test-harness.ts";
+import { cryptoRandomBytes, randomSponsorCode } from "../_shared/nightly/tokens.ts";
+import {
+    body, discordScript, FRIEND as discordFriend, gatewayHandler, noLog, NOW, PATREON_ROLE,
+    seedGrant, seedSeat, SPONSOR as discordSponsor, WEBSITE_KEY, websiteRequest,
+} from "../nightly-gateway/test-harness.ts";
+import { createV2Database, FRIEND, FUNCTION_URL, OTHER, SPONSOR, v2Gateway } from "./test-harness.ts";
 
 /** Imported at run time only: the Worker is typed against its own globals, which the website's `tsc` doesn't have. */
 const WORKER_ENTRY = "../../../nightly-gateway/src/index.ts";
@@ -64,4 +68,59 @@ test("the installer through the real Worker and the website's real client agree 
     assert.equal((await declined.poll()).status, 403);
     assert.deepEqual(await friend.sponsorPortal(), { ok: false, status: 403, code: "funding_required" });
     await database.close();
+});
+
+test("a saved script can switch to website and back with an existing seat, old and new codes and in-flight polls", async (t) => {
+    const db = await createV2Database();
+    t.after(() => db.close());
+    const modern = await v2Gateway(db);
+    modern.script.funded.add(discordSponsor);
+    const previous = randomSponsorCode(cryptoRandomBytes);
+    await seedGrant(db, discordSponsor, previous);
+    await seedSeat(db, discordSponsor, discordFriend);
+    const old = gatewayHandler(db, discordScript({
+        bot: { [discordSponsor]: { roles: [PATREON_ROLE] } },
+        websiteFunding: async (account) => account === SPONSOR ? "funded" : "unfunded",
+    }));
+    const worker = (await import(WORKER_ENTRY) as WorkerEntry).createGateway({
+        fetch: (url, init) => (url.startsWith(FUNCTION_URL) ? modern : old).handler(new Request(url, init)),
+        log: noLog,
+    });
+    const env = {
+        LEGACY_R2_ORIGIN: PUBLIC_MANUAL_SERVER_ORIGIN, NIGHTLY_V2_FUNCTION_URL: FUNCTION_URL,
+        NIGHTLY_FUNCTION_URL: FUNCTION_URL.replace(/-v2$/, ""), NIGHTLY_DEVICE_FLOW: "discord",
+    };
+    const installer = (path: string, form: string) => worker.fetch(new Request(`${CANONICAL_GATEWAY_ORIGIN}/v1/device/${path}`, {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form,
+    }), env);
+    const start = async () => {
+        const session = await body(await installer("sessions", "client=installer"));
+        const uri = new URL(session.verification_uri as string);
+        assert.equal(uri.origin + uri.pathname, CANONICAL_GATEWAY_ORIGIN + "/activate");
+        assert.equal(uri.searchParams.get("v"), env.NIGHTLY_DEVICE_FLOW === "website" ? "2" : null);
+        const poll = () => installer("token", `device_code=${session.device_code}`);
+        assert.equal((await poll()).status, 428);
+        return { userCode: session.user_code as string, deviceCode: session.device_code as string, poll };
+    };
+    const original = await start();
+    env.NIGHTLY_DEVICE_FLOW = "website";
+    const consent = await body(await old.handler(websiteRequest("/oauth/start", { purpose: "device", user_code: original.userCode })));
+    const state = new URL(String(consent.authorize_url)).searchParams.get("state");
+    const approved = await old.handler(websiteRequest("/oauth/complete", { state, code: "friend" }));
+    assert.equal((await body(approved)).outcome, "sponsored-approved");
+    assert.equal((await original.poll()).status, 200);
+    const first = await start();
+    const second = await start();
+    const awaiting = await modern.approve(FRIEND, first);
+    assert.equal((await modern.claim(FRIEND, awaiting.body.device_id, previous)).status, 200);
+    const newer = await modern.approve(OTHER, second);
+    assert.equal((await modern.claim(OTHER, newer.body.device_id, await modern.newCode())).status, 200);
+    env.NIGHTLY_DEVICE_FLOW = "discord";
+    assert.equal((await first.poll()).status, 200);
+    assert.equal((await second.poll()).status, 200);
+    assert.equal((await first.poll()).status, 409);
+    await start();
+    for (const [schema, count] of [["nightly_gateway", 1], ["nightly_gateway_v2", 2]] as const) {
+        assert.equal((await db.query(`select 1 from ${schema}.download_sessions where expires_at > $1`, [NOW])).rows.length, count);
+    }
 });
