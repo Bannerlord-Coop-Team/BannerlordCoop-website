@@ -6,13 +6,17 @@ import { CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION } from "../../../../supabase/f
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ManagedServerMods } from "./ServerModsPanel";
+import { ServerManagementWorkspace } from "./ServerManagementWorkspace";
+import { sampleOwnerMod, sampleServerMods } from "./ServerModsPanel.test-utils";
 import { ManagedServerCampaigns } from "./ManagedServerCampaigns";
 import { TestLocalization, serverTestMessages } from "./ManagedServerLocalization.test-utils";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION } from "../../../../supabase/functions/_shared/managed-server-configuration";
 import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
 const runnerUpdateMessage = campaignResetStatusMessage({ serverId: "server", jobId: "job", state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, createTranslator("en", serverTestMessages["managed-server"]).t);
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), change: vi.fn(), resetStatus: vi.fn(), deleteSave: vi.fn(), deletionStatus: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ mods: vi.fn(), list: vi.fn(), change: vi.fn(), resetStatus: vi.fn(), deleteSave: vi.fn(), deletionStatus: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/app/lib/hosting/server-mods-transport", () => ({ createBrowserServerModCatalog: () => ({ listServerMods: mocks.mods }) }));
 vi.mock("next/navigation", () => { const router = { refresh: mocks.refresh }; return { useRouter: () => router }; });
 vi.mock("@/app/servers/managed-server-campaign-actions", () => ({ listManagedServerCampaigns: mocks.list, changeManagedServerCampaign: mocks.change, readManagedServerCampaignReset: mocks.resetStatus }));
 vi.mock("@/app/servers/managed-server-save-actions", () => ({ deleteManagedServerSave: mocks.deleteSave, readManagedServerSaveDeletion: mocks.deletionStatus }));
@@ -51,6 +55,42 @@ async function render(status: OwnerFileStatus | null = stopped, canDelete = fals
 }
 function button(label: string) { const found = [...container.querySelectorAll("button")].find((el) => el.textContent === label); if (!found) throw Error(`Missing button ${label}`); return found; }
 function dialog() { return container.querySelector("dialog")!; }
+
+it("only compares campaigns with confirmed Mods tab reads and never queues one for Save & config", async () => {
+    const modIds = ["forestguard", "red riders", "banners", "archers", "Bannerlord.Harmony"];
+    const items = [campaigns.items[0], { ...campaigns.items[1], modIds }];
+    mocks.list.mockResolvedValue({ ok: true, campaigns: { ...campaigns, items } });
+    mocks.mods.mockResolvedValueOnce({ mods: sampleServerMods([sampleOwnerMod("ForestGuard"), sampleOwnerMod("Red Riders", { enabled: false }),
+        sampleOwnerMod("Banners", { enabled: false, runsOn: "players" })]) });
+    await act(async () => root.render(<TestLocalization><ServerManagementWorkspace name="Test" summary="" initialSection="Save & config">
+        <ManagedServerCampaigns userId="owner" serverId={serverId} status={stopped} />
+        <ManagedServerMods serverId={serverId} canManage />
+    </ServerManagementWorkspace></TestLocalization>));
+    expect(container.textContent).toContain("Mods at import · forestguard, red riders, banners, archers, Bannerlord.Harmony");
+    expect(container.textContent).not.toContain("may not load");
+    expect(mocks.mods).not.toHaveBeenCalled();
+    const click = async (label: string) => { await act(async () => button(label).click()); };
+    await click("Mods");
+    await click("Save & config");
+    const lines = [...container.querySelectorAll("p")].map(p => p.textContent);
+    expect(lines).toContain("Missing on this server · archers");
+    expect(lines).toContain("Disabled on this server · Red Riders");
+    expect(lines).toContain("Players only · Banners");
+    expect(container.textContent).toContain("may not load without these mods");
+    expect(button("Use this campaign").disabled).toBe(false);
+    await click("Refresh list");
+    expect(container.textContent).not.toContain("may not load");
+    expect(container.textContent).toContain("Mods at import · forestguard, red riders, banners, archers, Bannerlord.Harmony");
+    expect(container.textContent).toContain("Mods → Refresh");
+    expect(mocks.mods).toHaveBeenCalledTimes(1);
+    mocks.mods.mockResolvedValueOnce({ mods: sampleServerMods(modIds.slice(0, 4).map(id => sampleOwnerMod(id))) });
+    await click("Mods");
+    await click("Refresh");
+    await click("Save & config");
+    expect(container.textContent).not.toContain("may not load");
+    expect(container.textContent).not.toContain("Mods → Refresh");
+    expect(mocks.mods).toHaveBeenCalledTimes(2);
+});
 
 it("lists campaigns with the selection marked and enables changes after reading expanded stopped status", async () => {
     await render({ ...stopped, operationState: "running", observedGameState: "running" });

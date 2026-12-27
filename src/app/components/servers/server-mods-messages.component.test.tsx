@@ -66,7 +66,7 @@ it.each(["en", "de", "es", "fr", "ja", "ko", "pt-BR", "pt-PT", "ru", "tr", "zh-C
 it.each([
     ["no-server-submodule", "None of this mod's code runs on the server. If it should, upload it again."],
     ["no-render-tag-removed", "interface-only tags were removed"],
-    ["headless-server-unsupported", "headless server"],
+    ["headless-server-unsupported", "Some versions of this mod can stop the server from starting"],
     ["dedicated-server-tag-removed", "dedicated-server tags were removed"],
     ["submodule-class-missing:FamilyAppearanceEditor.SubModule", "names a SubModule class (FamilyAppearanceEditor.SubModule) that its DLL doesn't contain"],
     ["submodule-dll-missing:Missing.dll", "names a DLL (Missing.dll) that isn't in the mod"],

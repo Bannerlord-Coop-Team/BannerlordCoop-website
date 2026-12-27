@@ -1,3 +1,4 @@
+import { MOD_SERVER_DEPENDENCIES_HEADER } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "../../../../supabase/functions/_shared/server-release-contract";
 import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
 import { parseSaveDeletionStatus } from "../../../../supabase/functions/_shared/server-save-deletion-contract";
@@ -479,6 +480,7 @@ export async function requestMyServersApi(
         method: "GET" | "POST" | "PUT";
         body?: string | Uint8Array<ArrayBuffer>;
         chunkSha256?: string;
+        includeServerDependencies?: boolean;
         requestId?: string;
         maximumResponseBytes?: number;
         timeoutMilliseconds?: number;
@@ -501,6 +503,7 @@ export async function requestMyServersApi(
                 apikey: publishableKey,
                 authorization: `Bearer ${accessToken}`,
                 ...(contentType === null ? {} : { "content-type": contentType }),
+                ...(request.includeServerDependencies ? { [MOD_SERVER_DEPENDENCIES_HEADER]: "1" } : {}),
                 ...(request.chunkSha256 === undefined ? {} : { "x-chunk-sha256": request.chunkSha256 }),
                 "x-request-id": requestId,
             },

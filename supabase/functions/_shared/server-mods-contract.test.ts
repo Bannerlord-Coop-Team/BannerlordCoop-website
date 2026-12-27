@@ -99,6 +99,12 @@ test("validates mod lists strictly", () => {
     assert.doesNotThrow(() => parseModsState(state([entry({ issues: ["image-module-not-loaded:StoryMode", "future-issue"] })])));
 });
 
+test("rejects malformed, reserved, duplicate and oversized server dependency lists", () => {
+    for (const serverDependencies of ["One", [".."], ["Native"], ["One", "one"], Array.from({ length: 65 }, (_, i) => "Mod" + i)]) {
+        assert.throws(() => parseModsState(state([entry({ serverDependencies })])));
+    }
+});
+
 test("reads spaced module ids and spaced or legacy dependency ids in catalogs", () => {
     const { modId: id, dependencyId } = legacyMod;
     const catalog = state([entry({ id, dependsOn: [dependencyId, "Other Mod"] }), entry({ id: "XIIIc Armory" })]);

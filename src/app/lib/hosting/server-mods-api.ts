@@ -24,16 +24,17 @@ export type ServerModChunk = { uploadId: string; index: number; sha256: string; 
 
 /** The two Edge calls the mods route handlers make; injected so the handlers are testable without a network. */
 export interface ServerModsApi {
-    request(accessToken: string, request: ModsRequest): Promise<unknown>;
+    request(accessToken: string, request: ModsRequest, includeServerDependencies?: boolean): Promise<unknown>;
     putChunk(accessToken: string, chunk: ServerModChunk): Promise<ModChunkReceipt>;
 }
 
 /** Relays one validated JSON route; a mutation resends under its own requestId, a read under a fresh one. */
-export async function requestServerMods(accessToken: string, request: ModsRequest): Promise<unknown> {
+export async function requestServerMods(accessToken: string, request: ModsRequest, includeServerDependencies = false): Promise<unknown> {
     const requestId = isModMutationRoute(request.route) ? (request.body as { requestId: string }).requestId : undefined;
     const result = await requestMyServersApi(accessToken, {
         method: "POST",
         body: JSON.stringify(request.body),
+        includeServerDependencies,
         requestId,
         timeoutMilliseconds: MODS_JSON_TIMEOUT_MILLISECONDS,
         maximumResponseBytes: request.route === "uploads" || request.route === "complete" || request.route === "abandon" ? MAXIMUM_MODS_SMALL_RESPONSE_BYTES : MAXIMUM_MODS_STATE_RESPONSE_BYTES,
