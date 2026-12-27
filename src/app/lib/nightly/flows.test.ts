@@ -17,8 +17,7 @@ const APPROVED = { redirect: { location: "/nightly/approved?via=sponsor", cookie
 function stubClient(overrides: Partial<NightlyClient>): NightlyClient {
     const unexpected = async (): Promise<never> => { throw new Error("unexpected call"); };
     return {
-        startDeviceOAuth: unexpected, startSponsorOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
-        sponsorPortal: unexpected, removeSponsoredAccount: unexpected,
+        startDeviceOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
         ...overrides,
     };
 }

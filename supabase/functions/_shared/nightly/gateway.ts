@@ -10,7 +10,7 @@ import { WEBSITE_KEY_HEADER } from "./formats.ts";
 import { errorJson, GatewayError, json, readJsonObject } from "./http.ts";
 import type { GatewayLog } from "./log.ts";
 import { completeOAuth, startOAuth } from "./oauth.ts";
-import { claimSponsorship, removeSponsoredAccount, sponsorPortal } from "./sponsor.ts";
+import { claimSponsorship } from "./sponsor.ts";
 import { cryptoRandomBytes, type RandomBytes, secretsEqual } from "./tokens.ts";
 
 const FUNCTION_PREFIXES = Object.freeze(["/functions/v1/nightly-gateway", "/nightly-gateway"]);
@@ -30,8 +30,6 @@ const WEBSITE_ROUTES: Readonly<Record<string, WebsiteRoute>> = Object.freeze({
     "/oauth/start": startOAuth,
     "/oauth/complete": completeOAuth,
     "/sponsorship/claim": claimSponsorship,
-    "/sponsor/portal": sponsorPortal,
-    "/sponsor/remove": removeSponsoredAccount,
 });
 
 /** Secrets and collaborators for the nightly-gateway Edge Function; everything platform-bound is injected. */

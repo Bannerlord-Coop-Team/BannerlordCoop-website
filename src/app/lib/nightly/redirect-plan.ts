@@ -4,7 +4,6 @@ import {
     CLAIM_COOKIE_SECONDS,
     encodeClaimContext,
     nightlyCookieOptions,
-    SPONSOR_COOKIE,
     type CookieOptions,
 } from "./cookies";
 
@@ -20,24 +19,9 @@ export function redirectPlan(location: string, ...cookies: NightlyCookie[]): Red
     return { location, cookies };
 }
 
-/** A cookie write that expires the named nightly cookie. */
-function clearedCookie(name: string): NightlyCookie {
-    return { name, value: "", maxAge: 0 };
-}
-
-/** Expires the sponsor session cookie. */
-export function clearedSponsorCookie(): NightlyCookie {
-    return clearedCookie(SPONSOR_COOKIE);
-}
-
 /** Expires the pending-claim cookie. */
 export function clearedClaimCookie(): NightlyCookie {
-    return clearedCookie(CLAIM_COOKIE);
-}
-
-/** The sponsor session cookie, living as long as the Edge Function said the session does. */
-export function sponsorSessionCookie(session: string, lifetimeSeconds: number): NightlyCookie {
-    return { name: SPONSOR_COOKIE, value: session, maxAge: lifetimeSeconds };
+    return { name: CLAIM_COOKIE, value: "", maxAge: 0 };
 }
 
 /** The claim cookie carrying a pending claim to the claim form for as long as the device session lasts. */

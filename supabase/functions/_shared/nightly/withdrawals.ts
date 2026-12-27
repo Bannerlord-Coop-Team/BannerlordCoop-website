@@ -61,6 +61,4 @@ export async function withdrawSponsor(tx: GatewayQueries, owner: Subjects, now: 
         WHERE supporter_discord_user_id = $2 AND revoked_at IS NULL`, [now, owner.discord]);
     await tx.query(`UPDATE nightly_gateway.sponsorships SET revoked_at = $1
         WHERE supporter_discord_user_id = $2 AND revoked_at IS NULL`, [now, owner.discord]);
-    await tx.query(`UPDATE nightly_gateway.sponsor_sessions ${EXPIRE}
-        WHERE supporter_discord_user_id = $2 AND expires_at >= $1`, [now, owner.discord]);
 }

@@ -1,5 +1,4 @@
 import type { GatewayContext } from "./context.ts";
-import type { GatewayQueries } from "./database.ts";
 import {
     approveDevice,
     bindDeviceOAuthState,
@@ -14,34 +13,16 @@ import { directProof } from "../nightly-v2/seats.ts";
 import { isDiscordSnowflake, isWellFormedOAuthCallback, normalizeUserCode, USER_CODE_PATTERN } from "./formats.ts";
 import { storeSupporterGrant } from "./grants.ts";
 import { GatewayError, json } from "./http.ts";
-import { OAUTH_STATE_SECONDS, qualifiesForNightly, SPONSOR_SESSION_SECONDS } from "./policy.ts";
-import { openSponsorSession } from "./sponsor.ts";
+import { qualifiesForNightly } from "./policy.ts";
 import { randomToken, sha256 } from "./tokens.ts";
 
 /** What the sponsor-code form tells the friend: whether a previous sponsor's seat was just revoked. */
 type SponsorCodeNotice = { previousSponsorRevoked: boolean };
 
-/** `POST /oauth/start`: stores a state hash for the device or sponsor-portal flow and returns Discord's URL. */
+/** Start Discord OAuth only for a live installer device. */
 export async function startOAuth(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
-    if (body.purpose === "device") return startDeviceOAuth(context, body.user_code);
-    if (body.purpose === "sponsor-portal") return startPortalOAuth(context);
-    throw new GatewayError(400, "invalid_request");
-}
-
-/** `POST /oauth/complete`: resolves the state to a portal login or a device session and finishes that flow. */
-export async function completeOAuth(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
-    if (!isWellFormedOAuthCallback(body)) throw new GatewayError(400, "invalid_request");
-    const stateHash = await sha256(body.state);
-    const portalLogin = await consumePortalState(context.db, stateHash, context.now());
-    if (portalLogin) return completePortalLogin(context, body.code);
-    const deviceId = await consumeDeviceOAuthState(context.db, stateHash, context.now());
-    if (deviceId === null) throw new GatewayError(400, "expired");
-    return completeDeviceLogin(context, deviceId, body.code);
-}
-
-/** Binds a fresh OAuth state to a live pending or awaiting-sponsor device session. */
-async function startDeviceOAuth(context: GatewayContext, rawUserCode: unknown): Promise<Response> {
-    const userCode = typeof rawUserCode === "string" ? normalizeUserCode(rawUserCode) : "";
+    if (body.purpose !== "device") throw new GatewayError(400, "invalid_request");
+    const userCode = typeof body.user_code === "string" ? normalizeUserCode(body.user_code) : "";
     if (!USER_CODE_PATTERN.test(userCode)) throw new GatewayError(400, "invalid_code");
     const deviceId = await findLiveDeviceByUserCode(context.db, userCode, context.now());
     if (deviceId === null) throw new GatewayError(400, "expired");
@@ -50,41 +31,12 @@ async function startDeviceOAuth(context: GatewayContext, rawUserCode: unknown): 
     return json({ authorize_url: context.discord.authorizeUrl(state) });
 }
 
-/** Stores a sponsor-portal OAuth state lasting `OAUTH_STATE_SECONDS`. */
-async function startPortalOAuth(context: GatewayContext): Promise<Response> {
-    const state = randomToken(context.random);
-    const now = context.now();
-    await context.db.query(
-        "INSERT INTO nightly_gateway.oauth_states (state_hash, purpose, created_at, expires_at) VALUES ($1, 'sponsor-portal', $2, $3)",
-        [await sha256(state), now, now + OAUTH_STATE_SECONDS],
-    );
-    return json({ authorize_url: context.discord.authorizeUrl(state) });
-}
-
-/** Deletes a live sponsor-portal state, reporting whether one existed; each state works once. */
-async function consumePortalState(queries: GatewayQueries, stateHash: string, now: number): Promise<boolean> {
-    const deleted = await queries.query(
-        "DELETE FROM nightly_gateway.oauth_states WHERE state_hash = $1 AND expires_at >= $2",
-        [stateHash, now],
-    );
-    return deleted.rowCount === 1;
-}
-
-/** Signs an eligible guild member into the sponsor portal: their grant and a session lasting `SPONSOR_SESSION_SECONDS`, stored together. */
-async function completePortalLogin(context: GatewayContext, code: string): Promise<Response> {
-    const accessToken = await context.discord.exchangeCode(code);
-    const user = await context.discord.currentUser(accessToken);
-    const owner = await subjects(context.db, user.id);
-    const funding = await loginFunding(context, owner, accessToken);
-    if (funding === "unavailable") retry();
-    if (funding !== "funded") throw new GatewayError(403, "supporter_role_required");
-    const now = context.now();
-    const session = await context.db.transaction(async (tx) => {
-        await lockSubjects(tx, owner);
-        await storeSupporterGrant(tx, user.id, now);
-        return openSponsorSession(tx, user.id, context.random, now);
-    });
-    return json({ outcome: "portal", session, expires_in: SPONSOR_SESSION_SECONDS });
+/** Consume the device state before contacting Discord. */
+export async function completeOAuth(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
+    if (!isWellFormedOAuthCallback(body)) throw new GatewayError(400, "invalid_request");
+    const deviceId = await consumeDeviceOAuthState(context.db, await sha256(body.state), context.now());
+    if (deviceId === null) throw new GatewayError(400, "expired");
+    return completeDeviceLogin(context, deviceId, body.code);
 }
 
 /** Approves a direct member or a still-sponsored friend, otherwise parks the device awaiting a sponsor code. */

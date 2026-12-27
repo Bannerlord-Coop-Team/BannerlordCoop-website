@@ -3,8 +3,7 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { cryptoRandomBytes, randomSponsorCode, sha256 } from "../_shared/nightly/tokens.ts";
 import {
-    discordScript, FRIEND as discordFriend, gatewayHandler, NOW, seedSponsorSession, websiteRequest,
-    seedGrant, seedSeat, SPONSOR as discordSponsor,
+    FRIEND as discordFriend, NOW, OTHER_SPONSOR, seedDownloadSession, seedGrant, seedSeat, SPONSOR as discordSponsor,
 } from "../nightly-gateway/test-harness.ts";
 import { createV2Database, FRIEND, OTHER, SPONSOR, v2Gateway } from "./test-harness.ts";
 
@@ -113,41 +112,43 @@ test("existing codes still redeem and devices poll while only retirement waits f
     assert.equal((await poll(old)).status, 200);
 });
 
-test("removal through both portals targets one of two friends after a relink and expires only that seat's downloads", async () => {
-    for (const fromWebsite of [false, true]) {
-        const { website, approve, poll, start } = await linkedPair();
-        const session = await seedSponsorSession(db, discordSponsor);
-        const { handler } = gatewayHandler(db, discordScript({ websiteFunding: async () => "funded" }));
-        const secondFriend = "8".repeat(18);
-        await seedSeat(db, discordSponsor, secondFriend, NOW - 30);
-        const first = await start();
-        await approve(FRIEND, first);
-        assert.equal((await poll(first)).status, 200);
-        const waiting = await start();
-        await approve(FRIEND, waiting);
-        const portal = await website(SPONSOR, "/v2/sponsor/portal");
-        const ids = (portal.body.seats as { account_id: string }[]).map((row) => row.account_id);
-        assert.deepEqual(ids, [discordFriend, secondFriend]);
-        const legacy = await handler(websiteRequest("/sponsor/portal", { session }));
-        const listed = await legacy.json() as { seats: { discord_user_id: string }[] };
-        assert.deepEqual(listed.seats.map((row) => row.discord_user_id), ids);
-        await db.query("update auth.identities set provider_id = $1 where user_id = $2", [secondFriend, FRIEND]);
-        await db.query("insert into auth.identities values ($1, 'discord', $2)", [OTHER, discordFriend]);
-        const second = await start();
-        await approve(FRIEND, second);
-        assert.equal((await poll(second)).status, 200);
-        if (fromWebsite) {
-            assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: discordFriend })).status, 200);
-        } else {
-            assert.equal((await handler(websiteRequest("/sponsor/remove", { session, discord_user_id: discordFriend }))).status, 204);
-        }
-        assert.equal((await approve(OTHER, await start())).body.outcome, "needs-sponsor");
-        assert.equal((await approve(FRIEND, await start())).body.outcome, "sponsored-approved");
-        assert.equal((await poll(waiting)).status, 503);
-        const live = await db.query(`select p.friend from nightly_gateway_v2.download_sessions d join nightly_gateway_v2.device_proofs p
-            using (token_hash) where d.expires_at >= $1`, [NOW]);
-        assert.deepEqual(live.rows, [{ friend: secondFriend }]);
-    }
+test("website removal after a relink expires only the selected Discord seat's downloads", async () => {
+    const { website, approve, poll, start } = await linkedPair();
+    const secondFriend = "8".repeat(18);
+    await seedSeat(db, discordSponsor, secondFriend, NOW - 30);
+    const first = await start();
+    await approve(FRIEND, first);
+    assert.equal((await poll(first)).status, 200);
+    const waiting = await start();
+    await approve(FRIEND, waiting);
+    const portal = await website(SPONSOR, "/v2/sponsor/portal");
+    const ids = (portal.body.seats as { account_id: string }[]).map((row) => row.account_id);
+    assert.deepEqual(ids, [discordFriend, secondFriend]);
+    await db.query("update auth.identities set provider_id = $1 where user_id = $2", [secondFriend, FRIEND]);
+    await db.query("insert into auth.identities values ($1, 'discord', $2)", [OTHER, discordFriend]);
+    const second = await start();
+    await approve(FRIEND, second);
+    assert.equal((await poll(second)).status, 200);
+    assert.equal((await website(SPONSOR, "/v2/sponsor/remove", { account_id: discordFriend })).status, 200);
+    assert.equal((await approve(OTHER, await start())).body.outcome, "needs-sponsor");
+    assert.equal((await approve(FRIEND, await start())).body.outcome, "sponsored-approved");
+    assert.equal((await poll(waiting)).status, 503);
+    const live = await db.query(`select p.friend from nightly_gateway_v2.download_sessions d join nightly_gateway_v2.device_proofs p
+        using (token_hash) where d.expires_at >= $1`, [NOW]);
+    assert.deepEqual(live.rows, [{ friend: secondFriend }]);
+});
+
+test("website removal of a Discord seat preserves another sponsor's original downloads", async () => {
+    const { website } = await linkedPair();
+    await seedGrant(db, OTHER_SPONSOR);
+    await seedDownloadSession(db, discordFriend, discordSponsor);
+    await seedDownloadSession(db, discordFriend, OTHER_SPONSOR, "x".repeat(43));
+    const remove = (account_id: string) => website(SPONSOR, "/v2/sponsor/remove", { account_id });
+    assert.equal((await remove("nope")).body.error, "invalid_request");
+    assert.equal((await remove(discordFriend)).status, 200);
+    assert.equal((await remove(discordFriend)).body.error, "reservation_changed");
+    const live = await db.query("select supporter_discord_user_id from nightly_gateway.download_sessions where expires_at >= $1", [NOW]);
+    assert.deepEqual(live.rows, [{ supporter_discord_user_id: OTHER_SPONSOR }]);
 });
 
 test("two historical seats for one friend stay independent in the same portal", async () => {

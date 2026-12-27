@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createNightlyClient, decodeOAuthOutcome, decodePortal, isEligibilityRejection, isSessionRejection, toPendingClaim, type NightlyFetch } from "./client";
+import { createNightlyClient, decodeOAuthOutcome, isSessionRejection, toPendingClaim, type NightlyFetch } from "./client";
+import { createNightlyV2Client } from "./v2-client";
 import { readNightlyConfig } from "./config";
 import type { NightlyLogger } from "./diagnostics";
 
 const config = { functionUrl: "https://project.supabase.co/functions/v1/nightly-gateway", websiteKey: "website-key-value" };
-const SESSION = "A".repeat(43);
+const STATE = "A".repeat(43);
 const DEVICE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
 type Captured = { url: string; init: RequestInit };
@@ -33,11 +34,8 @@ function responseText(body: unknown): string | null {
 test("every call is an authenticated, time-limited JSON POST to the contract route with the contract body", async () => {
     const cases: Array<[string, (client: ReturnType<typeof createNightlyClient>) => Promise<unknown>, string, unknown]> = [
         ["device start", (c) => c.startDeviceOAuth("ABCD-EF23"), "/oauth/start", { purpose: "device", user_code: "ABCD-EF23" }],
-        ["sponsor start", (c) => c.startSponsorOAuth(), "/oauth/start", { purpose: "sponsor-portal" }],
         ["complete", (c) => c.completeOAuth("discord-code", "state"), "/oauth/complete", { code: "discord-code", state: "state" }],
         ["claim", (c) => c.claimSponsorship("device-1", "AAAA-BBBB-CCCC"), "/sponsorship/claim", { device_id: "device-1", sponsor_code: "AAAA-BBBB-CCCC" }],
-        ["portal", (c) => c.sponsorPortal(SESSION), "/sponsor/portal", { session: SESSION }],
-        ["remove", (c) => c.removeSponsoredAccount(SESSION, "123456789012345678"), "/sponsor/remove", { session: SESSION, discord_user_id: "123456789012345678" }],
     ];
     for (const [name, invoke, path, body] of cases) {
         const { fetch, calls } = fakeFetch(500, { error: "internal_error" });
@@ -71,7 +69,7 @@ test("raw or malformed upstream bodies never become user-visible codes", async (
     const bodies: unknown[] = ["<html>Cloudflare error</html>", { error: "<script>alert(1)</script>" }, { error: 42 }, undefined, "x".repeat(70_000)];
     for (const body of bodies) {
         const { fetch } = fakeFetch(502, body);
-        assert.deepEqual(await createNightlyClient(config, fetch, noLog).sponsorPortal(SESSION), { ok: false, status: 502, code: "http_502" });
+        assert.deepEqual(await createNightlyClient(config, fetch, noLog).completeOAuth("code", STATE), { ok: false, status: 502, code: "http_502" });
     }
 });
 
@@ -88,11 +86,11 @@ function errorBodyOfBytes(byteLength: number): string {
 test("the response limit counts UTF-8 bytes, not characters", async () => {
     const limit = 64 * 1024;
     const atLimit = fakeFetch(503, errorBodyOfBytes(limit));
-    assert.deepEqual(await createNightlyClient(config, atLimit.fetch, noLog).sponsorPortal(SESSION), { ok: false, status: 503, code: "discord_unavailable" });
+    assert.deepEqual(await createNightlyClient(config, atLimit.fetch, noLog).completeOAuth("code", STATE), { ok: false, status: 503, code: "discord_unavailable" });
     const overLimit = errorBodyOfBytes(limit + 1);
     assert.ok(overLimit.length < limit, "the oversized body is short in characters");
     const { fetch } = fakeFetch(503, overLimit);
-    assert.deepEqual(await createNightlyClient(config, fetch, noLog).sponsorPortal(SESSION), { ok: false, status: 503, code: "http_503" });
+    assert.deepEqual(await createNightlyClient(config, fetch, noLog).completeOAuth("code", STATE), { ok: false, status: 503, code: "http_503" });
 });
 
 test("an endless body is abandoned once it passes the limit instead of being read to the end", async () => {
@@ -102,13 +100,13 @@ test("an endless body is abandoned once it passes the limit instead of being rea
         cancel: () => { cancelled = true; },
     });
     const streaming: NightlyFetch = async () => new Response(endless, { status: 502 });
-    assert.deepEqual(await createNightlyClient(config, streaming, noLog).sponsorPortal(SESSION), { ok: false, status: 502, code: "http_502" });
+    assert.deepEqual(await createNightlyClient(config, streaming, noLog).completeOAuth("code", STATE), { ok: false, status: 502, code: "http_502" });
     assert.equal(cancelled, true);
 });
 
 test("missing configuration fails closed without calling the Edge Function", async () => {
     const unused = fakeFetch(200, {});
-    assert.deepEqual(await createNightlyClient(null, unused.fetch, noLog).startSponsorOAuth(), { ok: false, status: 0, code: "not_configured" });
+    assert.deepEqual(await createNightlyClient(null, unused.fetch, noLog).startDeviceOAuth("device"), { ok: false, status: 0, code: "not_configured" });
     assert.equal(unused.calls.length, 0);
 });
 
@@ -121,45 +119,45 @@ function recordingLogger(): { log: NightlyLogger; entries: Array<Readonly<Record
 test("each failed call is logged once with its route, never with bodies or secrets", async () => {
     const unreachable = recordingLogger();
     const timingOut: NightlyFetch = async () => { throw new DOMException(`timed out ${config.websiteKey}`, "TimeoutError"); };
-    assert.deepEqual(await createNightlyClient(config, timingOut, unreachable.log).sponsorPortal(SESSION), { ok: false, status: 0, code: "unavailable" });
-    assert.deepEqual(unreachable.entries, [{ event: "nightly_function_unreachable", path: "/sponsor/portal", error: "TimeoutError" }]);
+    assert.deepEqual(await createNightlyClient(config, timingOut, unreachable.log).completeOAuth("code", STATE), { ok: false, status: 0, code: "unavailable" });
+    assert.deepEqual(unreachable.entries, [{ event: "nightly_function_unreachable", path: "/oauth/complete", error: "TimeoutError" }]);
 
     const failed = recordingLogger();
-    const serverError = fakeFetch(503, { error: "discord_unavailable", detail: SESSION });
-    assert.deepEqual(await createNightlyClient(config, serverError.fetch, failed.log).sponsorPortal(SESSION), { ok: false, status: 503, code: "discord_unavailable" });
-    assert.deepEqual(failed.entries, [{ event: "nightly_function_failed", path: "/sponsor/portal", status: 503, code: "discord_unavailable" }]);
+    const serverError = fakeFetch(503, { error: "discord_unavailable", detail: STATE });
+    assert.deepEqual(await createNightlyClient(config, serverError.fetch, failed.log).completeOAuth("code", STATE), { ok: false, status: 503, code: "discord_unavailable" });
+    assert.deepEqual(failed.entries, [{ event: "nightly_function_failed", path: "/oauth/complete", status: 503, code: "discord_unavailable" }]);
 
     const invalid = recordingLogger();
     const breaking = fakeFetch(200, { code: "not-a-sponsor-code" });
-    assert.deepEqual(await createNightlyClient(config, breaking.fetch, invalid.log).sponsorPortal(SESSION), { ok: false, status: 200, code: "invalid_response" });
-    assert.deepEqual(invalid.entries, [{ event: "nightly_function_invalid_response", path: "/sponsor/portal" }]);
+    assert.deepEqual(await createNightlyClient(config, breaking.fetch, invalid.log).completeOAuth("code", STATE), { ok: false, status: 200, code: "invalid_response" });
+    assert.deepEqual(invalid.entries, [{ event: "nightly_function_invalid_response", path: "/oauth/complete" }]);
 
     const logged = JSON.stringify([unreachable.entries, failed.entries, invalid.entries]);
-    assert.ok(!logged.includes(config.websiteKey) && !logged.includes(SESSION), logged);
+    assert.ok(!logged.includes(config.websiteKey) && !logged.includes(STATE), logged);
 });
 
 test("a success reply whose body cannot be read is an invalid response logged with the read error's class", async () => {
     const { log, entries } = recordingLogger();
     const brokenStream = new ReadableStream({ start: (controller) => controller.error(new TypeError("stream reset")) });
     const breaking: NightlyFetch = async () => new Response(brokenStream, { status: 200 });
-    const result = await createNightlyClient(config, breaking, log).removeSponsoredAccount(SESSION, "123456789012345678");
+    const result = await createNightlyClient(config, breaking, log).completeOAuth("code", STATE);
     assert.deepEqual(result, { ok: false, status: 200, code: "invalid_response" });
-    assert.deepEqual(entries, [{ event: "nightly_function_invalid_response", path: "/sponsor/remove", error: "TypeError" }]);
+    assert.deepEqual(entries, [{ event: "nightly_function_invalid_response", path: "/oauth/complete", error: "TypeError" }]);
 });
 
 test("client errors are not logged: they are expected outcomes the pages explain", async () => {
     const { log, entries } = recordingLogger();
     const expired = fakeFetch(401, { error: "authorization_expired" });
-    await createNightlyClient(config, expired.fetch, log).sponsorPortal(SESSION);
+    await createNightlyV2Client(config, STATE, expired.fetch, log).sponsorPortal();
     assert.deepEqual(entries, []);
 });
 
 test("a rejected website key is logged so it does not pass for an expired session", async () => {
     const { log, entries } = recordingLogger();
     const rejected = fakeFetch(401, { error: "unauthorized" });
-    const result = await createNightlyClient(config, rejected.fetch, log).sponsorPortal(SESSION);
+    const result = await createNightlyClient(config, rejected.fetch, log).completeOAuth("code", STATE);
     assert.deepEqual(result, { ok: false, status: 401, code: "unauthorized" });
-    assert.deepEqual(entries, [{ event: "nightly_function_failed", path: "/sponsor/portal", status: 401, code: "unauthorized" }]);
+    assert.deepEqual(entries, [{ event: "nightly_function_failed", path: "/oauth/complete", status: 401, code: "unauthorized" }]);
 });
 
 test("only a 401 with a contract session-rejection code is a session rejection; other 401s or statuses are not", () => {
@@ -169,12 +167,6 @@ test("only a 401 with a contract session-rejection code is a session rejection; 
     assert.equal(isSessionRejection({ ok: false, status: 401, code: "unauthorized" }), false);
     assert.equal(isSessionRejection({ ok: false, status: 401, code: "http_401" }), false);
     assert.equal(isSessionRejection({ ok: false, status: 403, code: "authorization_expired" }), false);
-});
-
-test("only a 403 with the contract's role-required code is an eligibility rejection", () => {
-    assert.equal(isEligibilityRejection({ ok: false, status: 403, code: "supporter_role_required" }), true);
-    assert.equal(isEligibilityRejection({ ok: false, status: 403, code: "invalid_sponsor_code" }), false);
-    assert.equal(isEligibilityRejection({ ok: false, status: 401, code: "supporter_role_required" }), false);
 });
 
 test("pending claims validate the device id and username, and only a literal true marks a revoked sponsor", () => {
@@ -194,9 +186,9 @@ test("statuses the contract never sends a user are logged: a wrong function URL'
     ];
     for (const [status, body, code] of cases) {
         const { log, entries } = recordingLogger();
-        const result = await createNightlyClient(config, fakeFetch(status, body).fetch, log).sponsorPortal(SESSION);
+        const result = await createNightlyClient(config, fakeFetch(status, body).fetch, log).completeOAuth("code", STATE);
         assert.deepEqual(result, { ok: false, status, code }, String(status));
-        assert.deepEqual(entries, [{ event: "nightly_function_failed", path: "/sponsor/portal", status, code }], String(status));
+        assert.deepEqual(entries, [{ event: "nightly_function_failed", path: "/oauth/complete", status, code }], String(status));
     }
 });
 
@@ -205,12 +197,12 @@ test("authorize URLs must point at Discord's OAuth authorize endpoint", async ()
     const ok = await createNightlyClient(config, fakeFetch(200, { authorize_url: good }).fetch, noLog).startDeviceOAuth("ABCD-EF23");
     assert.deepEqual(ok, { ok: true, value: good });
     for (const bad of ["https://evil.example/oauth2/authorize", "http://discord.com/oauth2/authorize", "https://discord.com.evil.example/oauth2/authorize", "https://user:pass@discord.com/oauth2/authorize", "https://discord.com/logout", "javascript:alert(1)"]) {
-        const result = await createNightlyClient(config, fakeFetch(200, { authorize_url: bad }).fetch, noLog).startSponsorOAuth();
+        const result = await createNightlyClient(config, fakeFetch(200, { authorize_url: bad }).fetch, noLog).startDeviceOAuth("device");
         assert.deepEqual(result, { ok: false, status: 200, code: "invalid_response" }, bad);
     }
 });
 
-test("OAuth outcomes decode exactly the four contract shapes", () => {
+test("OAuth outcomes decode only the three device outcomes", () => {
     assert.deepEqual(decodeOAuthOutcome({ outcome: "approved" }), { outcome: "approved" });
     assert.deepEqual(decodeOAuthOutcome({ outcome: "sponsored-approved", extra: 1 }), { outcome: "sponsored-approved" });
     assert.deepEqual(
@@ -221,44 +213,22 @@ test("OAuth outcomes decode exactly the four contract shapes", () => {
         decodeOAuthOutcome({ outcome: "needs-sponsor", device_id: DEVICE_ID, username: "friend" }),
         { outcome: "needs-sponsor", claim: { deviceId: DEVICE_ID, username: "friend", previousSponsorRevoked: false } },
     );
-    assert.deepEqual(decodeOAuthOutcome({ outcome: "portal", session: SESSION, expires_in: 86400 }), { outcome: "portal", session: SESSION, expiresIn: 86400 });
-    assert.deepEqual(decodeOAuthOutcome({ outcome: "portal", session: SESSION, expires_in: 3600.9 }), { outcome: "portal", session: SESSION, expiresIn: 3600 });
-    const portalExpiring = (expiresIn: unknown) => ({ outcome: "portal", session: SESSION, ...(expiresIn === undefined ? {} : { expires_in: expiresIn }) });
-    const badPortals = [undefined, null, "86400", 0, -5, 0.5, Number.NaN, Number.POSITIVE_INFINITY, 1e300].map(portalExpiring);
-    for (const bad of [null, [], { outcome: "unknown" }, { outcome: "portal", session: "short", expires_in: 86400 }, ...badPortals, { outcome: "needs-sponsor", device_id: "device-1", username: "x" }, { outcome: "needs-sponsor", username: "x" }]) {
+    for (const bad of [null, [], { outcome: "unknown" }, { outcome: "portal", session: STATE, expires_in: 86400 },
+        { outcome: "needs-sponsor", device_id: "device-1", username: "x" }, { outcome: "needs-sponsor", username: "x" }]) {
         assert.equal(decodeOAuthOutcome(bad), undefined, JSON.stringify(bad));
     }
 });
 
-test("portal seats keep valid snowflakes and read epoch-second timestamps, a bad date reading as unknown", () => {
-    const portal = decodePortal({
-        seats: [
-            { discord_user_id: "123456789012345678", created_at: 1_700_000_000 },
-            { discord_user_id: "223456789012345678", created_at: "2026-11-01T10:00:00Z" },
-            { discord_user_id: "323456789012345678" },
-        ],
-    });
-    assert.deepEqual(portal, {
-        seats: [
-            { discordUserId: "123456789012345678", createdAt: new Date(1_700_000_000_000) },
-            { discordUserId: "223456789012345678", createdAt: null },
-            { discordUserId: "323456789012345678", createdAt: null },
-        ],
-    });
-    assert.deepEqual(decodePortal({ seats: [] }), { seats: [] });
-    assert.equal(decodePortal({ seats: "x" }), undefined);
-    assert.equal(decodePortal({}), undefined);
-});
-
-test("one malformed portal seat fails the whole reply as an invalid response", async () => {
-    const valid = { discord_user_id: "123456789012345678", created_at: 1_700_000_000 };
-    for (const malformed of [{ discord_user_id: "<b>not-a-snowflake</b>", created_at: 1 }, { created_at: 1 }, "junk", null]) {
-        const { fetch } = fakeFetch(200, { seats: [valid, malformed] });
-        const { log, entries } = recordingLogger();
-        const result = await createNightlyClient(config, fetch, log).sponsorPortal(SESSION);
-        assert.deepEqual(result, { ok: false, status: 200, code: "invalid_response" }, JSON.stringify(malformed));
-        assert.deepEqual(entries, [{ event: "nightly_function_invalid_response", path: "/sponsor/portal" }]);
-    }
+test("the website portal reads epoch seconds and rejects a partial seat list", async () => {
+    const seat = { account_id: DEVICE_ID, created_at: 123 };
+    const portal = (seats: unknown[]) => {
+        const { fetch } = fakeFetch(200, { seats, seat_limit: 10 });
+        return createNightlyV2Client(config, STATE, fetch, noLog).sponsorPortal();
+    };
+    const result = await portal([seat, { account_id: "8".repeat(18), created_at: "bad" }]);
+    assert.ok(result.ok);
+    assert.deepEqual(result.value.seats.map((row) => row.createdAt), [new Date(123000), null]);
+    assert.deepEqual(await portal([seat, {}]), { ok: false, status: 200, code: "invalid_response" });
 });
 
 test("config requires a website key and a clean https function URL", () => {

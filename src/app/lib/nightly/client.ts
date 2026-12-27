@@ -1,11 +1,7 @@
-import {
-    DEVICE_ID_PATTERN,
-    isSeatId,
-    WEBSITE_KEY_HEADER,
-} from "../../../../supabase/functions/_shared/nightly/formats";
+import { DEVICE_ID_PATTERN, WEBSITE_KEY_HEADER } from "../../../../supabase/functions/_shared/nightly/formats";
 import type { NightlyConfig } from "./config";
 import { reportFailed, reportInvalidResponse, reportUnreachable, type NightlyLogger } from "./diagnostics";
-import { ERROR_CODE_PATTERN, isValidUsername, SESSION_TOKEN_PATTERN } from "./formats";
+import { ERROR_CODE_PATTERN, isValidUsername } from "./formats";
 
 /** A failed Edge Function call: HTTP status (0 when no response arrived) and a sanitized error code. */
 export type NightlyFailure = { ok: false; status: number; code: string };
@@ -24,21 +20,14 @@ export function toPendingClaim(deviceId: unknown, username: unknown, previousSpo
 export type OAuthOutcome =
     | { outcome: "approved" }
     | { outcome: "sponsored-approved" }
-    | { outcome: "needs-sponsor"; claim: PendingClaim }
-    | { outcome: "portal"; session: string; expiresIn: number };
-
-export type SponsorSeat = { discordUserId: string; createdAt: Date | null; label?: string };
-export type SponsorPortalData = { seats: SponsorSeat[] };
+    | { outcome: "needs-sponsor"; claim: PendingClaim };
 
 export type NightlyFetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export type NightlyClient = {
     startDeviceOAuth(userCode: string): Promise<NightlyResult<string>>;
-    startSponsorOAuth(): Promise<NightlyResult<string>>;
     completeOAuth(code: string, state: string): Promise<NightlyResult<OAuthOutcome>>;
     claimSponsorship(deviceId: string, sponsorCode: string): Promise<NightlyResult<null>>;
-    sponsorPortal(session: string): Promise<NightlyResult<SponsorPortalData>>;
-    removeSponsoredAccount(session: string, discordUserId: string): Promise<NightlyResult<null>>;
 };
 
 /** Largest response body, in bytes, the client reads; a longer body is abandoned and decodes as no body. */
@@ -51,13 +40,10 @@ const MAXIMUM_RESPONSE_BYTES = 64 * 1024;
 const CALL_TIMEOUT_MS = 40_000;
 const CLIENT_ERROR_STATUS = 400;
 const UNAUTHORIZED_STATUS = 401;
-const FORBIDDEN_STATUS = 403;
 const NOT_FOUND_STATUS = 404;
 const SERVER_ERROR_STATUS = 500;
 /** The contract table's 401 codes that reject the user's session; signing in again clears them. */
 const SESSION_REJECTION_CODES: ReadonlySet<string> = new Set(["authorization_required", "authorization_expired"]);
-/** The contract's 403 code for a Discord user who no longer holds a qualifying role. */
-const ROLE_REQUIRED_CODE = "supporter_role_required";
 const DISCORD_AUTHORIZE_ORIGIN = "https://discord.com";
 const DISCORD_AUTHORIZE_PATHS = new Set(["/oauth2/authorize", "/api/oauth2/authorize", "/api/v10/oauth2/authorize"]);
 
@@ -80,13 +66,9 @@ export function createNightlyClient(
     };
     return {
         startDeviceOAuth: (userCode) => call("/oauth/start", { purpose: "device", user_code: userCode }, decodeAuthorizeUrl),
-        startSponsorOAuth: () => call("/oauth/start", { purpose: "sponsor-portal" }, decodeAuthorizeUrl),
         completeOAuth: (code, state) => call("/oauth/complete", { code, state }, decodeOAuthOutcome),
         claimSponsorship: (deviceId, sponsorCode) =>
             call("/sponsorship/claim", { device_id: deviceId, sponsor_code: sponsorCode }, decodeSponsoredApproval),
-        sponsorPortal: (session) => call("/sponsor/portal", { session }, decodePortal),
-        removeSponsoredAccount: (session, discordUserId) =>
-            call("/sponsor/remove", { session, discord_user_id: discordUserId }, decodeEmpty),
     };
 }
 
@@ -194,11 +176,6 @@ export function isSessionRejection(rejected: NightlyFailure): boolean {
     return rejected.status === UNAUTHORIZED_STATUS && SESSION_REJECTION_CODES.has(rejected.code);
 }
 
-/** Whether the Edge Function refused the user because they no longer hold a qualifying role (the contract's 403 code). */
-export function isEligibilityRejection(rejected: NightlyFailure): boolean {
-    return rejected.status === FORBIDDEN_STATUS && rejected.code === ROLE_REQUIRED_CODE;
-}
-
 /**
  * Whether a failure needs an operator: a status the contract never sends a user (a redirect, a 404 from a wrong function
  * URL, a server error), or a 401 that is not a session rejection (a wrong or rotated website key).
@@ -240,22 +217,12 @@ function decodeAuthorizeUrl(body: unknown): string | undefined {
     return url.href;
 }
 
-/** Validates the four `/oauth/complete` outcomes listed in the contract. */
+/** Validates the three `/oauth/complete` outcomes listed in the contract. */
 export function decodeOAuthOutcome(body: unknown): OAuthOutcome | undefined {
     if (!isRecord(body)) return undefined;
     if (body.outcome === "approved" || body.outcome === "sponsored-approved") return { outcome: body.outcome };
-    if (body.outcome === "portal") return decodePortalOutcome(body);
     if (body.outcome === "needs-sponsor") return decodeNeedsSponsor(body);
     return undefined;
-}
-
-/** Validates a sponsor-portal login outcome; the session lifetime must be a positive whole number of seconds. */
-function decodePortalOutcome(body: Record<string, unknown>): OAuthOutcome | undefined {
-    if (typeof body.session !== "string" || !SESSION_TOKEN_PATTERN.test(body.session)) return undefined;
-    if (typeof body.expires_in !== "number") return undefined;
-    const expiresIn = Math.floor(body.expires_in);
-    if (!Number.isSafeInteger(expiresIn) || expiresIn <= 0) return undefined;
-    return { outcome: "portal", session: body.session, expiresIn };
 }
 
 /** Validates a needs-sponsor outcome into the pending claim the claim cookie carries to the claim form. */
@@ -271,35 +238,10 @@ function decodeSponsoredApproval(body: unknown): null | undefined {
     return null;
 }
 
-/** Validates the portal body; one malformed seat means contract drift, so the whole reply is rejected. */
-export function decodePortal(body: unknown): SponsorPortalData | undefined {
-    if (!isRecord(body) || !Array.isArray(body.seats)) return undefined;
-    const seats: SponsorSeat[] = [];
-    for (const row of body.seats) {
-        const seat = decodeSeat(row);
-        if (seat === undefined) return undefined;
-        seats.push(seat);
-    }
-    return { seats };
-}
-
-/** Accept both reader revisions during rollout. A label is never a removal key. */
-function decodeSeat(row: unknown): SponsorSeat | undefined {
-    if (!isRecord(row) || !isSeatId(row.discord_user_id)) return undefined;
-    const seat: SponsorSeat = { discordUserId: row.discord_user_id, createdAt: seatDate(row.created_at) };
-    if (typeof row.label === "string") seat.label = row.label;
-    return seat;
-}
-
 /** Reads a seat timestamp sent as Unix seconds; anything else, or an out-of-range value, reads as unknown. */
 export function seatDate(value: unknown): Date | null {
     if (typeof value !== "number") return null;
     const date = new Date(value * 1000);
     if (Number.isNaN(date.getTime())) return null;
     return date;
-}
-
-/** Accepts the `204` (or any empty success) of a removal. */
-function decodeEmpty(): null {
-    return null;
 }

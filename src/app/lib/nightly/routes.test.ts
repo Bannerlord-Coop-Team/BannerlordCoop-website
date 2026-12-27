@@ -2,19 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NightlyClient, NightlyResult, OAuthOutcome } from "./client";
 import { nightlyErrorMessage } from "./messages";
-import { decodeClaimContext, encodeClaimContext, readClaimCookie, readSponsorCookie, readSponsorSession } from "./cookies";
+import { decodeClaimContext, encodeClaimContext, readClaimCookie } from "./cookies";
 import { GET as oldSponsorLogin } from "../../nightly/sponsor/login/route";
 import { planActivate, planCallback, planOutcome, redirectResponse } from "./routes";
 import {
     errorPath,
-    isSessionExpiredNotice,
     isSponsoredApproval,
     readErrorQuery,
-    SESSION_EXPIRED_PATH,
     SPONSORED_APPROVED_PATH,
 } from "./query-flags";
 
-const SESSION = "s".repeat(43);
 const STATE = "t".repeat(43);
 const AUTHORIZE = "https://discord.com/oauth2/authorize?state=x";
 const DEVICE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -24,8 +21,7 @@ const COOKIE_ATTRIBUTES = "Path=/nightly; Max-Age=0; Secure; HttpOnly; SameSite=
 function stubClient(overrides: Partial<NightlyClient>): NightlyClient {
     const unexpected = async (): Promise<never> => { throw new Error("unexpected call"); };
     return {
-        startDeviceOAuth: unexpected, startSponsorOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
-        sponsorPortal: unexpected, removeSponsoredAccount: unexpected,
+        startDeviceOAuth: unexpected, completeOAuth: unexpected, claimSponsorship: unexpected,
         ...overrides,
     };
 }
@@ -97,13 +93,9 @@ test("the callback distinguishes missing membership from an unavailable Discord 
     }
 });
 
-test("each OAuth outcome maps to its page and portal callbacks need no Discord session cookie", () => {
+test("each device OAuth outcome maps to its page", () => {
     assert.deepEqual(planOutcome({ outcome: "approved" }), { location: "/nightly/approved", cookies: [] });
     assert.deepEqual(planOutcome({ outcome: "sponsored-approved" }), { location: "/nightly/approved?via=sponsor", cookies: [] });
-    assert.deepEqual(planOutcome({ outcome: "portal", session: SESSION, expiresIn: 3600 }), {
-        location: "/nightly/v2/sponsor",
-        cookies: [],
-    });
     const claim = { deviceId: DEVICE_ID, username: "Fréd <b>", previousSponsorRevoked: true };
     const needsSponsor: OAuthOutcome = { outcome: "needs-sponsor", claim };
     const plan = planOutcome(needsSponsor);
@@ -116,20 +108,18 @@ test("each OAuth outcome maps to its page and portal callbacks need no Discord s
     assert.deepEqual(decodeClaimContext(cookie!.value), claim);
 });
 
-test("redirect responses are no-store 302s on the request origin that set every cookie with the nightly attributes", () => {
-    const cookies = [{ name: "nightly_sponsor", value: SESSION, maxAge: 0 }, { name: "nightly_claim", value: "", maxAge: 0 }];
-    const response = redirectResponse({ location: "/nightly/v2/sponsor", cookies }, "https://bannerlordcoop.com/nightly/callback?code=x");
+test("redirect responses set the claim cookie and return a no-store 302 on the request origin", () => {
+    const cookies = [{ name: "nightly_claim", value: "", maxAge: 0 }];
+    const response = redirectResponse({ location: "/nightly/claim", cookies }, "https://bannerlordcoop.com/nightly/callback?code=x");
     assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), "https://bannerlordcoop.com/nightly/v2/sponsor");
+    assert.equal(response.headers.get("location"), "https://bannerlordcoop.com/nightly/claim");
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
-    assert.deepEqual(response.headers.getSetCookie(), [`nightly_sponsor=${SESSION}; ${COOKIE_ATTRIBUTES}`, `nightly_claim=; ${COOKIE_ATTRIBUTES}`]);
+    assert.deepEqual(response.headers.getSetCookie(), [`nightly_claim=; ${COOKIE_ATTRIBUTES}`]);
     assert.equal(redirectResponse({ location: AUTHORIZE, cookies: [] }, "https://bannerlordcoop.com/nightly/activate").headers.get("location"), AUTHORIZE);
 });
 
 test("cookie readers reject tampered values", () => {
-    assert.equal(readSponsorSession(SESSION), SESSION);
-    for (const bad of [undefined, "", "short", `${SESSION}x`, "s".repeat(42) + "!"]) assert.equal(readSponsorSession(bad), null);
     const claim = { deviceId: DEVICE_ID, username: "u", previousSponsorRevoked: false };
     assert.deepEqual(decodeClaimContext(encodeClaimContext(claim)), claim);
     const forge = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -142,24 +132,17 @@ test("cookie readers reject tampered values", () => {
     }
 });
 
-test("each cookie reader decodes only its own cookie", () => {
+test("the claim reader ignores the old sponsor cookie", () => {
     const jar = (entries: Record<string, string>) => ({ get: (name: string) => (name in entries ? { value: entries[name]! } : undefined) });
     const claim = { deviceId: DEVICE_ID, username: "u", previousSponsorRevoked: false };
-    assert.equal(readSponsorCookie(jar({ nightly_sponsor: SESSION })), SESSION);
-    assert.equal(readSponsorCookie(jar({ nightly_claim: SESSION })), null);
     assert.deepEqual(readClaimCookie(jar({ nightly_claim: encodeClaimContext(claim) })), claim);
     assert.equal(readClaimCookie(jar({ nightly_sponsor: encodeClaimContext(claim) })), null);
 });
 
 test("each query flag's reader recognises exactly the path that sets it", () => {
     const query = (path: string) => Object.fromEntries(new URL(path, "https://bannerlordcoop.com").searchParams);
-    assert.equal(SESSION_EXPIRED_PATH, "/nightly/sponsor?session=expired");
     assert.equal(SPONSORED_APPROVED_PATH, "/nightly/approved?via=sponsor");
-    assert.equal(isSessionExpiredNotice(query(SESSION_EXPIRED_PATH)), true);
     assert.equal(isSponsoredApproval(query(SPONSORED_APPROVED_PATH)), true);
-    for (const params of [{}, { session: "valid" }, { session: ["expired", "expired"] }, { via: "sponsor" }]) {
-        assert.equal(isSessionExpiredNotice(params), false, JSON.stringify(params));
-    }
     for (const params of [{}, { via: "discord" }, { via: ["sponsor"] }, { session: "expired" }]) {
         assert.equal(isSponsoredApproval(params), false, JSON.stringify(params));
     }

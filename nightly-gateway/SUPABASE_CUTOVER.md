@@ -6,13 +6,8 @@ same time. R2 release objects did not move.
 
 ## Status: the gateway database is PostgreSQL only
 
-The cutover is complete. The Worker reads and writes the private
-`nightly_gateway` schema through its `HYPERDRIVE` binding, and the Supabase
-`nightly-gateway` Edge Function makes every device, sponsor, and OAuth write.
-For the PostgreSQL-only rollback rule and the retired Worker secrets and D1
-database to clean up, see [§5](../docs/nightly-backend-contract.md#5-worker) and
-[§7](../docs/nightly-backend-contract.md#7-rollout-each-step-after-explicit-approval)
-of the nightly backend contract.
+The cutover is complete. The Worker uses Hyperdrive. Both nightly Edge
+functions use PostgreSQL and share the sponsorship pool.
 
 `supabase/migrations/` owns the live schema. The D1 import tooling
 (`migrate-d1-to-postgres.mjs`) and the old D1 SQL (`nightly-gateway/migrations/`)
@@ -21,22 +16,15 @@ were deleted after the cutover; they remain in git history, for example at
 
 ## Rolling back a gateway release
 
-Roll back the Worker and the Edge Function together, because they share one
-schema and one device-API contract:
-
-1. Redeploy the previous Worker version (`npx --yes wrangler@4.40.2 versions
-   list --config nightly-gateway/wrangler.jsonc`, then `npx --yes
-   wrangler@4.40.2 rollback <version-id> --config nightly-gateway/wrangler.jsonc`).
-2. Redeploy the previous `nightly-gateway` Edge Function from the matching
-   commit with `supabase functions deploy nightly-gateway`.
-3. If the release also changed the `nightly_gateway` schema, roll forward with
-   a new Supabase migration instead of reverting it, so both components keep
-   reading the same tables.
+Follow [Nightly sponsorship release and recovery](SPONSOR_ROLLOUT.md#recovery).
+Keep both compatible Edge readers and the website issuer. Switching the Worker
+back to Discord mode changes where new v1 installer sessions start. Existing
+website devices must still be able to poll, including through the old route.
 
 ## Maintenance
 
-The gateway has no maintenance switch. A future one must cover both the Worker
-and the Edge Function, because website routes call the Edge Function directly.
+The gateway has no maintenance switch. A future one must cover the Worker
+and both Edge functions, because website routes call them directly.
 
 ## What the cutover did (historical)
 

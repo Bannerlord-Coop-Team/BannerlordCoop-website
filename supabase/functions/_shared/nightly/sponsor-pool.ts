@@ -47,7 +47,7 @@ export async function subjectKey(tx: GatewayQueries, id: string): Promise<string
     ))?.subject_id ?? retry();
 }
 
-/** Both portals, admission and approval see each active row once. Do not collapse historical pairs. */
+/** The portal, admission and approval see each active row once. Do not collapse historical pairs. */
 export async function seats(db: GatewayQueries, ids: Subjects, by: "sponsor" | "friend"): Promise<Seat[]> {
     const prefix = by === "sponsor" ? "supporter" : "sponsored";
     const result = await db.query<Seat>(

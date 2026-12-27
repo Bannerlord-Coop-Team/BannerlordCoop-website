@@ -1,21 +1,8 @@
 import type { GatewayContext } from "./context.ts";
-import { firstRow, type GatewayQueries } from "./database.ts";
 import { approveDevice, findClaimableDevice } from "./device.ts";
-import { lockSubjects, subjects } from "./sponsor-pool.ts";
-import { portalRows, removeSelected } from "./portal.ts";
-import { funded, requireRetirement } from "./eligibility.ts";
-import {
-    DEVICE_ID_PATTERN,
-    isDiscordSnowflake,
-    MAXIMUM_SPONSOR_CODE_LENGTH,
-    SECRET_TOKEN_PATTERN,
-} from "./formats.ts";
+import { DEVICE_ID_PATTERN, isDiscordSnowflake, MAXIMUM_SPONSOR_CODE_LENGTH } from "./formats.ts";
 import { claimSeat } from "./claims.ts";
 import { GatewayError, json } from "./http.ts";
-import { SPONSOR_SESSION_SECONDS } from "./policy.ts";
-import { type RandomBytes, randomToken, sha256 } from "./tokens.ts";
-
-// Discord sponsor routes and sponsor-portal sessions. Both protocols use the same pool lock.
 
 /** A well-formed `/sponsorship/claim` body: a device session ID and a plausibly sized sponsor code. */
 type ClaimRequest = { device_id: string; sponsor_code: string };
@@ -44,57 +31,4 @@ export async function claimSponsorship(context: GatewayContext, body: Record<str
         await approveDevice(tx, body.device_id, device.userId, isDiscordSnowflake(proof.sponsor) ? proof.sponsor : null, now);
     });
     return json({ outcome: "sponsored-approved" });
-}
-
-/** `POST /sponsor/portal`: lists an eligible sponsor's seats as `{seats}`; an ineligible sponsor is `403`. */
-export async function sponsorPortal(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
-    const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
-    const owner = await funded(context, sponsorId, "supporter_role_required");
-    const held = await context.db.transaction(async (tx) => {
-        await lockSubjects(tx, owner);
-        await requireSponsorSession(tx, body.session, context.now());
-        return portalRows(tx, owner);
-    });
-    return json({
-        seats: held.map(({ friend, ...row }) => ({ ...row, discord_user_id: friend })),
-    });
-}
-
-/** `POST /sponsor/remove`: frees one seat and ends that friend's download sessions under this sponsor. */
-export async function removeSponsoredAccount(context: GatewayContext, body: Record<string, unknown>): Promise<Response> {
-    const sponsorId = await requireSponsorSession(context.db, body.session, context.now());
-    requireRetirement(context);
-    const owner = await subjects(context.db, sponsorId);
-    await context.db.transaction(async (tx) => {
-        await lockSubjects(tx, owner);
-        await requireSponsorSession(tx, body.session, context.now());
-        await removeSelected(tx, owner, body.discord_user_id, context.now());
-    });
-    return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-}
-
-/** Opens a sponsor-portal session lasting `SPONSOR_SESSION_SECONDS` for a supporter and returns its token, stored only as a hash. */
-export async function openSponsorSession(
-    queries: GatewayQueries,
-    supporterId: string,
-    random: RandomBytes,
-    now: number,
-): Promise<string> {
-    const session = randomToken(random);
-    await queries.query(
-        "INSERT INTO nightly_gateway.sponsor_sessions (token_hash, supporter_discord_user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)",
-        [await sha256(session), supporterId, now, now + SPONSOR_SESSION_SECONDS],
-    );
-    return session;
-}
-
-/** Resolves a sponsor session token to its supporter; malformed is `authorization_required`, stale `authorization_expired`. */
-async function requireSponsorSession(queries: GatewayQueries, token: unknown, now: number): Promise<string> {
-    if (typeof token !== "string" || !SECRET_TOKEN_PATTERN.test(token)) throw new GatewayError(401, "authorization_required");
-    const row = firstRow(await queries.query<{ supporter_discord_user_id: string; expires_at: number }>(
-        "SELECT supporter_discord_user_id, expires_at FROM nightly_gateway.sponsor_sessions WHERE token_hash = $1",
-        [await sha256(token)],
-    ));
-    if (row === null || row.expires_at < now) throw new GatewayError(401, "authorization_expired");
-    return row.supporter_discord_user_id;
 }

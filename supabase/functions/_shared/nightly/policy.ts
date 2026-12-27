@@ -32,8 +32,6 @@ export const QUALIFYING_ROLES_TEXT = "Staff, Tester, Patreon, Boosty, or Afdian"
 export const DEVICE_SESSION_SECONDS = 10 * 60;
 export const DEVICE_POLL_INTERVAL_SECONDS = 3;
 export const DOWNLOAD_SESSION_SECONDS = 60 * 60;
-export const SPONSOR_SESSION_SECONDS = 24 * 60 * 60;
-export const OAUTH_STATE_SECONDS = 10 * 60;
 
 /** Whether any of the given Discord role IDs grants nightly access. */
 function hasNightlyAccessRole(roleIds: readonly string[]): boolean {

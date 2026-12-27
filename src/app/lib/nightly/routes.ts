@@ -35,15 +35,13 @@ export async function planCallback(params: URLSearchParams, client: NightlyClien
     return planOutcome(result.value);
 }
 
-/** Finish device approvals in place. A pending portal login now continues on the website. */
+/** Redirect the installer browser after device sign-in. */
 export function planOutcome(outcome: OAuthOutcome): RedirectPlan {
     switch (outcome.outcome) {
         case "approved":
             return redirectPlan("/nightly/approved");
         case "sponsored-approved":
             return redirectPlan(SPONSORED_APPROVED_PATH);
-        case "portal":
-            return redirectPlan("/nightly/v2/sponsor");
         case "needs-sponsor":
             return redirectPlan("/nightly/claim", claimCookie(outcome.claim));
     }
