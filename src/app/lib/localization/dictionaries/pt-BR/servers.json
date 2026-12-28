@@ -8,7 +8,7 @@
   "membership.status.sync_pending": "Sua assinatura do Patreon foi confirmada. Seu limite de servidores pode levar até 15 minutos para aparecer depois que você vincular sua conta do Patreon. Esta página é atualizada automaticamente. Se o limite ainda não aparecer após 15 minutos, abra um chamado de suporte em “General Help” no {supportLink}.",
   "membership.status.nonqualifying": "Sua assinatura do Patreon não inclui um servidor. A hospedagem exige o nível Veteran de US$ 20/mês ou superior. Faça o upgrade no Patreon e depois verifique novamente.",
   "membership.status.verification_expired": "Verifique sua assinatura novamente por meio da autorização do Patreon. A verificação vale por no máximo 24 horas e apenas para novas alocações.",
-  "membership.status.review_required": "Depois de vincular sua conta do Patreon, aguarde até 15 minutos para que seu limite de servidores apareça. Se ainda não aparecer após 15 minutos, abra um chamado de suporte em “General Help” no {supportLink}. Seus servidores existentes continuam disponíveis.",
+  "membership.status.review_required": "O Patreon ainda não confirmou uma assinatura elegível. Vamos verificar de novo automaticamente. Você não precisa vincular sua conta de novo nem pagar novamente.",
   "membership.status.unavailable": "Não foi possível confirmar o status da conta ou da assinatura. Tente consultar o status novamente; a opção de verificar novamente usa uma nova autorização do Patreon.",
   "membership.status.eligible": "Sua cota está disponível.",
   "membership.status.quota_exhausted": "Sua cota de servidores está em uso. Gerencie abaixo os servidores que você possui.",

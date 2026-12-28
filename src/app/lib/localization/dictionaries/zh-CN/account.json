@@ -26,7 +26,7 @@
   "membership.verified": "会员资格已验证。",
   "membership.nonqualifying": "{installer}，还可享受其他权益。",
   "membership.nightlyInstaller": "Patreon 支持者可以使用每夜版安装程序（使用方法见此处）",
-  "membership.reviewRequired": "您的会员资格需要审核。请先在{supportLink}的“General Help”类别中创建支持工单，再尝试操作。",
+  "membership.reviewRequired": "Patreon 尚未确认您拥有符合条件的会员资格。我们会自动再次检查。您无需重新关联账户或再次付款。",
   "membership.verifyRequired": "请先验证会员资格，再创建新服务器。",
   "membership.syncPending": "正在更新您的服务器配额。通常只需几秒钟，状态会自动刷新。",
   "membership.syncUnavailable": "无法查询您的服务器配额。",

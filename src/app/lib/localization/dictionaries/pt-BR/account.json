@@ -26,7 +26,7 @@
   "membership.verified": "Assinatura verificada.",
   "membership.nonqualifying": "{installer} e a outros benefícios.",
   "membership.nightlyInstaller": "Apoiadores no Patreon têm acesso ao instalador da versão nightly (veja como usá-lo)",
-  "membership.reviewRequired": "Sua assinatura precisa de revisão. Abra um chamado de suporte em “General Help” no {supportLink} antes de tentar novamente.",
+  "membership.reviewRequired": "O Patreon ainda não confirmou uma assinatura elegível. Vamos verificar de novo automaticamente. Você não precisa vincular sua conta de novo nem pagar novamente.",
   "membership.verifyRequired": "Verifique sua assinatura antes de criar um novo servidor.",
   "membership.syncPending": "Seu limite de servidores está sendo atualizado. Isso costuma levar alguns segundos; o status é atualizado automaticamente.",
   "membership.syncUnavailable": "Não foi possível verificar seu limite de servidores.",

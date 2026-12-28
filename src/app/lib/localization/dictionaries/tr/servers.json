@@ -8,7 +8,7 @@
   "membership.status.sync_pending": "Patreon üyeliğiniz doğrulandı. Patreon hesabınızı bağladıktan sonra sunucu hakkınızın görünmesi 15 dakika sürebilir. Bu sayfa otomatik olarak yenilenir. Hakkınız 15 dakika sonra hâlâ görünmüyorsa {supportLink} “General Help” kategorisinde bir destek talebi açın.",
   "membership.status.nonqualifying": "Patreon üyeliğiniz bir sunucu içermiyor. Barındırma için en az aylık 20 $ olan Veteran kademesi gerekir. Patreon üzerinden yükseltin, ardından yeniden denetleyin.",
   "membership.status.verification_expired": "Üyeliğinizi Patreon yetkilendirmesi üzerinden yeniden denetleyin. Doğrulama yalnızca yeni tahsis için en fazla 24 saat geçerlidir.",
-  "membership.status.review_required": "Patreon hesabınızı bağladıktan sonra sunucu hakkınızın görünmesi için 15 dakikaya kadar bekleyin. Hakkınız 15 dakika sonra hâlâ görünmüyorsa {supportLink} “General Help” kategorisinde bir destek talebi açın. Mevcut sunucularınızı kullanmaya devam edebilirsiniz.",
+  "membership.status.review_required": "Patreon henüz koşulları karşılayan bir üyeliği doğrulamadı. Otomatik olarak tekrar kontrol edeceğiz. Hesabınızı yeniden bağlamanıza veya tekrar ödeme yapmanıza gerek yok.",
   "membership.status.unavailable": "Hesap veya üyelik durumu doğrulanamadı. Durumu yeniden deneyin; yeniden denetleme yeni bir Patreon yetkilendirmesi kullanır.",
   "membership.status.eligible": "Tahsisiniz kullanılabilir.",
   "membership.status.quota_exhausted": "Sunucu hakkınız kullanımda. Sahip olduğunuz sunucuları aşağıdan yönetin.",

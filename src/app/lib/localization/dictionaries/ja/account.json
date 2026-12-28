@@ -26,7 +26,7 @@
   "membership.verified": "メンバーシップは確認済みです。",
   "membership.nonqualifying": "{installer}。このほかにもさまざまな特典があります。",
   "membership.nightlyInstaller": "Patreon支援者はナイトリー版インストーラーを利用できます（使い方はこちら）",
-  "membership.reviewRequired": "メンバーシップの審査が必要です。再試行する前に、{supportLink}で「General Help」のサポートチケットを作成してください。",
+  "membership.reviewRequired": "Patreon で対象のメンバーシップがまだ確認されていません。自動的に再確認します。アカウントを再連携したり、もう一度お支払いしたりする必要はありません。",
   "membership.verifyRequired": "新しいサーバーを作成する前に、メンバーシップを確認してください。",
   "membership.syncPending": "利用可能なサーバー枠を更新しています。通常は数秒で完了し、状態は自動的に更新されます。",
   "membership.syncUnavailable": "利用可能なサーバー枠を確認できませんでした。",
