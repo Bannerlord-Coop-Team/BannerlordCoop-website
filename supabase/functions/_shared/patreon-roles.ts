@@ -1,6 +1,6 @@
-import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, parsePolicy, timestamp, type Policy } from "./membership.ts";
+import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
 import { hasExplicitNonpayment, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
-import { checkDatabaseContention, DatabaseContention } from "./database-contention.ts";
+import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -54,7 +54,7 @@ const failureDetails = new Map<string, string>([
     ...["Incomplete links", "Invalid metadata", "Invalid pagination", "Contradictory total", "Incomplete cursors", "Partial page",
         "Unknown pagination"].map(message => [message, "incomplete_page"] as const),
     ...["member_mismatch", "campaign_mismatch", "invalid_tiers", "billing_flags_invalid", "charge_pending", "charge_missing",
-        "charge_other", "rate_limited", "http_error", "body_timeout", "free_trial", "gift_incomplete"].map(code => [code, code] as const),
+        "charge_other", "charge_not_reported", "rate_limited", "http_error", "body_timeout", "free_trial", "gift_incomplete"].map(code => [code, code] as const),
 ]);
 
 function object(value: unknown): ObjectValue {
@@ -136,7 +136,7 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         } else if (trial !== true) {
             // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
-            else if (!knownUnpaid) throw new Error(unsettledCharge(charge));
+            else if (!knownUnpaid) throw new Error(unsettledCharge(charge, attributes.last_charge_date));
         }
     }
     // The database resolves this stable identity through the existing OAuth link.
@@ -291,7 +291,8 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             completionDeferred = true;
                             continue;
                         }
-                        failures.push({ job: read.job, reason: "reconciliation_failed" });
+                        failures.push({ job: read.job, reason: "reconciliation_failed",
+                            detail: error instanceof Error && error.message === "patreon_identity_changed" ? "patreon_identity_changed" : undefined });
                     }
                 }
                 for (const failure of failures) {
@@ -381,7 +382,12 @@ export function createPatreonRoleRpc(options: {
         headers: { apikey: options.serviceKey, authorization: `Bearer ${options.serviceKey}`, "content-type": "application/json" },
         body: JSON.stringify({ p_campaign: options.campaignId, p_tier: options.tierId, p_operation: operation, p_input: input }),
         });
-        if (!response.ok) await checkDatabaseContention(response);
+        if (!response.ok) {
+            const rejection = await boundedJson(response).catch(() => null);
+            if (isDatabaseContention(rejection)) throw new DatabaseContention();
+            if (operation === "complete" && record(rejection) && rejection.code === "P0001"
+                && rejection.message === "patreon_identity_changed") throw new Error("patreon_identity_changed");
+        }
         const value = await json(response);
         if (operation !== "failed" && value !== null && typeof value === "object" && !Array.isArray(value)
             && (value as ObjectValue).retry === true) throw new DatabaseContention();

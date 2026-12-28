@@ -11,7 +11,8 @@ declare
         'charge_date_invalid', 'entitlement_invalid', 'incomplete_page', 'member_mismatch', 'campaign_mismatch',
         'billing_flags_invalid', 'charge_pending', 'charge_missing', 'charge_other', 'rate_limited', 'http_error',
         'body_timeout', 'currency_mismatch', 'tier_campaign_mismatch', 'free_trial', 'future_charge',
-        'verification_conflict', 'patron_former', 'patron_missing', 'gift_incomplete'
+        'verification_conflict', 'patron_former', 'patron_missing', 'gift_incomplete',
+        'charge_not_reported', 'patreon_identity_changed'
     ];
     worker text := replace(pg_get_functiondef(
         'patreon_roles.patreon_role_sync_serialized_v1(text,text,text,jsonb)'::regprocedure
@@ -32,10 +33,11 @@ begin
     if cardinality(string_to_array(worker, failed)) <> 2 or cardinality(string_to_array(worker, completed)) <> 2 then
         raise exception 'Expected the Patreon failure and completion writes';
     end if;
+    execute replace(replace(worker, failed, new_failed), completed, new_completed);
+    -- Take ACCESS EXCLUSIVE last. The next migration validates after this batch commits.
     execute format('alter table patreon_roles.memberships
         drop constraint memberships_last_error_check,
-        add constraint memberships_last_error_check check (last_error = any(%L::text[]))',
+        add constraint memberships_last_error_check check (last_error = any(%L::text[])) not valid',
         details || array['upstream_unavailable','account_unmatched','policy_excluded','evidence_unavailable','reconciliation_failed']);
-    execute replace(replace(worker, failed, new_failed), completed, new_completed);
 end
 $migration$;

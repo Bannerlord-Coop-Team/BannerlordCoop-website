@@ -202,8 +202,9 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
 }
 
 // These codes are private worker diagnostics. Never include them in the signed evidence.
-export function unsettledCharge(charge: unknown) {
+export function unsettledCharge(charge: unknown, date: unknown) {
     if (charge === "Pending") return "charge_pending";
+    if (charge === null && date === null) return "charge_not_reported";
     if (charge == null) return "charge_missing";
     return "charge_other";
 }
@@ -217,7 +218,7 @@ function reviewReason(billing: unknown, failure: string | null) {
     if (failure !== null) return "verification_conflict";
     if (billing.patron_status === "former_patron") return "patron_former";
     if (billing.patron_status === null) return "patron_missing";
-    return unsettledCharge(billing.last_charge_status);
+    return unsettledCharge(billing.last_charge_status, billing.last_charge_date);
 }
 
 /** Reuse OAuth evidence validation for a creator-authenticated member read. */
@@ -234,6 +235,9 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
         if (result.failureReason === "policy_excluded" && record(body.data.attributes)) {
             incomplete(body.data.attributes.is_free_trial === true ? "free_trial" : "gift_incomplete", result.failureReason);
         }
+        const billing = body.data.attributes;
+        if (result.failure === "Missing or invalid charge date" && record(billing)
+            && billing.last_charge_status === null && billing.last_charge_date === null) incomplete("charge_not_reported");
         incomplete(result.failure ?? "Incomplete member evidence", result.failureReason);
     }
     const { evidence } = result;

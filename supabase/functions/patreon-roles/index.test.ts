@@ -258,12 +258,26 @@ for (const [description, rejection, expectedStatus] of [
             { operation: "complete", input: { token, generation: 2, memberId: rejectedMember, userId: "123", eligible: true } },
             { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
             ...(expectedStatus === 503
-                ? [{ operation: "failed", input: { token, memberId: rejectedMember, generation: 2, reason: "reconciliation_failed" } }]
+                ? [{ operation: "failed", input: { token, memberId: rejectedMember, generation: 2, reason: "reconciliation_failed", detail: "patreon_identity_changed" } }]
                 : []),
             { operation: "release", input: { token } },
         ]);
     });
 }
+
+test("only the exact PostgREST identity rejection explains a changed linked identity", async () => {
+    for (const [code, message, changed] of [
+        ["P0001", "patreon_identity_changed", true],
+        ["P0001", "patreon_identity_changed: private", false],
+        ["22000", "patreon_identity_changed", false],
+    ] as const) {
+        const rpc = createPatreonRoleRpc({
+            supabaseUrl: "https://project.supabase.co", serviceKey: "fixture-service-role-key", campaignId, tierId,
+            fetchImplementation: async () => Response.json({ code, message, details: "private" }, { status: 400 }),
+        });
+        await assert.rejects(rpc("complete", {}), { message: changed ? "patreon_identity_changed" : "http_error" });
+    }
+});
 
 test("unlinked upstream failures are durably deferred without reporting an operational error", async () => {
     const { options, calls } = setup(async () => new Response(null, { status: 404 }));

@@ -216,15 +216,18 @@ separate integration grants/revocations from manual overrides.
 
 The worker records the latest check in `patreon_roles.memberships.last_error`.
 For example, `charge_pending`, `charge_missing` and `charge_other` distinguish
-unsettled charges. `patron_former` and `patron_missing` identify completed
+unsettled charges. `charge_not_reported` means Patreon returned null for both
+charge status and date. `patreon_identity_changed` means the stored member and
+current read disagree on the linked identity. `patron_former` and `patron_missing` identify completed
 checks without active status. `member_not_found`, `rate_limited` and
 `incomplete_page` describe provider reads. Only fixed codes are stored.
 Unknown details fall back to the existing failure category. A successful
 ordinary check clears the code. Check `last_check_started_at` and the current
 link before interpreting it. The code cannot grant or withdraw access.
 
-Release `20261228030000_patreon_check_reasons.sql` through the ControlPlane
-catalog before deploying `patreon-roles`. Earlier workers still work with
+Release `20261228030000_patreon_check_reasons.sql` and
+`20261228030100_validate_patreon_check_reasons.sql` as separate migrations through
+the ControlPlane catalog before deploying `patreon-roles`. Earlier workers still work with
 the expanded constraint. Never interpret authentication errors as cancellation.
 
 ### Creator token rotation

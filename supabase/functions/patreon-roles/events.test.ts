@@ -104,6 +104,18 @@ async function runWorker(worker = handler()) {
     return worker(new Request(endpoint, { method: "POST", headers: { "x-patreon-sync-key": syncSecret } }));
 }
 
+test("check reason validation runs in a later migration after the exclusive lock is released", async () => {
+    const validated = async () => (await db.query<{ convalidated: boolean }>(`select convalidated from pg_constraint
+        where conrelid='patreon_roles.memberships'::regclass and conname='memberships_last_error_check'`)).rows[0].convalidated;
+    assert.equal(await validated(), false);
+    await assert.rejects(db.query("insert into patreon_roles.memberships(member_id,last_error) values ($1,'unknown_detail')", [member]),
+        /memberships_last_error_check/u);
+    const validate = await readFile(new URL("../../migrations/20261228030100_validate_patreon_check_reasons.sql", import.meta.url), "utf8");
+    await db.exec(validate);
+    await db.exec(validate);
+    assert.equal(await validated(), true);
+});
+
 test("link commit wakes the authenticated worker and grants without a cron tick", async () => {
     await known(); await enable();
     await db.exec("set role service_role"); await link(); await db.exec("reset role");
@@ -633,6 +645,29 @@ for (const [status, expected] of [["Pending", "charge_pending"], [null, "charge_
         assert.equal((await allocationHead()).evidence.verification, "qualifying");
     });
 }
+
+for (const [date, expected] of [[null, "charge_not_reported"], ["malformed", "charge_date_invalid"]] as const) {
+    test(`an eligible non-role tier with no charge status and a ${date} date records ${expected}`, async () => {
+        await allocationLink();
+        const before = await allocationHead();
+        const fixture = allocationSnapshot();
+        fixture.data.relationships.currently_entitled_tiers.data[0].id = "555";
+        fixture.included[1].id = "555";
+        Object.assign(fixture.data.attributes, { last_charge_status: null, last_charge_date: date });
+        assert.equal((await runWorker(allocationHandler(async () => Response.json(fixture)))).status, 503);
+        assert.equal(await roleReadFailure(), expected);
+        assert.deepEqual(await allocationHead(), before);
+    });
+}
+
+test("a changed linked identity records a specific failure and keeps the old head", async () => {
+    await allocationLink();
+    const before = await allocationHead();
+    const changed = allocationHandler(async () => Response.json(allocationSnapshot(5000, member, "456")));
+    assert.equal((await runWorker(changed)).status, 503);
+    assert.equal(await roleReadFailure(), "patreon_identity_changed");
+    assert.deepEqual(await allocationHead(), before);
+});
 
 test("only a current job can store allowlisted detail, with a coarse fallback for older workers", async () => {
     await allocationLink();
