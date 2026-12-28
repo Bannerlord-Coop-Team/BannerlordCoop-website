@@ -297,19 +297,22 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             detail: error instanceof Error && error.message === "patreon_identity_changed" ? "patreon_identity_changed" : undefined });
                     }
                 }
+                let failed = false;
                 for (const failure of failures) {
-                    // Retry the durable job. Never interpret HTTP errors as lost membership.
+                    // Only the fenced database write can acknowledge an inconclusive member check.
                     try {
-                        deferred = object(await options.rpc("failed", {
+                        const receipt = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
                             ...(failure.detail && { detail: failure.detail }),
-                        })).deferred === true && deferred;
+                        }));
+                        if (receipt.checked === true) continue;
+                        deferred = receipt.deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;
                         deferred = false;
                     }
+                    failed = true;
                 }
-                const failed = failures.length > 0;
                 if (!failed && !completionDeferred && lease.scanDue === true && now() - started < 20_000) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");
