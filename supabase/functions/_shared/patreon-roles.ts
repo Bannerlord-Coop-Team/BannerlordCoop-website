@@ -267,9 +267,17 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";
-                        const snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
-                            allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
+                        let snapshot;
+                        try {
+                            snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
+                                allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
+                        } catch (error) {
+                            // The role parser sees nulls before the allocation validator checks the rest of the document.
+                            if (!(error instanceof Error) || error.message !== "charge_not_reported") throw error;
+                        }
                         const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
+                        // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
+                        if (!snapshot) throw new Error("charge_missing");
                         reads.push({ job, snapshot, ...allocation });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
@@ -301,12 +309,15 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                 for (const failure of failures) {
                     // Only the fenced database write can acknowledge an inconclusive member check.
                     try {
+                        const known = failure.reason === "evidence_unavailable"
+                            && (failure.detail === "member_not_found" || failure.detail === "charge_not_reported");
                         const receipt = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
-                            ...(failure.detail && { detail: failure.detail }),
+                            ...(failure.detail && { detail: failure.detail }), ...(known && { validated: true }),
                         }));
-                        if (receipt.checked === true) continue;
-                        deferred = receipt.deferred === true && deferred;
+                        if (known && receipt.checked === true) continue;
+                        // Parking an unlinked job says nothing about the health of the provider or database.
+                        deferred = known && receipt.deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;
                         deferred = false;

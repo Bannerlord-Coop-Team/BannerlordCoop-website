@@ -101,8 +101,8 @@ must match the fixed campaign URL and agree with metadata. Scans are capped at
 with a new generation, preventing an in-flight page from losing that request.
 A partial scan never revokes an unseen membership.
 
-A linked member GET returning 404 or a check reporting both charge status and
-date as null can return a `checked` receipt. This records the check start and
+A linked member GET returning 404 or a fully validated response with null
+charge status and date can return a `checked` receipt. This records the check start and
 diagnostic without changing roles, funding evidence or the last successful
 observation. The worker can continue discovery and return 200. Uncharged gifts
 still use the normal eligibility rules. A repeated identical diagnostic backs
@@ -110,11 +110,12 @@ off to 30 minutes only after 24 hours linked, with a review or nonqualifying
 head, no eligible or assigned role and no Patreon grace. Other such checks
 keep the five-minute retry. Events, relinks and grace can bring a check forward.
 
-Deploy `20261228130000_patreon_known_checks.sql` through the ControlPlane catalog
-before the worker. Without a receipt the worker keeps its existing failure
-handling. A linked provider or database failure still returns 503 even alongside
-a checked member. Alert on overdue verification and investigate persistent
-404s. Missing evidence preserves prior grants.
+Deploy the website worker first. Then release `20261228130000_patreon_known_checks.sql`
+through the ControlPlane catalog. Until then the worker keeps the existing
+five-minute retries and 503 for linked checks. The new SQL requires an explicit
+`validated` flag. Incomplete responses and provider or database errors still
+return 503, even alongside a saved check or when an unlinked job is parked.
+Missing evidence preserves prior grants. Investigate persistent 404s.
 
 The private `patreon_roles` schema has RLS and no browser access. Its sole public
 RPC is executable only by `service_role`. Durable intent, membership snapshots,

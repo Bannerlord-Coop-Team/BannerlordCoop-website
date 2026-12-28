@@ -9,7 +9,7 @@ declare
     ), chr(13), '');
     failed constant text := $sql$if p_operation = 'failed' then$sql$;
     checked constant text := replace($sql$if p_operation = 'failed' then
-        if p_input->>'reason' = 'evidence_unavailable'
+        if p_input->>'reason' = 'evidence_unavailable' and p_input->'validated' = 'true'::jsonb
             and p_input->>'detail' in ('charge_not_reported', 'member_not_found') then
             update patreon_roles.memberships m set
                 last_error = p_input->>'detail',

@@ -97,8 +97,8 @@ function requireCompleteBilling(billing: Record<string, unknown>, eligible: bool
         [charge === null || (typeof charge === "string" && charge.length > 0), "Invalid charge status"],
         [typeof gifted === "boolean", "Invalid gift flag"],
         [typeof trial === "boolean" || (eligible && trial === null), "Invalid trial flag"],
-        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
         [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Invalid entitled amount"],
+        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
     ];
     const failed = checks.find(([complete]) => !complete);
     if (!failed) return chargedAt;
