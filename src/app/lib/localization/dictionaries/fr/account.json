@@ -26,7 +26,7 @@
   "membership.verified": "Abonnement vérifié.",
   "membership.nonqualifying": "{installer} ainsi qu’à d’autres avantages.",
   "membership.nightlyInstaller": "Les soutiens sur Patreon ont accès à l’installateur des versions nocturnes (voici comment l’utiliser)",
-  "membership.reviewRequired": "Votre abonnement doit être examiné. Ouvrez un ticket d’assistance « General Help » sur {supportLink} avant de réessayer.",
+  "membership.reviewRequired": "Patreon n’a pas encore confirmé d’abonnement éligible. Nous vérifierons à nouveau automatiquement.",
   "membership.verifyRequired": "Vérifiez votre abonnement avant de créer un nouveau serveur.",
   "membership.syncPending": "Votre allocation de serveurs est en cours de mise à jour. Cela prend généralement quelques secondes ; le statut s’actualise automatiquement.",
   "membership.syncUnavailable": "Votre allocation de serveurs n’a pas pu être vérifiée.",

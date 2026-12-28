@@ -26,7 +26,7 @@
   "membership.verified": "Üyelik doğrulandı.",
   "membership.nonqualifying": "{installer} ve diğer avantajlardan yararlanabilir.",
   "membership.nightlyInstaller": "Patreon destekçileri nightly yükleyiciye erişebilir (nasıl kullanılacağını buradan öğrenebilirsiniz)",
-  "membership.reviewRequired": "Üyeliğinizin incelenmesi gerekiyor. Yeniden denemeden önce {supportLink} “General Help” kategorisinde bir destek talebi açın.",
+  "membership.reviewRequired": "Patreon henüz koşulları karşılayan bir üyeliği doğrulamadı. Otomatik olarak tekrar kontrol edeceğiz.",
   "membership.verifyRequired": "Yeni bir sunucu oluşturmadan önce üyeliğinizi doğrulayın.",
   "membership.syncPending": "Sunucu hakkınız güncelleniyor. Bu işlem genellikle birkaç saniye sürer; durum otomatik olarak yenilenir.",
   "membership.syncUnavailable": "Sunucu hakkınız kontrol edilemedi.",
