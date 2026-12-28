@@ -31,11 +31,11 @@ it("tells a linked patron below the hosting tier which tier includes a server", 
     expect(html).toContain("$20/month Veteran tier or higher");
     expect(html).not.toContain("No qualifying subscription benefit");
 });
-it("explains that Patreon will be checked automatically without another payment", () => {
+it("reassures recent payers while waiting for automatic confirmation", () => {
     const summary = composeOnboarding(null, null, null, null);
     const view = document.createElement("div");
     view.innerHTML = renderToStaticMarkup(<LocalizationProvider locale="en" messages={{ servers }}><MembershipNextStep summary={{ ...summary, status: "review_required", nextAction: "contact_support" }} /></LocalizationProvider>);
-    expect(view.querySelector('[role="status"]')?.textContent).toBe("Patreon hasn't confirmed an eligible membership yet. We'll check again automatically. You don't need to relink or pay again.");
+    expect(view.querySelector('[role="status"]')?.textContent).toBe("Patreon hasn't confirmed an eligible membership yet. We'll check again automatically. If you paid recently, you don't need to relink or pay again.");
 });
 it("reassures a confirmed patron and refreshes pending allowance without resubmitting authorization", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

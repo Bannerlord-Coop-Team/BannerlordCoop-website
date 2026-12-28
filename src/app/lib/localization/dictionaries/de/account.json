@@ -26,7 +26,7 @@
   "membership.verified": "Mitgliedschaft verifiziert.",
   "membership.nonqualifying": "{installer} und weitere Vorteile.",
   "membership.nightlyInstaller": "Patreon-Unterstützer haben Zugriff auf den Nightly-Installer (so verwendest du ihn)",
-  "membership.reviewRequired": "Patreon hat noch keine berechtigte Mitgliedschaft bestätigt. Wir prüfen das automatisch erneut. Du musst dein Konto nicht erneut verknüpfen oder noch einmal bezahlen.",
+  "membership.reviewRequired": "Patreon hat noch keine berechtigte Mitgliedschaft bestätigt. Wir prüfen das automatisch erneut. Wenn du vor Kurzem bezahlt hast, musst du dein Konto nicht erneut verknüpfen oder noch einmal bezahlen.",
   "membership.verifyRequired": "Verifiziere deine Mitgliedschaft, bevor du einen neuen Server erstellst.",
   "membership.syncPending": "Dein Serverkontingent wird aktualisiert. Das dauert normalerweise nur wenige Sekunden; der Status wird automatisch aktualisiert.",
   "membership.syncUnavailable": "Dein Server-Kontingent konnte nicht geprüft werden.",

@@ -26,7 +26,7 @@
   "membership.verified": "Membresía verificada.",
   "membership.nonqualifying": "{installer} y otras ventajas.",
   "membership.nightlyInstaller": "Quienes apoyan el proyecto en Patreon tienen acceso al instalador de versiones nocturnas (así se usa)",
-  "membership.reviewRequired": "Patreon aún no ha confirmado una suscripción que cumpla los requisitos. Volveremos a comprobarlo automáticamente. No necesitas volver a vincular tu cuenta ni pagar de nuevo.",
+  "membership.reviewRequired": "Patreon aún no ha confirmado una suscripción que cumpla los requisitos. Volveremos a comprobarlo automáticamente. Si has pagado recientemente, no necesitas volver a vincular tu cuenta ni pagar de nuevo.",
   "membership.verifyRequired": "Verifica tu membresía antes de crear un nuevo servidor.",
   "membership.syncPending": "Se está actualizando tu asignación de servidores. Normalmente tarda unos segundos; el estado se actualiza automáticamente.",
   "membership.syncUnavailable": "No se pudo comprobar tu cupo de servidores.",

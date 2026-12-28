@@ -26,7 +26,7 @@
   "membership.verified": "Membership verified.",
   "membership.nonqualifying": "{installer} and other benefits.",
   "membership.nightlyInstaller": "Patreon supporters have access to the nightly installer (here's how to use it)",
-  "membership.reviewRequired": "Patreon hasn't confirmed an eligible membership yet. We'll check again automatically. You don't need to relink or pay again.",
+  "membership.reviewRequired": "Patreon hasn't confirmed an eligible membership yet. We'll check again automatically. If you paid recently, you don't need to relink or pay again.",
   "membership.verifyRequired": "Verify your membership before creating a new server.",
   "membership.syncPending": "Your server allowance is being updated. This usually takes a few seconds; refreshing automatically.",
   "membership.syncUnavailable": "Your server allowance could not be checked.",
