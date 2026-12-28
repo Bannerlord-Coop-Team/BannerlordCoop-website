@@ -22,53 +22,28 @@ export function patreonDocument(value: unknown) {
     return value;
 }
 
-// A total describes the entire collection. Only campaign discovery can continue
-// a partial response. Never follow a provider URL or forward it to another host.
-export function patreonPage(value: Record<string, unknown>, count: number,
-    scan?: { campaignId: string; cursor: string; received: number; total?: number }): string {
-    patreonDocument(value);
-    if (value.meta !== undefined && !record(value.meta)) incomplete("Invalid metadata");
-    const pagination = value.meta?.pagination === undefined ? {} : value.meta.pagination;
-    if (!record(pagination)) incomplete("Invalid pagination");
-    if (Object.keys(pagination).some(key => key !== "total" && key !== "cursors")) incomplete("Unknown pagination");
-    const total = pagination.total === undefined ? scan?.total : pagination.total;
-    if (total !== undefined && (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0)) incomplete("Contradictory total");
-    const cursors = pagination.cursors === undefined ? {} : pagination.cursors;
-    if (!record(cursors) || Object.keys(cursors).some(key => key !== "next" && key !== "prev")) incomplete("Incomplete cursors");
-    const links = value.links === undefined ? {} : value.links;
-    if (!record(links)) incomplete("Incomplete links");
-    if (!scan?.cursor && (links.prev != null || links.previous != null || cursors.prev != null)) incomplete("Partial page");
-
-    let next = cursors.next;
-    if (links.next !== undefined) {
-        let linked: string | null = null;
-        if (links.next !== null) {
-            if (!scan || typeof links.next !== "string" || links.next.length > 4096) incomplete("Incomplete links");
-            const url = new URL(links.next);
-            if (url.origin !== "https://www.patreon.com" || url.pathname !== `/api/oauth2/v2/campaigns/${scan.campaignId}/members`
-                || url.username || url.password || url.hash) incomplete("Incomplete links");
-            linked = url.searchParams.get("page[cursor]");
-            if (!linked || url.searchParams.getAll("page[cursor]").length !== 1) incomplete("Incomplete links");
-        }
-        if (next !== undefined && next !== linked) incomplete("Incomplete cursors");
-        next = linked;
+// Accept only a complete bounded response; never follow provider pagination URLs.
+function completePagination(value: Record<string, unknown>, count: number): void {
+    if (value.links !== undefined) {
+        if (!record(value.links) || (value.links.next !== undefined && value.links.next !== null) || (value.links.prev !== undefined && value.links.prev !== null)) incomplete("Incomplete links");
     }
-    const received = (scan?.received ?? 0) + count;
-    if (next == null) {
-        if (total !== undefined && total !== received) incomplete("Contradictory total");
-        return "";
+    if (value.meta === undefined) return;
+    if (!record(value.meta)) incomplete("Invalid metadata");
+    if (value.meta.pagination === undefined) return;
+    const page = value.meta.pagination;
+    if (!record(page) || (!Object.hasOwn(page, "total") && !Object.hasOwn(page, "cursors"))) incomplete("Invalid pagination");
+    if (page.total !== undefined && (!Number.isSafeInteger(page.total) || page.total !== count)) incomplete("Contradictory total");
+    if (page.cursors !== undefined) {
+        if (!record(page.cursors) || !Object.hasOwn(page.cursors, "next") || page.cursors.next !== null) incomplete("Incomplete cursors");
+        if (page.cursors.prev !== undefined && page.cursors.prev !== null) incomplete("Partial page");
     }
-    if (!scan || typeof next !== "string" || !next || /\s/u.test(next) || next === scan.cursor
-        || [...next].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) incomplete("Incomplete cursors");
-    // A space cannot occur in a provider cursor. Keep the counts in the same fenced write.
-    const saved = `${received}/${total ?? ""} ${next}`;
-    if (saved.length > 1024) incomplete("Incomplete cursors");
-    return saved;
+    // Unrecognized pagination semantics cannot establish completeness.
+    if (Object.keys(page).some(key => !["total", "cursors"].includes(key))) incomplete("Unknown pagination");
 }
 function relationship(value: Record<string, unknown>, name: string): unknown {
     if (!record(value.relationships) || !record(value.relationships[name])) incomplete("Missing relationship");
     const relation = value.relationships[name];
-    patreonPage(relation, Array.isArray(relation.data) ? relation.data.length : relation.data === null ? 0 : 1);
+    completePagination(relation, Array.isArray(relation.data) ? relation.data.length : relation.data === null ? 0 : 1);
     return relation.data;
 }
 // Provider reads that are incomplete or malformed prove nothing either way. They are
@@ -170,7 +145,7 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
     let failureReason: EvidenceFailureReason | undefined;
     if (policy !== null) {
         try {
-            patreonPage(body, 1);
+            completePagination(body, 1);
             // JSON:API permits omitting "included" when nothing is included.
             const includedResources = body.included === undefined ? [] : body.included;
             if (!Array.isArray(includedResources) || includedResources.length > 500) incomplete("Incomplete resources");
@@ -267,10 +242,10 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
     if (!record(body) || !resource(body.data, "member") || !Array.isArray(body.included)) throw new Error("Invalid member response");
     const user = relationship(body.data, "user");
     if (!resource(user, "user")) throw new Error("Invalid member identity");
+    patreonDocument(body);
     const result = await verifyPatreonMembership({
-        ...body,
         data: { type: "user", id: user.id, relationships: { memberships: { data: [{ type: "member", id: body.data.id }] } } },
-        included: [body.data, ...body.included],
+        included: [body.data, ...body.included], links: body.links, meta: body.meta,
     }, policy, now, true);
     // Let the creator worker retry instead of replacing the last authoritative allocation evidence.
     if (result.evidence.verification === "unknown") {

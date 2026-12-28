@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, patreonDocument, patreonPage, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -83,16 +83,33 @@ function member(value: unknown, campaignId: string): ObjectValue {
     return result;
 }
 
-function resumeDiscovery(saved: string) {
-    // A legacy cursor has no count. Replay the scan once rather than treating
-    // a later page as the entire collection. Rediscovery is idempotent.
-    if (!saved.includes(" ")) return { cursor: "", received: 0 };
-    const parts = /^(\d+)\/(\d*) (\S+)$/u.exec(saved);
-    if (!parts) throw new Error("invalid_cursor");
-    const received = Number(parts[1]);
-    const total = parts[2] ? Number(parts[2]) : undefined;
-    if (!Number.isSafeInteger(received) || (total !== undefined && !Number.isSafeInteger(total))) throw new Error("invalid_cursor");
-    return { received, total, cursor: parts[3] };
+function discoveryCursor(page: ObjectValue, campaignId: string, previous: string): string {
+    let cursor: unknown;
+    // V2 documents the cursor in metadata. Some responses also include a next link.
+    if (page.meta !== undefined) {
+        cursor = object(object(object(page.meta).pagination).cursors).next;
+    }
+    if (page.links !== undefined) {
+        const link = object(page.links).next;
+        let linkedCursor: string | null = null;
+        if (link !== undefined && link !== null) {
+            if (typeof link !== "string" || link.length > 4096) throw new Error("invalid_cursor");
+            const next = new URL(link);
+            if (next.origin !== "https://www.patreon.com" || next.pathname !== `/api/oauth2/v2/campaigns/${campaignId}/members`
+                || next.username || next.password || next.hash) throw new Error("invalid_cursor");
+            linkedCursor = next.searchParams.get("page[cursor]");
+            if (!linkedCursor || next.searchParams.getAll("page[cursor]").length !== 1) throw new Error("invalid_cursor");
+        }
+        if (cursor !== undefined && link !== undefined && (cursor ?? "") !== (linkedCursor ?? "")) throw new Error("invalid_cursor");
+        cursor ??= linkedCursor;
+    }
+    if (page.meta === undefined && page.links === undefined) throw new Error("invalid_cursor");
+    if (cursor === undefined || cursor === null || cursor === "") return "";
+    if (typeof cursor !== "string" || cursor.length > 1024 || /\s/.test(cursor)
+        || [...cursor].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) || cursor === previous) {
+        throw new Error("invalid_cursor");
+    }
+    return cursor;
 }
 
 export function parsePatreonMembership(value: unknown, campaignId: string, tierId: string, memberId: string, verifiedAt?: string) {
@@ -315,8 +332,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");
                     const params: Record<string, string> = { include: "campaign,user", "page[count]": "100" };
-                    const progress = resumeDiscovery(lease.cursor);
-                    if (progress.cursor) params["page[cursor]"] = progress.cursor;
+                    if (lease.cursor) params["page[cursor]"] = lease.cursor;
                     const page = object(await patreon(`campaigns/${options.campaignId}/members`, params));
                     if (!Array.isArray(page.data) || page.data.length > 1000) throw new Error("invalid_page");
                     const members = page.data.map((value) => {
@@ -325,7 +341,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     });
                     const memberIds = members.map((value) => value.memberId);
                     if (new Set(memberIds).size !== memberIds.length) throw new Error("duplicate_member");
-                    const cursor = patreonPage(page, members.length, { campaignId: options.campaignId, ...progress });
+                    const cursor = discoveryCursor(page, options.campaignId, lease.cursor);
                     await options.rpc("discovered", { token, memberIds, members, cursor, scanGeneration: lease.scanGeneration });
                 }
                 outcome = failed

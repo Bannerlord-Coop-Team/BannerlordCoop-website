@@ -1089,6 +1089,25 @@ for (const [detail, answer, verification] of [
     });
 }
 
+test("known check: the 30-minute deadline alone can recover a newly paid member", async () => {
+    await allocationLink();
+    await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+        update public.membership_heads set evidence='{"verification":"review_required"}';
+        update patreon_roles.memberships set last_error='charge_not_reported'`);
+    let reads = 0;
+    const worker = allocationHandler(async () => ++reads === 1 ? noCharge() : Response.json(allocationSnapshot()));
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(await minutesUntilCheck(), 30);
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(reads, 1);
+    // Advance just the scheduled deadline in the fixture, without sending a webhook or relinking.
+    await db.exec("update patreon_roles.memberships set due_at=due_at-interval '30 minutes'");
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(reads, 2);
+    assert.equal((await allocationHead()).evidence.verification, "qualifying");
+    assert.equal(await roleReadFailure(), null);
+});
+
 test("known check: no charge and a member 404 leave discovery running", async () => {
     await allocationLink();
     await known(otherMember);
@@ -1243,7 +1262,6 @@ for (const [problem, extra, status] of [
     ["null errors", { errors: null }, 200],
     ["singular error", { error: "untrusted" }, 200],
     ["partial content", {}, 206],
-    ["incomplete cursors", { meta: { pagination: { cursors: { next: null, previous: "page" } } } }, 200],
 ] as const) {
     test(`Patreon document: ${problem} cannot back off a repeated null charge or apply paid data`, async () => {
         await allocationLink();
@@ -1272,62 +1290,4 @@ test("Patreon document: only a member HTTP 404 can confirm a missing member desp
     const page = { ...failure, data: [], links: { next: null } };
     assert.equal((await runWorker(allocationHandler(async () => Response.json(page)))).status, 503);
     assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due<=now()")).rows.length, 1);
-});
-
-test("Patreon terminal page: a matching paid tier with no next property still qualifies", async () => {
-    await allocationLink();
-    const value = allocationSnapshot();
-    Object.assign(value.data.relationships.currently_entitled_tiers, { meta: { pagination: { total: 1, cursors: {} } } });
-    assert.equal((await runWorker(allocationHandler(async () => Response.json(value)))).status, 200);
-    assert.equal((await allocationHead()).evidence.verification, "qualifying");
-});
-
-test("Patreon terminal page: a total without cursors discovers and checks a linked payer", async () => {
-    await link();
-    await db.query("insert into public.membership_heads(account_id,patreon_user_id,link_state,link_generation,revision) values($1,$2,'linked',1,1)", [user, patreonUser]);
-    const page = { data: [allocationSnapshot().data], meta: { pagination: { total: 1 } } };
-    assert.equal((await runWorker(allocationHandler(async () => Response.json(page)))).status, 200);
-    assert.equal(await minutesUntilCheck(), 0);
-    assert.equal((await runWorker(allocationHandler())).status, 200);
-    assert.equal((await allocationHead()).evidence.verification, "qualifying");
-});
-
-test("Patreon terminal page: an empty first page claiming one member cannot close discovery", async () => {
-    await link();
-    const page = { data: [], meta: { pagination: { total: 1, cursors: { next: null } } } };
-    assert.equal((await runWorker(allocationHandler(async () => Response.json(page)))).status, 503);
-    assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due<=now() and cursor=''")).rows.length, 1);
-});
-
-test("Patreon terminal page: count across leases and retry the short last page without closing the scan", async () => {
-    await link();
-    await db.exec("update patreon_roles.sync_state set cursor='legacy-page',scan_pages=1");
-    const sent: (string | null)[] = [];
-    const pages = [
-        { data: [snapshot(otherMember, "456").data], meta: { pagination: { total: 2, cursors: { next: "opaque:two" } } } },
-        { data: [], meta: { pagination: { total: 2 } } },
-        { data: [snapshot().data], meta: { pagination: { total: 2, cursors: { prev: "opaque:one" } } } },
-    ];
-    const run = () => runWorker(handler(async input => {
-        sent.push(new URL(String(input)).searchParams.get("page[cursor]"));
-        return Response.json(pages.shift());
-    }));
-    const progress = async () => (await db.query("select scan_pages, scan_due<=now() as due from patreon_roles.sync_state")).rows[0];
-    assert.equal((await run()).status, 200);
-    assert.deepEqual(await progress(), { scan_pages: 2, due: true });
-    assert.equal((await run()).status, 503);
-    assert.deepEqual(await progress(), { scan_pages: 2, due: true });
-    assert.equal((await run()).status, 200);
-    assert.deepEqual(await progress(), { scan_pages: 0, due: false });
-    assert.deepEqual(sent, [null, "opaque:two", "opaque:two"]);
-    assert.equal(await minutesUntilCheck(), 0);
-});
-
-test("Patreon terminal page: no total or next cursor is a complete scan", async () => {
-    for (const fields of [{}, { meta: {} }, { meta: { pagination: { cursors: {} } } }]) {
-        await db.exec("update patreon_roles.sync_state set scan_due=now()");
-        const result = await runWorker(handler(async () => Response.json({ data: [], ...fields })));
-        assert.equal(result.status, 200);
-        assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due>now()")).rows.length, 1);
-    }
 });

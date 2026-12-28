@@ -95,19 +95,11 @@ queued events and unfinished claims. Each member adopts the new schedule only
 after its next completed or failed check. Release the schedule through the
 ControlPlane catalog with `20261228060000_patreon_recheck_schedule.sql`.
 
-Patreon may omit `meta.pagination.cursors.next` on the last page. A missing or
-null next cursor ends a collection only when the declared total, if present,
-matches the number of records received. A partial membership or tier list
-cannot establish eligibility. Discovery follows a validated next cursor, never
-a provider-supplied URL. Legacy next links must match the fixed campaign URL
-and provide one cursor.
-
-Discovery saves cumulative count, optional total and provider cursor together
-under the existing 1,024-character limit. A legacy cursor without a count
-restarts at the first page. An incomplete final page returns 503 and stays
-due for recovery. Scans are capped at 1,000 pages and 100,000 memberships.
-Unknown-account linking restarts discovery with a new generation. A partial
-scan never revokes an unseen membership.
+Discovery persists the V2 `meta.pagination.cursors.next` cursor. Legacy next links
+must match the fixed campaign URL and agree with metadata. Scans are capped at
+1,000 pages and 100,000 memberships. Unknown-account linking restarts the cursor
+with a new generation, preventing an in-flight page from losing that request.
+A partial scan never revokes an unseen membership.
 
 A linked member GET returning 404 or a fully validated response with null
 charge status and date can return a `checked` receipt. This records the check start and

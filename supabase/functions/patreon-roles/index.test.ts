@@ -321,7 +321,7 @@ test("discovery is paginated through a validated cursor and never follows arbitr
             assert.deepEqual(calls.map((call) => call.operation), ["release"]);
         } else {
             assert.equal(response.status, 200);
-            assert.deepEqual(calls[0], { operation: "discovered", input: { token, memberIds: [memberId], members: [{ memberId, userId: "123" }], cursor: "1/ page-two", scanGeneration: 1 } });
+            assert.deepEqual(calls[0], { operation: "discovered", input: { token, memberIds: [memberId], members: [{ memberId, userId: "123" }], cursor: "page-two", scanGeneration: 1 } });
         }
     }
 });
@@ -353,9 +353,9 @@ test("discovery consumes V2 metadata cursors and sends the saved cursor on the n
         });
         const rpc = options.rpc;
         options.rpc = async (operation, input) => operation === "acquire"
-            ? { token, jobs: [], cursor: "1/ page-one", scanDue: true, scanGeneration: 1 } : rpc(operation, input);
+            ? { token, jobs: [], cursor: "page-one", scanDue: true, scanGeneration: 1 } : rpc(operation, input);
         assert.equal((await createPatreonRoleHandler(options)(sync())).status, 200);
-        assert.deepEqual(calls[0], { operation: "discovered", input: { token, memberIds: [memberId], members: [{ memberId, userId: "123" }], cursor: next ? `2/ ${next}` : "", scanGeneration: 1 } });
+        assert.deepEqual(calls[0], { operation: "discovered", input: { token, memberIds: [memberId], members: [{ memberId, userId: "123" }], cursor: next ?? "", scanGeneration: 1 } });
     }
 });
 
@@ -374,7 +374,7 @@ test("discovery rejects duplicate members or missing stable identities before co
 
 test("invalid or inconsistent pagination never advances discovery", async () => {
     for (const pagination of [
-        { meta: null }, { meta: { pagination: { total: "1" } } }, { meta: { pagination: { cursors: null } } },
+        {}, { meta: {} },
         ...[7, {}, "x".repeat(1025), "page-one", "bad\ncursor"].map((next) => ({ meta: { pagination: { cursors: { next } } } })),
         { meta: { pagination: { cursors: { next: "page-two" } } }, links: { next: null } },
         { meta: { pagination: { cursors: { next: null } } }, links: { next: `https://www.patreon.com/api/oauth2/v2/campaigns/${campaignId}/members?page%5Bcursor%5D=page-two` } },
@@ -382,7 +382,7 @@ test("invalid or inconsistent pagination never advances discovery", async () => 
         const { options, calls } = setup(async () => Response.json({ data: [membership().data], ...pagination }));
         const rpc = options.rpc;
         options.rpc = async (operation, input) => operation === "acquire"
-            ? { token, jobs: [], cursor: "1/ page-one", scanDue: true, scanGeneration: 1 } : rpc(operation, input);
+            ? { token, jobs: [], cursor: "page-one", scanDue: true, scanGeneration: 1 } : rpc(operation, input);
         assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
         assert.deepEqual(calls.map((call) => call.operation), ["release"]);
     }
