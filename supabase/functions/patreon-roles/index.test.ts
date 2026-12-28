@@ -200,12 +200,12 @@ test("404, throttling, token expiry, oversized and malformed responses never bec
 });
 
 const memberResponseFailures = [
-    ["missing member", () => new Response(null, { status: 404 })],
-    ["invalid JSON", () => new Response("{")],
-    ["oversized body", () => new Response("x".repeat(1024 * 1024 + 1))],
-    ["invalid member evidence", () => Response.json({})],
+    ["missing member", () => new Response(null, { status: 404 }), "member_not_found"],
+    ["invalid JSON", () => new Response("{"), "invalid_json"],
+    ["oversized body", () => new Response("x".repeat(1024 * 1024 + 1)), "oversized_response"],
+    ["invalid member evidence", () => Response.json({}), "invalid_document"],
 ] as const;
-for (const [description, memberResponse] of memberResponseFailures) {
+for (const [description, memberResponse, detail] of memberResponseFailures) {
     test(description + " leaves the next member eligible for reconciliation", async () => {
         const malformedMember = "33333333-3333-4333-8333-333333333333";
         const { options, calls } = setup(async input => {
@@ -225,7 +225,7 @@ for (const [description, memberResponse] of memberResponseFailures) {
         assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
         assert.deepEqual(calls.slice(1), [
             { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
-            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable" } },
+            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable", detail } },
             { operation: "release", input: { token } },
         ]);
     });

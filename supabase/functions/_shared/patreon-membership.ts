@@ -201,6 +201,25 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
     return { patreonUserId: user.id, evidence, failure, ...(failureReason && { failureReason }) };
 }
 
+// These codes are private worker diagnostics. Never include them in the signed evidence.
+export function unsettledCharge(charge: unknown) {
+    if (charge === "Pending") return "charge_pending";
+    if (charge == null) return "charge_missing";
+    return "charge_other";
+}
+
+function reviewReason(billing: unknown, failure: string | null) {
+    if (failure === "Unsupported currency") return "currency_mismatch";
+    if (failure === "Tier belongs to another campaign") return "tier_campaign_mismatch";
+    if (!record(billing)) return "invalid_billing";
+    if (billing.is_free_trial === true) return "free_trial";
+    if (failure === "Payment/status evidence conflicts with policy") return "future_charge";
+    if (failure !== null) return "verification_conflict";
+    if (billing.patron_status === "former_patron") return "patron_former";
+    if (billing.patron_status === null) return "patron_missing";
+    return unsettledCharge(billing.last_charge_status);
+}
+
 /** Reuse OAuth evidence validation for a creator-authenticated member read. */
 export async function verifyPatreonAllocation(body: unknown, policy: Policy, now: string) {
     if (!record(body) || !resource(body.data, "member") || !Array.isArray(body.included)) throw new Error("Invalid member response");
@@ -212,7 +231,11 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
     }, policy, now, true);
     // Let the creator worker retry instead of replacing the last authoritative allocation evidence.
     if (result.evidence.verification === "unknown") {
+        if (result.failureReason === "policy_excluded" && record(body.data.attributes)) {
+            incomplete(body.data.attributes.is_free_trial === true ? "free_trial" : "gift_incomplete", result.failureReason);
+        }
         incomplete(result.failure ?? "Incomplete member evidence", result.failureReason);
     }
-    return result.evidence;
+    const { evidence } = result;
+    return { evidence, detail: evidence.verification === "review_required" ? reviewReason(body.data.attributes, result.failure) : undefined };
 }

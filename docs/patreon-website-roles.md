@@ -214,7 +214,18 @@ Check aggregates without printing
 membership rows, Auth metadata, tokens or Vault values. Inspect audit events to
 separate integration grants/revocations from manual overrides.
 
-Never reinterpret authentication errors as membership cancellation.
+The worker records the latest check in `patreon_roles.memberships.last_error`.
+For example, `charge_pending`, `charge_missing` and `charge_other` distinguish
+unsettled charges. `patron_former` and `patron_missing` identify completed
+checks without active status. `member_not_found`, `rate_limited` and
+`incomplete_page` describe provider reads. Only fixed codes are stored.
+Unknown details fall back to the existing failure category. A successful
+ordinary check clears the code. Check `last_check_started_at` and the current
+link before interpreting it. The code cannot grant or withdraw access.
+
+Release `20261228030000_patreon_check_reasons.sql` through the ControlPlane
+catalog before deploying `patreon-roles`. Earlier workers still work with
+the expanded constraint. Never interpret authentication errors as cancellation.
 
 ### Creator token rotation
 

@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, parsePolicy, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, PatreonEvidenceFailure, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { checkDatabaseContention, DatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -35,9 +35,27 @@ export interface PatreonRoleOptions {
 }
 
 /** One member read in a run, kept until the mass-loss breaker has seen the whole run. */
-type MemberRead = { job: ObjectValue; snapshot: ObjectValue; evidence?: Awaited<ReturnType<typeof verifyPatreonAllocation>> };
+type MemberRead = { job: ObjectValue; snapshot: ObjectValue } & Partial<Awaited<ReturnType<typeof verifyPatreonAllocation>>>;
 type MemberFailureReason = PatreonEvidenceFailure["reason"] | "upstream_unavailable" | "reconciliation_failed";
-type MemberFailure = { job: ObjectValue; reason: MemberFailureReason };
+type MemberFailure = { job: ObjectValue; reason: MemberFailureReason; detail?: string };
+
+// Never send exception text (including transport errors) or a provider field to the RPC.
+// Unknown failures retain the existing coarse category, as do older database releases.
+const failureDetails = new Map<string, string>([
+    ["Member not found", "member_not_found"], ["Invalid response document", "invalid_json"],
+    ["missing_body", "empty_response"], ["body_too_large", "oversized_response"],
+    ["invalid_response", "invalid_document"], ["Invalid member response", "invalid_document"],
+    ["invalid_resource", "invalid_resource"], ["Invalid resource", "invalid_resource"], ["Duplicate resource", "invalid_resource"],
+    ["Missing relationship", "missing_relationship"], ["Missing campaign attributes", "campaign_missing"],
+    ["Missing tier amount", "tier_price_missing"], ["Ambiguous tier", "invalid_tiers"], ["Incomplete entitled tiers", "invalid_tiers"],
+    ["Missing payment/status evidence", "invalid_billing"], ["Unrecognized patron status", "patron_invalid"],
+    ["Invalid charge status", "charge_invalid"], ["Invalid gift flag", "gift_flag_invalid"], ["Invalid trial flag", "trial_flag_invalid"],
+    ["Missing or invalid charge date", "charge_date_invalid"], ["Invalid entitled amount", "entitlement_invalid"],
+    ...["Incomplete links", "Invalid metadata", "Invalid pagination", "Contradictory total", "Incomplete cursors", "Partial page",
+        "Unknown pagination"].map(message => [message, "incomplete_page"] as const),
+    ...["member_mismatch", "campaign_mismatch", "invalid_tiers", "billing_flags_invalid", "charge_pending", "charge_missing",
+        "charge_other", "rate_limited", "http_error", "body_timeout", "free_trial", "gift_incomplete"].map(code => [code, code] as const),
+]);
 
 function object(value: unknown): ObjectValue {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_response");
@@ -98,7 +116,9 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
     const data = member(document.data, campaignId);
     if (data.id !== memberId) throw new Error("member_mismatch");
     const userId = resource(relationship(data, "user"), "user", ID).id as string;
-    const tiers = relationship(data, "currently_entitled_tiers");
+    const tierRelationship = object(data.relationships).currently_entitled_tiers;
+    if (tierRelationship == null) throw new Error("invalid_tiers");
+    const tiers = object(tierRelationship).data;
     if (!Array.isArray(tiers) || tiers.length > 100) throw new Error("invalid_tiers");
     const entitled = tiers.map((tier) => resource(tier, "tier", ID).id).includes(tierId);
     const attributes = object(data.attributes);
@@ -112,11 +132,11 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes);
         const knownBillingFlags = (trial === null || typeof trial === "boolean") && typeof gifted === "boolean";
         if (!knownBillingFlags) {
-            if (!knownUnpaid) throw new Error("billing_unavailable");
+            if (!knownUnpaid) throw new Error("billing_flags_invalid");
         } else if (trial !== true) {
             // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
-            else if (!knownUnpaid) throw new Error("billing_unavailable");
+            else if (!knownUnpaid) throw new Error(unsettledCharge(charge));
         }
     }
     // The database resolves this stable identity through the existing OAuth link.
@@ -154,7 +174,7 @@ async function boundedBody(input: Request | Response): Promise<Uint8Array> {
 }
 
 async function json(response: Response): Promise<unknown> {
-    if (!response.ok) throw new Error("upstream_unavailable");
+    if (!response.ok) throw new Error(response.status === 429 ? "rate_limited" : "http_error");
     const body = await boundedBody(response);
     try {
         return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)) as unknown;
@@ -247,11 +267,12 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         });
                         reason = "evidence_unavailable";
                         const snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId);
-                        const evidence = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
-                        reads.push({ job, snapshot, evidence });
+                        const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
+                        reads.push({ job, snapshot, ...allocation });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
-                        failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason });
+                        failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason,
+                            detail: error instanceof Error ? failureDetails.get(error.message) : undefined });
                         // Evidence for one member can fail independently. Bound load after transport failure.
                         if (reason === "upstream_unavailable" && !(error instanceof PatreonEvidenceFailure)) break;
                     }
@@ -263,6 +284,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         // A withheld read completes its role sync and keeps the account's current evidence.
                         await options.rpc("complete", { token, generation: read.job.generation, ...read.snapshot,
                             ...(allocationPolicy && !withheld.has(read) ? { allocationEvidence: read.evidence, allocationFence: read.job.allocationFence ?? null } : {}),
+                            ...(read.detail && { detail: read.detail }),
                         });
                     } catch (error) {
                         if (error instanceof DatabaseContention) {
@@ -277,6 +299,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     try {
                         deferred = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
+                            ...(failure.detail && { detail: failure.detail }),
                         })).deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;

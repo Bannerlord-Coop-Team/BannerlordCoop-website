@@ -75,8 +75,9 @@ identity document is a failed authorization. The adapter deliberately refuses
 incomplete pages rather than following arbitrary provider-supplied URLs. This is
 safe denial, not a claim to support every account. Creator-authenticated allocation
 reads keep the three-state `qualifying`/`nonqualifying`/`review_required` contract
-that `patreon_role_sync` accepts; an incomplete creator read stays `review_required`
-there and is retried as a durable job.
+that `patreon_role_sync` accepts. An incomplete creator read preserves the previous
+evidence and retries as a durable job. The [worker diagnostic](patreon-website-roles.md#operations-and-rollback)
+stays outside the membership snapshot and outbox.
 
 The fixed identity URL requests `identity identity.memberships`, includes
 `memberships.campaign,memberships.currently_entitled_tiers.campaign,memberships.user`,
