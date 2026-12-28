@@ -54,7 +54,8 @@ const failureDetails = new Map<string, string>([
     ...["Incomplete links", "Invalid metadata", "Invalid pagination", "Contradictory total", "Incomplete cursors", "Partial page",
         "Unknown pagination"].map(message => [message, "incomplete_page"] as const),
     ...["member_mismatch", "campaign_mismatch", "invalid_tiers", "billing_flags_invalid", "charge_pending", "charge_missing",
-        "charge_other", "charge_not_reported", "rate_limited", "http_error", "body_timeout", "free_trial", "gift_incomplete"].map(code => [code, code] as const),
+        "charge_other", "charge_not_reported", "charge_date_invalid", "future_charge", "rate_limited", "http_error",
+        "body_timeout", "free_trial", "gift_incomplete"].map(code => [code, code] as const),
 ]);
 
 function object(value: unknown): ObjectValue {
@@ -111,7 +112,7 @@ function discoveryCursor(page: ObjectValue, campaignId: string, previous: string
     return cursor;
 }
 
-export function parsePatreonMembership(value: unknown, campaignId: string, tierId: string, memberId: string) {
+export function parsePatreonMembership(value: unknown, campaignId: string, tierId: string, memberId: string, verifiedAt?: string) {
     const document = object(value);
     const data = member(document.data, campaignId);
     if (data.id !== memberId) throw new Error("member_mismatch");
@@ -136,7 +137,7 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         } else if (trial !== true) {
             // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
-            else if (!knownUnpaid) throw new Error(unsettledCharge(charge, attributes.last_charge_date));
+            else if (!knownUnpaid) throw new Error(unsettledCharge(charge, attributes.last_charge_date, verifiedAt));
         }
     }
     // The database resolves this stable identity through the existing OAuth link.
@@ -266,7 +267,8 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";
-                        const snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId);
+                        const snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
+                            allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
                         const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
                         reads.push({ job, snapshot, ...allocation });
                     } catch (error) {

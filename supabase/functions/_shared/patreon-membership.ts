@@ -202,7 +202,14 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
 }
 
 // These codes are private worker diagnostics. Never include them in the signed evidence.
-export function unsettledCharge(charge: unknown, date: unknown) {
+export function unsettledCharge(charge: unknown, date: unknown, verifiedAt?: string) {
+    // Role validation may stop before allocation verification. Use the same date
+    // precedence there, but a null date is normal while a first charge is pending.
+    if (date != null) {
+        const chargedAt = chargeTimestamp(date);
+        if (chargedAt === null) return "charge_date_invalid";
+        if (verifiedAt && chargedAt > Date.parse(verifiedAt)) return "future_charge";
+    }
     if (charge === "Pending") return "charge_pending";
     if (charge === null && date === null) return "charge_not_reported";
     if (charge == null) return "charge_missing";
@@ -237,7 +244,9 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
         }
         const billing = body.data.attributes;
         if (result.failure === "Missing or invalid charge date" && record(billing)
-            && billing.last_charge_status === null && billing.last_charge_date === null) incomplete("charge_not_reported");
+            && billing.last_charge_date === null && billing.last_charge_status !== "Paid") {
+            incomplete(unsettledCharge(billing.last_charge_status, billing.last_charge_date));
+        }
         incomplete(result.failure ?? "Incomplete member evidence", result.failureReason);
     }
     const { evidence } = result;

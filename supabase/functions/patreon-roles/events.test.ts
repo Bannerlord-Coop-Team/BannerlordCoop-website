@@ -646,18 +646,50 @@ for (const [status, expected] of [["Pending", "charge_pending"], [null, "charge_
     });
 }
 
-for (const [date, expected] of [[null, "charge_not_reported"], ["malformed", "charge_date_invalid"]] as const) {
-    test(`an eligible non-role tier with no charge status and a ${date} date records ${expected}`, async () => {
-        await allocationLink();
-        const before = await allocationHead();
-        const fixture = allocationSnapshot();
-        fixture.data.relationships.currently_entitled_tiers.data[0].id = "555";
-        fixture.included[1].id = "555";
-        Object.assign(fixture.data.attributes, { last_charge_status: null, last_charge_date: date });
-        assert.equal((await runWorker(allocationHandler(async () => Response.json(fixture)))).status, 503);
-        assert.equal(await roleReadFailure(), expected);
-        assert.deepEqual(await allocationHead(), before);
-    });
+// Columns are null, valid, future and malformed dates. Both tiers qualify by price.
+// Role checks can require a retry before allocation review, but the diagnostic should agree.
+const chargeDates = [null, "2026-09-01T00:00:00Z", "2099-01-01T00:00:00Z", "malformed"] as const;
+const paid = ["qualifying", "qualifying", "review_required", "retry"] as const;
+const unpaid = ["nonqualifying", "nonqualifying", "nonqualifying", "nonqualifying"] as const;
+const unsettled = ["retry", "review_required", "review_required", "retry"] as const;
+const retry = ["retry", "retry", "retry", "retry"] as const;
+const noError = [null, null, null, null] as const;
+const otherCharge = ["charge_other", "charge_other", "future_charge", "charge_date_invalid"] as const;
+for (const [status, reasons, roleResults, otherResults] of [
+    [null, ["charge_not_reported", "charge_missing", "future_charge", "charge_date_invalid"], retry, unsettled],
+    ["Pending", ["charge_pending", "charge_pending", "future_charge", "charge_date_invalid"], retry, unsettled],
+    ["Paid", [null, null, "future_charge", "charge_date_invalid"], paid, paid],
+    ["Declined", noError, unpaid, unpaid],
+    ["Refunded", noError, unpaid, unpaid],
+    ["Refunded by Patreon", noError, unpaid, unpaid],
+    ["Fraud", noError, unpaid, unpaid],
+    ["Deleted", otherCharge, unsettled, unsettled],
+    ["Partially Refunded", otherCharge, retry, unsettled],
+    ["Refund Pending", otherCharge, retry, unsettled],
+    ["Other", otherCharge, retry, unsettled],
+    ["unrecognized-status", otherCharge, retry, unsettled],
+] as const) {
+    for (const roleTier of [true, false]) {
+        for (const [index, date] of chargeDates.entries()) {
+            test(`charge matrix: ${status}, ${date}, ${roleTier ? "role" : "other"} tier`, async () => {
+                await allocationLink();
+                const before = await allocationHead();
+                const fixture = allocationSnapshot();
+                if (!roleTier) {
+                    fixture.data.relationships.currently_entitled_tiers.data[0].id = "555";
+                    fixture.included[1].id = "555";
+                }
+                Object.assign(fixture.data.attributes, { last_charge_status: status, last_charge_date: date });
+                const result = (roleTier ? roleResults : otherResults)[index];
+                const response = await runWorker(allocationHandler(async () => Response.json(fixture)));
+                assert.equal(response.status, result === "retry" ? 503 : 200);
+                const after = await allocationHead();
+                if (result === "retry") assert.deepEqual(after, before);
+                else assert.equal(after.evidence.verification, result);
+                assert.equal(await roleReadFailure(), reasons[index]);
+            });
+        }
+    }
 }
 
 test("a changed linked identity records a specific failure and keeps the old head", async () => {

@@ -217,7 +217,9 @@ separate integration grants/revocations from manual overrides.
 The worker records the latest check in `patreon_roles.memberships.last_error`.
 For example, `charge_pending`, `charge_missing` and `charge_other` distinguish
 unsettled charges. `charge_not_reported` means Patreon returned null for both
-charge status and date. `patreon_identity_changed` means the stored member and
+charge status and date. A pending charge with a null date stays `charge_pending`
+on every eligible tier. For unsettled charges with a supplied date, malformed
+and future dates take precedence. `patreon_identity_changed` means the stored member and
 current read disagree on the linked identity. `patron_former` and `patron_missing` identify completed
 checks without active status. `member_not_found`, `rate_limited` and
 `incomplete_page` describe provider reads. Only fixed codes are stored.
