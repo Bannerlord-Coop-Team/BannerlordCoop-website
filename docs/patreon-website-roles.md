@@ -73,14 +73,18 @@ another batch. Work deferred by the request budget remains durable.
 The recovery cron runs a **local database check every five minutes**, calling
 `patreon_roles.dispatch()`. It sends **no HTTP request when nothing is due**. It
 recovers lost wakeups, expired worker leases and failed jobs without restoring
-1,440 unconditional Edge Function calls per day. Failed work becomes eligible
-for retry after five minutes; recovery cadence, backlog and upstream outages can
-add delay. Linking normally starts verification within seconds, but it is not a
-synchronous guarantee that the role exists before the account-page redirect.
+1,440 unconditional Edge Function calls per day. Linking and relinking wake
+the worker and reset the link age. Recovery cadence, backlog and upstream
+outages can delay a check beyond its scheduled time.
 
-Only linked identities receive a periodic membership recheck, every six hours,
-to recover from missed Patreon events. Successfully checked unlinked members
-have `due_at = infinity`; they wake again when linked or when a webhook arrives.
+For the first 24 hours after linking, a completed review or nonqualifying
+result can only bring the next check forward. The worker takes the earlier
+of the ordinary deadline and five minutes for the first two hours, then
+30 minutes for the rest of the day. Failed reads keep their five-minute
+retry. Grace deadlines can still preempt a periodic check.
+
+After 24 hours the ordinary schedule applies. A successful qualifying check
+always uses six hours. Unlinked members sleep until a webhook or link wakes them.
 Discovery runs initially and every six hours. It reads identity mappings in pages
 of 100, fetching individual membership/billing records only for linked identities
 or explicitly queued events. With 299 known, unlinked members and no events, a
@@ -88,7 +92,8 @@ quiet day needs roughly 12 worker invocations for four three-page discovery scan
 rather than 1,440 timer invocations and repeated individual membership reads.
 During upgrade, all existing deadlines remain intact, including periodic refreshes,
 queued events and unfinished claims. Each member adopts the new schedule only
-after its next successful reconciliation, so legacy work may add initial calls.
+after its next completed or failed check. Release the schedule through the
+ControlPlane catalog with `20261228060000_patreon_recheck_schedule.sql`.
 
 Discovery persists the V2 `meta.pagination.cursors.next` cursor. Legacy next links
 must match the fixed campaign URL and agree with metadata. Scans are capped at
