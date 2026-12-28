@@ -218,11 +218,10 @@ test("Patreon pagination refuses cursor-only, malformed and contradictory metada
         { meta: { pagination: { total: "1" } } },
         { meta: { pagination: { total: -1 } } },
         { meta: { pagination: { cursors: null } } },
-        { meta: { pagination: { cursors: {} } } },
         { meta: { pagination: { cursors: { next: false } } } },
         { meta: { pagination: { cursors: { next: "" } } } },
         { meta: { pagination: { cursors: { next: null, prev: "previous" } } } },
-        { meta: { pagination: [] } }, { meta: { pagination: {} } }, { meta: { pagination: null } }, { meta: null },
+        { meta: { pagination: [] } }, { meta: { pagination: null } }, { meta: null },
         { links: [] }, { links: { next: false } }, { links: { next: null, prev: "previous-page" } },
     ];
     for (const [index, target] of targets.entries()) {
@@ -230,8 +229,11 @@ test("Patreon pagination refuses cursor-only, malformed and contradictory metada
             const body = identity(); Object.assign(target(body), extra);
             assert.equal((await verifyPatreonMembership(body, policy, now)).evidence.verification, "unknown", `${index}:${JSON.stringify(extra)}`);
         }
-        const complete = identity(); Object.assign(target(complete), { links: { next: null }, meta: { pagination: { total: 1, cursors: { next: null } } } });
-        assert.equal((await verifyPatreonMembership(complete, policy, now)).evidence.verification, "qualifying");
+        for (const pagination of [{}, { cursors: {} }, { total: 1 }, { total: 1, cursors: {} }, { total: 1, cursors: { next: null } }]) {
+            const complete = identity();
+            Object.assign(target(complete), { meta: { pagination } });
+            assert.equal((await verifyPatreonMembership(complete, policy, now)).evidence.verification, "qualifying");
+        }
     }
 });
 test("applied qualifying membership with denied allocation offers support or disabled guidance, not synchronization", () => {
