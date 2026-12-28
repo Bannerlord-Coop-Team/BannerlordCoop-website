@@ -51,7 +51,7 @@ test("a paid entitled hosting tier qualifies when Patreon omits secondary billin
     attributes.last_charge_date = null;
 
     const oauth = await verifyPatreonMembership(body, policy, now);
-    const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+    const { evidence: creator } = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
     for (const evidence of [oauth.evidence, creator]) {
         assert.equal(evidence.verification, "qualifying");
         assert.equal(validUntil(evidence), "2026-09-08T12:00:00.000Z");
@@ -301,7 +301,7 @@ test("a complete creator read without an entitled tier listed at $20+, or with a
         tiers.data = tierIds.map((id) => ({ type: "tier", id }));
         return { data: body.included[0], included: [...body.included.slice(1), freeTier, lowTier, unlistedTier] };
     };
-    const read = (body: ReturnType<typeof member>) => verifyPatreonAllocation(body, policy, now);
+    const read = async (body: ReturnType<typeof member>) => (await verifyPatreonAllocation(body, policy, now)).evidence;
 
     // Declined, refunded or lapsed members, and a $10 paid tier, all start grace; $0 tiers are dropped.
     for (const [status, charge, cents, tiers, kept] of [
@@ -381,7 +381,7 @@ test("an uncharged or Paid gift qualifies for hosting only on a $20+ tier, on bo
         const { oauth, creator } = gift("active_patron", cents);
         Object.assign(creator.data.attributes, billing);
         const identityRead = await verifyPatreonMembership(oauth, policy, now);
-        const creatorRead = await verifyPatreonAllocation(creator, policy, now);
+        const { evidence: creatorRead } = await verifyPatreonAllocation(creator, policy, now);
         for (const evidence of [identityRead.evidence, creatorRead]) {
             assert.deepEqual([evidence.verification, evidence.tierIds], [verification, ["20"]], name);
         }
@@ -400,11 +400,11 @@ test("an ended gift, charged or not, records paid-access loss at the observation
     for (const [name, attributes, expected] of cases) {
         const { creator } = gift(null, 2000, true);
         Object.assign(creator.data.attributes, attributes);
-        const ended = await verifyPatreonAllocation(creator, policy, now);
+        const { evidence: ended } = await verifyPatreonAllocation(creator, policy, now);
         assert.deepEqual([ended.verification, ended.paidAccessEndedAt], expected, name);
     }
     // A former gift still listing the $20 tier keeps its benefit until Patreon removes the tier.
-    const listed = await verifyPatreonAllocation(gift("former_patron", 2000).creator, policy, now);
+    const { evidence: listed } = await verifyPatreonAllocation(gift("former_patron", 2000).creator, policy, now);
     assert.deepEqual([listed.verification, listed.paidAccessEndedAt], ["review_required", undefined]);
 });
 
@@ -431,7 +431,7 @@ test("confirmed former membership with no remaining benefits emits loss, never c
     const body = identity();
     body.included[2].attributes.amount_cents = 5000;
     body.included[0].attributes.patron_status = "former_patron";
-    const read = () => verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, fifty, now);
+    const read = async () => (await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, fifty, now)).evidence;
     assert.equal((await read()).paidAccessEndedAt, undefined); // Paid benefits remain after cancellation.
     body.included[0].attributes.currently_entitled_amount_cents = 0;
     assert.ok(body.included[0].relationships?.currently_entitled_tiers);

@@ -200,12 +200,12 @@ test("404, throttling, token expiry, oversized and malformed responses never bec
 });
 
 const memberResponseFailures = [
-    ["missing member", () => new Response(null, { status: 404 })],
-    ["invalid JSON", () => new Response("{")],
-    ["oversized body", () => new Response("x".repeat(1024 * 1024 + 1))],
-    ["invalid member evidence", () => Response.json({})],
+    ["missing member", () => new Response(null, { status: 404 }), "member_not_found"],
+    ["invalid JSON", () => new Response("{"), "invalid_json"],
+    ["oversized body", () => new Response("x".repeat(1024 * 1024 + 1)), "oversized_response"],
+    ["invalid member evidence", () => Response.json({}), "invalid_document"],
 ] as const;
-for (const [description, memberResponse] of memberResponseFailures) {
+for (const [description, memberResponse, detail] of memberResponseFailures) {
     test(description + " leaves the next member eligible for reconciliation", async () => {
         const malformedMember = "33333333-3333-4333-8333-333333333333";
         const { options, calls } = setup(async input => {
@@ -225,7 +225,7 @@ for (const [description, memberResponse] of memberResponseFailures) {
         assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
         assert.deepEqual(calls.slice(1), [
             { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
-            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable" } },
+            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable", detail } },
             { operation: "release", input: { token } },
         ]);
     });
@@ -258,12 +258,26 @@ for (const [description, rejection, expectedStatus] of [
             { operation: "complete", input: { token, generation: 2, memberId: rejectedMember, userId: "123", eligible: true } },
             { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
             ...(expectedStatus === 503
-                ? [{ operation: "failed", input: { token, memberId: rejectedMember, generation: 2, reason: "reconciliation_failed" } }]
+                ? [{ operation: "failed", input: { token, memberId: rejectedMember, generation: 2, reason: "reconciliation_failed", detail: "patreon_identity_changed" } }]
                 : []),
             { operation: "release", input: { token } },
         ]);
     });
 }
+
+test("only the exact PostgREST identity rejection explains a changed linked identity", async () => {
+    for (const [code, message, changed] of [
+        ["P0001", "patreon_identity_changed", true],
+        ["P0001", "patreon_identity_changed: private", false],
+        ["22000", "patreon_identity_changed", false],
+    ] as const) {
+        const rpc = createPatreonRoleRpc({
+            supabaseUrl: "https://project.supabase.co", serviceKey: "fixture-service-role-key", campaignId, tierId,
+            fetchImplementation: async () => Response.json({ code, message, details: "private" }, { status: 400 }),
+        });
+        await assert.rejects(rpc("complete", {}), { message: changed ? "patreon_identity_changed" : "http_error" });
+    }
+});
 
 test("unlinked upstream failures are durably deferred without reporting an operational error", async () => {
     const { options, calls } = setup(async () => new Response(null, { status: 404 }));

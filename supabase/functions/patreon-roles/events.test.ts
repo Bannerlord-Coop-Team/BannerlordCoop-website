@@ -62,6 +62,9 @@ before(async () => {
     await installRoleSchema();
     await applyFencedCheckMigration();
     await applyFencedCheckMigration();
+    const diagnostics = await readFile(new URL("../../migrations/20261228030000_patreon_check_reasons.sql", import.meta.url), "utf8");
+    await db.exec(diagnostics);
+    await db.exec(diagnostics);
 });
 after(async () => { await db?.close(); });
 beforeEach(resetRoleFixtures);
@@ -100,6 +103,18 @@ function handler(fetchImplementation: typeof fetch = async () => Response.json(s
 async function runWorker(worker = handler()) {
     return worker(new Request(endpoint, { method: "POST", headers: { "x-patreon-sync-key": syncSecret } }));
 }
+
+test("check reason validation runs in a later migration after the exclusive lock is released", async () => {
+    const validated = async () => (await db.query<{ convalidated: boolean }>(`select convalidated from pg_constraint
+        where conrelid='patreon_roles.memberships'::regclass and conname='memberships_last_error_check'`)).rows[0].convalidated;
+    assert.equal(await validated(), false);
+    await assert.rejects(db.query("insert into patreon_roles.memberships(member_id,last_error) values ($1,'unknown_detail')", [member]),
+        /memberships_last_error_check/u);
+    const validate = await readFile(new URL("../../migrations/20261228030100_validate_patreon_check_reasons.sql", import.meta.url), "utf8");
+    await db.exec(validate);
+    await db.exec(validate);
+    assert.equal(await validated(), true);
+});
 
 test("link commit wakes the authenticated worker and grants without a cron tick", async () => {
     await known(); await enable();
@@ -602,7 +617,7 @@ for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
 
         if (earlierResult === "recorded failures") {
             // Advance the durable retry time to simulate the next recovery tick after the cooldown.
-            await db.exec("update patreon_roles.memberships set due_at = now() where last_error = 'evidence_unavailable'");
+            await db.exec("update patreon_roles.memberships set due_at = now() where last_error = 'member_not_found'");
         }
         await runWorker(worker);
         assert.equal(checked[0], paidMember);
@@ -610,6 +625,111 @@ for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
             exists (select 1 from public.membership_outbox o where o.account_id = h.account_id and o.revision = h.revision) as notified
             from public.membership_heads h where patreon_user_id = '21'`);
         assert.deepEqual(result.rows, [{ verification: "qualifying", notified: true }]);
+    });
+}
+
+for (const [status, expected] of [["Pending", "charge_pending"], [null, "charge_missing"], ["untrusted-provider-text", "charge_other"]] as const) {
+    test(`an unsettled entitled role records only ${expected} and retries without changing funding`, async () => {
+        await allocationLink();
+        const before = await allocationHead();
+        const fixture = allocationSnapshot();
+        Object.assign(fixture.data.attributes, { last_charge_status: status });
+        const worker = allocationHandler(async () => Response.json(fixture));
+        assert.equal((await runWorker(worker)).status, 503);
+        assert.equal(await roleReadFailure(), expected);
+        assert.deepEqual(await allocationHead(), before);
+        assert.equal(await role(), "User");
+        await allocationEvent();
+        assert.equal((await runWorker(allocationHandler())).status, 200);
+        assert.equal(await roleReadFailure(), null);
+        assert.equal((await allocationHead()).evidence.verification, "qualifying");
+    });
+}
+
+// Columns are null, valid, future and malformed dates. Both tiers qualify by price.
+// Role checks can require a retry before allocation review, but the diagnostic should agree.
+const chargeDates = [null, "2026-09-01T00:00:00Z", "2099-01-01T00:00:00Z", "malformed"] as const;
+const paid = ["qualifying", "qualifying", "review_required", "retry"] as const;
+const unpaid = ["nonqualifying", "nonqualifying", "nonqualifying", "nonqualifying"] as const;
+const unsettled = ["retry", "review_required", "review_required", "retry"] as const;
+const retry = ["retry", "retry", "retry", "retry"] as const;
+const noError = [null, null, null, null] as const;
+const otherCharge = ["charge_other", "charge_other", "future_charge", "charge_date_invalid"] as const;
+for (const [status, reasons, roleResults, otherResults] of [
+    [null, ["charge_not_reported", "charge_missing", "future_charge", "charge_date_invalid"], retry, unsettled],
+    ["Pending", ["charge_pending", "charge_pending", "future_charge", "charge_date_invalid"], retry, unsettled],
+    ["Paid", [null, null, "future_charge", "charge_date_invalid"], paid, paid],
+    ["Declined", noError, unpaid, unpaid],
+    ["Refunded", noError, unpaid, unpaid],
+    ["Refunded by Patreon", noError, unpaid, unpaid],
+    ["Fraud", noError, unpaid, unpaid],
+    ["Deleted", otherCharge, unsettled, unsettled],
+    ["Partially Refunded", otherCharge, retry, unsettled],
+    ["Refund Pending", otherCharge, retry, unsettled],
+    ["Other", otherCharge, retry, unsettled],
+    ["unrecognized-status", otherCharge, retry, unsettled],
+] as const) {
+    for (const roleTier of [true, false]) {
+        for (const [index, date] of chargeDates.entries()) {
+            test(`charge matrix: ${status}, ${date}, ${roleTier ? "role" : "other"} tier`, async () => {
+                await allocationLink();
+                const before = await allocationHead();
+                const fixture = allocationSnapshot();
+                if (!roleTier) {
+                    fixture.data.relationships.currently_entitled_tiers.data[0].id = "555";
+                    fixture.included[1].id = "555";
+                }
+                Object.assign(fixture.data.attributes, { last_charge_status: status, last_charge_date: date });
+                const result = (roleTier ? roleResults : otherResults)[index];
+                const response = await runWorker(allocationHandler(async () => Response.json(fixture)));
+                assert.equal(response.status, result === "retry" ? 503 : 200);
+                const after = await allocationHead();
+                if (result === "retry") assert.deepEqual(after, before);
+                else assert.equal(after.evidence.verification, result);
+                assert.equal(await roleReadFailure(), reasons[index]);
+            });
+        }
+    }
+}
+
+test("a changed linked identity records a specific failure and keeps the old head", async () => {
+    await allocationLink();
+    const before = await allocationHead();
+    const changed = allocationHandler(async () => Response.json(allocationSnapshot(5000, member, "456")));
+    assert.equal((await runWorker(changed)).status, 503);
+    assert.equal(await roleReadFailure(), "patreon_identity_changed");
+    assert.deepEqual(await allocationHead(), before);
+});
+
+test("only a current job can store allowlisted detail, with a coarse fallback for older workers", async () => {
+    await allocationLink();
+    const lease = await rpc("acquire") as Lease;
+    const job = { token: lease.token, ...lease.jobs[0], reason: "evidence_unavailable" };
+    await rpc("failed", { ...job, detail: "untrusted-provider-text" });
+    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    await rpc("queue", { memberId: member });
+    assert.deepEqual(await rpc("failed", { ...job, detail: "charge_pending" }), { stale: true });
+    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    await rpc("release", { token: lease.token });
+});
+
+for (const [expected, response] of [
+    ["rate_limited", () => new Response(null, { status: 429 })],
+    ["upstream_unavailable", () => { throw new Error("untrusted-provider-text"); }],
+    ["incomplete_page", () => Response.json({ ...allocationSnapshot(), links: { next: "untrusted" } })],
+    ["member_mismatch", () => Response.json(allocationSnapshot(5000, otherMember))],
+    ["invalid_tiers", () => {
+        const fixture = allocationSnapshot();
+        Reflect.deleteProperty(fixture.data.relationships, "currently_entitled_tiers");
+        return Response.json(fixture);
+    }],
+] as const) {
+    test(`a failed read records ${expected} and leaves the head unchanged`, async () => {
+        await allocationLink();
+        const before = await allocationHead();
+        assert.equal((await runWorker(allocationHandler(async () => response()))).status, 503);
+        assert.equal(await roleReadFailure(), expected);
+        assert.deepEqual(await allocationHead(), before);
     });
 }
 
@@ -621,6 +741,7 @@ test("a paid active Patreon read replaces acknowledged review-required evidence"
     assert.equal((await runWorker(reviewWorker)).status, 200);
     const review = await allocationHead();
     assert.equal(review.evidence.verification, "review_required");
+    assert.equal(await roleReadFailure(), "patron_former");
     await acknowledgeAllocation(Number(review.revision));
 
     const paid = allocationSnapshot();
@@ -633,6 +754,7 @@ test("a paid active Patreon read replaces acknowledged review-required evidence"
     assert.equal((await runWorker(worker)).status, 200);
     const recovered = await allocationHead();
     assert.equal(recovered.evidence.verification, "qualifying");
+    assert.equal(await roleReadFailure(), null);
     assert.equal(Number(recovered.revision), Number(review.revision) + 1);
     await acknowledgeAllocation(Number(recovered.revision));
 });
@@ -650,7 +772,7 @@ test("an incomplete creator read preserves the acknowledged qualifying revision 
     await allocationEvent(retrying);
     assert.equal((await runWorker(retrying)).status, 503);
     assert.deepEqual(await allocationHead(), current);
-    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    assert.equal(await roleReadFailure(), "patron_invalid");
     assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
 });
 
@@ -670,7 +792,7 @@ for (const existing of ["review_required", "qualifying"]) {
         const worker = allocationHandler(async () => Response.json(trial));
         await allocationEvent(worker);
         assert.equal((await runWorker(worker)).status, 503);
-        assert.equal(await roleReadFailure(), "policy_excluded");
+        assert.equal(await roleReadFailure(), "free_trial");
         assert.deepEqual(await allocationHead(), before);
         assert.equal((await db.query("select event_id from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
     });
@@ -692,7 +814,7 @@ test("a malformed successful Patreon response records an evidence failure", asyn
     const before = await allocationHead();
     const worker = allocationHandler(async () => new Response("{", { status: 200 }));
     assert.equal((await runWorker(worker)).status, 503);
-    assert.equal(await roleReadFailure(), "evidence_unavailable");
+    assert.equal(await roleReadFailure(), "invalid_json");
     assert.deepEqual(await allocationHead(), before);
 });
 
@@ -752,7 +874,7 @@ test("cancelled or expired members lose allocation evidence; transport failures 
     const unavailable = allocationHandler(async () => new Response("", { status: 503 }));
     await allocationEvent(unavailable); await runWorker(unavailable);
     assert.deepEqual(await allocationHead(), before);
-    assert.equal(await roleReadFailure(), "upstream_unavailable");
+    assert.equal(await roleReadFailure(), "http_error");
     const cancelled = allocationSnapshot();
     cancelled.data.attributes.patron_status = "former_patron";
     cancelled.data.relationships.currently_entitled_tiers.data = [];
