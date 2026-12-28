@@ -8,7 +8,7 @@
   "membership.status.sync_pending": "Your Patreon membership is confirmed. Your server allowance can take up to 15 minutes to appear after you link your Patreon account. This page refreshes automatically. If your allowance is still missing after 15 minutes, open a General Help support ticket in {supportLink}.",
   "membership.status.nonqualifying": "Your Patreon membership doesn't include a server. Hosting needs the $20/month Veteran tier or higher. Upgrade on Patreon, then Check again.",
   "membership.status.verification_expired": "Check your membership again through Patreon authorization. Verification lasts at most 24 hours for new allocation only.",
-  "membership.status.review_required": "Wait up to 15 minutes after linking your Patreon account for your server allowance to appear. If it’s still missing after 15 minutes, open a General Help support ticket in {supportLink}. Existing servers remain available.",
+  "membership.status.review_required": "Patreon hasn't confirmed an eligible membership yet. We'll check again automatically.",
   "membership.status.unavailable": "Account or membership status could not be confirmed. Retry status; Check again uses a new Patreon authorization.",
   "membership.status.eligible": "Your allocation is available.",
   "membership.status.quota_exhausted": "Your server allowance is in use. Manage your owned servers below.",

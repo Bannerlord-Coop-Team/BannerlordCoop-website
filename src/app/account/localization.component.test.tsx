@@ -108,16 +108,14 @@ it.each([
     expect(view.textContent).not.toContain(translated["discord.connected"]);
 });
 
-it.each(locales)("links membership review to General Help in %s", async locale => {
-    dictionary = JSON.parse(readFileSync(resolve("src/app/lib/localization/dictionaries", locale, "account.json"), "utf8"));
+it.each(locales)("explains automatic Patreon checks consistently on both pages in %s", async locale => {
+    const directory = resolve("src/app/lib/localization/dictionaries", locale);
+    dictionary = JSON.parse(readFileSync(resolve(directory, "account.json"), "utf8"));
+    const servers = JSON.parse(readFileSync(resolve(directory, "servers.json"), "utf8"));
     const view = await renderAccount(accountStatus(true, { ...EMPTY_MEMBERSHIP, linked: true, verification: "review_required" }));
     const notice = view.querySelector('[role="status"]');
-    const link = notice?.querySelector("a");
-    expect(notice?.textContent).toContain("General Help");
-    expect(link?.textContent).toBe(dictionary["support.discord"]);
-    expect(link?.getAttribute("href")).toBe("https://discord.gg/5vJzfz5Zzy");
-    expect(link?.getAttribute("target")).toBe("_blank");
-    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(notice?.textContent).toContain(servers["membership.status.review_required"]);
+    expect(notice?.querySelector("a")).toBeNull();
 });
 
 const installerGuide = "https://discord.com/channels/709516043332354119/1058155634702434355/1539466223916421201";
