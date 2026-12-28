@@ -26,7 +26,7 @@
   "membership.verified": "Subscrição verificada.",
   "membership.nonqualifying": "{installer} e outras vantagens.",
   "membership.nightlyInstaller": "Os apoiantes no Patreon têm acesso ao instalador da versão noturna (saiba como utilizá-lo)",
-  "membership.reviewRequired": "O Patreon ainda não confirmou uma subscrição elegível. Vamos voltar a verificar automaticamente. Se pagaste recentemente, não precisas de voltar a associar a tua conta nem de pagar novamente.",
+  "membership.reviewRequired": "O Patreon ainda não confirmou uma subscrição elegível. Vamos voltar a verificar automaticamente.",
   "membership.verifyRequired": "Verifique a sua subscrição antes de criar um novo servidor.",
   "membership.syncPending": "O teu limite de servidores está a ser atualizado. Normalmente demora alguns segundos; o estado é atualizado automaticamente.",
   "membership.syncUnavailable": "Não foi possível verificar a sua quota de servidores.",

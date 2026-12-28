@@ -8,7 +8,7 @@
   "membership.status.sync_pending": "Deine Patreon-Mitgliedschaft ist bestätigt. Nach dem Verknüpfen deines Patreon-Kontos kann es bis zu 15 Minuten dauern, bis dein Serverkontingent angezeigt wird. Diese Seite wird automatisch aktualisiert. Falls dein Kontingent nach 15 Minuten noch fehlt, erstelle ein Support-Ticket unter „General Help“ auf {supportLink}.",
   "membership.status.nonqualifying": "Deine Patreon-Mitgliedschaft enthält keinen Server. Für Hosting brauchst du mindestens die Veteran-Stufe für 20 $/Monat. Upgrade auf Patreon und prüfe dann erneut.",
   "membership.status.verification_expired": "Prüfe deine Mitgliedschaft erneut über die Patreon-Autorisierung. Die Verifizierung gilt höchstens 24 Stunden und nur für neue Zuteilungen.",
-  "membership.status.review_required": "Patreon hat noch keine berechtigte Mitgliedschaft bestätigt. Wir prüfen das automatisch erneut. Wenn du vor Kurzem bezahlt hast, musst du dein Konto nicht erneut verknüpfen oder noch einmal bezahlen.",
+  "membership.status.review_required": "Patreon hat noch keine berechtigte Mitgliedschaft bestätigt. Wir prüfen das automatisch erneut.",
   "membership.status.unavailable": "Der Status deines Kontos oder deiner Mitgliedschaft konnte nicht bestätigt werden. Versuche den Status erneut abzurufen; „Erneut prüfen“ verwendet eine neue Patreon-Autorisierung.",
   "membership.status.eligible": "Deine Zuteilung ist verfügbar.",
   "membership.status.quota_exhausted": "Dein Server-Kontingent ist ausgeschöpft. Verwalte unten deine eigenen Server.",
