@@ -83,11 +83,8 @@ of the ordinary deadline and five minutes for the first two hours, then
 30 minutes for the rest of the day. Failed reads keep their five-minute
 retry. Grace deadlines can still preempt a periodic check.
 
-After 24 hours a missing charge or member retries after six hours only if
-the account has never qualified, owns no live server and has no active
-Patreon grace on a live server. Other failures keep their regular deadlines.
-Successful qualifying checks use six hours. Unlinked members sleep until a
-webhook or link wakes them.
+After 24 hours the ordinary schedule applies. A successful qualifying check
+always uses six hours. Unlinked members sleep until a webhook or link wakes them.
 Discovery runs initially and every six hours. It reads identity mappings in pages
 of 100, fetching individual membership/billing records only for linked identities
 or explicitly queued events. With 299 known, unlinked members and no events, a
