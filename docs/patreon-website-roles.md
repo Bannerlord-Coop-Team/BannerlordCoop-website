@@ -115,7 +115,10 @@ through the ControlPlane catalog. Until then the worker keeps the existing
 five-minute retries and 503 for linked checks. The new SQL requires an explicit
 `validated` flag. Incomplete responses and provider or database errors still
 return 503, even alongside a saved check or when an unlinked job is parked.
-Missing evidence preserves prior grants. Investigate persistent 404s.
+The worker rejects partial HTTP responses and JSON documents with nonempty
+or malformed `errors`, even when they also contain usable membership data.
+Only an HTTP 404 from the individual member endpoint counts as a missing
+member. Missing evidence preserves prior grants. Investigate persistent 404s.
 
 The private `patreon_roles` schema has RLS and no browser access. Its sole public
 RPC is executable only by `service_role`. Durable intent, membership snapshots,

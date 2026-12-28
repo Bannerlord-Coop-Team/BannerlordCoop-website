@@ -188,6 +188,13 @@ test("worker fetches authoritative fixed-origin membership and completes under i
     assert.deepEqual(calls[1].input, { token, generation: 1, memberId, userId: "123", eligible: true });
 });
 
+test("Patreon document: role-only reads reject an error alongside a valid member", async () => {
+    const { handler, calls } = setup(async () => Response.json({ ...membership(), errors: [{ detail: "untrusted" }] }));
+    assert.equal((await handler(sync())).status, 503);
+    assert.deepEqual(calls.map(call => call.operation), ["acquire", "failed", "release"]);
+    assert.equal(calls[1].input.detail, "invalid_document");
+});
+
 test("404, throttling, token expiry, oversized and malformed responses never become revocations", async () => {
     for (const response of [
         new Response(null, { status: 404 }), new Response(null, { status: 401 }), new Response(null, { status: 429 }),

@@ -13,10 +13,20 @@ function resourceId(type: string, id: string): boolean {
     return type === "member" ? UUID.test(id) : ["user", "campaign", "tier"].includes(type) && IDENTIFIER.test(id);
 }
 function resource(value: unknown, type: string): value is Record<string, unknown> & { id: string } { return record(value) && value.type === type && typeof value.id === "string" && resourceId(type, value.id); }
+// Check the JSON:API envelope before interpreting data. Never forward provider error text.
+export function patreonDocument(value: unknown) {
+    if (!record(value) || !Object.hasOwn(value, "data") || Object.hasOwn(value, "error")
+        || (Object.hasOwn(value, "errors") && (!Array.isArray(value.errors) || value.errors.length > 0))) {
+        incomplete("invalid_response");
+    }
+    return value;
+}
+
 // Accept only a complete bounded response; never follow provider pagination URLs.
 function completePagination(value: Record<string, unknown>, count: number): void {
+    patreonDocument(value);
     if (value.links !== undefined) {
-        if (!record(value.links) || (value.links.next !== undefined && value.links.next !== null) || (value.links.prev !== undefined && value.links.prev !== null)) incomplete("Incomplete links");
+        if (!record(value.links) || value.links.next != null || value.links.prev != null || value.links.previous != null) incomplete("Incomplete links");
     }
     if (value.meta === undefined) return;
     if (!record(value.meta)) incomplete("Invalid metadata");
@@ -26,7 +36,7 @@ function completePagination(value: Record<string, unknown>, count: number): void
     if (page.total !== undefined && (!Number.isSafeInteger(page.total) || page.total !== count)) incomplete("Contradictory total");
     if (page.cursors !== undefined) {
         if (!record(page.cursors) || !Object.hasOwn(page.cursors, "next") || page.cursors.next !== null) incomplete("Incomplete cursors");
-        if (page.cursors.prev !== undefined && page.cursors.prev !== null) incomplete("Partial page");
+        if (page.cursors.prev != null || Object.keys(page.cursors).some(key => key !== "next" && key !== "prev")) incomplete("Partial page");
     }
     // Unrecognized pagination semantics cannot establish completeness.
     if (Object.keys(page).some(key => !["total", "cursors"].includes(key))) incomplete("Unknown pagination");
@@ -234,8 +244,9 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
     const user = relationship(body.data, "user");
     if (!resource(user, "user")) throw new Error("Invalid member identity");
     const result = await verifyPatreonMembership({
+        ...body,
         data: { type: "user", id: user.id, relationships: { memberships: { data: [{ type: "member", id: body.data.id }] } } },
-        included: [body.data, ...body.included], links: body.links, meta: body.meta,
+        included: [body.data, ...body.included],
     }, policy, now, true);
     // Let the creator worker retry instead of replacing the last authoritative allocation evidence.
     if (result.evidence.verification === "unknown") {

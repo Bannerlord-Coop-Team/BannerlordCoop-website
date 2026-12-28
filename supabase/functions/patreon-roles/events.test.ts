@@ -1236,3 +1236,40 @@ test("known check: an older worker cannot slow an unvalidated diagnostic", async
     assert.deepEqual(result, { retry: true });
     assert.equal(await minutesUntilCheck(), 5);
 });
+
+for (const [problem, extra, status] of [
+    ["billing errors", { errors: [{ code: "billing_failed", detail: "untrusted" }] }, 200],
+    ["malformed errors", { errors: {} }, 200],
+    ["null errors", { errors: null }, 200],
+    ["singular error", { error: "untrusted" }, 200],
+    ["partial content", {}, 206],
+    ["incomplete cursors", { meta: { pagination: { cursors: { next: null, previous: "page" } } } }, 200],
+] as const) {
+    test(`Patreon document: ${problem} cannot back off a repeated null charge or apply paid data`, async () => {
+        await allocationLink();
+        await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+            update public.membership_heads set evidence='{"verification":"review_required"}'`);
+        const before = await allocationHead();
+        for (const fixture of [await noCharge().json(), allocationSnapshot()]) {
+            await db.exec("update patreon_roles.memberships set due_at=now(),last_error='charge_not_reported'");
+            const response = await runWorker(allocationHandler(async () => Response.json({ ...fixture, ...extra }, { status })));
+            assert.equal(response.status, 503);
+            assert.deepEqual(await response.json(), { code: "sync_incomplete" });
+            assert.equal(await minutesUntilCheck(), 5);
+            assert.notEqual(await roleReadFailure(), "charge_not_reported");
+            assert.deepEqual(await allocationHead(), before);
+            assert.equal(await role(), "User");
+        }
+    });
+}
+
+test("Patreon document: only a member HTTP 404 can confirm a missing member despite an error body", async () => {
+    await allocationLink();
+    const failure = { errors: [{ status: "404" }] };
+    assert.equal((await runWorker(allocationHandler(async () => Response.json(failure, { status: 404 })))).status, 200);
+    assert.equal(await roleReadFailure(), "member_not_found");
+    await db.exec("update patreon_roles.sync_state set scan_due=now()");
+    const page = { ...failure, data: [], links: { next: null } };
+    assert.equal((await runWorker(allocationHandler(async () => Response.json(page)))).status, 503);
+    assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due<=now()")).rows.length, 1);
+});

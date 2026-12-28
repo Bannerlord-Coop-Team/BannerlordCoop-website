@@ -192,6 +192,14 @@ test("incomplete provider reads are retryable with a fixed reason; conflicts and
         /Missing tier amount/u,
     );
 });
+test("Patreon document: creator allocation rejects errors even with complete paid data", async () => {
+    const source = identity();
+    const member = { data: source.included[0], included: source.included.slice(1) };
+    const errors = [{ code: "untrusted" }];
+    await assert.rejects(verifyPatreonAllocation({ ...member, errors }, policy, now), /invalid_response/u);
+    assert.equal((await verifyPatreonAllocation({ ...member, errors: [] }, policy, now)).evidence.verification, "qualifying");
+});
+
 test("Patreon pagination refuses cursor-only, malformed and contradictory metadata at every relevant level", async () => {
     const targets = [
         (b: ReturnType<typeof identity>) => b,
@@ -202,6 +210,8 @@ test("Patreon pagination refuses cursor-only, malformed and contradictory metada
         (b: ReturnType<typeof identity>) => b.included[2].relationships!.campaign!,
     ];
     const bad = [
+        { errors: [{ code: "untrusted" }] }, { error: "untrusted" },
+        { links: { previous: "earlier" } }, { meta: { pagination: { cursors: { next: null, after: "more" } } } },
         { meta: { pagination: { cursors: { next: "cursor" } } } },
         { links: { next: null }, meta: { pagination: { total: 1, cursors: { next: "cursor" } } } },
         { meta: { pagination: { total: 2, cursors: { next: null } } } },

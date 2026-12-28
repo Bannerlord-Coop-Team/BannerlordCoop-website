@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -229,7 +229,11 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
             void response.body?.cancel().catch(() => undefined);
             throw new PatreonEvidenceFailure("Member not found");
         }
-        return json(response);
+        if (response.ok && (response.status !== 200 || response.headers.has("content-range"))) {
+            void response.body?.cancel().catch(() => undefined);
+            throw new PatreonEvidenceFailure("invalid_response");
+        }
+        return patreonDocument(await json(response));
     }
 
     return async (request: Request): Promise<Response> => {
