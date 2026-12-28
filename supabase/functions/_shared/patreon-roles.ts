@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -229,7 +229,11 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
             void response.body?.cancel().catch(() => undefined);
             throw new PatreonEvidenceFailure("Member not found");
         }
-        return json(response);
+        if (response.ok && (response.status !== 200 || response.headers.has("content-range"))) {
+            void response.body?.cancel().catch(() => undefined);
+            throw new PatreonEvidenceFailure("invalid_response");
+        }
+        return patreonDocument(await json(response));
     }
 
     return async (request: Request): Promise<Response> => {
@@ -267,9 +271,17 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";
-                        const snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
-                            allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
+                        let snapshot;
+                        try {
+                            snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
+                                allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
+                        } catch (error) {
+                            // The role parser sees nulls before the allocation validator checks the rest of the document.
+                            if (!(error instanceof Error) || error.message !== "charge_not_reported") throw error;
+                        }
                         const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
+                        // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
+                        if (!snapshot) throw new Error("charge_missing");
                         reads.push({ job, snapshot, ...allocation });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
@@ -297,19 +309,25 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             detail: error instanceof Error && error.message === "patreon_identity_changed" ? "patreon_identity_changed" : undefined });
                     }
                 }
+                let failed = false;
                 for (const failure of failures) {
-                    // Retry the durable job. Never interpret HTTP errors as lost membership.
+                    // Only the fenced database write can acknowledge an inconclusive member check.
                     try {
-                        deferred = object(await options.rpc("failed", {
+                        const known = failure.reason === "evidence_unavailable"
+                            && (failure.detail === "member_not_found" || failure.detail === "charge_not_reported");
+                        const receipt = object(await options.rpc("failed", {
                             token, memberId: failure.job.memberId, generation: failure.job.generation, reason: failure.reason,
-                            ...(failure.detail && { detail: failure.detail }),
-                        })).deferred === true && deferred;
+                            ...(failure.detail && { detail: failure.detail }), ...(known && { validated: true }),
+                        }));
+                        if (known && receipt.checked === true) continue;
+                        // Parking an unlinked job says nothing about the health of the provider or database.
+                        deferred = known && receipt.deferred === true && deferred;
                     } catch (recordError) {
                         if (!(recordError instanceof DatabaseContention)) throw recordError;
                         deferred = false;
                     }
+                    failed = true;
                 }
-                const failed = failures.length > 0;
                 if (!failed && !completionDeferred && lease.scanDue === true && now() - started < 20_000) {
                     if (typeof lease.cursor !== "string" || lease.cursor.length > 1024
                         || !Number.isSafeInteger(lease.scanGeneration) || Number(lease.scanGeneration) < 1) throw new Error("invalid_cursor");

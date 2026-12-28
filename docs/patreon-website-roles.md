@@ -101,17 +101,30 @@ must match the fixed campaign URL and agree with metadata. Scans are capped at
 with a new generation, preventing an in-flight page from losing that request.
 A partial scan never revokes an unseen membership.
 
-HTTP errors, invalid responses, token expiry and timeouts preserve prior grants
-and record a retry. This means access can outlast membership during an upstream
-outage; alert on overdue verification rather than treating missing evidence as
-cancellation. A persistent 404 needs investigation. The worker stops upstream
-requests on the first membership failure to avoid amplifying throttling.
+A linked member GET returning 404 or a fully validated response with null
+charge status and date can return a `checked` receipt. This records the check start and
+diagnostic without changing roles, funding evidence or the last successful
+observation. The worker can continue discovery and return 200. Uncharged gifts
+still use the normal eligibility rules. A repeated identical diagnostic backs
+off to 30 minutes only after 24 hours linked, with a review or nonqualifying
+head, no eligible or assigned role and no Patreon grace. Other such checks
+keep the five-minute retry. Events, relinks and grace can bring a check forward.
+
+Deploy the website worker first. Then release `20261228130000_patreon_known_checks.sql`
+through the ControlPlane catalog. Until then the worker keeps the existing
+five-minute retries and 503 for linked checks. The new SQL requires an explicit
+`validated` flag. Incomplete responses and provider or database errors still
+return 503, even alongside a saved check or when an unlinked job is parked.
+The worker rejects partial HTTP responses and JSON documents with nonempty
+or malformed `errors`, even when they also contain usable membership data.
+Only an HTTP 404 from the individual member endpoint counts as a missing
+member. Missing evidence preserves prior grants. Investigate persistent 404s.
 
 The private `patreon_roles` schema has RLS and no browser access. Its sole public
 RPC is executable only by `service_role`. Durable intent, membership snapshots,
 role projection and audit updates are transactional. A trigger on the existing
-account-link table serializes link changes with worker commits. No control-plane
-schema, provider, runner or object-storage access is involved.
+account-link table serializes link changes with worker commits. Scheduling
+reads hosting grace state without modifying servers or grants.
 
 ## Activation
 

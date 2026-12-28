@@ -13,6 +13,15 @@ function resourceId(type: string, id: string): boolean {
     return type === "member" ? UUID.test(id) : ["user", "campaign", "tier"].includes(type) && IDENTIFIER.test(id);
 }
 function resource(value: unknown, type: string): value is Record<string, unknown> & { id: string } { return record(value) && value.type === type && typeof value.id === "string" && resourceId(type, value.id); }
+// Check the JSON:API envelope before interpreting data. Never forward provider error text.
+export function patreonDocument(value: unknown) {
+    if (!record(value) || !Object.hasOwn(value, "data") || Object.hasOwn(value, "error")
+        || (Object.hasOwn(value, "errors") && (!Array.isArray(value.errors) || value.errors.length > 0))) {
+        incomplete("invalid_response");
+    }
+    return value;
+}
+
 // Accept only a complete bounded response; never follow provider pagination URLs.
 function completePagination(value: Record<string, unknown>, count: number): void {
     if (value.links !== undefined) {
@@ -97,8 +106,8 @@ function requireCompleteBilling(billing: Record<string, unknown>, eligible: bool
         [charge === null || (typeof charge === "string" && charge.length > 0), "Invalid charge status"],
         [typeof gifted === "boolean", "Invalid gift flag"],
         [typeof trial === "boolean" || (eligible && trial === null), "Invalid trial flag"],
-        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
         [eligible || (typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0), "Invalid entitled amount"],
+        [chargedAt !== null || ((eligible || giftFunded(billing)) && neverCharged), "Missing or invalid charge date"],
     ];
     const failed = checks.find(([complete]) => !complete);
     if (!failed) return chargedAt;
@@ -233,6 +242,7 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
     if (!record(body) || !resource(body.data, "member") || !Array.isArray(body.included)) throw new Error("Invalid member response");
     const user = relationship(body.data, "user");
     if (!resource(user, "user")) throw new Error("Invalid member identity");
+    patreonDocument(body);
     const result = await verifyPatreonMembership({
         data: { type: "user", id: user.id, relationships: { memberships: { data: [{ type: "member", id: body.data.id }] } } },
         included: [body.data, ...body.included], links: body.links, meta: body.meta,

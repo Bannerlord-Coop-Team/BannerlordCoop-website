@@ -57,8 +57,7 @@ async function applyFencedCheckMigration() {
     await db.exec(sql);
 }
 
-before(async () => {
-    db = new PGlite();
+async function installBeforeKnownChecks() {
     await installRoleSchema();
     await applyFencedCheckMigration();
     await applyFencedCheckMigration();
@@ -68,6 +67,14 @@ before(async () => {
     const schedule = await readFile(new URL("../../migrations/20261228060000_patreon_recheck_schedule.sql", import.meta.url), "utf8");
     await db.exec(schedule);
     await db.exec(schedule);
+}
+
+before(async () => {
+    db = new PGlite();
+    await installBeforeKnownChecks();
+    const knownChecks = await readFile(new URL("../../migrations/20261228130000_patreon_known_checks.sql", import.meta.url), "utf8");
+    await db.exec(knownChecks);
+    await db.exec(knownChecks);
 });
 after(async () => { await db?.close(); });
 beforeEach(resetRoleFixtures);
@@ -614,7 +621,7 @@ for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
             return Response.json(allocationSnapshot(5000, id, String(Number(id.slice(-12)))));
         });
         const first = await runWorker(worker);
-        assert.equal(first.status, earlierResult === "banned accounts" ? 200 : 503);
+        assert.equal(first.status, 200);
         assert.deepEqual(checked.splice(0), Array.from({ length: 20 }, (_, index) => backlogMember(index + 1)));
         assert.equal((await db.query("select 1 from public.membership_heads where revision <> 1")).rows.length, 0);
 
@@ -685,7 +692,7 @@ for (const [status, reasons, roleResults, otherResults] of [
                 Object.assign(fixture.data.attributes, { last_charge_status: status, last_charge_date: date });
                 const result = (roleTier ? roleResults : otherResults)[index];
                 const response = await runWorker(allocationHandler(async () => Response.json(fixture)));
-                assert.equal(response.status, result === "retry" ? 503 : 200);
+                assert.equal(response.status, result === "retry" && reasons[index] !== "charge_not_reported" ? 503 : 200);
                 const after = await allocationHead();
                 if (result === "retry") assert.deepEqual(after, before);
                 else assert.equal(after.evidence.verification, result);
@@ -1004,7 +1011,8 @@ for (const scenario of ["new", "deleted grace", "funded relink", "lapsed", "live
                     return Response.json(data);
                 }));
                 const success = ["qualifying", "nonqualifying", "review_required"].includes(result);
-                assert.equal(response.status, success ? 200 : 503);
+                const checked = result === "member_not_found" || result === "charge_not_reported";
+                assert.equal(response.status, success || checked ? 200 : 503);
                 if (success) assert.equal((await allocationHead()).evidence.verification, result);
                 else assert.deepEqual(await allocationHead(), before);
                 const original = success ? "observed_at + interval '6 hours'" : "last_check_started_at + interval '5 minutes'";
@@ -1032,7 +1040,7 @@ test("recheck after a relink starts immediately and an obsolete failure cannot p
     assert.equal(await minutesUntilCheck(), 5);
 });
 
-test("recheck puts twenty failed links behind the next due member without raising the run cap", async () => {
+test("recheck puts twenty missing members behind the next due member without raising the run cap", async () => {
     await seedGraceBacklog(21);
     await db.exec(`truncate control_plane.hosting_subscription_grace;
         insert into public.patreon_accounts(user_id,patreon_user_id,linked_at)
@@ -1040,7 +1048,7 @@ test("recheck puts twenty failed links behind the next due member without raisin
         update patreon_roles.memberships set due_at=now(),priority=0;`);
     await enable();
     const worker = allocationHandler(async () => new Response(null, { status: 404 }));
-    assert.equal((await runWorker(worker)).status, 503);
+    assert.equal((await runWorker(worker)).status, 200);
     assert.deepEqual((await db.query(`select count(*)::int as delayed from patreon_roles.memberships
         where priority=0 and due_at between now()+interval '4 minutes' and now()+interval '5 minutes'`)).rows, [{ delayed: 20 }]);
     const next = await rpc("acquire") as Lease;
@@ -1049,4 +1057,237 @@ test("recheck puts twenty failed links behind the next due member without raisin
     const third = await rpc("acquire") as Lease;
     await rpc("release", { token: third.token });
     assert.equal(await rpc("acquire"), null);
+});
+
+for (const [detail, answer, verification] of [
+    ["charge_not_reported", noCharge, "review_required"],
+    ["member_not_found", () => new Response(null, { status: 404 }), "nonqualifying"],
+] as const) {
+    test(`known check: repeated ${detail} slows only an old link and an event wakes it`, async () => {
+        await allocationLink();
+        await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+            update public.membership_heads set evidence=jsonb_build_object('verification','${verification}')`);
+        const before = await allocationHead();
+        const worker = allocationHandler(async () => answer());
+        for (const minutes of [5, 30]) {
+            await db.exec("update patreon_roles.memberships set due_at=now()");
+            const response = await runWorker(worker);
+            assert.equal(response.status, 200);
+            assert.deepEqual(await response.json(), { code: "synced" });
+            assert.equal(await roleReadFailure(), detail);
+            assert.equal(await minutesUntilCheck(), minutes);
+            assert.deepEqual(await allocationHead(), before);
+            assert.equal(await role(), "User");
+            assert.deepEqual((await db.query(`select last_check_started_at is not null as checked, observed_at is null as untouched,
+                last_failed_at is null as healthy from patreon_roles.memberships`)).rows, [{ checked: true, untouched: true, healthy: true }]);
+        }
+        await allocationEvent();
+        assert.equal(await minutesUntilCheck(), 0);
+        assert.equal((await runWorker(allocationHandler())).status, 200);
+        assert.equal((await allocationHead()).evidence.verification, "qualifying");
+        assert.equal(await roleReadFailure(), null);
+    });
+}
+
+test("known check: the 30-minute deadline alone can recover a newly paid member", async () => {
+    await allocationLink();
+    await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+        update public.membership_heads set evidence='{"verification":"review_required"}';
+        update patreon_roles.memberships set last_error='charge_not_reported'`);
+    let reads = 0;
+    const worker = allocationHandler(async () => ++reads === 1 ? noCharge() : Response.json(allocationSnapshot()));
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(await minutesUntilCheck(), 30);
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(reads, 1);
+    // Advance just the scheduled deadline in the fixture, without sending a webhook or relinking.
+    await db.exec("update patreon_roles.memberships set due_at=due_at-interval '30 minutes'");
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(reads, 2);
+    assert.equal((await allocationHead()).evidence.verification, "qualifying");
+    assert.equal(await roleReadFailure(), null);
+});
+
+test("known check: no charge and a member 404 leave discovery running", async () => {
+    await allocationLink();
+    await known(otherMember);
+    await rpc("queue", { memberId: otherMember });
+    await db.exec("update patreon_roles.sync_state set scan_due=now()");
+    const response = await runWorker(allocationHandler(async input => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("/members")) return Response.json({ data: [], links: { next: null } });
+        return path.endsWith(member) ? noCharge() : new Response(null, { status: 404 });
+    }));
+    assert.equal(response.status, 200);
+    assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due>now()")).rows.length, 1);
+});
+
+test("known check: real failures in the same run still report 503", async () => {
+    await allocationLink();
+    await known(otherMember);
+    await rpc("queue", { memberId: otherMember });
+    const response = await runWorker(allocationHandler(async input =>
+        new URL(String(input)).pathname.endsWith(member) ? noCharge() : new Response(null, { status: 429 })));
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { code: "sync_incomplete" });
+    assert.equal(await roleReadFailure(), "charge_not_reported");
+    assert.equal(await minutesUntilCheck(), 5);
+});
+
+test("known check: a database failure recording a member 404 is still an outage", async () => {
+    await allocationLink();
+    const response = await runWorker(allocationHandler(async () => new Response(null, { status: 404 }), async (operation, input) => {
+        if (operation === "failed") throw new Error("database unavailable");
+        return rpc(operation, input);
+    }));
+    assert.equal(response.status, 503);
+    assert.equal(await roleReadFailure(), null);
+    assert.equal(await minutesUntilCheck(), 5);
+});
+
+test("known check: repeated answers stay fast on fresh links, qualifying accounts and active grace", async () => {
+    await allocationLink();
+    const check = allocationHandler(async () => noCharge());
+    await db.exec("update public.membership_heads set evidence='{\"verification\":\"review_required\"}'");
+    for (const state of ["fresh", "qualifying", "grace"]) {
+        if (state === "qualifying") {
+            await db.exec("update public.patreon_accounts set linked_at=now()-interval '2 days'");
+            await runWorker(allocationHandler());
+            assert.equal(await role(), "Standard Server");
+        }
+        if (state === "grace") {
+            await db.exec("truncate public.membership_heads cascade");
+            await scheduleGrace();
+            await db.exec("update patreon_roles.memberships set eligible=false,website_user_id=null");
+        }
+        const before = await allocationHead();
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await db.exec("update patreon_roles.memberships set due_at=now()");
+            assert.equal((await runWorker(check)).status, 200);
+            assert.equal(await minutesUntilCheck(), 5);
+            assert.deepEqual(await allocationHead(), before);
+            if (state === "qualifying") assert.equal(await role(), "Standard Server");
+        }
+    }
+});
+
+test("known check: grace opened during the longer retry can preempt it", async () => {
+    await known(); await link(); await scheduleGrace();
+    await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+        update patreon_roles.memberships set last_error='member_not_found';
+        delete from control_plane.hosting_subscription_grace`);
+    const worker = allocationHandler(async () => new Response(null, { status: 404 }));
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(await minutesUntilCheck(), 30);
+    await db.exec(`insert into control_plane.hosting_subscription_grace
+        select server_id, owner_discord_user_id, owner_discord_user_id, 'patreon', '${campaign}', '${patreonUser}', '1',
+            ${graceTime("-2 minutes")} from control_plane.managed_servers;
+        update patreon_roles.memberships set last_check_started_at=now()-interval '3 minutes', due_at=now()+interval '27 minutes'`);
+    assert.deepEqual((await rpc("acquire") as Lease).jobs.map(job => job.memberId), [member]);
+});
+
+for (const field of ["included", "campaign", "tiers", "amount", "patron", "pagination"] as const) {
+    test(`known check: partial null-charge response missing ${field} stays on a five-minute retry`, async () => {
+        await allocationLink();
+        await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+            update public.membership_heads set evidence='{"verification":"review_required"}';
+            update patreon_roles.memberships set last_error='charge_not_reported'`);
+        const before = await allocationHead();
+        const fixture = await noCharge().json();
+        if (field === "included") delete fixture.included;
+        if (field === "campaign") fixture.included.shift();
+        if (field === "tiers") fixture.included.pop();
+        if (field === "amount") delete fixture.data.attributes.currently_entitled_amount_cents;
+        if (field === "patron") delete fixture.data.attributes.patron_status;
+        if (field === "pagination") fixture.links = { next: "untrusted" };
+        const response = await runWorker(allocationHandler(async () => Response.json(fixture)));
+        assert.equal(response.status, 503);
+        assert.equal(await minutesUntilCheck(), 5);
+        assert.notEqual(await roleReadFailure(), "charge_not_reported");
+        assert.deepEqual(await allocationHead(), before);
+    });
+}
+
+test("known check: an unlinked member's 429 cannot hide behind a saved check or a deferred job", async () => {
+    await allocationLink();
+    await known(otherMember, "456");
+    await rpc("queue", { memberId: otherMember });
+    const response = await runWorker(allocationHandler(async input =>
+        new URL(String(input)).pathname.endsWith(member) ? noCharge() : new Response(null, { status: 429 })));
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { code: "sync_incomplete" });
+    assert.equal(await roleReadFailure(), "charge_not_reported");
+    assert.equal(await minutesUntilCheck(), 5);
+    assert.equal((await db.query(`select 1 from patreon_roles.memberships
+        where last_error='rate_limited' and due_at='infinity'`)).rows.length, 1);
+});
+
+test("known check: website first keeps the five-minute retry until the migration", async () => {
+    const migrated = db;
+    db = new PGlite();
+    try {
+        await installBeforeKnownChecks();
+        await resetRoleFixtures();
+        await allocationLink();
+        await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+            update public.membership_heads set evidence='{"verification":"review_required"}'`);
+        const partial = await noCharge().json();
+        delete partial.included;
+        for (const answer of [noCharge(), Response.json(partial), new Response(null, { status: 404 })]) {
+            await db.exec("update patreon_roles.memberships set due_at=now(),last_error='charge_not_reported'");
+            assert.equal((await runWorker(allocationHandler(async () => answer))).status, 503);
+            assert.equal(await minutesUntilCheck(), 5);
+        }
+    } finally {
+        await db.close();
+        db = migrated;
+    }
+});
+
+test("known check: an older worker cannot slow an unvalidated diagnostic", async () => {
+    await allocationLink();
+    await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+        update public.membership_heads set evidence='{"verification":"review_required"}';
+        update patreon_roles.memberships set last_error='charge_not_reported'`);
+    const lease = await rpc("acquire") as Lease;
+    const result = await rpc("failed", { token: lease.token, ...lease.jobs[0], reason: "evidence_unavailable",
+        detail: "charge_not_reported" });
+    assert.deepEqual(result, { retry: true });
+    assert.equal(await minutesUntilCheck(), 5);
+});
+
+for (const [problem, extra, status] of [
+    ["billing errors", { errors: [{ code: "billing_failed", detail: "untrusted" }] }, 200],
+    ["malformed errors", { errors: {} }, 200],
+    ["null errors", { errors: null }, 200],
+    ["singular error", { error: "untrusted" }, 200],
+    ["partial content", {}, 206],
+] as const) {
+    test(`Patreon document: ${problem} cannot back off a repeated null charge or apply paid data`, async () => {
+        await allocationLink();
+        await db.exec(`update public.patreon_accounts set linked_at=now()-interval '2 days';
+            update public.membership_heads set evidence='{"verification":"review_required"}'`);
+        const before = await allocationHead();
+        for (const fixture of [await noCharge().json(), allocationSnapshot()]) {
+            await db.exec("update patreon_roles.memberships set due_at=now(),last_error='charge_not_reported'");
+            const response = await runWorker(allocationHandler(async () => Response.json({ ...fixture, ...extra }, { status })));
+            assert.equal(response.status, 503);
+            assert.deepEqual(await response.json(), { code: "sync_incomplete" });
+            assert.equal(await minutesUntilCheck(), 5);
+            assert.notEqual(await roleReadFailure(), "charge_not_reported");
+            assert.deepEqual(await allocationHead(), before);
+            assert.equal(await role(), "User");
+        }
+    });
+}
+
+test("Patreon document: only a member HTTP 404 can confirm a missing member despite an error body", async () => {
+    await allocationLink();
+    const failure = { errors: [{ status: "404" }] };
+    assert.equal((await runWorker(allocationHandler(async () => Response.json(failure, { status: 404 })))).status, 200);
+    assert.equal(await roleReadFailure(), "member_not_found");
+    await db.exec("update patreon_roles.sync_state set scan_due=now()");
+    const page = { ...failure, data: [], links: { next: null } };
+    assert.equal((await runWorker(allocationHandler(async () => Response.json(page)))).status, 503);
+    assert.equal((await db.query("select 1 from patreon_roles.sync_state where scan_due<=now()")).rows.length, 1);
 });

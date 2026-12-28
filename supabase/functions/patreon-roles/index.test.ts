@@ -188,6 +188,13 @@ test("worker fetches authoritative fixed-origin membership and completes under i
     assert.deepEqual(calls[1].input, { token, generation: 1, memberId, userId: "123", eligible: true });
 });
 
+test("Patreon document: role-only reads reject an error alongside a valid member", async () => {
+    const { handler, calls } = setup(async () => Response.json({ ...membership(), errors: [{ detail: "untrusted" }] }));
+    assert.equal((await handler(sync())).status, 503);
+    assert.deepEqual(calls.map(call => call.operation), ["acquire", "failed", "release"]);
+    assert.equal(calls[1].input.detail, "invalid_document");
+});
+
 test("404, throttling, token expiry, oversized and malformed responses never become revocations", async () => {
     for (const response of [
         new Response(null, { status: 404 }), new Response(null, { status: 401 }), new Response(null, { status: 429 }),
@@ -225,7 +232,8 @@ for (const [description, memberResponse, detail] of memberResponseFailures) {
         assert.equal((await createPatreonRoleHandler(options)(sync())).status, 503);
         assert.deepEqual(calls.slice(1), [
             { operation: "complete", input: { token, generation: 1, memberId, userId: "123", eligible: true } },
-            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable", detail } },
+            { operation: "failed", input: { token, memberId: malformedMember, generation: 2, reason: "evidence_unavailable", detail,
+                ...(detail === "member_not_found" && { validated: true }) } },
             { operation: "release", input: { token } },
         ]);
     });
@@ -279,7 +287,7 @@ test("only the exact PostgREST identity rejection explains a changed linked iden
     }
 });
 
-test("unlinked upstream failures are durably deferred without reporting an operational error", async () => {
+test("an unlinked member 404 is durably deferred without reporting an operational error", async () => {
     const { options, calls } = setup(async () => new Response(null, { status: 404 }));
     const rpc = options.rpc;
     options.rpc = async (operation, input) => operation === "failed"

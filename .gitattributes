@@ -20,3 +20,4 @@ supabase/migrations/20261123000000_membership_price_and_loss_breaker.sql text eo
 supabase/migrations/20261228030000_patreon_check_reasons.sql text eol=lf
 supabase/migrations/20261228030100_validate_patreon_check_reasons.sql text eol=lf
 supabase/migrations/20261228060000_patreon_recheck_schedule.sql text eol=lf
+supabase/migrations/20261228130000_patreon_known_checks.sql text eol=lf
