@@ -77,14 +77,17 @@ recovers lost wakeups, expired worker leases and failed jobs without restoring
 the worker and reset the link age. Recovery cadence, backlog and upstream
 outages can delay a check beyond its scheduled time.
 
-The database schedules the next check under the worker lease. After a completed
-review, a nonqualifying result or an unsettled membership read (including a
-missing member), new links retry after five minutes for the first two hours
-and after 30 minutes until the link is 24 hours old. Qualifying accounts and
-active grace keep the regular deadlines. Transport errors keep the five-minute
-retry. After 24 hours a missing charge or member retries after six hours only
-if retained Patreon history shows no previous qualification. Other successful
-checks use six hours. Unlinked members sleep until a webhook or link wakes them.
+For the first 24 hours after linking, a completed review or nonqualifying
+result can only bring the next check forward. The worker takes the earlier
+of the ordinary deadline and five minutes for the first two hours, then
+30 minutes for the rest of the day. Failed reads keep their five-minute
+retry. Grace deadlines can still preempt a periodic check.
+
+After 24 hours a missing charge or member retries after six hours only if
+the account has never qualified, owns no live server and has no active
+Patreon grace on a live server. Other failures keep their regular deadlines.
+Successful qualifying checks use six hours. Unlinked members sleep until a
+webhook or link wakes them.
 Discovery runs initially and every six hours. It reads identity mappings in pages
 of 100, fetching individual membership/billing records only for linked identities
 or explicitly queued events. With 299 known, unlinked members and no events, a
