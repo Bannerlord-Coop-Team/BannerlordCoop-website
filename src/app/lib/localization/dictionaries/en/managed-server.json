@@ -307,7 +307,7 @@
   "campaigns.deleted": "Campaign deletion queued.",
   "campaigns.mode.legend": "Campaign mode",
   "campaigns.mode.unknownHelp": "War Sails support is unknown. Restart the server to re-check support.",
-  "campaigns.resetModsWarning": "Starting a new campaign currently removes uploaded mods too. Keep your mod files so you can upload them again.",
+  "campaigns.resetModsWarning": "Your mods stay installed, and enabled mods stay on unless you turn them off in Mods. If the server can’t keep your mods, it won’t reset the campaign. Keep a copy of your mod files.",
   "campaigns.mode.unknownReset": "Continuing now creates a Classic campaign.",
   "campaigns.importMods": "Mods at import",
   "campaigns.checkMods": "Open Mods to check which ones are enabled.",
