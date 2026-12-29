@@ -817,7 +817,7 @@
   "campaigns.deleted": "Campaign deletion queued.",
   "campaigns.mode.legend": "Kampagnenmodus",
   "campaigns.mode.unknownHelp": "Die War-Sails-Unterstützung ist unbekannt. Starte den Server neu, um sie erneut zu prüfen.",
-  "campaigns.resetModsWarning": "Wenn du eine neue Kampagne startest, werden derzeit auch hochgeladene Mods gelöscht. Bewahre die Dateien auf, damit du sie erneut hochladen kannst.",
+  "campaigns.resetModsWarning": "Deine Mods bleiben installiert und aktive Mods bleiben eingeschaltet, bis du sie unter „Mods“ deaktivierst. Kann der Server deine Mods nicht behalten, wird die Kampagne nicht zurückgesetzt. Bewahre eine Kopie deiner Mod-Dateien auf.",
   "campaigns.mode.unknownReset": "Wenn du jetzt fortfährst, wird eine klassische Kampagne erstellt.",
   "campaigns.importMods": "Mods beim Import",
   "campaigns.checkMods": "Öffne „Mods“, um zu sehen, welche aktiviert sind.",
