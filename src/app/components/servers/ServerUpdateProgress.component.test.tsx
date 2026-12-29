@@ -38,7 +38,8 @@ it("shows each phase of the update with a progress bar, the restore point and th
         "Starting the gameWaiting", "Checking that the server is readyWaiting",
     ]);
     expect(container.textContent).toContain("Automatic update to 0.1.11");
-    expect(container.textContent).toContain("A backup was created before the update. You can restore it any time from Backups.");
+    expect(container.textContent).toContain("Check Backups for the expiry date. Deleting the server ends access to its backups.");
+    expect(container.textContent).not.toContain("any time");
     expect(container.querySelector("ol")?.getAttribute("aria-live")).toBe("polite");
 });
 

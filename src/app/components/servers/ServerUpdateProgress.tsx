@@ -57,7 +57,7 @@ export function ServerUpdateProgress({ job }: { job: BuildUpdateJob }) {
             {liveStatusText(job, activeStatus, t)}
         </p>
         <p role="status" aria-live="polite" className="text-sm text-foreground-muted">{stoppedShort ? "" : job.progress}</p>
-        {job.backup !== null && <p className="text-sm text-foreground-muted">{t("serverUpdate.backupCreatedBeforeTheUpdateRestoreItAnyTimeFromBackups")}</p>}
+        {job.backup !== null && <p className="text-sm text-foreground-muted">{t("serverUpdate.preUpdateBackupRetention")}</p>}
         {succeeded && <p className="text-sm font-medium text-foreground">{job.progress}</p>}
         {job.state === "failed" && <div role="alert" className="space-y-1 rounded-md border border-red-400/40 bg-red-400/[0.07] p-3 text-sm">
             <p className="font-semibold text-red-200">{t("serverUpdate.theUpdateDidNotFinish")}</p>
