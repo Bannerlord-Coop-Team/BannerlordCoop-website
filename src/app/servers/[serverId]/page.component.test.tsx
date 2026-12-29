@@ -27,7 +27,7 @@ vi.mock("@/app/lib/localization/server", () => ({
 const mocks = vi.hoisted(() => ({
     getUser: vi.fn(), getSession: vi.fn(), managedServers: vi.fn(), preview: vi.fn(), hostedAccess: vi.fn(),
     backups: vi.fn(), backupStatus: vi.fn(), files: vi.fn(), requestBackup: vi.fn(), requestVisibility: vi.fn(), refresh: vi.fn(),
-    saves: vi.fn(), generations: vi.fn(), notices: vi.fn(), move: vi.fn(),
+    saves: vi.fn(), generations: vi.fn(), notices: vi.fn(), move: vi.fn(), deletion: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
     // Model Next's terminal redirect without rendering a denied page.
@@ -54,7 +54,7 @@ vi.mock("@/app/lib/hosting/my-servers", async (importOriginal) => ({
 }));
 vi.mock("@/app/lib/hosting/my-servers-server", () => ({
     getMyServerSummary: mocks.managedServers,
-    getMyServerDeletionStatus: async () => null,
+    getMyServerDeletionStatus: mocks.deletion,
     getMyServerNotices: mocks.notices,
     getMyServerMoveStatus: mocks.move,
 }));
@@ -86,6 +86,7 @@ beforeEach(() => {
     mocks.saves.mockRejectedValue(new MyServersApiError("server_api_not_configured", "Not configured"));
     mocks.notices.mockResolvedValue([]);
     mocks.move.mockResolvedValue(null);
+    mocks.deletion.mockResolvedValue(null);
 });
 
 it("redirects anonymous visitors to login", async () => {
@@ -548,6 +549,20 @@ it("still surfaces an unclassified single-server read failure", async () => {
         await expect(page()).rejects.toThrow("Unexpected");
         expect(error).toHaveBeenCalledExactlyOnceWith("Managed server detail failed to load", failure);
     } finally { error.mockRestore(); }
+});
+
+it.each([
+    ["Finishing up", "Server deletion completed."],
+    ["Deleted without a final backup because the saved data could not be backed up.", "Server deleted without a final backup. We couldn’t back up your campaign."],
+])("shows the owner's completed deletion receipt after the summary disappears (%s)", async (progress, expected) => {
+    mocks.managedServers.mockRejectedValueOnce(new MyServersApiError("server_not_found", "Gone"));
+    mocks.deletion.mockResolvedValueOnce({ serverId: managedId, operationState: "deleted", job: { state: "succeeded", progress } });
+    const html = renderToStaticMarkup(<TestLocalization>{await page()}</TestLocalization>);
+    expect(mocks.deletion).toHaveBeenCalledExactlyOnceWith("token", managedId, expect.any(AbortSignal));
+    expect(html).toContain(expected);
+    expect(html).not.toContain("access changed");
+    expect(mocks.backups).not.toHaveBeenCalled();
+    expect(mocks.files).not.toHaveBeenCalled();
 });
 
 it.each(["server_not_found", "forbidden"])("renders access-removed state when the single-server read returns %s", async code => {

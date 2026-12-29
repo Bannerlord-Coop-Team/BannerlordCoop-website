@@ -31,6 +31,12 @@ async function openConfirmed() { await render(); await click("Delete server…")
 it("requires the exact name and acknowledgement even when the form is submitted directly", async () => {
     await render(); await click("Delete server…");
     expect(document.activeElement).toBe(button("Cancel"));
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.getAttribute("aria-describedby")).toContain("delete-server-backup");
+    expect(dialog.textContent).toContain("7 days from your request");
+    expect(dialog.textContent).toContain("If the save is missing or damaged, deletion can proceed without a final backup.");
+    expect(dialog.textContent).toContain("You lose access to backups when the server is deleted.");
+    expect(dialog.textContent).not.toContain("server and all data");
     expect(button("Permanently delete server").disabled).toBe(true);
     await type("the northern march"); await acknowledge();
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
