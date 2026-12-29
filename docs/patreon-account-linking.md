@@ -77,6 +77,11 @@ completion authority belongs to that exact account and its generation is current
 No client hydration, completion cookie, manual confirmation, Recover or Resolve is
 required. The deployed JSON:API response handling and bounded safe diagnostics remain.
 
+After consuming a ticket or state, the callback retries only a replacement insert
+that PostgreSQL refused with `55P03`. It sends the identical row at most three times
+within four seconds. It never repeats consumption or the provider code exchange.
+Persistent contention returns the visitor to Account to start a fresh authorization.
+
 The Edge completion's `membership_complete` RPC is the atomic website DB commit:
 authority consumption, globally unique Patreon link, evidence, receipt and outbox
 commit together or roll back together. External OAuth and Auth are not part of this
