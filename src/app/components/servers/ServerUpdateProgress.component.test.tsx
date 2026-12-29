@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { BuildStepState, BuildUpdateJob } from "../../../../supabase/functions/_shared/server-build-contract";
 import { ServerUpdateProgress, ServerUpdateProgressStatus } from "./ServerUpdateProgress";
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
+import { LocalizationProvider } from "@/app/lib/localization/client";
+import fr from "@/app/lib/localization/dictionaries/fr/managed-server.json";
 import { finishedUpdateJob, updateJob, updateSteps } from "./ServerUpdateProgress.test-utils";
 
 const jobId = updateJob().jobId;
@@ -38,7 +40,8 @@ it("shows each phase of the update with a progress bar, the restore point and th
         "Starting the gameWaiting", "Checking that the server is readyWaiting",
     ]);
     expect(container.textContent).toContain("Automatic update to 0.1.11");
-    expect(container.textContent).toContain("A backup was created before the update. You can restore it any time from Backups.");
+    expect(container.textContent).toContain("Check Backups for the expiry date. Deleting the server ends access to its backups.");
+    expect(container.textContent).not.toContain("any time");
     expect(container.querySelector("ol")?.getAttribute("aria-live")).toBe("polite");
 });
 
@@ -79,6 +82,16 @@ it("reports a failed update with its reason, the automatic return and the next s
     expect(container.querySelector('[aria-current="step"]')).toBeNull();
     expect([...container.querySelectorAll("ol li")][3].textContent).toBe("Installing 0.1.11Failed");
     expect(container.textContent).not.toContain(jobId);
+});
+
+it("localizes a load crash in French without losing the backup date or help link", async () => {
+    const failed = job(["done", "done", "done", "done", "failed"], { state: "failed", failureCode: "update_launch_crash_active",
+        backup: { backupId: jobId }, failureMessage: "The game crashed. Backup until 2026-12-30 10:00 UTC.", nextStep: "Select Stop." });
+    await act(async () => root.render(<LocalizationProvider locale="fr" messages={{ "managed-server": fr }}>
+        <ServerUpdateProgress job={failed} /></LocalizationProvider>));
+    expect(container.textContent).toMatch(/campagne.*2026-12-30 10:00 UTC.*Le jeu a planté.*mod/u);
+    expect(container.textContent).not.toMatch(/game crashed|Select Stop/u);
+    expect(container.querySelector('[role="alert"] a')).not.toBeNull();
 });
 
 it("reports a cancelled update", async () => {

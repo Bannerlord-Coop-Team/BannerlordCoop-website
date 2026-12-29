@@ -55,6 +55,13 @@ for (const state of ["succeeded", "failed", "cancelled"] as const) {
     });
 }
 
+test("a reopened console shows the active update crash without refreshing, then drops it when cleared", () => {
+    const read = (failureCode: string) => ({ serverId, job: updateJobInState("failed", { failureCode }) });
+    const active = nextUpdatePollStep({ status: read("update_launch_crash_active"), follow: idle, now, deadline });
+    assert.deepEqual([active.show.kind, active.poll, active.refresh], ["job", "stop", false]);
+    assert.equal(nextUpdatePollStep({ status: read("update_launch_crash"), follow: active.follow, now, deadline }).show.kind, "hidden");
+});
+
 test("hides a different finished job after settling, without refreshing", () => {
     const step = nextUpdatePollStep({ status: status("failed", otherJobId), follow: { kind: "settled", jobId }, now, deadline });
     assert.deepEqual(step, { show: { kind: "hidden" }, error: null, refresh: false, poll: "stop", follow: idle });

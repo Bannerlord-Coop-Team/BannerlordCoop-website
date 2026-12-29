@@ -508,6 +508,14 @@ describe("ManagedServerBackups owner experience", () => {
         observedGameState: "running",
     };
 
+    it("explains the actual restart condition even when the last observation was failed", async () => {
+        vi.mocked(window.confirm).mockReturnValueOnce(false);
+        await render({ ...activeStatus, job: null, observedGameState: "failed", operationState: "degraded" });
+        await click("Restore save");
+        expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/running.*disconnected.*running or asleep.*set to run.*stopped/u));
+        expect(request).not.toHaveBeenCalled();
+    });
+
     it("confirms the brief interruption before backing up a running server, but not a stopped one", async () => {
         const confirm = vi.mocked(window.confirm);
         confirm.mockReturnValueOnce(false);
