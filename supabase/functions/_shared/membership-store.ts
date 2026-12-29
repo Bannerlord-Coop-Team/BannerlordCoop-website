@@ -1,6 +1,7 @@
 import { verifyWebsiteSessionContext } from "./session-context.ts";
 import { checkDatabaseContention, DatabaseContention } from "./database-contention.ts";
 import { boundedJson, optionalDiscord, exact, record, UUID } from "./membership.ts";
+const patreonStatesPath = "/rest/v1/patreon_oauth_states";
 // Closed retry contract: never expose PostgREST/provider errors to the browser.
 export class MembershipRateLimit extends Error {}
 export function membershipRateLimitResponse(): Response {
@@ -37,7 +38,7 @@ export function membershipStore(config: StoreConfig) {
                 if (!contention) throw new Error("Membership service unavailable");
             }
             const value = contention ? null : await boundedJson(response);
-            const typedRetry = record(value) && exact(value, ["version", "retry"])
+            const typedRetry = path !== patreonStatesPath && record(value) && exact(value, ["version", "retry"])
                 && [1, 2].includes(value.version as number) && value.retry === true;
             if (!contention && !typedRetry) return value;
             if (attempt >= 2) throw new DatabaseContention();
@@ -47,6 +48,13 @@ export function membershipStore(config: StoreConfig) {
         }
     }
     return {
+        async insertPatreonState(row: Record<string, unknown>) {
+            // Only an explicit lock refusal proves the insert rolled back. Keep the same body on every attempt.
+            const result = await request(patreonStatesPath, {
+                method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row),
+            });
+            if (!Array.isArray(result) || result.length !== 1 || result[0]?.token_hash !== row.token_hash) throw new Error("Invalid Patreon storage response");
+        },
         async user(authorization: string) {
             const userRead = request("/auth/v1/user", { headers: { Authorization: authorization } }).then(user => {
                 if (!record(user) || typeof user.id !== "string" || !UUID.test(user.id)) throw new Error("Unauthorized");
