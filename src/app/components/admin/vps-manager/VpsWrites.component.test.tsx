@@ -414,6 +414,35 @@ it("UI4, ORD5: the orders card's poll that sees an order ready re-reads the inve
     expect([manager.listOrders.mock.calls.length, manager.listVps.mock.calls.length]).toEqual(calls);
 });
 
+it.each([
+    { cp: "has not registered it", controlPlane: controlPlaneWith([]), asks: true },
+    { cp: "has registered it", controlPlane: controlPlaneWith([{ providerId: "alpha", vendorId: "vps-9", occupiedSlots: 0 }]), asks: false },
+    { cp: "host list cannot be read", controlPlane: { listHosts: async () => { throw new Error("CP down"); } }, asks: false },
+])("ORD2: a ready order placed without the fleet SSH key asks for a reinstall: $asks when the CP $cp", async ({ controlPlane, asks }) => {
+    const reads = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9", sshKeyApplied: false }]);
+    await dashboard.render({ reads, controlPlane }, "orders");
+
+    const text = dashboard.region("Alpha orders").textContent;
+    expect(text).toContain("vps-9");
+    expect(text?.includes("Ordered without the fleet SSH key")).toBe(asks);
+});
+
+it("ORD5: a ready order's IPv4 reads as loading while the inventory loads, and as unknown once that read failed", async () => {
+    const manager = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9" }]);
+    let failInventory = (): void => undefined;
+    manager.listVps.mockImplementation(() => new Promise((_, reject) => {
+        failInventory = () => reject(new VpsManagerError("timeout", "The VPS Manager did not answer in time."));
+    }));
+    await dashboard.render({ reads: manager }, "orders");
+    const card = dashboard.region("Alpha orders");
+    expect(card.textContent).toContain("Loading IPv4…");
+
+    failInventory();
+    await settle();
+
+    expect(card.textContent).toContain("IPv4 unknown (inventory not read)");
+});
+
 it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked unverified", async () => {
     const manager = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9" }]);
     manager.listVps.mockResolvedValue(inventory("alpha", [runningVps("alpha", "vps-9", { ipv4: "192.0.2.9" })]));
