@@ -11,7 +11,8 @@ export function isValidVpsName(name: string): boolean {
     return VPS_NAME_PATTERN.test(name);
 }
 
-/** Whether an order's VPS is ready but was ordered without the fleet SSH key, so its CP registration matters (ORD2). */
+/** Whether an order's VPS is ready but was ordered without the fleet SSH key, so its CP registration matters (ORD2).
+ * `sshKeyApplied` describes the order, so it stays false after a reinstall installs the key. */
 export function readyWithoutFleetKey(order: Order): boolean {
     return order.status === "ready" && !order.sshKeyApplied;
 }

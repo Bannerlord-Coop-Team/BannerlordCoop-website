@@ -6,35 +6,24 @@ import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { registrationLookupOrUnknown } from "@/app/lib/vps-manager/inventory-join";
 import { readyWithoutFleetKey, suggestsFleetKeyReinstall, unsettledOrderRefs } from "@/app/lib/vps-manager/orders";
 import type { Order, ProviderStatus, Vps } from "@/app/lib/vps-manager/types";
-import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
 import { controlPlaneHostsRead, hostKeysRead, inventoryRead, ordersRead } from "./read-definitions";
 import { actionButtonClass, CardTable, cellClass, enumLabel, HostKeyList, LivePollingStopped } from "./presentation";
 import { useLivePolling } from "./use-live-polling";
-import { mergeReads, useOnDemandRead, useReads } from "./use-reads";
+import { mergeReads, useOnDemandRead, useReads, type CardReads } from "./use-reads";
 
 const COLUMNS = ["Order", "Name", "Plan", "Region", "Status", "Created", "Invoice", "VPS"];
-/** What the other reads say about a ready order's VPS: its IPv4 text and its CP registration. */
-type VpsFacts = { ipv4: string; registration: Registration };
 
 /** The orders one provider's vendor still reports (ORD4), re-read with the inventory by the live poll while any is unsettled (UI4);
- * a ready order adds its VPS id, IPv4 and host key (ORD5), and suggests a reinstall while its VPS lacks the fleet SSH key and is unregistered (ORD2). */
+ * a ready order adds its VPS id, IPv4 and host key (ORD5), and suggests a reinstall while its VPS was ordered without the fleet SSH key and is unregistered (ORD2). */
 export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const orders = useReads([ordersRead(provider)]);
     const [list] = orders.data;
-    // The host list is read only when a ready order lacks the fleet SSH key, because the CP limits how often it may be read.
-    const needsRegistration = list?.items.some(readyWithoutFleetKey) ?? false;
-    const hosts = useReads(needsRegistration ? [controlPlaneHostsRead] : []);
     const inventory = useReads([inventoryRead(provider)]);
-    const { sources, refresh } = mergeReads(orders, inventory, hosts);
-
     const [vpsList] = inventory.data;
-    const [hostList] = hosts.data;
     const inventoryLoading = inventory.sources.some((source) => source.isFetching);
-    const registrationOf = registrationLookupOrUnknown(hostList);
-    const factsOf = (vpsId: string): VpsFacts => ({
-        ipv4: ipv4Text(vpsList?.items, vpsId, inventoryLoading), registration: registrationOf(provider.id, vpsId),
-    });
+    const keyReinstall = useFleetKeyReinstall(provider, list?.items ?? []);
+    const { sources, refresh } = mergeReads(orders, inventory, keyReinstall);
     // Any change in the unsettled orders, such as a new order, starts a new live poll.
     const unsettledRefs = unsettledOrderRefs(list?.items ?? []);
     const { expired, limitMinutes } = useLivePolling(unsettledRefs.length > 0, async () => {
@@ -50,13 +39,22 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
             <CardTable columns={COLUMNS}>
                 {list?.items.map((order) => (
                     <OrderRow key={order.orderRef} order={order}>
-                        <OrderVpsCell provider={provider} order={order} factsOf={factsOf} />
+                        <OrderVpsCell provider={provider} order={order} ipv4Of={(vpsId) => ipv4Text(vpsList?.items, vpsId, inventoryLoading)}
+                            suggestsReinstall={keyReinstall.suggestsReinstall} />
                     </OrderRow>
                 ))}
             </CardTable>
             {list?.items.length === 0 && <Empty>The vendor reports no open orders.</Empty>}
         </ReadCard>
     );
+}
+
+/** Which ready orders suggest a reinstall for the fleet SSH key (ORD2), with the CP host read that decides it. */
+function useFleetKeyReinstall(provider: ProviderStatus, orders: readonly Order[]): CardReads & { suggestsReinstall: (order: Order, vpsId: string) => boolean } {
+    // Read only when a ready order was placed without the key, because the CP limits how often its host list may be read.
+    const { data: [hostList], sources, refresh } = useReads(orders.some(readyWithoutFleetKey) ? [controlPlaneHostsRead] : []);
+    const registrationOf = registrationLookupOrUnknown(hostList);
+    return { sources, refresh, suggestsReinstall: (order, vpsId) => suggestsFleetKeyReinstall(order, registrationOf(provider.id, vpsId)) };
 }
 
 /** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3); `children` fill its VPS cell. */
@@ -76,10 +74,11 @@ function OrderRow({ order, children }: { order: Order; children: ReactNode }) {
 }
 
 /** A ready order's VPS with IPv4 and host key (ORD5), else the VPS id the vendor reports. */
-function OrderVpsCell({ provider, order, factsOf }: { provider: ProviderStatus; order: Order; factsOf: (vpsId: string) => VpsFacts }) {
+function OrderVpsCell({ provider, order, ipv4Of, suggestsReinstall }: {
+    provider: ProviderStatus; order: Order; ipv4Of: (vpsId: string) => string; suggestsReinstall: (order: Order, vpsId: string) => boolean;
+}) {
     if (order.status !== "ready" || order.vpsId === null) return <span className="font-mono text-xs">{order.vpsId ?? "—"}</span>;
-    const { ipv4, registration } = factsOf(order.vpsId);
-    return <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4} suggestReinstall={suggestsFleetKeyReinstall(order, registration)} />;
+    return <OrderVps provider={provider} vpsId={order.vpsId} ipv4={ipv4Of(order.vpsId)} suggestReinstall={suggestsReinstall(order, order.vpsId)} />;
 }
 
 /** A ready order's IPv4 as the inventory lists it, else why it is not shown: loading, unread or not listed yet (ORD5). */

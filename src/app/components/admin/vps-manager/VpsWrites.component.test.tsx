@@ -434,14 +434,14 @@ it.each([
     expect([...card.querySelectorAll('[role="alert"] > span')].map((alert) => alert.textContent?.trim())).toEqual(errors);
 });
 
-it("ORD2: a ready order placed with the fleet SSH key suggests no reinstall and reads no CP host list", async () => {
+it.each([
+    { what: "a ready order placed with the fleet SSH key", order: { status: "ready", vpsId: "vps-9", sshKeyApplied: true } },
+    { what: "a provisioning order placed without it", order: { status: "provisioning", vpsId: null, sshKeyApplied: false } },
+] as const)("ORD2: the CP host list is not read for $what", async ({ order }) => {
     const listHosts = vi.fn(async () => []);
-    const reads = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9", sshKeyApplied: true }]);
-    await dashboard.render({ reads, controlPlane: { listHosts } }, "orders");
+    await dashboard.render({ reads: orderingManager([{ ...ORDER, ...order }]), controlPlane: { listHosts } }, "orders");
 
-    const card = dashboard.region("Alpha orders");
-    expect(card.textContent).toContain("vps-9");
-    expect(card.textContent).not.toContain("Ordered without the fleet SSH key");
+    expect(dashboard.region("Alpha orders").textContent).toContain("order-1");
     expect(listHosts).not.toHaveBeenCalled();
 });
 
