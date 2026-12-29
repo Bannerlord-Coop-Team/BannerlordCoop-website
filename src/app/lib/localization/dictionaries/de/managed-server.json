@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Lade die neueste Protokolldatei für die Fehlersuche oder einen Fehlerbericht herunter.",
   "serverUpdate.automaticUpdate": "Automatisches Update",
   "serverUpdate.automaticUpdateTo": "Automatisches Update auf {version}",
+  "serverUpdate.launchCrash": "Das Spiel ist beim Start mit der neuen Version abgestürzt. Wir konnten nicht bestätigen, dass die Rückkehr zur vorherigen Version sicher war. Stoppe den Server bei Bedarf. Wenn du Mods hinzugefügt hast, deaktiviere probeweise die zuletzt hinzugefügte Mod und starte den Server. Bevor du die Version wechselst oder einen Spielstand wiederherstellst, öffne ein „General Help“-Ticket auf {supportLink}.",
+  "serverUpdate.campaignBackupUntil": "Vor dem Update wurde ein Backup deiner Kampagne erstellt. Es wird bis {date} aufbewahrt. Wenn du den Server löschst, verlierst du den Zugriff auf seine Backups.",
   "serverUpdate.preUpdateBackupRetention": "Vor dem Update wurde ein Backup erstellt. Das Ablaufdatum findest du unter „Backups“. Wenn du den Server löschst, verlierst du den Zugriff auf seine Backups.",
   "serverUpdate.complete": "Abgeschlossen",
   "serverUpdate.hostingSupportIsInstallingABuild": "Der Hosting-Support installiert einen Build auf deinem Server",

@@ -1054,6 +1054,8 @@
   "maintenance.logDescription": "下载最新的日志文件，用于排查问题或提交错误报告。",
   "serverUpdate.automaticUpdate": "自动更新",
   "serverUpdate.automaticUpdateTo": "自动更新到 {version}",
+  "serverUpdate.launchCrash": "游戏在启动新版本时崩溃了。我们无法确认是否已安全回退到上一版本。请在必要时停止服务器。如果你添加过模组，请尝试禁用最近添加的那个模组，然后启动服务器。切换版本或恢复存档前，请在{supportLink}提交 General Help 工单。",
+  "serverUpdate.campaignBackupUntil": "更新前已为你的战役创建备份，保留至 {date}。删除服务器后，你将无法访问该服务器的备份。",
   "serverUpdate.preUpdateBackupRetention": "更新前已创建备份。请在“备份”中查看到期时间。删除服务器后，你将无法访问该服务器的备份。",
   "serverUpdate.complete": "已完成",
   "serverUpdate.hostingSupportIsInstallingABuild": "托管支持正在为你的服务器安装构建版本",

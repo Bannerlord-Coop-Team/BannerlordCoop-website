@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Sorun gidermek veya hata bildirmek için en son günlük dosyasını indirin.",
   "serverUpdate.automaticUpdate": "Otomatik güncelleme",
   "serverUpdate.automaticUpdateTo": "{version} sürümüne otomatik güncelleme",
+  "serverUpdate.launchCrash": "Oyun yeni sürümle başlatılırken çöktü. Önceki sürüme güvenli bir şekilde dönüldüğünü doğrulayamadık. Gerekirse sunucuyu durdurun. Mod eklediyseniz son eklediğiniz modu devre dışı bırakıp sunucuyu başlatmayı deneyin. Sürümü değiştirmeden veya bir kaydı geri yüklemeden önce {supportLink} üzerinden bir General Help destek talebi açın.",
+  "serverUpdate.campaignBackupUntil": "Güncellemeden önce seferinizin bir yedeği oluşturuldu. Yedek {date} tarihine kadar saklanır. Sunucuyu silerseniz yedeklerine erişiminizi kaybedersiniz.",
   "serverUpdate.preUpdateBackupRetention": "Güncellemeden önce bir yedek oluşturuldu. Son kullanma tarihini Yedekler bölümünde görebilirsiniz. Sunucuyu silerseniz yedeklerine erişiminizi kaybedersiniz.",
   "serverUpdate.complete": "Tamamlandı",
   "serverUpdate.hostingSupportIsInstallingABuild": "Barındırma desteği sunucunuza bir derleme kuruyor",

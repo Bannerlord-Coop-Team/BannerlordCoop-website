@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Baixe o arquivo de log mais recente para solucionar problemas ou relatar bugs.",
   "serverUpdate.automaticUpdate": "Atualização automática",
   "serverUpdate.automaticUpdateTo": "Atualização automática para {version}",
+  "serverUpdate.launchCrash": "O jogo travou ao iniciar na nova versão. Não foi possível confirmar o retorno seguro à versão anterior. Pare o servidor se necessário. Se você adicionou mods, tente desativar o último que adicionou e inicie o servidor. Antes de mudar de versão ou restaurar um jogo salvo, abra um ticket de General Help em {supportLink}.",
+  "serverUpdate.campaignBackupUntil": "Foi criado um backup da sua campanha antes da atualização. Ele será mantido até {date}. Se você excluir o servidor, perderá o acesso aos backups dele.",
   "serverUpdate.preUpdateBackupRetention": "Um backup foi criado antes da atualização. Confira a data de expiração em Backups. Se você excluir o servidor, perderá o acesso aos backups dele.",
   "serverUpdate.complete": "Concluído",
   "serverUpdate.hostingSupportIsInstallingABuild": "O suporte de hospedagem está instalando uma build no seu servidor",

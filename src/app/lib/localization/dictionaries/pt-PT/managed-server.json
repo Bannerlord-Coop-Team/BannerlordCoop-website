@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Transfira o ficheiro de registo mais recente para resolver problemas ou comunicar erros.",
   "serverUpdate.automaticUpdate": "Atualização automática",
   "serverUpdate.automaticUpdateTo": "Atualização automática para {version}",
+  "serverUpdate.launchCrash": "O jogo fechou inesperadamente ao iniciar na nova versão. Não foi possível confirmar o regresso em segurança à versão anterior. Pare o servidor se necessário. Se adicionou mods, experimente desativar o último que adicionou e inicie o servidor. Antes de mudar de versão ou restaurar um jogo guardado, abra um pedido de apoio em «General Help» no {supportLink}.",
+  "serverUpdate.campaignBackupUntil": "Foi criada uma cópia de segurança da sua campanha antes da atualização. Será conservada até {date}. Se eliminar o servidor, perderá o acesso às respetivas cópias de segurança.",
   "serverUpdate.preUpdateBackupRetention": "Foi criada uma cópia de segurança antes da atualização. Consulte a data de validade em Cópias de segurança. Se eliminar o servidor, perderá o acesso às respetivas cópias de segurança.",
   "serverUpdate.complete": "Concluído",
   "serverUpdate.hostingSupportIsInstallingABuild": "O apoio do serviço de alojamento está a instalar uma compilação no seu servidor",

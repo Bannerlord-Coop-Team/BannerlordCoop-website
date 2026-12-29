@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Téléchargez le dernier fichier journal pour le dépannage ou un rapport de bogue.",
   "serverUpdate.automaticUpdate": "Mise à jour automatique",
   "serverUpdate.automaticUpdateTo": "Mise à jour automatique vers {version}",
+  "serverUpdate.launchCrash": "Le jeu a planté au démarrage avec la nouvelle version. Nous n’avons pas pu confirmer le retour à la version précédente en toute sécurité. Arrêtez le serveur si nécessaire. Si vous avez ajouté des mods, essayez de désactiver le dernier ajouté, puis démarrez le serveur. Avant de changer de version ou de restaurer une sauvegarde, ouvrez un ticket « General Help » sur {supportLink}.",
+  "serverUpdate.campaignBackupUntil": "Une copie de sauvegarde de votre campagne a été créée avant la mise à jour. Elle sera conservée jusqu’au {date}. Si vous supprimez le serveur, vous perdrez l’accès à ses copies de sauvegarde.",
   "serverUpdate.preUpdateBackupRetention": "Une copie de sauvegarde a été créée avant la mise à jour. Consultez sa date d’expiration dans Copies de sauvegarde. Si vous supprimez le serveur, vous perdrez l’accès à ses copies de sauvegarde.",
   "serverUpdate.complete": "Terminé",
   "serverUpdate.hostingSupportIsInstallingABuild": "Le support d’hébergement installe un build sur votre serveur",

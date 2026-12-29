@@ -1054,6 +1054,8 @@
   "maintenance.logDescription": "トラブルシューティングやバグ報告用に最新のログファイルをダウンロードします。",
   "serverUpdate.automaticUpdate": "自動更新",
   "serverUpdate.automaticUpdateTo": "{version} への自動更新",
+  "serverUpdate.launchCrash": "新しいバージョンでの起動中にゲームがクラッシュしました。以前のバージョンに安全に戻せたか確認できませんでした。必要に応じてサーバーを停止してください。Mod を追加した場合は、最後に追加したものを無効にしてからサーバーを起動してみてください。バージョンを変更したりセーブデータを復元したりする前に、{supportLink} で「General Help」チケットを作成してください。",
+  "serverUpdate.campaignBackupUntil": "アップデート前にキャンペーンのバックアップを作成しました。{date} まで保管されます。サーバーを削除すると、そのバックアップにアクセスできなくなります。",
   "serverUpdate.preUpdateBackupRetention": "アップデート前にバックアップが作成されました。有効期限は「バックアップ」で確認できます。サーバーを削除すると、そのバックアップにアクセスできなくなります。",
   "serverUpdate.complete": "完了",
   "serverUpdate.hostingSupportIsInstallingABuild": "ホスティングサポートがサーバーにビルドをインストールしています",

@@ -1055,6 +1055,8 @@
   "maintenance.logDescription": "Download the latest log file for troubleshooting or bug reports.",
   "serverUpdate.automaticUpdate": "Automatic update",
   "serverUpdate.automaticUpdateTo": "Automatic update to {version}",
+  "serverUpdate.launchCrash": "The game crashed while starting on the new version. We couldn’t confirm a safe return to the previous version. Stop the server if needed. If you added mods, try disabling the last one you added, then start the server. Before changing versions or restoring a save, open a General Help ticket on {supportLink}.",
+  "serverUpdate.campaignBackupUntil": "A backup of your campaign was made before the update and is kept until {date}. Deleting the server ends access to its backups.",
   "serverUpdate.preUpdateBackupRetention": "A backup was created before the update. Check Backups for the expiry date. Deleting the server ends access to its backups.",
   "serverUpdate.complete": "Complete",
   "serverUpdate.hostingSupportIsInstallingABuild": "Hosting support is installing a build on your server",

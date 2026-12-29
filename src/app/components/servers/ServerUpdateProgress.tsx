@@ -1,6 +1,6 @@
 "use client";
 
-import { DiscordSupportText } from "@/app/components/ui/DiscordSupportLink";
+import { DiscordSupportText, discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
 import { useTranslations } from "@/app/lib/localization/client";
 import type { Translator } from "@/app/lib/localization/types";
 
@@ -17,7 +17,10 @@ const ERROR_KEYS: Record<UpdateProgressError, string> = {
 
 /** Shows the ordered steps of one update with a progress bar, live status, the restore point and any failure. */
 export function ServerUpdateProgress({ job }: { job: BuildUpdateJob }) {
-    const { t } = useTranslations("managed-server");
+    const { t, rich } = useTranslations("managed-server");
+    const launchCrash = job.failureCode === "update_launch_crash_active" || job.failureCode === "update_launch_crash";
+    // The backup DTO carries only its ID. The crash copy includes a UTC date only for a verified campaign backup.
+    const date = launchCrash && job.failureMessage?.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u)?.[0];
     const headingId = useId();
     const version = job.targetVersion;
     const labels: Record<BuildStepId, string> = {
@@ -54,15 +57,17 @@ export function ServerUpdateProgress({ job }: { job: BuildUpdateJob }) {
             {job.steps.map(step => <StepRow key={step.id} step={step} label={labels[step.id]} stateText={states[step.state]} />)}
         </ol>
         <p className="sr-only" role="status" aria-live="polite">
-            {liveStatusText(job, activeStatus, t)}
+            {activeStatus ?? (succeeded ? t("serverUpdate.complete") : launchCrash ? states.failed : job.progress)}
         </p>
         <p role="status" aria-live="polite" className="text-sm text-foreground-muted">{stoppedShort ? "" : job.progress}</p>
-        {job.backup !== null && <p className="text-sm text-foreground-muted">{t("serverUpdate.preUpdateBackupRetention")}</p>}
+        {job.backup !== null && <p className="text-sm text-foreground-muted">{date ? t("serverUpdate.campaignBackupUntil", { date }) : t("serverUpdate.preUpdateBackupRetention")}</p>}
         {succeeded && <p className="text-sm font-medium text-foreground">{job.progress}</p>}
         {job.state === "failed" && <div role="alert" className="space-y-1 rounded-md border border-red-400/40 bg-red-400/[0.07] p-3 text-sm">
             <p className="font-semibold text-red-200">{t("serverUpdate.theUpdateDidNotFinish")}</p>
-            {job.failureMessage && <p className="text-foreground"><DiscordSupportText message={job.failureMessage} /></p>}
-            {job.nextStep && <p className="text-foreground-muted"><DiscordSupportText message={job.nextStep} /></p>}
+            {launchCrash ? <p className="text-foreground">{rich("serverUpdate.launchCrash", discordSupportSlots(t))}</p> : <>
+                {job.failureMessage && <p className="text-foreground"><DiscordSupportText message={job.failureMessage} /></p>}
+                {job.nextStep && <p className="text-foreground-muted"><DiscordSupportText message={job.nextStep} /></p>}
+            </>}
         </div>}
         {job.state === "cancelled" && <p role="status" className="text-sm text-foreground-muted">{t("serverUpdate.theUpdateWasCancelled")}</p>}
     </section>;
@@ -99,13 +104,6 @@ function progressValueText(
     // An active step is the one being worked on, so it counts; a failed one does not.
     const done = job.completedSteps + (currentStep.state === "active" ? 1 : 0);
     return t("serverUpdate.stepOfTotal", { done, total: job.totalSteps, phase: labels[currentStep.id] });
-}
-
-/** Picks the screen-reader status line: the current step and its state, completion, or the job's own progress text. */
-function liveStatusText(job: BuildUpdateJob, activeStatus: string | null, t: Translator["t"]): string {
-    if (activeStatus !== null) return activeStatus;
-    if (job.state === "succeeded") return t("serverUpdate.complete");
-    return job.progress;
 }
 
 /** Names who started the update and, when known, the version it installs. */
