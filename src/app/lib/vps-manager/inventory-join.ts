@@ -20,13 +20,14 @@ export type Orphans = {
 };
 
 /** Finds a VPS's registration by provider id and vendor id (INV2); every one is unknown while the CP host list is unread (undefined). */
-export function registrationFinder(hosts: readonly ControlPlaneHost[] | undefined): (providerId: string, vendorId: string) => Registration {
-    return hosts === undefined ? () => "unknown" : registrationLookup(hosts);
+export function registrationLookupOrUnknown(hosts: readonly ControlPlaneHost[] | undefined): (providerId: string, vendorId: string) => Registration {
+    if (hosts === undefined) return () => "unknown";
+    return registrationLookup(hosts);
 }
 
 /** Pairs each vendor-listed VPS with its registration (INV2). */
 export function joinRegistration(vpsList: readonly Vps[], hosts: readonly ControlPlaneHost[] | undefined): RegisteredVps[] {
-    const registrationOf = registrationFinder(hosts);
+    const registrationOf = registrationLookupOrUnknown(hosts);
     return vpsList.map((vps) => ({ vps, registration: registrationOf(vps.providerId, vps.id) }));
 }
 

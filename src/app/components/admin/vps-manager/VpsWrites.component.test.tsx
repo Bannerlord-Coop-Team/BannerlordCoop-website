@@ -415,16 +415,27 @@ it("UI4, ORD5: the orders card's poll that sees an order ready re-reads the inve
 });
 
 it.each([
-    { cp: "has not registered it", controlPlane: controlPlaneWith([]), asks: true },
-    { cp: "has registered it", controlPlane: controlPlaneWith([{ providerId: "alpha", vendorId: "vps-9", occupiedSlots: 0 }]), asks: false },
-    { cp: "host list cannot be read", controlPlane: { listHosts: async () => { throw new Error("CP down"); } }, asks: false },
-])("ORD2: a ready order placed without the fleet SSH key asks for a reinstall: $asks when the CP $cp", async ({ controlPlane, asks }) => {
-    const reads = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9", sshKeyApplied: false }]);
+    { placed: "without", outcome: "suggests a reinstall", cp: "has not registered its VPS", listHosts: async () => [], suggests: true, errors: [] },
+    {
+        placed: "without", outcome: "suggests no reinstall", cp: "has registered its VPS",
+        listHosts: async () => [{ providerId: "alpha", vendorId: "vps-9", occupiedSlots: 0 }], suggests: false, errors: [],
+    },
+    {
+        placed: "without", outcome: "suggests nothing and shows the error", cp: "host list cannot be read",
+        listHosts: async () => { throw new Error("CP down"); }, suggests: false, errors: ["Control plane hosts: CP down"],
+    },
+    { placed: "with", outcome: "needs no reinstall or CP host read", cp: "has not registered its VPS", listHosts: async () => [], suggests: false, errors: [] },
+])("ORD2: a ready order placed $placed the fleet SSH key $outcome when the CP $cp", async ({ placed, listHosts, suggests, errors }) => {
+    const sshKeyApplied = placed === "with";
+    const reads = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9", sshKeyApplied }]);
+    const controlPlane = { listHosts: vi.fn(listHosts) };
     await dashboard.render({ reads, controlPlane }, "orders");
 
-    const text = dashboard.region("Alpha orders").textContent;
-    expect(text).toContain("vps-9");
-    expect(text?.includes("Ordered without the fleet SSH key")).toBe(asks);
+    const card = dashboard.region("Alpha orders");
+    expect(card.textContent).toContain("vps-9");
+    expect(card.textContent?.includes("Ordered without the fleet SSH key")).toBe(suggests);
+    expect([...card.querySelectorAll('[role="alert"] > span')].map((alert) => alert.textContent?.trim())).toEqual(errors);
+    expect(controlPlane.listHosts.mock.calls.length > 0, "reads the CP host list").toBe(!sshKeyApplied);
 });
 
 it("ORD5: a ready order's IPv4 reads as loading while the inventory loads, and as unknown once that read failed", async () => {

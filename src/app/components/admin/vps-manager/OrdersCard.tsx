@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
-import { registrationFinder } from "@/app/lib/vps-manager/inventory-join";
-import { suggestsFleetKeyReinstall, unsettledOrderRefs } from "@/app/lib/vps-manager/orders";
+import { registrationLookupOrUnknown } from "@/app/lib/vps-manager/inventory-join";
+import { readyWithoutFleetKey, suggestsFleetKeyReinstall, unsettledOrderRefs } from "@/app/lib/vps-manager/orders";
 import type { Order, ProviderStatus, Vps } from "@/app/lib/vps-manager/types";
 import type { Registration } from "../../../../../supabase/functions/_shared/registered-vps-inventory";
 import { ReadCard } from "./ReadCard";
@@ -17,18 +17,19 @@ const COLUMNS = ["Order", "Name", "Plan", "Region", "Status", "Created", "Invoic
 /** What the other reads say about a ready order's VPS: its IPv4 text and its CP registration. */
 type VpsFacts = { ipv4: string; registration: Registration };
 
-/** The orders one provider's vendor still reports (ORD4), re-read with the inventory by the live poll while any is unsettled (UI4),
- * with each ready order's VPS id, IPv4 from the inventory, host key and missing fleet SSH key for CP onboarding (ORD2, ORD5). */
+/** The orders one provider's vendor still reports (ORD4), re-read with the inventory by the live poll while any is unsettled (UI4);
+ * a ready order adds its VPS id, IPv4 and host key (ORD5), and suggests a reinstall while its VPS lacks the fleet SSH key and is unregistered (ORD2). */
 export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const orders = useReads([ordersRead(provider)]);
     const inventory = useReads([inventoryRead(provider)]);
-    const hosts = useReads([controlPlaneHostsRead]);
-    const { sources, refresh } = mergeReads(orders, inventory, hosts);
     const [list] = orders.data;
+    const needsRegistration = list?.items.some(readyWithoutFleetKey) ?? false;
+    const hosts = useReads(needsRegistration ? [controlPlaneHostsRead] : []);
+    const { sources, refresh } = mergeReads(orders, inventory, hosts);
     const [vpsList] = inventory.data;
     const [hostList] = hosts.data;
     const inventoryLoading = inventory.sources.some((source) => source.isFetching);
-    const registrationOf = registrationFinder(hostList);
+    const registrationOf = registrationLookupOrUnknown(hostList);
     const factsOf = (vpsId: string): VpsFacts => ({
         ipv4: ipv4Text(vpsList?.items, vpsId, inventoryLoading), registration: registrationOf(provider.id, vpsId),
     });
@@ -36,6 +37,7 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const unsettledRefs = unsettledOrderRefs(list?.items ?? []);
     const { expired, limitMinutes } = useLivePolling(unsettledRefs.length > 0, async () => {
         // The inventory after the orders, so the tick that sees an order ready also lists its VPS and IPv4 (ORD5).
+        // The CP host list is left out: the CP limits how often it may be read (read-definitions.ts).
         await orders.refresh();
         await inventory.refresh();
     }, unsettledRefs.join(" "));
