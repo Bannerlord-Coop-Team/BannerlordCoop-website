@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.campaign-reset-status",
+  "fixture": "mod-refusal-v1.json",
+  "fixtureSha256": "5e929dbfc115400f06cf02cab493a0c0681b85f7be1b9f08d45c0b44a5e897c2",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2725",
+    "testedHead": "3f0e02cf6dff41952cb2bc848ca1c4a3c76fb492",
+    "validator": "test/hosting-api/reset-campaign-restart.test.ts"
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/595",
+    "testedHead": "c3a4c7b52ff8acbae5ba64126f4585d88a2db741",
+    "validator": "src/app/lib/hosting/server-campaigns.test.ts"
+  },
+  "request": {
+    "version": 1,
+    "requestId": "aaaaaaaa-1111-4111-8111-111111111111",
+    "operation": "reset-campaign-status",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "jobId": "22222222-2222-4222-8222-222222222222"
+    }
+  },
+  "capture": {
+    "scenario": "A synthetic stopped server has two installed mods. Only Mine has a matching installation audit. Two checks fail for LostRecord.",
+    "scope": "Website client and my-servers Edge handler, loopback owner HTTP, IPC, worker and ephemeral PGlite with a simulated runner.",
+    "normalization": "Generated request, server and job UUIDs are replaced with fixed synthetic bindings. Headers are omitted. All result fields come from the owner API."
+  }
+}
