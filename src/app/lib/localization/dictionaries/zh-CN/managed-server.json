@@ -1,5 +1,7 @@
 {
   "support.discord": "我们的 Discord 服务器",
+  "campaigns.resetUnverifiedMods": "战役和模组均未更改。我们无法确认以下模组的归属（{mods}）。请在“模组”中移除或重新上传这些模组，然后再次尝试重置战役。",
+  "campaigns.resetModsUnavailable": "无法验证模组，已停止重置。请检查“模组”或在 {supportLink} 的“General Help”类别中提交支持工单。",
   "campaigns.resetRunnerHelp": "请在{supportLink}的“General Help”类别中创建支持工单，申请更新服务器代理。更新后再请求重置战役。",
   "campaigns.resetFailedHelp": "战役重置未完成。请先检查战役列表，再重试。如需帮助，请在{supportLink}的“General Help”类别中创建支持工单。",
   "campaigns.resetStatusHelp": "无法确认战役重置的状态。请先检查战役列表，再重试。如需帮助，请在{supportLink}的“General Help”类别中创建支持工单。",

@@ -1,5 +1,7 @@
 {
   "support.discord": "unserem Discord",
+  "campaigns.resetUnverifiedMods": "Deine Kampagne und deine Mods bleiben unverändert. Wir konnten die Eigentümerschaft für {mods} nicht bestätigen. Entferne diese Mods unter „Mods“ oder lade sie erneut hoch und versuche dann, die Kampagne zurückzusetzen.",
+  "campaigns.resetModsUnavailable": "Wir konnten deine Mods nicht überprüfen und haben das Zurücksetzen abgebrochen. Prüfe deine Mods oder erstelle auf {supportLink} ein Ticket unter „General Help“.",
   "campaigns.resetRunnerHelp": "Erstelle ein Support-Ticket unter „General Help“ auf {supportLink}, um ein Runner-Update anzufordern. Setze danach die Kampagne erneut zurück.",
   "campaigns.resetFailedHelp": "Die Kampagne konnte nicht zurückgesetzt werden. Prüfe vor einem erneuten Versuch deine Kampagnen. Wenn du Hilfe brauchst, erstelle ein Support-Ticket unter „General Help“ auf {supportLink}.",
   "campaigns.resetStatusHelp": "Der Status der Kampagnenzurücksetzung konnte nicht bestätigt werden. Prüfe vor einem erneuten Versuch deine Kampagnen. Wenn du Hilfe brauchst, erstelle ein Support-Ticket unter „General Help“ auf {supportLink}.",

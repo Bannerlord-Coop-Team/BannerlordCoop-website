@@ -104,6 +104,14 @@ it.each(locales)("localizes reset support messages in %s", async locale => {
     mocks.locale = locale;
     const dictionary = readMessages(locale);
     const invite = "https://discord.gg/5vJzfz5Zzy";
+    for (const modIds of [["LostRecord", "OtherMod"], []]) {
+        const status = { serverId: id, jobId: id, state: "failed", errorCode: "campaign_mods_unverified", instruction: null, modIds };
+        mocks.resetStatus.mockResolvedValueOnce(status);
+        const message = modIds.length ? dictionary["campaigns.resetUnverifiedMods"].replace("{mods}", modIds.join(", "))
+            : dictionary["campaigns.resetModsUnavailable"].replace("{supportLink}", invite);
+        expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message });
+        expect(message).toContain(modIds.length ? "LostRecord, OtherMod" : invite);
+    }
     for (const [errorCode, instruction, key] of [
         ["agent_capability_unavailable", CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION, "campaigns.resetRunnerHelp"],
         ["operation_failed", null, "campaigns.resetFailedHelp"],

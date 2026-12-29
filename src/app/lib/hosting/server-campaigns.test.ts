@@ -113,6 +113,22 @@ test("real Website client and Edge consume the fixed refusal without submitting 
     check();
 });
 
+test("the client and Edge accept only a bounded list of owner mod IDs on a refused Reset", async () => {
+    const refusal = JSON.parse(readFileSync("test/fixtures/campaign-reset/mod-refusal-v1.json", "utf8"));
+    const result = { ...refusal.result, serverId, jobId };
+    for (const modIds of [["LostRecord"], []]) {
+        const check = wire(requestId => Response.json({ ...refusal, requestId, result: { ...result, modIds } }));
+        assert.deepEqual(await getMyServerCampaignResetStatus("synthetic-owner-token", serverId, jobId), { ...result, modIds });
+        check();
+    }
+    for (const change of [{ modIds: ["Native"] }, { modIds: ["../private"] }, { modIds: Array(129).fill("LostRecord") },
+        { errorCode: "operation_failed" }, { state: "cancelled" }, { instruction: "raw details" }, { modIds: undefined }]) {
+        const check = wire(requestId => Response.json({ ...refusal, requestId, result: { ...result, ...change } }));
+        await assert.rejects(getMyServerCampaignResetStatus("synthetic-owner-token", serverId, jobId), MyServersApiError);
+        check();
+    }
+});
+
 test("reader-first deployment tolerates only structured old-peer refusals and never resubmits Reset", async () => {
     for (const peer of fixture.unsupported) {
         const check = wire(requestId => Response.json({ version: 1, requestId, ok: false,
