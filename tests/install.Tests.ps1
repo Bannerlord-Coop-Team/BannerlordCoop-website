@@ -81,6 +81,35 @@ if ((Get-NightlyDisplayDate '2026-08-14' 'invalid') -ne '2026-08-14') {
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('BannerlordCoopInstallerTests-' + [guid]::NewGuid().ToString('N'))
 try {
+    & {
+        function Invoke-OldSevenZip { '  -bd : Disable percentage indicator' }
+        function Invoke-CurrentSevenZip { '  -bs{o|e|p}{0|1|2} : set output stream for output/error/progress line' }
+        function Start-Process {
+            param($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$Wait, [switch]$PassThru)
+            $script:extractArguments = $ArgumentList
+            return [pscustomobject]@{ ExitCode = $extractExitCode }
+        }
+
+        $stage = Join-Path $root 'client stage'
+        $extractExitCode = 0
+        Expand-SevenZipArchive 'Invoke-OldSevenZip' 'Coop.7z' $stage 'Coop client'
+        if ($script:extractArguments -ne ('x -y -aoa "-o{0}" "Coop.7z"' -f $stage)) {
+            throw 'An old 7-Zip received unsupported extraction arguments.'
+        }
+        Expand-SevenZipArchive 'Invoke-CurrentSevenZip' 'Coop.7z' $stage 'Coop client'
+        if ($script:extractArguments -notmatch '-bso0 -bsp1') {
+            throw 'A current 7-Zip lost extraction progress.'
+        }
+
+        $extractExitCode = 7
+        $failure = ''
+        try { Expand-SevenZipArchive 'Invoke-CurrentSevenZip' 'Coop.7z' $stage 'Coop client' }
+        catch { $failure = $_.Exception.Message }
+        if ($failure -notmatch 'command line' -or (Get-InstallationSupportLines $failure) -match 'integrity checks') {
+            throw 'A 7-Zip command line error should not be reported as a damaged archive.'
+        }
+    }
+
     $modules = Join-Path $root 'Mount & Blade II Bannerlord\Modules'
     New-Item -ItemType Directory -Path (Join-Path $root 'Mount & Blade II Bannerlord\bin\Win64_Shipping_Client') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $modules 'Native') -Force | Out-Null

@@ -1877,8 +1877,16 @@ function Expand-SevenZipArchive {
 
     Write-Host "Extracting $Label..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-    $arguments = 'x -y -aoa -bso0 -bsp1 "-o{0}" "{1}"' -f $Destination, $Archive
+    # 7-Zip versions before 15.05 reject the output switches.
+    $progressSwitches = ''
+    if ((& $SevenZip -h) -like '*-bs{o|e|p}*') {
+        $progressSwitches = ' -bso0 -bsp1'
+    }
+    $arguments = 'x -y -aoa{0} "-o{1}" "{2}"' -f $progressSwitches, $Destination, $Archive
     $process = Start-Process -FilePath $SevenZip -ArgumentList $arguments -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -eq 7) {
+        throw '7-Zip rejected the command line (exit code 7). Update 7-Zip and run the installer again.'
+    }
     if ($process.ExitCode -ne 0) { throw "7-Zip failed to extract $Archive." }
 }
 
