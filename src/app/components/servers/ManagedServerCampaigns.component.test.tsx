@@ -181,7 +181,7 @@ it("shows the retained native reset refusal without another Reset or a changed c
     await beginReset();
     mocks.resetStatus.mockResolvedValue({ ok: true, status: { serverId, jobId: freshId, state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, message: runnerUpdateMessage });
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(container.textContent).toContain("Please create a General Help support ticket in our Discord to request a runner update");
+    expect(container.textContent).toContain("Nothing was deleted. Wait for the server update and try resetting the campaign again, or open a General Help ticket on our Discord.");
     expect(container.querySelector('a[href="https://discord.gg/5vJzfz5Zzy"]')?.getAttribute("rel")).toBe("noopener noreferrer");
     expect(container.textContent).toContain("Default New Game");
     expect(mocks.change).toHaveBeenCalledTimes(1);

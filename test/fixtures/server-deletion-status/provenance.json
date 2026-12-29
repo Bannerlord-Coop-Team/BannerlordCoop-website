@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.server-deletion-status",
+  "fixtureSha256": "321058209a7bbf00b9a106e525c2117583828aecab5ec708aba103116f72cd16",
+  "producer": {"captureHead": "fe3127c81fc19f81b3be9fc74a8ee9918222a203", "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2722"},
+  "consumer": {"captureHead": "dfc582df574849659b370d6df2b9d475f555f1ef", "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/592"}
+}
