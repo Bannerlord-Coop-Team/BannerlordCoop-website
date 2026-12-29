@@ -391,10 +391,7 @@ function ManagedServerBackupsSession({
         if (!window.confirm([
             t("backups.restoreTheSaveFromCreatedat", { createdAt: formatTime(backup.createdAt) }),
             t("backups.currentCampaignProgressWillBeReplacedHostingWillFirstSave"),
-            currentServer.observedGameState === "running"
-                || (currentServer.observedGameState === "unknown" && currentServer.operationState === "suspended")
-                ? t("backups.restoreRunningGame")
-                : t("backups.theServerWillRemainStoppedAfterTheSelectedSaveValidates"),
+            t("backups.restoreRestartCondition"),
             t("backups.theInstalledGameAndModVersionsWillNotChange"),
         ].join("\n\n"))) return;
 

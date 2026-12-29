@@ -508,15 +508,11 @@ describe("ManagedServerBackups owner experience", () => {
         observedGameState: "running",
     };
 
-    it.each([
-        ["failed", "degraded", "will remain stopped"],
-        ["stopped", "running", "will remain stopped"],
-        ["running", "degraded", "restart only if the server is set to run"],
-    ])("describes Restore for a %s game with %s status", async (observedGameState, operationState, message) => {
+    it("explains the actual restart condition even when the last observation was failed", async () => {
         vi.mocked(window.confirm).mockReturnValueOnce(false);
-        await render({ ...activeStatus, job: null, observedGameState, operationState });
+        await render({ ...activeStatus, job: null, observedGameState: "failed", operationState: "degraded" });
         await click("Restore save");
-        expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(message));
+        expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/running.*disconnected.*set to run.*stopped/u));
         expect(request).not.toHaveBeenCalled();
     });
 
