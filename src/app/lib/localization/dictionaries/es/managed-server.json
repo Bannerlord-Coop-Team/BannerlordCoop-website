@@ -1,6 +1,8 @@
 {
   "support.discord": "nuestro Discord",
-  "campaigns.resetRunnerHelp": "Abre un ticket de soporte en «General Help» en {supportLink} para solicitar una actualización del agente del servidor. Después, vuelve a solicitar el reinicio de la campaña.",
+  "campaigns.resetUnverifiedMods": "Tu campaña y tus mods siguen intactos. No pudimos verificar a quién pertenecen estos mods ({mods}). Elimínalos o vuelve a subirlos en Mods y luego intenta restablecer la campaña de nuevo.",
+  "campaigns.resetModsUnavailable": "No pudimos verificar tus mods y se detuvo el restablecimiento. Revisa Mods o abre un ticket de «General Help» en {supportLink}.",
+  "campaigns.resetRunnerHelp": "No se ha eliminado nada. Espera a que se actualice el servidor y vuelve a intentar reiniciar la campaña, o abre un ticket en «General Help» en {supportLink}.",
   "campaigns.resetFailedHelp": "No se completó el reinicio de la campaña. Revisa tus campañas antes de volver a intentarlo. Si necesitas ayuda, abre un ticket de soporte en «General Help» en {supportLink}.",
   "campaigns.resetStatusHelp": "No se pudo confirmar el estado del reinicio. Revisa tus campañas antes de volver a intentarlo. Si necesitas ayuda, abre un ticket de soporte en «General Help» en {supportLink}.",
   "campaigns.resetOutcomeHelp": "No se pudo confirmar el resultado del reinicio. Revisa tus campañas antes de volver a intentarlo. Si necesitas ayuda, abre un ticket de soporte en «General Help» en {supportLink}.",

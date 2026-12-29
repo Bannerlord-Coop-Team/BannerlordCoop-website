@@ -1,6 +1,8 @@
 {
   "support.discord": "Discord sunucumuzda",
-  "campaigns.resetRunnerHelp": "Sunucu aracısının güncellenmesini istemek için {supportLink} “General Help” kategorisinde bir destek talebi açın. Güncellemeden sonra seferi sıfırlamayı tekrar isteyin.",
+  "campaigns.resetUnverifiedMods": "Seferiniz ve modlarınız değişmedi. {mods} modlarının kime ait olduğunu doğrulayamadık. Modlar bölümünde bu modları kaldırın veya yeniden yükleyin, ardından sıfırlamayı tekrar deneyin.",
+  "campaigns.resetModsUnavailable": "Modlarınızı doğrulayamadığımız için sıfırlamayı durdurduk. Modlar bölümünü kontrol edin veya {supportLink} üzerinden “General Help” kategorisinde destek talebi oluşturun.",
+  "campaigns.resetRunnerHelp": "Hiçbir şey silinmedi. Sunucu güncellendikten sonra seferi sıfırlamayı tekrar deneyin veya {supportLink} üzerinden “General Help” kategorisinde bir destek talebi açın.",
   "campaigns.resetFailedHelp": "Sefer sıfırlama tamamlanmadı. Tekrar denemeden önce seferlerinizi kontrol edin. Yardıma ihtiyacınız varsa {supportLink} “General Help” kategorisinde bir destek talebi açın.",
   "campaigns.resetStatusHelp": "Sefer sıfırlama durumu doğrulanamadı. Tekrar denemeden önce seferlerinizi kontrol edin. Yardıma ihtiyacınız varsa {supportLink} “General Help” kategorisinde bir destek talebi açın.",
   "campaigns.resetOutcomeHelp": "Sefer sıfırlama sonucu doğrulanamadı. Tekrar denemeden önce seferlerinizi kontrol edin. Yardıma ihtiyacınız varsa {supportLink} “General Help” kategorisinde bir destek talebi açın.",
