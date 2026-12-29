@@ -2,7 +2,7 @@
   "support.discord": "nosso Discord",
   "campaigns.resetUnverifiedMods": "A tua campanha e os teus mods continuam intactos. Não foi possível verificar a quem pertencem os mods {mods}. Em Mods, remove estes mods ou volta a carregá-los e tenta repor a campanha novamente.",
   "campaigns.resetModsUnavailable": "Não foi possível verificar os teus mods, pelo que a reposição foi interrompida. Consulta a secção Mods ou abre um pedido de apoio «General Help» em {supportLink}.",
-  "campaigns.resetRunnerHelp": "Abra um pedido de apoio em «General Help» no {supportLink} para pedir a atualização do agente do servidor. Depois, volte a pedir a reposição da campanha.",
+  "campaigns.resetRunnerHelp": "Nada foi eliminado. Aguarde a atualização do servidor e tente repor a campanha novamente ou abra um pedido de apoio em «General Help» no {supportLink}.",
   "campaigns.resetFailedHelp": "A reposição da campanha não foi concluída. Verifique as suas campanhas antes de tentar novamente. Se precisar de ajuda, abra um pedido de apoio em «General Help» no {supportLink}.",
   "campaigns.resetStatusHelp": "Não foi possível confirmar o estado da reposição. Verifique as suas campanhas antes de tentar novamente. Se precisar de ajuda, abra um pedido de apoio em «General Help» no {supportLink}.",
   "campaigns.resetOutcomeHelp": "Não foi possível confirmar o resultado da reposição. Verifique as suas campanhas antes de tentar novamente. Se precisar de ajuda, abra um pedido de apoio em «General Help» no {supportLink}.",

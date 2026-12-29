@@ -2,7 +2,7 @@
   "support.discord": "our Discord",
   "campaigns.resetUnverifiedMods": "Your campaign and mods are unchanged. We couldn’t verify ownership of {mods}. Remove these mods or upload them again in Mods, then retry the reset.",
   "campaigns.resetModsUnavailable": "We couldn’t verify your mods, so the reset stopped. Check Mods or open a General Help ticket on {supportLink}.",
-  "campaigns.resetRunnerHelp": "Please create a General Help support ticket in {supportLink} to request a runner update, then request Reset Campaign again.",
+  "campaigns.resetRunnerHelp": "Nothing was deleted. Wait for the server update and try resetting the campaign again, or open a General Help ticket on {supportLink}.",
   "campaigns.resetFailedHelp": "The campaign reset did not complete. Check your campaigns before trying again. If you need help, please create a General Help support ticket in {supportLink}.",
   "campaigns.resetStatusHelp": "The campaign reset status could not be confirmed. Check your campaigns before trying again. If you need help, please create a General Help support ticket in {supportLink}.",
   "campaigns.resetOutcomeHelp": "The campaign reset outcome could not be confirmed. Check your campaigns before trying again. If you need help, please create a General Help support ticket in {supportLink}.",
