@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Empty } from "@/app/components/admin/ControlPlanePresentation";
 import { LocalDateTime } from "@/app/components/admin/LocalDateTime";
 import { registrationLookupOrUnknown } from "@/app/lib/vps-manager/inventory-join";
@@ -21,11 +21,13 @@ type VpsFacts = { ipv4: string; registration: Registration };
  * a ready order adds its VPS id, IPv4 and host key (ORD5), and suggests a reinstall while its VPS lacks the fleet SSH key and is unregistered (ORD2). */
 export function OrdersCard({ provider }: { provider: ProviderStatus }) {
     const orders = useReads([ordersRead(provider)]);
-    const inventory = useReads([inventoryRead(provider)]);
     const [list] = orders.data;
+    // The host list is read only when a ready order lacks the fleet SSH key, because the CP limits how often it may be read.
     const needsRegistration = list?.items.some(readyWithoutFleetKey) ?? false;
     const hosts = useReads(needsRegistration ? [controlPlaneHostsRead] : []);
+    const inventory = useReads([inventoryRead(provider)]);
     const { sources, refresh } = mergeReads(orders, inventory, hosts);
+
     const [vpsList] = inventory.data;
     const [hostList] = hosts.data;
     const inventoryLoading = inventory.sources.some((source) => source.isFetching);
@@ -46,15 +48,19 @@ export function OrdersCard({ provider }: { provider: ProviderStatus }) {
         <ReadCard title={`${provider.displayName} orders`} sources={sources} onRefresh={refresh}>
             {expired && <LivePollingStopped subject="the orders" limitMinutes={limitMinutes} />}
             <CardTable columns={COLUMNS}>
-                {list?.items.map((order) => <OrderRow key={order.orderRef} provider={provider} order={order} factsOf={factsOf} />)}
+                {list?.items.map((order) => (
+                    <OrderRow key={order.orderRef} order={order}>
+                        <OrderVpsCell provider={provider} order={order} factsOf={factsOf} />
+                    </OrderRow>
+                ))}
             </CardTable>
             {list?.items.length === 0 && <Empty>The vendor reports no open orders.</Empty>}
         </ReadCard>
     );
 }
 
-/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3), and any order its VPS. */
-function OrderRow({ provider, order, factsOf }: { provider: ProviderStatus; order: Order; factsOf: (vpsId: string) => VpsFacts }) {
+/** One order; an order awaiting payment names its invoice, payable from the Costs tab (ORD4, BIL3); `children` fill its VPS cell. */
+function OrderRow({ order, children }: { order: Order; children: ReactNode }) {
     return (
         <tr>
             <td className={`${cellClass} font-mono text-xs`}>{order.orderRef}</td>
@@ -64,7 +70,7 @@ function OrderRow({ provider, order, factsOf }: { provider: ProviderStatus; orde
             <td className={cellClass}>{enumLabel(order.status)}</td>
             <td className={cellClass}><LocalDateTime value={order.createdAt} empty="Unknown" /></td>
             <td className={`${cellClass} font-mono text-xs`}>{order.invoiceId ?? "—"}</td>
-            <td className={cellClass}><OrderVpsCell provider={provider} order={order} factsOf={factsOf} /></td>
+            <td className={cellClass}>{children}</td>
         </tr>
     );
 }
