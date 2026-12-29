@@ -98,17 +98,19 @@ export function ServerDeletionPanel({ onDelete, deletionJob = null, ...props }: 
                 <Trash2 aria-hidden="true" className="size-4" />{t("deletion.open")}</button>
         </div>
         {deletionJob && <DeletionProgress job={deletionJob} />}
-        {result && <p role={result.ok ? "status" : "alert"} aria-live={result.ok ? "polite" : "assertive"} className="mt-3 text-sm leading-6 text-foreground-muted">{result.message}</p>}
+        {result && (!result.ok || !deletionJob || deletionJob.jobId !== result.jobId) && <p role={result.ok ? "status" : "alert"} aria-live={result.ok ? "polite" : "assertive"} className="mt-3 text-sm leading-6 text-foreground-muted">{result.message}</p>}
         {unavailable && !result?.ok && <p className="mt-3 text-sm text-foreground-muted">{t("deletion.unavailable")}</p>}
         {target && <DeletionDialog name={target.displayName} pending={pending} result={result} changed={changed}
             retry={attempt !== null && !result?.ok && !result?.rejected} onSubmit={submit} onDismiss={dismiss} trigger={trigger} />}
     </WorkspaceCard>;
 }
 
-function DeletionProgress({ job }: { job: MyServerDeletionJob }) {
+export function DeletionProgress({ job }: { job: MyServerDeletionJob }) {
     const { t } = useTranslations("managed-server");
     const message = job.state === "succeeded"
-        ? t("deletion.completed")
+        ? job.progress === "Deleted without a final backup because the saved data could not be backed up."
+            ? t("deletion.completedWithoutBackup")
+            : t("deletion.completed")
         : job.state === "failed" || job.state === "cancelled"
             ? t("deletion.failed", { progress: job.progress })
             : t("deletion.progress", { progress: job.progress });
@@ -133,7 +135,7 @@ function DeletionDialog({ name, pending, result, changed, retry, onSubmit, onDis
     }, [trigger]);
     const disabled = pending || result?.ok === true || result?.rejected === true || (!retry && changed);
     function submit(event: FormEvent) { event.preventDefault(); if (!disabled && typedName === name && acknowledged) onSubmit(typedName); }
-    return <dialog ref={dialog} aria-labelledby="delete-server-title" aria-describedby="delete-server-warning"
+    return <dialog ref={dialog} aria-labelledby="delete-server-title" aria-describedby="delete-server-warning delete-server-backup"
         onCancel={event => { event.preventDefault(); onDismiss(); }}
         onKeyDown={event => {
             if (event.key !== "Tab") return;
@@ -148,7 +150,7 @@ function DeletionDialog({ name, pending, result, changed, retry, onSubmit, onDis
                 <button type="button" disabled={pending} aria-label={t("deletion.cancel")} className={`${button} shrink-0 border-white/15 px-2`} onClick={onDismiss}><X aria-hidden="true" className="size-5" /></button></div>
             <p className="mt-3 break-words text-lg font-medium text-red-200">{name}</p>
             <p id="delete-server-warning" className="mt-3 text-sm leading-6 text-foreground-muted">{t("deletion.warning")}</p>
-            <p className="mt-3 rounded-md border border-white/10 bg-background p-3 text-sm leading-6 text-foreground-muted">{t("deletion.backup")}</p>
+            <p id="delete-server-backup" className="mt-3 rounded-md border border-white/10 bg-background p-3 text-sm leading-6 text-foreground-muted">{t("deletion.backup")}</p>
             <form onSubmit={submit} className="mt-5">
                 <fieldset disabled={disabled}>
                     <label htmlFor="delete-server-name" className="text-sm font-medium">{t("deletion.typeName")}</label>

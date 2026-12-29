@@ -4,7 +4,8 @@ import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getMyServerManagers, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary, getMyServerStartStatus, getServerOnboarding, listAllMyServers } from "./my-servers-server";
+import deletionStatus from "../../../../test/fixtures/server-deletion-status/v1.json";
+import { getMyServerDeletionStatus, getMyServerManagers, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary, getMyServerStartStatus, getServerOnboarding, listAllMyServers } from "./my-servers-server";
 import { onboardingRegion, onboardingSummary } from "../../../../tests/onboarding-fixtures";
 import myServersCapture from "../../../../tests/fixtures/my-servers-v1.json";
 
@@ -37,6 +38,16 @@ it("sends the captured My Servers request and accepts the control plane's respon
         return Response.json({ ...asleep, requestId });
     });
     expect(await listAllMyServers(TOKEN)).toEqual(asleep.result.items);
+});
+
+it.each(["empty", "response"] as const)("reads the captured Delete status (%s)", async key => {
+    const { request } = deletionStatus;
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = input(init);
+        expect({ ...body, requestId: request.requestId }).toEqual(request);
+        return Response.json({ ...deletionStatus[key], requestId: body.requestId });
+    });
+    expect(await getMyServerDeletionStatus(TOKEN, request.input.serverId)).toEqual(deletionStatus[key].result);
 });
 
 it("reads every owner page afresh through the fixed route with current roles and optional join fields", async () => {
