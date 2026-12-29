@@ -816,7 +816,7 @@
   "campaigns.deleted": "Campaign deletion queued.",
   "campaigns.mode.legend": "Mode de campagne",
   "campaigns.mode.unknownHelp": "La prise en charge de War Sails est inconnue. Redémarrez le serveur pour la vérifier à nouveau.",
-  "campaigns.resetModsWarning": "Vos mods restent installés et ceux qui sont activés le restent tant que vous ne les désactivez pas dans Mods.",
+  "campaigns.resetModsWarning": "Pour le moment, lancer une nouvelle campagne supprime aussi les mods téléversés. Gardez les fichiers pour pouvoir les téléverser à nouveau.",
   "campaigns.mode.unknownReset": "Si vous continuez maintenant, une campagne classique sera créée.",
   "campaigns.importMods": "Mods lors de l’import",
   "campaigns.checkMods": "Ouvrez l’onglet Mods pour voir lesquels sont activés.",
