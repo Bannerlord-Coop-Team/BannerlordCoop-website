@@ -148,7 +148,7 @@
   "backups.theSubmissionOutcomeCouldNotBeConfirmedRetryThisRequest": "送信結果を確認できませんでした。このリクエストを再試行すると、重複を作成せずに結果を確認できます。",
   "backups.restoreTheSaveFromCreatedat": "{createdAt}のセーブデータを復元しますか？",
   "backups.currentCampaignProgressWillBeReplacedHostingWillFirstSave": "現在のキャンペーンの進行状況は置き換えられます。ホスティングサービスがまずゲームを保存して安全に停止し、停止を確認してから安全のためのバックアップを作成します。",
-  "backups.restoreRestartCondition": "ゲームが実行中の場合、接続中のプレイヤーは切断されます。確認後にゲームが再起動するのは、ゲームが実行中で、サーバーが稼働する設定になっている場合だけです。それ以外の場合は停止したままになります。",
+  "backups.restoreRestartCondition": "ゲームが実行中の場合、接続中のプレイヤーは切断されます。確認後にゲームが再起動するのは、ゲームが実行中またはスリープ中で、復元の開始から終了までサーバーの稼働設定がオンだった場合だけです。それ以外の場合は停止したままになります。",
   "backups.theInstalledGameAndModVersionsWillNotChange": "インストール済みのゲームとMODのバージョンは変わりません。",
   "backups.backupRequestRecoveryStorageIsUnavailableOrInvalidMutationsAre": "バックアップリクエストの復旧用ストレージを利用できないか、データが無効です。変更操作は無効になっています。セッションストレージへのアクセスを復旧して、このページを再読み込みしてください。保留中のリクエストデータは消去しないでください。",
   "backups.refreshStatusAndResumeUpdates": "状態を更新して自動更新を再開",

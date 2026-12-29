@@ -148,7 +148,7 @@
   "backups.theSubmissionOutcomeCouldNotBeConfirmedRetryThisRequest": "Gönderim sonucu doğrulanamadı. Yinelenen bir istek oluşturmadan uzlaştırmak için bu isteği yeniden deneyin.",
   "backups.restoreTheSaveFromCreatedat": "{createdAt} tarihli kayıt dosyası geri yüklensin mi?",
   "backups.currentCampaignProgressWillBeReplacedHostingWillFirstSave": "Mevcut sefer ilerlemesinin yerini geri yüklenen kayıt dosyası alacak. Barındırma önce oyunu kaydedip güvenle durduracak, durduğunu doğrulayacak ve bir güvenlik yedeği oluşturacak.",
-  "backups.restoreRestartCondition": "Oyun çalışıyorsa bağlı oyuncuların bağlantısı kesilir. Doğrulamadan sonra oyun yalnızca daha önce çalışıyorsa ve sunucu çalışacak şekilde ayarlanmışsa yeniden başlar. Aksi takdirde durdurulmuş olarak kalır.",
+  "backups.restoreRestartCondition": "Oyun çalışıyorsa bağlı oyuncuların bağlantısı kesilir. Doğrulamadan sonra oyun yalnızca daha önce çalışıyorsa veya uyku modundaysa ve sunucu geri yükleme boyunca çalışacak şekilde ayarlanmışsa yeniden başlar. Aksi takdirde durdurulmuş olarak kalır.",
   "backups.theInstalledGameAndModVersionsWillNotChange": "Kurulu oyun ve mod sürümleri değişmeyecek.",
   "backups.backupRequestRecoveryStorageIsUnavailableOrInvalidMutationsAre": "Yedek isteği kurtarma depolaması kullanılamıyor veya geçersiz. Değişiklik yapan işlemler devre dışı. Oturum depolama erişimini geri yükleyin ve bu sayfayı yeniden yükleyin; bekleyen istek verilerini temizlemeyin.",
   "backups.refreshStatusAndResumeUpdates": "Durumu yenile ve güncellemeleri sürdür",

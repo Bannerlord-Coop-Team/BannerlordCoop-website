@@ -148,7 +148,7 @@
   "backups.theSubmissionOutcomeCouldNotBeConfirmedRetryThisRequest": "Das Ergebnis der Übermittlung konnte nicht bestätigt werden. Wiederhole diese Anfrage, um sie abzugleichen, ohne ein Duplikat zu erzeugen.",
   "backups.restoreTheSaveFromCreatedat": "Den Spielstand vom {createdAt} wiederherstellen?",
   "backups.currentCampaignProgressWillBeReplacedHostingWillFirstSave": "Der aktuelle Kampagnenfortschritt wird ersetzt. Das Hosting speichert zuerst und stoppt das Spiel sicher, überprüft, dass es gestoppt ist, und erstellt ein Sicherheits-Backup.",
-  "backups.restoreRestartCondition": "Wenn das Spiel läuft, wird die Verbindung der Spieler getrennt. Nach der Prüfung startet das Spiel nur dann wieder, wenn es lief und der Server laufen soll. Andernfalls bleibt es gestoppt.",
+  "backups.restoreRestartCondition": "Wenn das Spiel läuft, wird die Verbindung der Spieler getrennt. Nach der Prüfung startet das Spiel nur dann wieder, wenn es lief oder im Ruhezustand war und der Server während der gesamten Wiederherstellung auf Betrieb eingestellt war. Andernfalls bleibt es gestoppt.",
   "backups.theInstalledGameAndModVersionsWillNotChange": "Die installierten Spiel- und Mod-Versionen ändern sich nicht.",
   "backups.backupRequestRecoveryStorageIsUnavailableOrInvalidMutationsAre": "Der Speicher zur Wiederherstellung von Backup-Anfragen ist nicht verfügbar oder ungültig. Änderungen sind deaktiviert. Stelle den Zugriff auf den Sitzungsspeicher wieder her und lade diese Seite neu; lösche keine ausstehenden Anfragedaten.",
   "backups.refreshStatusAndResumeUpdates": "Status aktualisieren und Aktualisierungen fortsetzen",

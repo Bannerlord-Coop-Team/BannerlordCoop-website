@@ -148,7 +148,7 @@
   "backups.theSubmissionOutcomeCouldNotBeConfirmedRetryThisRequest": "No se pudo confirmar el resultado del envío. Reintenta esta solicitud para conciliar su estado sin crear un duplicado.",
   "backups.restoreTheSaveFromCreatedat": "¿Restaurar la partida guardada del {createdAt}?",
   "backups.currentCampaignProgressWillBeReplacedHostingWillFirstSave": "Se reemplazará el progreso actual de la campaña. Primero, el servicio de alojamiento guardará y detendrá el juego de forma segura, verificará que se haya detenido y creará una copia de seguridad preventiva.",
-  "backups.restoreRestartCondition": "Si la partida está en marcha, los jugadores se desconectarán. Tras la verificación, la partida solo se reiniciará si estaba en marcha y el servidor está configurado para funcionar. De lo contrario, seguirá detenida.",
+  "backups.restoreRestartCondition": "Si la partida está en marcha, se desconectará a los jugadores. Tras la verificación, la partida solo se reiniciará si estaba en marcha o en suspensión y el servidor se mantuvo configurado para funcionar durante toda la restauración. De lo contrario, seguirá detenida.",
   "backups.theInstalledGameAndModVersionsWillNotChange": "Las versiones instaladas del juego y del mod no cambiarán.",
   "backups.backupRequestRecoveryStorageIsUnavailableOrInvalidMutationsAre": "El almacenamiento de recuperación de solicitudes de copia de seguridad no está disponible o no es válido. Los cambios están deshabilitados. Restablece el acceso al almacenamiento de sesión y recarga esta página; no borres los datos de las solicitudes pendientes.",
   "backups.refreshStatusAndResumeUpdates": "Actualizar el estado y reanudar las actualizaciones",

@@ -512,7 +512,7 @@ describe("ManagedServerBackups owner experience", () => {
         vi.mocked(window.confirm).mockReturnValueOnce(false);
         await render({ ...activeStatus, job: null, observedGameState: "failed", operationState: "degraded" });
         await click("Restore save");
-        expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/running.*disconnected.*set to run.*stopped/u));
+        expect(window.confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/running.*disconnected.*running or asleep.*set to run.*stopped/u));
         expect(request).not.toHaveBeenCalled();
     });
 
