@@ -48,6 +48,7 @@ AI agents read and order through `/api/mcp` instead; see [agent access](agent-ac
   - Not followed: a refused action, and a reinstall of a running VPS whose host keys could not be read first (TRM5).
   - Follows and write keys last only while their dashboard tab is shown (UI2).
 - Ready orders show VPS id, IPv4 (from the inventory) and, on request, the scanned host key marked unverified (ORD5).
+- A ready order placed without the fleet SSH key suggests a reinstall only while the CP has not registered its VPS; after that, CP onboarding reports a failed login and reinstall is refused (ORD2, TRM2; `suggestsFleetKeyReinstall` in `orders.ts`).
 
 ## Refreshing the API contract
 

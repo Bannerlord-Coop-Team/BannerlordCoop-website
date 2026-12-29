@@ -414,6 +414,82 @@ it("UI4, ORD5: the orders card's poll that sees an order ready re-reads the inve
     expect([manager.listOrders.mock.calls.length, manager.listVps.mock.calls.length]).toEqual(calls);
 });
 
+it.each([
+    { outcome: "suggests a reinstall", cp: "has not registered its VPS", listHosts: async () => [], suggests: true, errors: [] },
+    {
+        outcome: "suggests no reinstall", cp: "has registered its VPS",
+        listHosts: async () => [{ providerId: "alpha", vendorId: "vps-9", occupiedSlots: 0 }], suggests: false, errors: [],
+    },
+    {
+        outcome: "suggests nothing and shows the error", cp: "host list cannot be read",
+        listHosts: async () => { throw new Error("CP down"); }, suggests: false, errors: ["Control plane hosts: CP down"],
+    },
+])("ORD2: a ready order placed without the fleet SSH key $outcome when the CP $cp", async ({ listHosts, suggests, errors }) => {
+    const reads = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9", sshKeyApplied: false }]);
+    await dashboard.render({ reads, controlPlane: { listHosts } }, "orders");
+
+    const card = dashboard.region("Alpha orders");
+    expect(card.textContent).toContain("vps-9");
+    expect(card.textContent?.includes("Ordered without the fleet SSH key")).toBe(suggests);
+    expect([...card.querySelectorAll('[role="alert"] > span')].map((alert) => alert.textContent?.trim())).toEqual(errors);
+});
+
+it.each([
+    { what: "a ready order placed with the fleet SSH key", order: { status: "ready", vpsId: "vps-9", sshKeyApplied: true } },
+    { what: "a provisioning order placed without it", order: { status: "provisioning", vpsId: null, sshKeyApplied: false } },
+] as const)("ORD2: the CP host list is not read for $what", async ({ order }) => {
+    const listHosts = vi.fn(async () => []);
+    await dashboard.render({ reads: orderingManager([{ ...ORDER, ...order }]), controlPlane: { listHosts } }, "orders");
+
+    expect(dashboard.region("Alpha orders").textContent).toContain("order-1");
+    expect(listHosts).not.toHaveBeenCalled();
+});
+
+it("ORD2: only the ready order placed without the fleet SSH key suggests a reinstall when both VPSs are unregistered", async () => {
+    const reads = orderingManager([
+        { ...ORDER, orderRef: "order-8", status: "ready", vpsId: "vps-8", sshKeyApplied: true },
+        { ...ORDER, orderRef: "order-9", status: "ready", vpsId: "vps-9", sshKeyApplied: false },
+    ]);
+    await dashboard.render({ reads, controlPlane: controlPlaneWith([]) }, "orders");
+
+    const suggests = ["vps-8", "vps-9"].map((vpsId) => {
+        const row = [...dashboard.region("Alpha orders").querySelectorAll("tr")].find((candidate) => candidate.textContent?.includes(vpsId));
+        return row?.textContent?.includes("Ordered without the fleet SSH key");
+    });
+    expect(suggests).toEqual([false, true]);
+});
+
+it("ORD2, UI4: the live poll does not re-read a CP host list that failed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const manager = orderingManager([ORDER, { ...ORDER, orderRef: "order-9", status: "ready", vpsId: "vps-9", sshKeyApplied: false }]);
+    const listHosts = vi.fn(async () => { throw new Error("CP down"); });
+    await dashboard.render({ reads: manager, controlPlane: { listHosts } }, "orders");
+    expect(dashboard.region("Alpha orders").textContent).toContain("CP down");
+    const orderReads = manager.listOrders.mock.calls.length;
+    const hostReads = listHosts.mock.calls.length;
+
+    await nextLivePoll();
+
+    expect(manager.listOrders.mock.calls.length).toBeGreaterThan(orderReads);
+    expect(listHosts).toHaveBeenCalledTimes(hostReads);
+});
+
+it("ORD5: a ready order's IPv4 reads as loading while the inventory loads, and as unknown once that read failed", async () => {
+    const manager = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9" }]);
+    let failInventory = (): void => undefined;
+    manager.listVps.mockImplementation(() => new Promise((_, reject) => {
+        failInventory = () => reject(new VpsManagerError("timeout", "The VPS Manager did not answer in time."));
+    }));
+    await dashboard.render({ reads: manager }, "orders");
+    const card = dashboard.region("Alpha orders");
+    expect(card.textContent).toContain("Loading IPv4…");
+
+    failInventory();
+    await settle();
+
+    expect(card.textContent).toContain("IPv4 unknown (inventory not read)");
+});
+
 it("ORD5: a ready order shows its VPS id, IPv4 and the scanned host key marked unverified", async () => {
     const manager = orderingManager([{ ...ORDER, status: "ready", vpsId: "vps-9" }]);
     manager.listVps.mockResolvedValue(inventory("alpha", [runningVps("alpha", "vps-9", { ipv4: "192.0.2.9" })]));
