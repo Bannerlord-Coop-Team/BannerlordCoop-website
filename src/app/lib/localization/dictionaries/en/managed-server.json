@@ -796,7 +796,7 @@
   "deletion.open": "Delete server…",
   "deletion.dialogTitle": "Delete this server?",
   "deletion.warning": "This permanently removes the server and its local saves and settings. Players will be disconnected. This cannot be undone.",
-  "deletion.backup": "Download important saves now. You lose access to backups when the server is deleted. We try to make a final backup of your active campaign and keep it for 7 days from your request. If the save is missing or damaged, deletion can proceed without a final backup.",
+  "deletion.backup": "Download important saves now. You lose access to backups when the server is deleted. We try to make a final backup of your active campaign and keep it for 7 days from your request. If the save is missing, damaged or too large to back up, deletion can proceed without a final backup.",
   "deletion.typeName": "Type the exact server name",
   "deletion.exactName": "Match every letter, space and capital exactly.",
   "deletion.acknowledge": "I understand that this permanently deletes the server and its local data.",

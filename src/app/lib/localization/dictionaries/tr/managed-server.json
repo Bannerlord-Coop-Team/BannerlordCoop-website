@@ -771,7 +771,7 @@
   "deletion.open": "Sunucuyu sil…",
   "deletion.dialogTitle": "Bu sunucu silinsin mi?",
   "deletion.warning": "Sunucu, yerel kayıtları ve ayarları kalıcı olarak kaldırılır. Oyuncuların bağlantısı kesilir. Bu işlem geri alınamaz.",
-  "deletion.backup": "Önemli kayıtlarınızı şimdi indirin. Sunucu silindiğinde yedeklere erişiminizi kaybedersiniz. Etkin seferinizin son bir yedeğini almaya çalışırız ve bu yedeği talebinizden itibaren 7 gün saklarız. Kayıt eksik veya hasarlıysa sunucu son yedek alınmadan da silinebilir.",
+  "deletion.backup": "Önemli kayıtlarınızı şimdi indirin. Sunucu silindiğinde yedeklere erişiminizi kaybedersiniz. Etkin seferinizin son bir yedeğini almaya çalışırız ve bu yedeği talebinizden itibaren 7 gün saklarız. Kayıt eksik, hasarlı veya yedeklenemeyecek kadar büyükse sunucu son yedek alınmadan da silinebilir.",
   "deletion.typeName": "Sunucunun tam adını yazın",
   "deletion.exactName": "Her harf, boşluk ve büyük/küçük harf tam olarak eşleşmelidir.",
   "deletion.acknowledge": "Sunucunun ve yerel verilerinin kalıcı olarak silineceğini anlıyorum.",

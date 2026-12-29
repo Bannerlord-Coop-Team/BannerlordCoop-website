@@ -771,7 +771,7 @@
   "deletion.open": "Eliminar servidor…",
   "deletion.dialogTitle": "¿Eliminar este servidor?",
   "deletion.warning": "Se eliminarán permanentemente el servidor, sus partidas locales y su configuración. Los jugadores se desconectarán. Esto no se puede deshacer.",
-  "deletion.backup": "Descarga ahora las partidas importantes. Cuando se elimine el servidor, perderás el acceso a las copias de seguridad. Intentamos crear una copia final de tu campaña activa y la conservamos durante 7 días desde tu solicitud. Si la partida falta o está dañada, el servidor puede eliminarse sin una copia final.",
+  "deletion.backup": "Descarga ahora las partidas importantes. Cuando se elimine el servidor, perderás el acceso a las copias de seguridad. Intentamos crear una copia final de tu campaña activa y la conservamos durante 7 días desde tu solicitud. Si la partida falta, está dañada o es demasiado grande para hacer una copia, el servidor puede eliminarse sin una copia final.",
   "deletion.typeName": "Escribe el nombre exacto del servidor",
   "deletion.exactName": "Respeta cada letra, espacio y mayúscula.",
   "deletion.acknowledge": "Entiendo que se eliminarán permanentemente el servidor y sus datos locales.",

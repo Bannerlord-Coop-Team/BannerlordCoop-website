@@ -771,7 +771,7 @@
   "deletion.open": "Supprimer le serveur…",
   "deletion.dialogTitle": "Supprimer ce serveur ?",
   "deletion.warning": "Le serveur, ses sauvegardes locales et ses paramètres seront définitivement supprimés. Les joueurs seront déconnectés. Cette suppression est irréversible.",
-  "deletion.backup": "Téléchargez vos sauvegardes importantes maintenant. Vous perdrez l’accès aux sauvegardes à la suppression du serveur. Nous essayons de créer une dernière sauvegarde de votre campagne active et la conservons pendant 7 jours à compter de votre demande. Si la partie est introuvable ou endommagée, le serveur peut être supprimé sans cette dernière sauvegarde.",
+  "deletion.backup": "Téléchargez vos sauvegardes importantes maintenant. Vous perdrez l’accès aux sauvegardes à la suppression du serveur. Nous essayons de créer une dernière sauvegarde de votre campagne active et la conservons pendant 7 jours à compter de votre demande. Si la partie est introuvable, endommagée ou trop volumineuse pour être sauvegardée, le serveur peut être supprimé sans cette dernière sauvegarde.",
   "deletion.typeName": "Saisissez le nom exact du serveur",
   "deletion.exactName": "Respectez chaque lettre, espace et majuscule.",
   "deletion.acknowledge": "Je comprends que le serveur et ses données locales seront définitivement supprimés.",

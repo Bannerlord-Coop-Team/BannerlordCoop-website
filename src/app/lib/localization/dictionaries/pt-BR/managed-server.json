@@ -771,7 +771,7 @@
   "deletion.open": "Excluir servidor…",
   "deletion.dialogTitle": "Excluir este servidor?",
   "deletion.warning": "O servidor, seus saves locais e suas configurações serão removidos permanentemente. Os jogadores serão desconectados. Isso não pode ser desfeito.",
-  "deletion.backup": "Baixe os saves importantes agora. Você perderá o acesso aos backups quando o servidor for excluído. Tentamos criar um backup final da campanha ativa e o mantemos por 7 dias a partir da solicitação. Se o save estiver ausente ou danificado, o servidor poderá ser excluído sem um backup final.",
+  "deletion.backup": "Baixe os saves importantes agora. Você perderá o acesso aos backups quando o servidor for excluído. Tentamos criar um backup final da campanha ativa e o mantemos por 7 dias a partir da solicitação. Se o save estiver ausente, danificado ou for grande demais para o backup, o servidor poderá ser excluído sem um backup final.",
   "deletion.typeName": "Digite o nome exato do servidor",
   "deletion.exactName": "Respeite cada letra, espaço e maiúscula.",
   "deletion.acknowledge": "Entendo que o servidor e seus dados locais serão excluídos permanentemente.",

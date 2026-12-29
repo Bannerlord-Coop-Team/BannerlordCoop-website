@@ -771,7 +771,7 @@
   "deletion.open": "Eliminar servidor…",
   "deletion.dialogTitle": "Eliminar este servidor?",
   "deletion.warning": "O servidor, as suas gravações locais e as definições serão removidos permanentemente. Os jogadores serão desligados. Não é possível anular esta eliminação.",
-  "deletion.backup": "Descarregue já as gravações importantes. Quando o servidor for eliminado, perderá o acesso às cópias de segurança. Tentamos criar uma última cópia de segurança da campanha ativa e guardamo-la durante 7 dias a partir do seu pedido. Se a gravação estiver em falta ou danificada, o servidor poderá ser eliminado sem essa cópia final.",
+  "deletion.backup": "Descarregue já as gravações importantes. Quando o servidor for eliminado, perderá o acesso às cópias de segurança. Tentamos criar uma última cópia de segurança da campanha ativa e guardamo-la durante 7 dias a partir do seu pedido. Se a gravação estiver em falta, danificada ou for demasiado grande para a cópia de segurança, o servidor poderá ser eliminado sem essa cópia final.",
   "deletion.typeName": "Introduza o nome exato do servidor",
   "deletion.exactName": "Respeite cada letra, espaço e maiúscula.",
   "deletion.acknowledge": "Compreendo que o servidor e os respetivos dados locais serão eliminados permanentemente.",

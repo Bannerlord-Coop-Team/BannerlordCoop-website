@@ -771,7 +771,7 @@
   "deletion.open": "Server löschen…",
   "deletion.dialogTitle": "Diesen Server löschen?",
   "deletion.warning": "Der Server, seine lokalen Spielstände und Einstellungen werden dauerhaft entfernt. Spieler werden getrennt. Dies lässt sich nicht rückgängig machen.",
-  "deletion.backup": "Lade wichtige Spielstände jetzt herunter. Sobald der Server gelöscht ist, hast du keinen Zugriff mehr auf die Backups. Wir versuchen, ein letztes Backup deiner aktiven Kampagne zu erstellen, und bewahren es ab deiner Anfrage 7 Tage lang auf. Fehlt der Spielstand oder ist er beschädigt, kann der Server auch ohne letztes Backup gelöscht werden.",
+  "deletion.backup": "Lade wichtige Spielstände jetzt herunter. Sobald der Server gelöscht ist, hast du keinen Zugriff mehr auf die Backups. Wir versuchen, ein letztes Backup deiner aktiven Kampagne zu erstellen, und bewahren es ab deiner Anfrage 7 Tage lang auf. Fehlt der Spielstand, ist er beschädigt oder zu groß für ein Backup, kann der Server auch ohne letztes Backup gelöscht werden.",
   "deletion.typeName": "Gib den genauen Servernamen ein",
   "deletion.exactName": "Buchstaben, Leerzeichen und Großschreibung müssen genau übereinstimmen.",
   "deletion.acknowledge": "Ich verstehe, dass der Server und seine lokalen Daten unwiderruflich gelöscht werden.",
