@@ -816,7 +816,7 @@
   "campaigns.deleted": "Campaign deletion queued.",
   "campaigns.mode.legend": "Sefer modu",
   "campaigns.mode.unknownHelp": "War Sails desteği bilinmiyor. Tekrar kontrol etmek için sunucuyu yeniden başlatın.",
-  "campaigns.resetModsWarning": "Şu anda yeni bir sefer başlattığınızda yüklediğiniz modlar da silinir. Tekrar yükleyebilmek için mod dosyalarını saklayın.",
+  "campaigns.resetModsWarning": "Modlarınız kurulu kalır ve etkin modlar siz Modlar sekmesinden kapatana kadar açık kalır. Sunucu modlarınızı koruyamazsa sefer sıfırlanmaz. Mod dosyalarınızın bir kopyasını saklayın.",
   "campaigns.mode.unknownReset": "Şimdi devam ederseniz klasik bir sefer oluşturulur.",
   "campaigns.importMods": "İçe aktarılırken kullanılan modlar",
   "campaigns.checkMods": "Hangilerinin etkin olduğunu görmek için Modlar sekmesini açın.",

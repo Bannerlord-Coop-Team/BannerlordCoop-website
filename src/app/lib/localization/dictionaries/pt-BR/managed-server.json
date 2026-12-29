@@ -816,7 +816,7 @@
   "campaigns.deleted": "Campaign deletion queued.",
   "campaigns.mode.legend": "Modo da campanha",
   "campaigns.mode.unknownHelp": "O suporte ao War Sails é desconhecido. Reinicie o servidor para verificar novamente.",
-  "campaigns.resetModsWarning": "No momento, iniciar uma nova campanha também exclui os mods enviados. Guarde os arquivos para poder enviá-los novamente.",
+  "campaigns.resetModsWarning": "Os mods continuam instalados e os que estão ativados continuam ativos até você desativá-los em Mods. Se o servidor não puder manter os mods, a campanha não será redefinida. Guarde uma cópia dos arquivos dos mods.",
   "campaigns.mode.unknownReset": "Se continuar agora, uma campanha clássica será criada.",
   "campaigns.importMods": "Mods na importação",
   "campaigns.checkMods": "Abra Mods para ver quais estão ativados.",
