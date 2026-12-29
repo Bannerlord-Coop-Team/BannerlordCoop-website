@@ -10,7 +10,7 @@ const memberId = "03ca69c3-ebea-4b9a-8fac-e4a837873254";
 
 type State = { operation_id?: string; expected_generation?: number; return_path?: string; evidence?: unknown; token_hash: string; kind: string; user_id: string; expires_at: string; patreon_user_id?: string };
 
-function fixture() {
+function fixture(refuseInsert?: (row: State) => Response | undefined) {
     const states: State[] = [];
     const accounts: { user_id: string; patreon_user_id: string }[] = [];
     const receipts = new Map<string, { userId: string; result: unknown }>();
@@ -54,8 +54,12 @@ function fixture() {
                 }
                 if (url.pathname.endsWith("patreon_oauth_states")) {
                     if (init?.method === "POST") {
-                        states.push(JSON.parse(String(init.body)));
-                        return Response.json([]);
+                        assert.equal(headers.get("Prefer"), "return=representation");
+                        const row = JSON.parse(String(init.body));
+                        const refusal = refuseInsert?.(row);
+                        if (refusal) return refusal;
+                        states.push(row);
+                        return Response.json([row], { status: 201 });
                     }
                     assert.equal(init?.method, "DELETE");
                     const matched = states.filter((row) => [...url.searchParams].every(([key, condition]) => {
@@ -155,6 +159,52 @@ test("links only after session confirmation; state is single-use and completion 
     assert.equal(f.accounts.length, 1);
     assert.match((await f.returnFromPatreon(state, cookie)).headers.get("Location")!, /patreon=error/);
     assert.equal(f.exchanges(), 1);
+});
+
+test("Patreon retries the identical refused insert without replaying the ticket, state or code", async () => {
+    const attempts: State[] = [];
+    const f = fixture(row => {
+        attempts.push(row);
+        if (attempts.length % 2 === 1) return Response.json({ code: "55P03" }, { status: 500 });
+    });
+    const { state, cookie, ticketUrl } = await f.begin();
+    const returned = await f.returnFromPatreon(state, cookie);
+    assert.deepEqual(attempts.map(row => row.kind), ["state", "state", "complete", "complete"]);
+    assert.deepEqual(attempts[1], attempts[0]);
+    assert.deepEqual(attempts[3], attempts[2]);
+    const completion = new URL(returned.headers.get("Location")!).searchParams.get("token")!;
+    assert.equal((await f.finish(completion)).status, 200);
+    assert.match((await f.callback(new Request(ticketUrl))).headers.get("Location")!, /patreon=error/);
+    assert.match((await f.returnFromPatreon(state, cookie)).headers.get("Location")!, /patreon=error/);
+    assert.equal(f.exchanges(), 1);
+    assert.equal(f.accounts.length, 1);
+});
+
+test("Patreon bounds contention retries and never retries other insert failures", async () => {
+    for (const [failure, expected, result] of [
+        [() => Response.json({ code: "55P03" }, { status: 500 }), 3, "retry"],
+        [() => Response.json({ code: "55P03" }, { status: 429 }), 1, "error"],
+        [() => Response.json({ code: "P0001", message: "membership_retry" }, { status: 400 }), 1, "error"],
+        [() => Response.json({ code: "23505" }, { status: 409 }), 1, "error"],
+        [() => Response.json([]), 1, "error"],
+        [() => Response.json({ version: 1, retry: true }), 1, "error"],
+        [() => { throw new Error("response lost"); }, 1, "error"],
+    ] as const) {
+        let attempts = 0;
+        const f = fixture(row => {
+            if (row.kind === "complete") {
+                attempts++;
+                return failure();
+            }
+        });
+        const { state, cookie } = await f.begin();
+        const returned = await f.returnFromPatreon(state, cookie);
+        assert.equal(attempts, expected);
+        assert.equal(returned.headers.get("Location"), `https://website.example/account?patreon=${result}`);
+        assert.equal(f.states.length, 0);
+        assert.equal(f.accounts.length, 0);
+        assert.equal(f.exchanges(), 1);
+    }
 });
 
 test("member UUID survives OAuth evidence storage, completion, private snapshot and account status", async () => {
