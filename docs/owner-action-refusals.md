@@ -3,9 +3,12 @@
 An HTTP status alone does not establish whether a mutation happened. The shared
 `ownerRefusalMessage` classifier accepts only a strictly parsed owner envelope,
 a known admission-refusal code, `retryable: false`, and no accepted `operationId`.
-Suspensions use `action.refusal.serverSuspended` in all 11 locales. Existing
-localized refusal messages and refresh behavior take precedence; newly recognized
-admission refusals use the control plane's bounded safe message. Local errors,
+Suspensions and game version holds have localized messages in all 11 languages.
+For `game_version_held`, Update and channel changes show the required and current
+Bannerlord versions when the refusal supplies them. New servers use an eligible
+build or return `validated_build_unavailable` with channel-specific guidance.
+Other known refusals use the control plane's bounded safe message unless the
+action already supplies localized guidance. Local errors,
 future codes, authorization before receipt lookup, request conflicts, accepted
 jobs, timeouts and malformed responses keep their existing recovery paths.
 `operation_in_progress` is deliberately excluded: it can mean that the same

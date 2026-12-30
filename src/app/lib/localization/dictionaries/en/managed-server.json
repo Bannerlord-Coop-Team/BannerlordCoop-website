@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "This update needs Bannerlord {required}.",
+  "action.refusal.gameVersionHeld": "This update isn’t available for hosted servers yet.",
+  "action.refusal.gameVersionKept": "Your hosted server is staying on {current} for now. No changes were made.",
+  "action.refusal.serverUnchanged": "Your server hasn’t changed.",
   "support.discord": "our Discord",
   "campaigns.resetUnverifiedMods": "Your campaign and mods are unchanged. We couldn’t verify ownership of {mods}. Remove these mods or upload them again in Mods, then retry the reset.",
   "campaigns.resetModsUnavailable": "We couldn’t verify your mods, so the reset stopped. Check Mods or open a General Help ticket on {supportLink}.",

@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "Bu güncelleme için Bannerlord {required} sürümü gerekiyor.",
+  "action.refusal.gameVersionHeld": "Bu güncelleme henüz barındırdığımız sunucularda kullanılamıyor.",
+  "action.refusal.gameVersionKept": "Sunucunuz şimdilik {current} sürümünde kalacak. Değişiklik yapılmadı.",
+  "action.refusal.serverUnchanged": "Sunucunuzda değişiklik yapılmadı.",
   "support.discord": "Discord sunucumuzda",
   "campaigns.resetUnverifiedMods": "Seferiniz ve modlarınız değişmedi. {mods} modlarının kime ait olduğunu doğrulayamadık. Modlar bölümünde bu modları kaldırın veya yeniden yükleyin, ardından sıfırlamayı tekrar deneyin.",
   "campaigns.resetModsUnavailable": "Modlarınızı doğrulayamadığımız için sıfırlamayı durdurduk. Modlar bölümünü kontrol edin veya {supportLink} üzerinden “General Help” kategorisinde destek talebi oluşturun.",

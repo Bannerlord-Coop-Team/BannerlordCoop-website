@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "Для этого обновления нужна версия Bannerlord {required}.",
+  "action.refusal.gameVersionHeld": "Это обновление пока недоступно для серверов на нашем хостинге.",
+  "action.refusal.gameVersionKept": "Ваш сервер на нашем хостинге пока остаётся на версии {current}. Изменений нет.",
+  "action.refusal.serverUnchanged": "Ваш сервер остался без изменений.",
   "support.discord": "нашем Discord",
   "campaigns.resetUnverifiedMods": "Кампания и моды остались без изменений. Не удалось подтвердить, кому принадлежат моды {mods}. В разделе «Моды» удалите их или загрузите заново, затем повторите сброс.",
   "campaigns.resetModsUnavailable": "Не удалось проверить моды, поэтому сброс остановлен. Проверьте раздел «Моды» или создайте обращение в категории «General Help» на {supportLink}.",
