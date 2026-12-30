@@ -177,6 +177,19 @@ async function beginReset() {
     await act(async () => button("Delete saves and start fresh").click());
 }
 
+it("offers removal only after the runner confirms uploads and refuses the reset", async () => {
+    await beginReset();
+    const status = { serverId, jobId: freshId, state: "failed", errorCode: "campaign_mods_require_removal", instruction: null } as const;
+    const message = campaignResetStatusMessage(status, createTranslator("en", serverTestMessages["managed-server"]).t);
+    mocks.resetStatus.mockResolvedValue({ ok: true, status, message });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(container.textContent).toContain("export your save and keep copies of your mod files");
+    expect(container.textContent).toContain("remove all uploaded mods, including disabled ones. Then retry New campaign.");
+    expect(container.textContent).toContain("This deletes every campaign on the server.");
+    expect(container.textContent).toContain("request a server update in a General Help ticket on our Discord.");
+    expect(mocks.change).toHaveBeenCalledTimes(1);
+});
+
 it("shows the retained native reset refusal without another Reset or a changed campaign", async () => {
     await beginReset();
     mocks.resetStatus.mockResolvedValue({ ok: true, status: { serverId, jobId: freshId, state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, message: runnerUpdateMessage });

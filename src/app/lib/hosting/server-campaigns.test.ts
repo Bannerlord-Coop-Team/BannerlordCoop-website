@@ -68,7 +68,7 @@ function wire(response: (requestId: string) => Response) {
         assert.equal(body.version, 1);
         assert.equal(new Headers(init.headers).get("x-request-id"), body.requestId);
         assert.deepEqual([...new Headers(init.headers).keys()].sort(), ["authorization", "content-type", "x-request-id"]);
-        assert.deepEqual(body.input, { serverId, jobId });
+        assert.deepEqual(body.input, { serverId, jobId, includeModRemoval: true });
         assert.equal(body.operation, "reset-campaign-status");
         return response(body.requestId);
         } catch (error) { requestFailures.push(error); throw error; }
@@ -81,7 +81,7 @@ function wire(response: (requestId: string) => Response) {
         assert.deepEqual(Object.fromEntries(url.searchParams), { resource: "reset-campaign-status", serverId, jobId });
         assert.equal(init?.method, "GET"); assert.equal(init.body, undefined);
         assert.equal(new Headers(init.headers).get("authorization"), "Bearer synthetic-owner-token");
-        assert.deepEqual([...new Headers(init.headers).keys()].sort(), ["accept", "apikey", "authorization", "x-request-id"]);
+        assert.deepEqual([...new Headers(init.headers).keys()].sort(), ["accept", "apikey", "authorization", "x-campaign-mod-removal", "x-request-id"]);
         assert.equal(init.cache, "no-store");
         return edge(new Request(url, init));
         } catch (error) { requestFailures.push(error); throw error; }
@@ -110,6 +110,14 @@ test("real Website client and Edge consume the fixed refusal without submitting 
     const check = wire(requestId => Response.json({ version: 1, requestId, ok: true, result }));
     const status = await getMyServerCampaignResetStatus("synthetic-owner-token", serverId, jobId);
     assert.deepEqual(status, result);
+    check();
+});
+
+test("the client and Edge request and validate the legacy upload refusal", async () => {
+    const refusal = JSON.parse(readFileSync("test/fixtures/campaign-reset/mod-removal-v1.json", "utf8"));
+    const result = { ...refusal.result, serverId, jobId };
+    const check = wire(requestId => Response.json({ ...refusal, requestId, result }));
+    assert.deepEqual(await getMyServerCampaignResetStatus("synthetic-owner-token", serverId, jobId), result);
     check();
 });
 
