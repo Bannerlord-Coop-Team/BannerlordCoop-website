@@ -216,6 +216,7 @@ PROGRESS=0
 Z_Q=()
 if [ -t 2 ]; then
     PROGRESS=1
+    # Same probe as Test-SevenZipStreamSwitches in install.ps1. 7-Zip before 15.05 rejects -bs.
     if [ "$EXTRACTOR" != bsdtar ] && "$EXTRACTOR" 2>&1 | grep -q 'bs{o|e|p}'; then
         Z_Q=(-bso0 -bsp1)
     fi

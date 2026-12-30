@@ -79,34 +79,41 @@ if ((Get-NightlyDisplayDate '2026-08-14' 'invalid') -ne '2026-08-14') {
     throw 'An invalid nightly completion timestamp did not fall back to its release date.'
 }
 
+if (Test-SevenZipStreamSwitches '  -bd : Disable percentage indicator') {
+    throw 'An old 7-Zip was reported to support stream switches.'
+}
+if (-not (Test-SevenZipStreamSwitches '  -bs{o|e|p}{0|1|2} : set output stream for output/error/progress line')) {
+    throw 'A current 7-Zip was reported to lack stream switches.'
+}
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    $installed = Get-InstalledSevenZip
+    if (-not $installed) { throw 'Expected 7z.exe on the Windows runner.' }
+    if (-not (Test-SevenZipStreamSwitches (& $installed -h))) {
+        throw "Could not detect stream switches in the help from '$installed'."
+    }
+}
+
 $root = Join-Path ([IO.Path]::GetTempPath()) ('BannerlordCoopInstallerTests-' + [guid]::NewGuid().ToString('N'))
 try {
+    # Keep the Start-Process stub local to the command line error test.
     & {
-        function Invoke-OldSevenZip { '  -bd : Disable percentage indicator' }
-        function Invoke-CurrentSevenZip { '  -bs{o|e|p}{0|1|2} : set output stream for output/error/progress line' }
         function Start-Process {
             param($FilePath, $ArgumentList, [switch]$NoNewWindow, [switch]$Wait, [switch]$PassThru)
-            $script:extractArguments = $ArgumentList
-            return [pscustomobject]@{ ExitCode = $extractExitCode }
+            return [pscustomobject]@{ ExitCode = 7 }
         }
 
         $stage = Join-Path $root 'client stage'
-        $extractExitCode = 0
-        Expand-SevenZipArchive 'Invoke-OldSevenZip' 'Coop.7z' $stage 'Coop client'
-        if ($script:extractArguments -ne ('x -y -aoa "-o{0}" "Coop.7z"' -f $stage)) {
-            throw 'An old 7-Zip received unsupported extraction arguments.'
-        }
-        Expand-SevenZipArchive 'Invoke-CurrentSevenZip' 'Coop.7z' $stage 'Coop client'
-        if ($script:extractArguments -notmatch '-bso0 -bsp1') {
-            throw 'A current 7-Zip lost extraction progress.'
-        }
-
-        $extractExitCode = 7
+        $extractor = 'C:\Downloads\7-Zip\7z.exe'
         $failure = ''
-        try { Expand-SevenZipArchive 'Invoke-CurrentSevenZip' 'Coop.7z' $stage 'Coop client' }
+        try { Expand-SevenZipArchive $extractor 'Coop.7z' $stage 'Coop client' }
         catch { $failure = $_.Exception.Message }
-        if ($failure -notmatch 'command line' -or (Get-InstallationSupportLines $failure) -match 'integrity checks') {
-            throw 'A 7-Zip command line error should not be reported as a damaged archive.'
+        if ($failure -notmatch 'command line' -or $failure -notmatch 'Coop client' -or -not $failure.Contains($extractor)) {
+            throw 'A 7-Zip command line error should identify the extractor and the archive.'
+        }
+        $support = @(Get-InstallationSupportLines $failure)
+        if ($support.Count -ne 1 -or
+            $support[0] -cne 'If you need help, create a General Help support ticket in our Discord (https://discord.gg/5vJzfz5Zzy) and include this message.') {
+            throw 'A 7-Zip command line error should only suggest a support ticket.'
         }
     }
 
@@ -1015,7 +1022,12 @@ try {
         }
         throw 'The underlying connection was closed: An unexpected error occurred on a receive.'
     }
-    $downloaded = Install-StandaloneSevenZip $sevenZipRoot
+    # Keep the old 7-Zip stubs local to this fallback check.
+    $downloaded = & {
+        function Get-InstalledSevenZip { 'Invoke-OldSevenZip' }
+        function Invoke-OldSevenZip { '  -bd : Disable percentage indicator' }
+        Get-SevenZip $sevenZipRoot
+    }
     if (-not (Test-Path -LiteralPath $downloaded -PathType Leaf)) {
         throw 'The standalone 7-Zip extractor was not saved after a fallback download.'
     }
