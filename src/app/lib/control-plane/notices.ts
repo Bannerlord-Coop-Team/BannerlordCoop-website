@@ -2,7 +2,7 @@ import { ControlPlaneAdminError } from "./client";
 import type { HostingAdminNotice, HostingServerNoticeKind, HostingServerNoticeSeverity } from "./types";
 
 /** The control plane's notice bounds; it validates every one again. */
-export const NOTICE_LIMITS = { title: 120, body: 2_000, targets: 500, reason: 1_000 } as const;
+export const NOTICE_LIMITS = { title: 120, body: 2_000, targets: 1_000, reason: 1_000 } as const;
 const MAXIMUM_LIFETIME_MILLISECONDS = 366 * 86_400_000;
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u;
 

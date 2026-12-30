@@ -96,7 +96,7 @@ it("checks notice content the way the control plane does", () => {
         input: { serverIds: [gang.serverId, knights.serverId], title: "Maintenance", body: "Line one\nLine two", severity: "warning", expiresAt: null },
     });
     expect(noticeInput(form, [])).toEqual({ error: "Choose at least one server." });
-    expect(noticeInput(form, Array.from({ length: 501 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`))).toEqual({ error: "A notice can target at most 500 servers." });
+    expect(noticeInput(form, Array.from({ length: 1_001 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`))).toEqual({ error: "A notice can target at most 1000 servers." });
     expect(noticeInput({ ...form, title: "Two\nlines" }, [gang.serverId])).toEqual({ error: "The title must be one line of 1 to 120 characters." });
     expect(noticeInput({ ...form, body: "x".repeat(2_001) }, [gang.serverId])).toEqual({ error: "The message must be 1 to 2000 characters of plain text." });
     // The control plane refuses any control or format character in a reason, C1 and zero-width ones included.
@@ -117,11 +117,12 @@ it("checks notice content the way the control plane does", () => {
 
 it("keeps one request ID per notice until it is confirmed or changed", () => {
     const input = { serverIds: [knights.serverId, gang.serverId], title: "Maintenance", body: "Tonight", severity: "info" as const, expiresAt: null };
-    const ids = ["first", "second"];
+    const firstId = crypto.randomUUID(), secondId = crypto.randomUUID();
+    const ids = [firstId, secondId];
     const first = noticeRequestId(input, null, () => ids.shift()!);
-    expect(first.requestId).toBe("first");
+    expect(first.requestId).toBe(firstId);
     expect(noticeRequestId({ ...input, serverIds: [gang.serverId, knights.serverId] }, first)).toBe(first);
-    expect(noticeRequestId({ ...input, title: "Changed" }, first, () => ids.shift()!).requestId).toBe("second");
+    expect(noticeRequestId({ ...input, title: "Changed" }, first, () => ids.shift()!).requestId).toBe(secondId);
 });
 
 it("lists notices with their reach, pages older ones and withdraws after confirmation", async () => {
@@ -150,18 +151,38 @@ it("lists notices with their reach, pages older ones and withdraws after confirm
     expect(button(card("Maintenance tonight"), "Withdraw")).toBeUndefined();
 });
 
+it("selects all 1,000 shown across pages and sends exactly one notice", async () => {
+    const fleet = Array.from({ length: 1_000 }, (_, index) =>
+        server(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, `Server ${index}`));
+    await act(async () => root.render(<NoticesView data={{ servers: { items: fleet.slice(0, 500), nextCursor: "500", partial: true } }} />));
+    await type('input[name="title"]', "Maintenance");
+    await type('textarea[name="body"]', "Restart scheduled.");
+    for (let start = 500; start < fleet.length; start += 100) {
+        mocks.request.mockResolvedValueOnce({ items: fleet.slice(start, start + 100), nextCursor: start === 900 ? null : String(start + 100) });
+        await act(async () => button(container, "Load more servers").click());
+    }
+    await act(async () => button(container, "Select all shown").click());
+    expect(container.textContent).toContain("1000 selected");
+    await post();
+    expect(calls("create-notice")).toHaveLength(1);
+    expect(calls("create-notice")[0]?.input.serverIds).toEqual(fleet.map(({ serverId }) => serverId));
+    await act(async () => root.render(<NoticesView key="overflow" data={{ servers: { items: [...fleet, march], nextCursor: null } }} />));
+    expect(button(container, "Select all shown").disabled).toBe(true);
+    expect(container.textContent).toContain("Selecting all shown would exceed 1000 servers");
+}, 15_000);
+
 it("searches servers, selects many and posts one replay-safe notice", async () => {
     await act(async () => root.render(<NoticesView data={data} />));
     await act(async () => button(container, "Select all shown").click());
-    expect(container.textContent).toContain("2 selected of at most 500");
+    expect(container.textContent).toContain("2 selected of at most 1000");
 
     await type("#notice-server-search", "march");
     await act(async () => button(container, "Search").click());
     expect(calls("servers")[0]?.input).toEqual({ filter: { query: "march" }, cursor: null, limit: 100 });
     await act(async () => option("March").click());
-    expect(container.textContent).toContain("3 selected of at most 500");
+    expect(container.textContent).toContain("3 selected of at most 1000");
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Remove Calradian Knights"]')!.click());
-    expect(container.textContent).toContain("2 selected of at most 500");
+    expect(container.textContent).toContain("2 selected of at most 1000");
 
     await type('input[name="title"]', "Maintenance tonight");
     await type('textarea[name="body"]', "The host restarts at 22:00 UTC.");
@@ -180,7 +201,7 @@ it("searches servers, selects many and posts one replay-safe notice", async () =
     expect(retry?.requestId).toBe(first?.requestId);
     expect(retry?.input).toEqual({ serverIds: [gang.serverId, march.serverId], title: "Maintenance tonight", body: "The host restarts at 22:00 UTC.", severity: "info", expiresAt: null });
     expect(container.textContent).toContain("Notice created for 2 servers.");
-    expect(container.textContent).toContain("0 selected of at most 500");
+    expect(container.textContent).toContain("0 selected of at most 1000");
     expect(container.querySelector<HTMLInputElement>('input[name="title"]')!.value).toBe("");
     expect(calls("notices")).toHaveLength(2);
 

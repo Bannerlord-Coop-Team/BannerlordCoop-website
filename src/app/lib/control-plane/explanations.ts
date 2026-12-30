@@ -65,7 +65,7 @@ const OPERATION_EXPLANATIONS: Record<string, string> = {
     "batch-maintenance": "Queues eligible server updates in pages. Compatibility, backup, and current-state checks apply to each server.",
     "cancel-deletion": "Cancels a pending deletion only while entitlement and lifecycle rules still permit cancellation.",
     "cancel-job": "Requests cancellation. A running worker stops only at its next reviewed safe checkpoint.",
-    "create-notice": "Shows a plain-text notice at the top of up to 500 selected servers' pages to everyone who can view them, until each person dismisses it, it expires or it is withdrawn. It is not an email or a Discord message.",
+    "create-notice": "Shows a plain-text notice at the top of each selected server’s page. Everyone with access can see it until they dismiss it, it expires or you withdraw it. It is not an email or a Discord message.",
     "collect-diagnostics": "Collects a bounded, sanitized diagnostic window. Secrets, arbitrary files, and general shell access remain unavailable.",
     "create-server": "Assigns one free slot from an already registered VPS in stopped state; it never purchases a VPS product or starts Bannerlord. If no prepared slot exists in the selected region, the request fails without creating or billing anything.",
     diagnostics: "Reads the sanitized result of a completed diagnostics job; it cannot read arbitrary runner files.",

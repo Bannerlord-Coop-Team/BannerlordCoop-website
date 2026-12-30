@@ -71,7 +71,7 @@ test("gives destructive cards a concrete warning", () => {
 });
 
 test("explains server notices and the automatic executor instead of retired owner announcements", () => {
-    assert.match(operationExplanation("create-notice"), /until each person dismisses it/iu);
+    assert.match(operationExplanation("create-notice"), /until they dismiss it/iu);
     assert.match(operationExplanation("create-notice"), /not an email or a Discord message/iu);
     assert.match(operationExplanation("withdraw-notice"), /for everyone/iu);
     assert.match(operationExplanation("set-placement-executor"), /by itself/iu);
