@@ -435,7 +435,7 @@ it("rejects a read with a provider the website does not know yet", async () => {
 });
 
 it("rejects a read with more VPSs than the tab will draw", async () => {
-    const hosts = Array.from({ length: 257 }, (_, index) => ({ ...spare, serviceName: `vps-${index}` }));
+    const hosts = Array.from({ length: 1_001 }, (_, index) => ({ ...spare, serviceName: `vps-${index}` }));
     mocks.request.mockResolvedValueOnce({ ...capacity, hosts });
     await open();
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("The control plane returned an unexpected fleet capacity. Retry");
