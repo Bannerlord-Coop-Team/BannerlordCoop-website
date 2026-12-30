@@ -36,7 +36,7 @@ it("checks the current account before listing or changing campaigns", async () =
 it("returns fixed reset refusal guidance through the authenticated campaign action, never re-submitting Reset", async () => {
     const status = { serverId: id, jobId: id, state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION } as const;
     mocks.resetStatus.mockResolvedValue(status);
-    expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message: "Nothing was deleted. Wait for the server update and try resetting the campaign again, or open a General Help ticket on https://discord.gg/5vJzfz5Zzy." });
+    expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message: readMessages("en")["campaigns.resetRunnerHelp"].replace("{supportLink}", "https://discord.gg/5vJzfz5Zzy") });
     expect(mocks.resetStatus).toHaveBeenCalledExactlyOnceWith("token", id, id);
     expect(mocks.reset).not.toHaveBeenCalled();
     mocks.resetStatus.mockClear();
