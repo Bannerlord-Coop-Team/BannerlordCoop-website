@@ -37,12 +37,13 @@ export type CampaignResetResult = { outcome: "enqueued" | "existing"; jobId: str
 
 // Keep the v1 wire instruction stable for older website and Control Plane peers.
 export const CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION = "Contact support to update this server's runner, then request Reset Campaign again.";
+export const CAMPAIGN_MOD_REMOVAL_HEADER = "x-campaign-mod-removal";
 const RESET_STATES = ["queued", "running", "retry-wait", "succeeded", "failed", "cancelled"] as const;
 export type CampaignResetStatus = {
     serverId: string;
     jobId: string;
     state: typeof RESET_STATES[number];
-    errorCode: "agent_capability_unavailable" | "campaign_mods_unverified" | "queue_timeout" | "operation_failed" | null;
+    errorCode: "agent_capability_unavailable" | "campaign_mods_require_removal" | "campaign_mods_unverified" | "queue_timeout" | "operation_failed" | null;
     modIds?: string[];
     instruction: string | null;
 };
@@ -60,6 +61,8 @@ export function parseCampaignResetStatus(value: unknown, serverId: string, jobId
     } else if (modsRefused) {
         if (value.instruction !== null || !Array.isArray(value.modIds) || value.modIds.length > MOD_MAXIMUM_INSTALLED_OWNER_MODS
             || !value.modIds.every(isOwnerModId)) throw new Error("Invalid campaign reset mods");
+    } else if (value.state === "failed" && value.errorCode === "campaign_mods_require_removal") {
+        if (value.instruction !== null) throw new Error("Invalid campaign mod removal instruction");
     } else if (value.state === "failed" && value.errorCode === "agent_capability_unavailable") {
         if (value.instruction !== CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION) throw new Error("Invalid campaign reset instruction");
     } else if (typeof value.errorCode !== "string" || !["queue_timeout", "operation_failed"].includes(value.errorCode) || value.instruction !== null) {

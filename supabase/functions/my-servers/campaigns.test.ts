@@ -43,6 +43,9 @@ test("reset status forwards the exact authorized read and strictly consumes the 
         { ...base, payload: "private/worker-details" }, { ...base, errorCode: "operation_failed" }, { ...base, instruction: "private" },
         { ...base, state: "failed" }, { ...base, state: "failed", errorCode: ["operation_failed"] },
         { ...base, state: "failed", errorCode: "private_error" },
+        { ...base, state: "cancelled", errorCode: "campaign_mods_require_removal" },
+        { ...base, state: "failed", errorCode: "campaign_mods_require_removal", instruction: "raw details" },
+        { ...base, state: "failed", errorCode: "campaign_mods_require_removal", modIds: [] },
         { ...base, state: "failed", errorCode: "agent_capability_unavailable", instruction: "raw runner details" },
         { ...base, state: "cancelled", errorCode: "agent_capability_unavailable", instruction: resetFixture.terminalFailures[0].instruction },
     ]) {
