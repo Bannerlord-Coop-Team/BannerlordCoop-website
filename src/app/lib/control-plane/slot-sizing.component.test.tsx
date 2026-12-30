@@ -402,7 +402,7 @@ it.each([
 });
 
 it.each([
-    ["VPSs", (count: number) => ({ ...fleet, hosts: Array.from({ length: count }, (_, index) => ({ ...unmeasured, serviceName: `vps-${index}` })), regions: [] }), SLOT_SIZING_LIMITS.hosts],
+    ["VPSs", (count: number) => ({ ...fleet, hosts: Array.from({ length: count }, (_, index) => ({ ...unmeasured, serviceName: `vps-${index}` })), regions: [] }), 1_000],
     ["regions", (count: number) => ({ ...fleet, regions: Array.from({ length: count }, (_, index) => ({ regionKey: `region-${index}`, serversToMove: 0, freeRecommendedSlots: 0, shortfallServers: 0 })) }), SLOT_SIZING_LIMITS.regions],
     ["regions on one VPS", (count: number) => withHost(unmeasured, { regionKeys: Array.from({ length: count }, (_, index) => `region-${index}`) }), 32],
 ] as const)("accepts as many %s as the cap and rejects one more", (_case, build, limit) => {
@@ -411,7 +411,7 @@ it.each([
 });
 
 it("caps the lists as the fleet capacity read does", () => {
-    expect(SLOT_SIZING_LIMITS).toEqual({ hosts: 256, regions: 32 });
+    expect(SLOT_SIZING_LIMITS).toEqual({ hosts: 1_000, regions: 32 });
 });
 
 it("reads the current control plane's answer to the unknown operation as not available yet", () => {

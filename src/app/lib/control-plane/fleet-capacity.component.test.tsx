@@ -382,17 +382,17 @@ const many = <T extends object>(count: number, entry: T, key: keyof T, name: (in
     Array.from({ length: count }, (_, index) => ({ ...entry, [key]: name(index) }));
 
 it.each([
-    ["VPSs", (count: number) => ({ ...capacity, hosts: many(count, spare, "serviceName", (index) => `vps-${index}`) }), FLEET_CAPACITY_LIMITS.hosts],
+    ["VPSs", (count: number) => ({ ...capacity, hosts: many(count, spare, "serviceName", (index) => `vps-${index}`) }), 1_000],
     ["servers on one VPS", (count: number) => withHost({ occupants: many(count, host.occupants[0]!, "serverId", (index) => `server-${index}`) }), FLEET_CAPACITY_LIMITS.occupantsPerHost],
-    ["instance types", (count: number) => ({ ...capacity, instanceTypes: many(count, instanceType, "key", (index) => `type-${index}`) }), FLEET_CAPACITY_LIMITS.instanceTypes],
+    ["instance types", (count: number) => ({ ...capacity, instanceTypes: many(count, instanceType, "key", (index) => `type-${index}`) }), 1_000],
     ["regions on one VPS", (count: number) => withHost({ regionKeys: Array.from({ length: count }, (_, index) => `region-${index}`) }), FLEET_CAPACITY_LIMITS.regionsPerHost],
 ] as const)("accepts as many %s as the cap and rejects one more", (_case, build, limit) => {
     expect(parseFleetCapacity(build(limit))).not.toBeNull();
     expect(parseFleetCapacity(build(limit + 1))).toBeNull();
 });
 
-it("caps each list well above the control plane's own bounds", () => {
-    expect(FLEET_CAPACITY_LIMITS).toEqual({ hosts: 256, occupantsPerHost: 64, instanceTypes: 256, regionsPerHost: 32 });
+it("supports the full fleet including a distinct instance type per host", () => {
+    expect(FLEET_CAPACITY_LIMITS).toEqual({ hosts: 1_000, occupantsPerHost: 64, instanceTypes: 1_000, regionsPerHost: 32 });
 });
 
 it("describes an instance type in words, never by its raw key", () => {

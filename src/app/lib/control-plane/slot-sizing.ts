@@ -11,11 +11,7 @@ import type {
     HostingSlotSizingTarget,
 } from "./types";
 
-/**
- * The most VPSs and regions a read may hold, so a malformed response cannot make the pane draw thousands of rows:
- * the fleet capacity read's VPS cap, well above the control plane's 64 placement hosts, and the 32 regions a catalog
- * may publish.
- */
+/** Sizing covers the same hosts as the capacity read and the regions the catalog may publish. */
 export const SLOT_SIZING_LIMITS = { hosts: FLEET_CAPACITY_LIMITS.hosts, regions: MAXIMUM_REGIONS } as const;
 
 const GIB = 1024 ** 3;

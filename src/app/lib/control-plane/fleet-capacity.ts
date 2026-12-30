@@ -18,12 +18,11 @@ import type {
 
 /** The measured window: one week of hours. */
 export const FLEET_CAPACITY_HOURS = 168;
-/**
- * The most of each list a read may hold, so a malformed response cannot make the tab draw thousands of rows of
- * 336 cells. Each is well above the control plane's own bounds (64 VPSs and 512 placed servers today), which may
- * rise. Providers need no cap: each appears once and is one of `VPS_PROVIDERS`.
- */
-export const FLEET_CAPACITY_LIMITS = { hosts: 256, occupantsPerHost: 64, instanceTypes: 256, regionsPerHost: MAXIMUM_REGIONS } as const;
+/** The control plane permits 1,000 entries per fleet array. Each VPS can have a distinct instance type. */
+const MAXIMUM_FLEET_HOSTS = 1_000;
+export const FLEET_CAPACITY_LIMITS = {
+    hosts: MAXIMUM_FLEET_HOSTS, occupantsPerHost: 64, instanceTypes: MAXIMUM_FLEET_HOSTS, regionsPerHost: MAXIMUM_REGIONS,
+} as const;
 
 const HOUR_MILLISECONDS = 3_600_000;
 const GIB = 1024 ** 3;
@@ -260,10 +259,9 @@ function hourly(value: unknown, maximum: number) {
 /**
  * A VPS in the read's shape: with typical demand, with its peak memory (`burst`), or an earlier control plane's without.
  * In the typical shape its added figures are checked for their ranges and the static rule's caps, never worked out again
- * from the control plane's formulas (`rule`'s caps: planned CPU and burst CPU at most its vCPU per server, planned
- * memory at most its memory per server), and its verdict against N, M and S.
+ * from the control plane's formulas. The verdict is checked against N, M and S.
  */
-function host(value: unknown, shape: Shape, rule: HostingAdminFleetCapacity["model"]) {
+function host(value: unknown, shape: Shape) {
     const memoryBurst = shape !== "percentile";
     const typical = shape === "typical";
     if (!isRecord(value) || !hasExactKeys(value, typical ? TYPICAL_HOST_KEYS : memoryBurst ? HOST_KEYS : PERCENTILE_MEMORY_HOST_KEYS)) return false;
@@ -366,7 +364,7 @@ export function parseFleetCapacity(value: unknown): HostingAdminFleetCapacity | 
     if (!isRecord(fleet) || !hasExactKeys(fleet, ["hosts", "servers", "demand"]) || !count(fleet.hosts) || !count(fleet.servers) || !demand(fleet.demand)) return null;
     if (!Array.isArray(value.providers) || !value.providers.every((entry) => provider(entry, typical))) return null;
     if (!within(value.instanceTypes, FLEET_CAPACITY_LIMITS.instanceTypes) || !value.instanceTypes.every((entry) => instanceType(entry, typical, rule))) return null;
-    if (!within(value.hosts, FLEET_CAPACITY_LIMITS.hosts) || !value.hosts.every((entry) => host(entry, shape, rule))) return null;
+    if (!within(value.hosts, FLEET_CAPACITY_LIMITS.hosts) || !value.hosts.every((entry) => host(entry, shape))) return null;
     const read = value as HostingAdminFleetCapacity;
     if (!unique(read.providers.map((entry) => entry.provider)) || !unique(read.instanceTypes.map((entry) => entry.key))
         || !unique(read.hosts.map((entry) => entry.serviceName))) return null;
