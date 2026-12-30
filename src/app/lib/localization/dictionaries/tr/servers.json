@@ -1,4 +1,11 @@
 {
+  "gameVersion.heading": "Katılmak için herkesin Bannerlord 1.5.7 sürümünü kullanması gerekiyor",
+  "gameVersion.reason": "Steam, Bannerlord’u 1.5.8 sürümüne güncelledi. Sunucularımız hâlâ 1.5.7 sürümünü kullanıyor.",
+  "gameVersion.properties": "Steam kütüphanenizde Bannerlord’a sağ tıklayıp “Özellikler”i seçin.",
+  "gameVersion.branch": "“Oyun Sürümleri ve Betalar” sekmesini açıp v1.5.7 sürümünü seçin.",
+  "gameVersion.downloads": "War Sails dâhil tüm indirmelerin tamamlanmasını bekleyin.",
+  "gameVersion.otherStores": "Oyunu aldığınız mağazada 1.5.7 sürümünü seçemiyorsanız 1.5.8 güncellememizi bekleyin.",
+  "gameVersion.campaign": "Seferiniz güvende. Yeni bir sefere başlamanız gerekmiyor.",
   "support.discord": "Discord sunucumuzda",
   "membership.status.signed_out": "Sunucu kurmak için oturum açın veya hesap oluşturun.",
   "membership.status.identity_repair": "Hesap kimliklerinizin onarılması gerekiyor. İkinci bir hesap oluşturmayın veya hesapları birleştirmeyin; {supportLink} “General Help” kategorisinde bir destek talebi açın.",

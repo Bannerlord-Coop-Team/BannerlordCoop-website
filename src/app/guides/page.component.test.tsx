@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import guidesDictionary from "@/app/lib/localization/dictionaries/en/guides.json";
+import { showGameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import sitemap from "@/app/sitemap";
 import { guideLinks } from "./guides";
 import GuidesPage, { generateMetadata } from "./page";
@@ -21,6 +22,15 @@ async function render() {
 }
 
 describe("guides page", () => {
+    it.runIf(showGameVersionNotice)("explains how to match the hosted game version before installing", async () => {
+        const notice = (await render()).querySelector('aside[aria-labelledby="game-version-heading"]');
+        expect(notice?.textContent).toContain("1.5.8");
+        const steps = notice?.querySelectorAll("ol li");
+        expect(steps?.[0].textContent).toContain("Properties");
+        expect(steps?.[1].textContent).toContain("Game Versions & Betas and choose v1.5.7");
+        expect(steps?.[2].textContent).toContain("War Sails");
+    });
+
     it("shows every guide message, so the guide list and the dictionary agree", async () => {
         const root = await render();
         for (const hidden of root.querySelectorAll(".sr-only")) hidden.remove();

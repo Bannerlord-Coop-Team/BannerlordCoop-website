@@ -28,6 +28,7 @@ import { carryOut } from "./action-effects";
 import SponsorClaimPage from "./claim/page";
 import NightlyErrorPage from "./error/page";
 import NightlyAccessPage from "./page";
+import { showGameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import SponsorPage from "./sponsor/page";
 
 const SESSION = "s".repeat(43);
@@ -51,8 +52,9 @@ function params(values: Record<string, string> = {}) {
     return { searchParams: Promise.resolve(values) };
 }
 
-it("landing page links both installers and exactly one website sponsor portal", () => {
-    const view = render(<NightlyAccessPage />);
+it("landing page links both installers and exactly one website sponsor portal", async () => {
+    const view = render(await NightlyAccessPage());
+    expect(view.textContent.includes("v1.5.7")).toBe(showGameVersionNotice);
     const hrefs = [...view.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
         "/download/installer",

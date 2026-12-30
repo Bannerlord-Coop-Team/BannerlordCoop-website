@@ -1,5 +1,6 @@
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 import { renderToReadableStream } from "react-dom/server";
+import { showGameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { onboardingSummary, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
 import myServersCapture from "../../../tests/fixtures/my-servers-v1.json";
@@ -159,12 +160,14 @@ it.each(["starting", "provisioning", "unknown", "stopped", "running"])("inventor
 it("signed-out page never requests private onboarding or inventory", async () => {
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: null } }), getSession: async () => ({ data: { session: null } }) } });
     const html = await renderPage(); expect(html).toContain("Sign in to view"); expect(mocks.onboarding).not.toHaveBeenCalled(); expect(mocks.list).not.toHaveBeenCalled();
+    expect(html.includes("v1.5.7")).toBe(showGameVersionNotice);
 });
 
 it("website-only accounts fetch allocations and keep existing inventory accessible", async () => {
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "44444444-4444-4444-8444-444444444444", identities: [] } } }), getSession: async () => ({ data: { session: { access_token: pageToken, user: { id: "44444444-4444-4444-8444-444444444444" } } } }) } });
     const html = await renderPage();
     expect(mocks.onboarding).toHaveBeenCalled(); expect(mocks.list).toHaveBeenCalled(); expect(html).toContain("Assigned campaign");
+    expect(html.includes("v1.5.7")).toBe(showGameVersionNotice);
     expect(html).toContain("Owned servers"); expect(html).toContain("Associated servers");
 });
 

@@ -1,4 +1,11 @@
 {
+  "gameVersion.heading": "참가하려면 모두 Bannerlord 1.5.7 버전이 필요합니다",
+  "gameVersion.reason": "Steam에서 Bannerlord가 1.5.8로 업데이트되었지만 저희 서버는 아직 1.5.7을 사용합니다.",
+  "gameVersion.properties": "Steam 라이브러리에서 Bannerlord를 마우스 오른쪽 버튼으로 클릭하고 ‘속성’을 선택하세요.",
+  "gameVersion.branch": "‘게임 버전 및 베타’를 열고 v1.5.7을 선택하세요.",
+  "gameVersion.downloads": "War Sails를 포함한 모든 다운로드가 끝날 때까지 기다리세요.",
+  "gameVersion.otherStores": "구매한 스토어에서 1.5.7을 선택할 수 없다면 저희 서버가 1.5.8로 업데이트될 때까지 기다려 주세요.",
+  "gameVersion.campaign": "캠페인은 안전하게 저장되어 있으니 새로 시작할 필요가 없습니다.",
   "support.discord": "공식 Discord",
   "membership.status.signed_out": "서버를 설정하려면 로그인하거나 계정을 만드세요.",
   "membership.status.identity_repair": "계정의 연결 정보를 복구해야 합니다. 다른 계정을 만들거나 병합하지 말고 {supportLink}에서 ‘General Help’ 지원 티켓을 만들어 주세요.",

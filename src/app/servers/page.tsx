@@ -8,6 +8,7 @@ import { composeOnboarding, identityStep, type AccountStatus } from "@/app/lib/h
 import { Navbar } from "@/app/components/layout/Navbar";
 import { NavbarFallback } from "@/app/components/layout/NavbarFallback";
 import { AllServersDirectory } from "@/app/components/servers/AllServersDirectory";
+import { GameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import { PublicDirectoryRefresh } from "@/app/components/servers/PublicDirectoryRefresh";
 import { parsePublicDirectoryQuery } from "@/app/components/servers/public-directory-query";
 import {
@@ -78,6 +79,8 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
                         ))}
                     </Suspense>
                 </section>
+
+                <GameVersionNotice t={t} />
 
                 <Suspense fallback={<DirectoryLoading label={t("page.hosting")} />}>
                     {Promise.all([hostingStatus, managedInventory]).then(([{ user, identity, account, onboarding }, { ownedIds }]) => {

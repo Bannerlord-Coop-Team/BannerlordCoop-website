@@ -1,4 +1,11 @@
 {
+  "gameVersion.heading": "Todos precisam do Bannerlord 1.5.7 para entrar",
+  "gameVersion.reason": "O Steam atualizou o Bannerlord para a versão 1.5.8. Os nossos servidores ainda usam a 1.5.7.",
+  "gameVersion.properties": "Na biblioteca do Steam, clique com o botão direito do rato em Bannerlord e selecione «Propriedades».",
+  "gameVersion.branch": "Abra «Versões e betas do jogo» e escolha v1.5.7.",
+  "gameVersion.downloads": "Aguarde até que todas as transferências terminem, incluindo a de War Sails.",
+  "gameVersion.otherStores": "Se a sua loja não disponibilizar a versão 1.5.7, aguarde a nossa atualização para a 1.5.8.",
+  "gameVersion.campaign": "A sua campanha está segura. Não precisa de começar outra.",
   "support.discord": "nosso Discord",
   "membership.status.signed_out": "Inicie sessão ou crie uma conta para configurar um servidor.",
   "membership.status.identity_repair": "As identidades associadas à sua conta precisam de ser corrigidas. Não crie nem una uma segunda conta; abra um pedido de apoio em «General Help» no {supportLink}.",
