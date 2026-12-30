@@ -1,4 +1,6 @@
 import { NightlyCard } from "@/app/components/nightly/NightlyCard";
+import { GameVersionNotice } from "@/app/components/servers/GameVersionNotice";
+import { getTranslations } from "@/app/lib/localization/server";
 import { headingClass, ledeClass, primaryButtonClass, secondaryButtonClass } from "@/app/components/nightly/styles";
 import {
     DISCORD_INVITE_URL,
@@ -16,7 +18,8 @@ export const metadata: Metadata = {
 };
 
 /** Explains nightly access and links the installers and the sponsor portal (the Worker's former landing page). */
-export default function NightlyAccessPage() {
+export default async function NightlyAccessPage() {
+    const { t } = await getTranslations("servers");
     return (
         <NightlyCard eyebrow="Staff, Supporter & Tester builds" wide>
             <h1 className={headingClass}>
@@ -26,6 +29,7 @@ export default function NightlyAccessPage() {
                 Install or update Bannerlord Co-op, its dedicated server, or both. Public builds are for everyone. Nightly builds
                 are for Patreon, Boosty and Afdian supporters, Staff and Testers, plus their sponsored friends.
             </p>
+            <GameVersionNotice t={t} />
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <a className={primaryButtonClass} href={WINDOWS_INSTALLER_URL}>
                     Download Windows installer <span aria-hidden="true">&darr;</span>

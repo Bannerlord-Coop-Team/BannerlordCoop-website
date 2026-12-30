@@ -1,5 +1,6 @@
 import { Footer } from "@/app/components/layout/Footer";
 import { Navbar } from "@/app/components/layout/Navbar";
+import { GameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import { getOpenGraphLocale, getTranslations } from "@/app/lib/localization/server";
 import type { Translator } from "@/app/lib/localization/types";
 import type { Metadata } from "next";
@@ -37,6 +38,7 @@ function linkSlots(t: Translator["t"]): Record<string, ReactNode> {
 /** Renders every dedicated server guide in the request locale, with a contents list for jumping between them. */
 export default async function GuidesPage() {
     const { t, rich } = await getTranslations("guides");
+    const { t: tServers } = await getTranslations("servers");
     const slots = linkSlots(t);
     return (
         <>
@@ -53,6 +55,7 @@ export default async function GuidesPage() {
                             {t("hero.heading")}
                         </h1>
                         <p className="mt-6 max-w-2xl text-sm leading-7 text-foreground-muted sm:text-base">{t("hero.intro")}</p>
+                        <GameVersionNotice t={tServers} />
                     </div>
                 </section>
 

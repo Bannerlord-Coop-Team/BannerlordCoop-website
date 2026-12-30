@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ManagedServerFiles } from "@/app/components/servers/ManagedServerFiles";
 import { ManagedServerMaintenance } from "@/app/components/servers/ManagedServerMaintenance";
+import { GameVersionNotice, showGameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServerUnavailable";
 import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
@@ -658,10 +659,14 @@ const pageNotice = {
     body: "Expect a short outage.", parameters: {}, createdAt: "2026-10-18T09:00:00.000Z", expiresAt: null,
 } as const;
 
-// The banner slot holds the move status card first, then the notice cards.
+// The version instructions follow any operational notices, even when the notice read fails.
 function bannerParts(workspace: ReactElement | null) {
     const banner = (workspace!.props as { banner?: ReactElement<{ children: ReactNode }> }).banner;
-    const [move, notices] = Children.toArray(banner?.props.children) as ReactElement[];
+    const cards = Children.toArray(banner?.props.children) as ReactElement[];
+    const version = cards.pop();
+    expect(version?.type).toBe(GameVersionNotice);
+    expect(renderToStaticMarkup(<>{version}</>).includes("v1.5.7")).toBe(showGameVersionNotice);
+    const [move, notices] = cards;
     return { move: move as ReactElement<{ notices: unknown[] }> | undefined, notices: notices as ReactElement<{ serverId: string; notices: unknown[] }> | undefined };
 }
 
@@ -685,7 +690,7 @@ it("shows this viewer's notices below the move status at the top of the page", a
 it.each([
     ["fails", () => { mocks.notices.mockRejectedValue(new MyServersApiError("invalid_request", "Unknown operation")); }],
     ["is empty", () => { mocks.notices.mockResolvedValue([]); }],
-])("renders the page with only the move status when the notice read %s", async (_case, arrange) => {
+])("keeps the move status and join instructions when the notice read %s", async (_case, arrange) => {
     arrange();
     mocks.managedServers.mockResolvedValue({ ...managedSummary, accessRole: "manager" });
     const workspace = await findServerElement(await page(managedId), "ServerManagementWorkspace" as string);

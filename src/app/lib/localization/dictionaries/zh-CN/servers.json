@@ -1,4 +1,11 @@
 {
+  "gameVersion.heading": "所有玩家都需要使用《骑马与砍杀2：霸主》1.5.7 版才能加入",
+  "gameVersion.reason": "Steam 已将游戏更新至 1.5.8 版。我们托管的服务器仍在运行 1.5.7 版。",
+  "gameVersion.properties": "在 Steam 库中右键点击《骑马与砍杀2：霸主》，选择“属性”。",
+  "gameVersion.branch": "打开“游戏版本及测试版”，选择 v1.5.7。",
+  "gameVersion.downloads": "等待所有下载完成，包括《战帆》（War Sails）。",
+  "gameVersion.otherStores": "如果你的游戏平台不提供 1.5.7 版，请等待我们推出 1.5.8 更新。",
+  "gameVersion.campaign": "你的战役存档完好无损，无需重新开始。",
   "support.discord": "我们的 Discord 服务器",
   "membership.status.signed_out": "请登录或创建账户以设置服务器。",
   "membership.status.identity_repair": "您的账户身份关联需要修复。请勿创建或合并第二个账户；请在{supportLink}的“General Help”类别中创建支持工单。",

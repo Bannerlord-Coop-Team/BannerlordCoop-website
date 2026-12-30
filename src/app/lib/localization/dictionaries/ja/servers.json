@@ -1,4 +1,11 @@
 {
+  "gameVersion.heading": "参加者全員に Bannerlord 1.5.7 が必要です",
+  "gameVersion.reason": "Steam では Bannerlord が 1.5.8 に更新されましたが、当サービスのサーバーは引き続き 1.5.7 で動作しています。",
+  "gameVersion.properties": "Steam ライブラリで Bannerlord を右クリックし、「プロパティ」を選びます。",
+  "gameVersion.branch": "「ゲームバージョンとベータ」を開き、v1.5.7 を選びます。",
+  "gameVersion.downloads": "War Sails を含むすべてのダウンロードが完了するまでお待ちください。",
+  "gameVersion.otherStores": "購入したストアで 1.5.7 を選べない場合は、サーバーが 1.5.8 に更新されるまでお待ちください。",
+  "gameVersion.campaign": "キャンペーンのデータは保護されています。新しく始める必要はありません。",
   "support.discord": "公式Discord",
   "membership.status.signed_out": "サーバーをセットアップするには、ログインするかアカウントを作成してください。",
   "membership.status.identity_repair": "アカウントの認証情報の修復が必要です。別のアカウントを作成したり統合したりせず、{supportLink}で「General Help」のサポートチケットを作成してください。",

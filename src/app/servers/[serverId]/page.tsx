@@ -25,7 +25,7 @@ import Link from "next/link";
 import { DeletionProgress, ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
 import { ManagedServerMods } from "@/app/components/servers/ServerModsPanel";
 import { readManagedServerStatusFingerprint } from "@/app/servers/managed-server-actions";
-import type { MyServerMove, MyServerNotice, MyServerSavePage, MyServerSummary } from "@/app/lib/control-plane/types";
+import type { MyServerMove, MyServerSavePage, MyServerSummary } from "@/app/lib/control-plane/types";
 import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/server-file-contract";
 import { campaignUsesWarSails } from "@/app/lib/hosting/war-sails";
 import {
@@ -38,6 +38,7 @@ import { getMyServerDeletionStatus, getMyServerMoveStatus, getMyServerNotices, g
 import { listServerManagers, type ServerManager } from "@/app/lib/hosting/server-managers";
 import { isMoveInProgress } from "@/app/lib/hosting/server-move";
 import { SubscriptionHoldNotice } from "@/app/components/servers/SubscriptionHoldNotice";
+import { GameVersionNotice } from "@/app/components/servers/GameVersionNotice";
 import { ManagedServerNoticeBanner } from "@/app/components/servers/ManagedServerNoticeBanner";
 import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServerUnavailable";
 import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
@@ -221,7 +222,12 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
 
     return <ManagedServerMoveProvider serverId={server.serverId} initialMove={move} headerAddress={address}><ServerManagementWorkspace
         name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{server.displayName}</h1>}
-        banner={server.subscriptionHold ? <><SubscriptionHoldNotice hold={server.subscriptionHold} isOwner={server.accessRole === "owner"} />{managedBanner(server.serverId, notices)}</> : managedBanner(server.serverId, notices)}
+        banner={<>
+            {server.subscriptionHold && <SubscriptionHoldNotice hold={server.subscriptionHold} isOwner={server.accessRole === "owner"} />}
+            <ManagedServerMoveStatus notices={notices ?? []} />
+            {notices && notices.length > 0 && <ManagedServerNoticeBanner serverId={server.serverId} notices={notices} />}
+            <GameVersionNotice t={tServers} />
+        </>}
         initialSection={initializing ? "Console" : initialSection}
         interactionLocked={initializing}
         address={address}
@@ -427,15 +433,6 @@ function readServerManagers(accessToken: string, serverId: string) {
 // A move status is optional page content too: any failure, including a control plane without the read, shows no move.
 function readServerMoveStatus(accessToken: string, serverId: string) {
     return getMyServerMoveStatus(accessToken, serverId, AbortSignal.timeout(5_000)).catch(() => null);
-}
-
-function noticeBanner(serverId: string, notices: MyServerNotice[] | null) {
-    return notices !== null && notices.length > 0 ? <ManagedServerNoticeBanner serverId={serverId} notices={notices} /> : undefined;
-}
-
-// The move status card follows a move that starts while the page is open, so it is always present above the notices.
-function managedBanner(serverId: string, notices: MyServerNotice[] | null) {
-    return <><ManagedServerMoveStatus notices={notices ?? []} />{noticeBanner(serverId, notices)}</>;
 }
 
 const ACTIVE_BACKUP_STATES = new Set(["queued", "running", "retry-wait"]);
