@@ -1764,11 +1764,18 @@ function Install-StandaloneSevenZip {
     throw "The 7-Zip extractor could not be downloaded. $detail If this keeps happening, install 7-Zip from https://www.7-zip.org and run the installer again."
 }
 
+function Test-SevenZipStreamSwitches {
+    param([string[]]$HelpText)
+
+    # Same probe as install-linux.sh. 7-Zip before 15.05 rejects the -bs stream switches.
+    return [bool]($HelpText -like '*-bs{o|e|p}*')
+}
+
 function Get-SevenZip {
     param([Parameter(Mandatory = $true)][string]$WorkPath)
 
     $installed = Get-InstalledSevenZip
-    if ($installed) { return $installed }
+    if ($installed -and (Test-SevenZipStreamSwitches (& $installed -h))) { return $installed }
     return Install-StandaloneSevenZip $WorkPath
 }
 
@@ -1879,6 +1886,9 @@ function Expand-SevenZipArchive {
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     $arguments = 'x -y -aoa -bso0 -bsp1 "-o{0}" "{1}"' -f $Destination, $Archive
     $process = Start-Process -FilePath $SevenZip -ArgumentList $arguments -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -eq 7) {
+        throw "7-Zip rejected the command line while extracting $Label with '$SevenZip' (exit code 7)."
+    }
     if ($process.ExitCode -ne 0) { throw "7-Zip failed to extract $Archive." }
 }
 
@@ -2372,6 +2382,10 @@ function Invoke-BannerlordCoopInstaller {
 function Get-InstallationSupportLines {
     param([string]$FailureMessage = '')
 
+    $ticket = 'If you need help, create a General Help support ticket in our Discord (https://discord.gg/5vJzfz5Zzy) and include this message.'
+    # The extractor path can contain words like "Downloads" that trigger unrelated hints.
+    if ($FailureMessage -like '7-Zip rejected the command line*') { return $ticket }
+
     $lines = @()
     if ($FailureMessage -match 'The nightly authorization token is invalid') {
         $lines += 'Run the installer again and open the website verification link in a browser.'
@@ -2382,7 +2396,7 @@ function Get-InstallationSupportLines {
             $FailureMessage -notmatch 'GoodbyeDPI|zapret|ByeDPI|SpoofDPI|PowerTunnel|GreenTunnel|youtubeUnblock|Cloudflare WARP|HTTPS scanning|DNS for the nightly|hostname could not be resolved|network filter replaced|Cloudflare challenged|internal_error|HTTP 50|not available yet|#nightly-releases|could not validate')) {
         $lines += 'If a DNS tool such as GoodbyeDPI is interfering, try Cloudflare WARP or turn that tool off, then run the installer again.'
     }
-    $lines += 'If you need help, create a General Help support ticket in our Discord (https://discord.gg/5vJzfz5Zzy) and include this message.'
+    $lines += $ticket
     return $lines
 }
 
