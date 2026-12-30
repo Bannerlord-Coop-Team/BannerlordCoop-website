@@ -7,7 +7,7 @@ import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseO
 import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
 import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, wireRunnerConfigurationFile, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
-import { MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignResetStatus, parseCampaignSelection } from "./server-campaign-contract.ts";
+import { CAMPAIGN_MOD_REMOVAL_HEADER, MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignResetStatus, parseCampaignSelection } from "./server-campaign-contract.ts";
 import { requesterFromToken, type RegionFullEvent, type RegionRequestedEvent } from "./region-alerts.ts";
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
 import { parseSaveDeletionStatus } from "./server-save-deletion-contract.ts";
@@ -49,7 +49,7 @@ export type MyServersHandlerOptions = {
 type UpstreamRequest =
     | { operation: "cancel-server-start"; input: StartCancellationInput }
     | { operation: "delete-save-status"; input: { serverId: string; jobId: string } }
-    | { operation: "reset-campaign-status"; input: { serverId: string; jobId: string } }
+    | { operation: "reset-campaign-status"; input: { serverId: string; jobId: string; includeModRemoval?: true } }
     | { operation: "save-server-settings"; input: OwnerSettingsMutation }
     | { operation: "console-command"; input: ConsoleSubmission }
     | { operation: "console-command-result" | "acknowledge-console-command"; input: ConsoleReference }
@@ -466,7 +466,9 @@ function listRequest(request: Request): UpstreamRequest {
         assertQueryParameters(url, ["resource", "serverId", "jobId"]);
         const jobId = url.searchParams.get("jobId");
         requireUuid(jobId);
-        return { operation: "reset-campaign-status", input: { serverId: readServerId(url), jobId } };
+        // Old clients only understand the generic runner refusal.
+        const optedIn = request.headers.get(CAMPAIGN_MOD_REMOVAL_HEADER) === "1";
+        return { operation: "reset-campaign-status", input: { serverId: readServerId(url), jobId, ...(optedIn && { includeModRemoval: true as const }) } };
     }
 
     if (resource === "backup-status") {

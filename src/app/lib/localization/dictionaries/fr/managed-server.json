@@ -2,6 +2,7 @@
   "support.discord": "notre Discord",
   "campaigns.resetUnverifiedMods": "Votre campagne et vos mods sont intacts. Nous n’avons pas pu vérifier à qui appartiennent ces mods ({mods}). Dans Mods, supprimez-les ou envoyez-les à nouveau, puis réessayez de réinitialiser la campagne.",
   "campaigns.resetModsUnavailable": "Impossible de vérifier vos mods. La réinitialisation a été interrompue. Consultez la rubrique Mods ou ouvrez un ticket « General Help » sur {supportLink}.",
+  "campaigns.resetRemoveMods": "Rien n’a été supprimé. Pour repartir sans mods, exportez votre sauvegarde et gardez une copie de vos fichiers de mods. Dans Mods, supprimez tous les mods importés, même ceux qui sont désactivés. Réessayez ensuite de créer une campagne. Cette action supprime toutes les campagnes du serveur. Pour garder vos mods installés, demandez une mise à jour du serveur via un ticket General Help sur {supportLink}.",
   "campaigns.resetRunnerHelp": "Rien n’a été supprimé. Attendez la mise à jour du serveur et réessayez de réinitialiser la campagne, ou ouvrez un ticket « General Help » sur {supportLink}.",
   "campaigns.resetFailedHelp": "La réinitialisation de la campagne n’a pas abouti. Vérifiez vos campagnes avant de réessayer. Si vous avez besoin d’aide, ouvrez un ticket d’assistance « General Help » sur {supportLink}.",
   "campaigns.resetStatusHelp": "Impossible de confirmer l’état de la réinitialisation. Vérifiez vos campagnes avant de réessayer. Si vous avez besoin d’aide, ouvrez un ticket d’assistance « General Help » sur {supportLink}.",

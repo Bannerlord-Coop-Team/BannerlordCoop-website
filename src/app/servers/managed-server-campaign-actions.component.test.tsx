@@ -114,6 +114,7 @@ it.each(locales)("localizes reset support messages in %s", async locale => {
     }
     for (const [errorCode, instruction, key] of [
         ["agent_capability_unavailable", CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION, "campaigns.resetRunnerHelp"],
+        ["campaign_mods_require_removal", null, "campaigns.resetRemoveMods"],
         ["operation_failed", null, "campaigns.resetFailedHelp"],
     ] as const) {
         const status = { serverId: id, jobId: id, state: "failed", errorCode, instruction };

@@ -2,6 +2,7 @@
   "support.discord": "nuestro Discord",
   "campaigns.resetUnverifiedMods": "Tu campaña y tus mods siguen intactos. No pudimos verificar a quién pertenecen estos mods ({mods}). Elimínalos o vuelve a subirlos en Mods y luego intenta restablecer la campaña de nuevo.",
   "campaigns.resetModsUnavailable": "No pudimos verificar tus mods y se detuvo el restablecimiento. Revisa Mods o abre un ticket de «General Help» en {supportLink}.",
+  "campaigns.resetRemoveMods": "No se ha borrado nada. Para empezar de cero sin mods, exporta tu partida y guarda copias de los archivos de tus mods. En Mods, elimina todos los mods que hayas subido, incluso los desactivados. Luego vuelve a iniciar una nueva campaña. Esto borra todas las campañas del servidor. Si quieres conservar los mods instalados, solicita una actualización del servidor en un ticket de General Help en {supportLink}.",
   "campaigns.resetRunnerHelp": "No se ha eliminado nada. Espera a que se actualice el servidor y vuelve a intentar reiniciar la campaña, o abre un ticket en «General Help» en {supportLink}.",
   "campaigns.resetFailedHelp": "No se completó el reinicio de la campaña. Revisa tus campañas antes de volver a intentarlo. Si necesitas ayuda, abre un ticket de soporte en «General Help» en {supportLink}.",
   "campaigns.resetStatusHelp": "No se pudo confirmar el estado del reinicio. Revisa tus campañas antes de volver a intentarlo. Si necesitas ayuda, abre un ticket de soporte en «General Help» en {supportLink}.",

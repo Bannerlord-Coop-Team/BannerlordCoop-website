@@ -2,6 +2,7 @@
   "support.discord": "公式Discord",
   "campaigns.resetUnverifiedMods": "キャンペーンと Mod は変更されていません。{mods} の所有者を確認できませんでした。「Mod」で該当する Mod を削除するか再アップロードしてから、もう一度リセットしてください。",
   "campaigns.resetModsUnavailable": "Mod を確認できなかったため、リセットを中止しました。「Mod」を確認するか、{supportLink} で「General Help」のサポートチケットを作成してください。",
+  "campaigns.resetRemoveMods": "何も削除されていません。MODなしで最初から遊ぶには、セーブデータをエクスポートし、MODファイルのコピーを保存してください。「MOD」で無効なものも含め、アップロードしたMODをすべて削除してから、新しいキャンペーンの作成を再度お試しください。作成するとサーバー上の全キャンペーンが削除されます。MODを残したい場合は、{supportLink} の「General Help」でチケットを作成し、サーバーの更新を依頼してください。",
   "campaigns.resetRunnerHelp": "何も削除されていません。サーバーの更新後にもう一度キャンペーンのリセットを試すか、{supportLink} の「General Help」でサポートチケットを作成してください。",
   "campaigns.resetFailedHelp": "キャンペーンのリセットが完了しませんでした。再試行する前にキャンペーン一覧を確認してください。サポートが必要な場合は、{supportLink}で「General Help」のサポートチケットを作成してください。",
   "campaigns.resetStatusHelp": "キャンペーンのリセット状況を確認できませんでした。再試行する前にキャンペーン一覧を確認してください。サポートが必要な場合は、{supportLink}で「General Help」のサポートチケットを作成してください。",

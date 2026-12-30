@@ -69,7 +69,7 @@ export async function getMyServerCampaignResetStatus(accessToken: string, server
     catch { throw new MyServersApiError("invalid_request", "Invalid campaign reset status request."); }
     let result: unknown;
     try {
-        result = await requestMyServersApi(accessToken, { method: "GET", configureEndpoint(endpoint) {
+        result = await requestMyServersApi(accessToken, { method: "GET", includeModRemoval: true, configureEndpoint(endpoint) {
             endpoint.searchParams.set("resource", "reset-campaign-status");
             endpoint.searchParams.set("serverId", serverId);
             endpoint.searchParams.set("jobId", jobId);
