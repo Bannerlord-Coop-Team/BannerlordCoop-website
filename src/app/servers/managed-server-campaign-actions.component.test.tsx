@@ -36,7 +36,7 @@ it("checks the current account before listing or changing campaigns", async () =
 it("returns fixed reset refusal guidance through the authenticated campaign action, never re-submitting Reset", async () => {
     const status = { serverId: id, jobId: id, state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION } as const;
     mocks.resetStatus.mockResolvedValue(status);
-    expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message: "Please create a General Help support ticket in https://discord.gg/5vJzfz5Zzy to request a runner update, then request Reset Campaign again." });
+    expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message: "Nothing was deleted. Wait for the server update and try resetting the campaign again, or open a General Help ticket on https://discord.gg/5vJzfz5Zzy." });
     expect(mocks.resetStatus).toHaveBeenCalledExactlyOnceWith("token", id, id);
     expect(mocks.reset).not.toHaveBeenCalled();
     mocks.resetStatus.mockClear();
@@ -104,8 +104,17 @@ it.each(locales)("localizes reset support messages in %s", async locale => {
     mocks.locale = locale;
     const dictionary = readMessages(locale);
     const invite = "https://discord.gg/5vJzfz5Zzy";
+    for (const modIds of [["LostRecord", "OtherMod"], []]) {
+        const status = { serverId: id, jobId: id, state: "failed", errorCode: "campaign_mods_unverified", instruction: null, modIds };
+        mocks.resetStatus.mockResolvedValueOnce(status);
+        const message = modIds.length ? dictionary["campaigns.resetUnverifiedMods"].replace("{mods}", modIds.join(", "))
+            : dictionary["campaigns.resetModsUnavailable"].replace("{supportLink}", invite);
+        expect(await readManagedServerCampaignReset(id, id, "owner")).toEqual({ ok: true, status, message });
+        expect(message).toContain(modIds.length ? "LostRecord, OtherMod" : invite);
+    }
     for (const [errorCode, instruction, key] of [
         ["agent_capability_unavailable", CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION, "campaigns.resetRunnerHelp"],
+        ["campaign_mods_require_removal", null, "campaigns.resetRemoveMods"],
         ["operation_failed", null, "campaigns.resetFailedHelp"],
     ] as const) {
         const status = { serverId: id, jobId: id, state: "failed", errorCode, instruction };

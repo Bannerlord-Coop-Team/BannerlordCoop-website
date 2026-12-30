@@ -96,11 +96,8 @@ function CreateNotice({ initialServers, onCreated }: { initialServers: HostingPa
     function selectShown() {
         setSelected((current) => {
             const next = new Map(current);
-            for (const server of results.page.items) {
-                if (next.size >= NOTICE_LIMITS.targets) break;
-                next.set(server.serverId, server.displayName);
-            }
-            return next;
+            for (const server of results.page.items) next.set(server.serverId, server.displayName);
+            return next.size > NOTICE_LIMITS.targets ? current : next;
         });
     }
 
@@ -146,6 +143,7 @@ function CreateNotice({ initialServers, onCreated }: { initialServers: HostingPa
     }
 
     const full = selected.size >= NOTICE_LIMITS.targets;
+    const tooMany = selected.size + results.page.items.filter((server) => !selected.has(server.serverId)).length > NOTICE_LIMITS.targets;
     return (
         <form onSubmit={(event) => void submit(event)} className="border border-white/10 bg-surface p-5" aria-labelledby="create-notice-heading">
             <p className="font-label text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-gold">Server pages</p>
@@ -166,10 +164,11 @@ function CreateNotice({ initialServers, onCreated }: { initialServers: HostingPa
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-muted">
                         <span>{results.page.items.length} {results.query ? `matching “${results.query}”` : "shown"}</span>
                         <span className="flex gap-2">
-                            <button type="button" disabled={full || results.page.items.length === 0} onClick={selectShown} className={`${buttonClass} border-white/15 text-foreground-muted hover:text-foreground`}>Select all shown</button>
+                            <button type="button" disabled={full || tooMany || results.page.items.length === 0} onClick={selectShown} className={`${buttonClass} border-white/15 text-foreground-muted hover:text-foreground`}>Select all shown</button>
                             <button type="button" disabled={selected.size === 0} onClick={() => setSelected(new Map())} className={`${buttonClass} border-white/15 text-foreground-muted hover:text-foreground`}>Clear</button>
                         </span>
                     </div>
+                    {tooMany && <p role="status" className="mt-2 text-xs text-amber-200">Selecting all shown would exceed {NOTICE_LIMITS.targets} servers. Narrow the search or select individual servers.</p>}
                     {results.query === "" && results.page.partial && <p role="status" className="mt-2 text-xs text-amber-200">The initial server list reached the bounded read budget. Search to find older servers.</p>}
                     <ul className="mt-2 max-h-72 divide-y divide-white/10 overflow-y-auto border border-white/10" aria-label="Servers to target">
                         {results.page.items.map((server) => (

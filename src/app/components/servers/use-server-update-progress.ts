@@ -65,13 +65,23 @@ export function nextUpdatePollStep({ status, follow, now, deadline }: UpdatePoll
 
 /** Decides one poll's outcome from the latest status read (null when the read failed) and the follow state alone. */
 function decidePollStep(status: BuildStatus | null, follow: UpdateFollow): UpdatePollStep {
-    if (status === null) return failedReadStep(follow);
+    if (status === null) return waitStep(follow, follow.kind === "following" ? "unavailable" : null);
     const job = status.job;
-    if (job !== null && isActiveJob(job)) return followActiveStep(job);
-    if (follow.kind !== "following") return settledOrIdleStep(job, follow);
-    // The followed job is not visible yet, or an older finished job is still the latest: keep waiting.
-    if (job === null || job.jobId !== follow.jobId) return waitStep(follow, null);
-    return settleFollowedStep(job);
+    if (job && isActiveJob(job)) {
+        return { show: { kind: "job", job }, error: null, refresh: false, poll: "continue", follow: { kind: "following", jobId: job.jobId } };
+    }
+    if (follow.kind === "following") {
+        if (!job || job.jobId !== follow.jobId) return waitStep(follow, null);
+        // Only the transition from following to settled refreshes the server.
+        return { show: { kind: "job", job }, error: null, refresh: true, poll: "stop", follow: { kind: "settled", jobId: job.jobId } };
+    }
+    if (!job && follow.kind === "settled") return { show: { kind: "unchanged" }, error: null, refresh: false, poll: "stop", follow };
+    // A current crash belongs on a reopened Console too. A cleared one is history even on the original page.
+    const settled = follow.kind === "settled" && job?.jobId === follow.jobId && job.failureCode !== "update_launch_crash";
+    if (job && (settled || (job.state === "failed" && job.failureCode === "update_launch_crash_active"))) {
+        return { show: { kind: "job", job }, error: null, refresh: false, poll: "stop", follow: settled ? follow : { kind: "idle" } };
+    }
+    return { show: { kind: "hidden" }, error: null, refresh: false, poll: "stop", follow: { kind: "idle" } };
 }
 
 /** Tells whether a job is still in flight: queued, running or waiting to retry. */
@@ -79,73 +89,23 @@ function isActiveJob(job: BuildUpdateJob): boolean {
     return ACTIVE_UPDATE_JOB_STATES.includes(job.state);
 }
 
-/**
- * Polls again after a failed read: reports it while following, and stays quiet otherwise so an update started
- * elsewhere is still picked up by a later read.
- */
-function failedReadStep(follow: UpdateFollow): UpdatePollStep {
-    if (follow.kind !== "following") return waitStep(follow, null);
-    return waitStep(follow, "unavailable");
-}
-
-/** Shows and follows an in-progress job, the server's current update, and polls again. */
-function followActiveStep(job: BuildUpdateJob): UpdatePollStep {
-    return { show: { kind: "job", job }, error: null, refresh: false, poll: "continue", follow: { kind: "following", jobId: job.jobId } };
-}
-
-/**
- * Refreshes the page once because the followed update changed the server. The follow becomes settled, not idle, so the
- * poll the refresh restarts still shows this job and does not refresh again.
- */
-function settleFollowedStep(job: BuildUpdateJob): UpdatePollStep {
-    return { show: { kind: "job", job }, error: null, refresh: true, poll: "stop", follow: { kind: "settled", jobId: job.jobId } };
-}
-
 /** Keeps the shown job and polls again, still following the same update, reporting the given error. */
 function waitStep(follow: UpdateFollow, error: UpdateProgressError | null): UpdatePollStep {
     return { show: { kind: "unchanged" }, error, refresh: false, poll: "continue", follow };
 }
-
-/** Ends the poll without an error or a refresh, showing and following what it is given. */
-function stopStep(show: UpdatePollStep["show"], follow: UpdateFollow): UpdatePollStep {
-    return { show, error: null, refresh: false, poll: "stop", follow };
-}
-
-/** Handles a read while nothing is being followed: only the settled job stays visible; other finished jobs are hidden. */
-function settledOrIdleStep(job: BuildUpdateJob | null, follow: UpdateFollow): UpdatePollStep {
-    if (job === null) return stopStep({ kind: "unchanged" }, follow);
-    if (follow.kind === "settled" && job.jobId === follow.jobId) return stopStep({ kind: "job", job }, follow);
-    return stopStep({ kind: "hidden" }, { kind: "idle" });
-}
-
-/** Every action except a poll step: a request from this page that changes what the hook follows. */
-type UpdateProgressRequest = Exclude<UpdateProgressAction, { type: "step" }>;
 
 /**
  * Applies a poll step only from the loop of the current generation, the one each loop starts in. Every other action starts
  * a new generation, which restarts the loop with the new follow state and makes the old loop's steps stale.
  */
 export function updateProgressReducer(state: UpdateProgressState, action: UpdateProgressAction): UpdateProgressState {
-    if (action.type === "step") return applyStep(state, action.generation, action.step);
-    return { ...applyRequest(action), generation: state.generation + 1 };
-}
-
-/** Applies one poll step to what the hook shows and follows; a step from a loop of an earlier generation is ignored. */
-function applyStep(state: UpdateProgressState, generation: number, step: UpdatePollStep): UpdateProgressState {
-    if (generation !== state.generation) return state;
-    return { ...state, follow: step.follow, job: shownJob(state.job, step.show), error: step.error };
-}
-
-/** Starts following the job this page just requested, with nothing shown or failed until it appears. */
-function applyRequest(action: UpdateProgressRequest): Omit<UpdateProgressState, "generation"> {
-    return { follow: { kind: "following", jobId: action.jobId }, job: null, error: null };
-}
-
-/** Picks the job to show after a step: the step's job, none, or the one already shown. */
-function shownJob(current: BuildUpdateJob | null, show: UpdatePollStep["show"]): BuildUpdateJob | null {
-    if (show.kind === "job") return show.job;
-    if (show.kind === "hidden") return null;
-    return current;
+    if (action.type === "follow") {
+        return { follow: { kind: "following", jobId: action.jobId }, job: null, error: null, generation: state.generation + 1 };
+    }
+    if (action.generation !== state.generation) return state;
+    const { follow, show, error } = action.step;
+    const job = show.kind === "unchanged" ? state.job : show.kind === "job" ? show.job : null;
+    return { ...state, follow, job, error };
 }
 
 /**

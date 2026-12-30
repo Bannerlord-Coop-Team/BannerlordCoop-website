@@ -1,3 +1,4 @@
+import { CAMPAIGN_MOD_REMOVAL_HEADER } from "../../../../supabase/functions/_shared/server-campaign-contract";
 import { MOD_SERVER_DEPENDENCIES_HEADER } from "../../../../supabase/functions/_shared/server-mods-contract";
 import { parseReleaseMutation, parseReleaseStatus, type ReleaseMutation } from "../../../../supabase/functions/_shared/server-release-contract";
 import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functions/_shared/server-build-contract";
@@ -481,6 +482,7 @@ export async function requestMyServersApi(
         body?: string | Uint8Array<ArrayBuffer>;
         chunkSha256?: string;
         includeServerDependencies?: boolean;
+        includeModRemoval?: boolean;
         requestId?: string;
         maximumResponseBytes?: number;
         timeoutMilliseconds?: number;
@@ -503,6 +505,7 @@ export async function requestMyServersApi(
                 apikey: publishableKey,
                 authorization: `Bearer ${accessToken}`,
                 ...(contentType === null ? {} : { "content-type": contentType }),
+                ...(request.includeModRemoval ? { [CAMPAIGN_MOD_REMOVAL_HEADER]: "1" } : {}),
                 ...(request.includeServerDependencies ? { [MOD_SERVER_DEPENDENCIES_HEADER]: "1" } : {}),
                 ...(request.chunkSha256 === undefined ? {} : { "x-chunk-sha256": request.chunkSha256 }),
                 "x-request-id": requestId,

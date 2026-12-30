@@ -53,37 +53,6 @@ export function createPatreonHandler(config: PatreonConfig, mode: "start" | "cal
         return redirect(url.href, `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
     }
 
-    async function database(path: string, method: string, body?: unknown) {
-        const result = await requestFetch(`${config.supabaseUrl}/rest/v1/${path}`, {
-            method,
-            headers: {
-                apikey: config.serviceRoleKey,
-                Authorization: `Bearer ${config.serviceRoleKey}`,
-                "Content-Type": "application/json",
-                Prefer: "return=representation,resolution=merge-duplicates",
-            },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            redirect: "error",
-            signal: AbortSignal.timeout(4_000),
-        });
-        if (result.status === 429) throw new MembershipRateLimit();
-        if (!result.ok) await checkDatabaseContention(result);
-        if (!result.ok) throw new Error("Patreon storage operation failed");
-        return await boundedJson(result) as Record<string, unknown>[];
-    }
-
-    async function issue(userId: string, kind: "state" | "complete", context: Record<string, unknown>, patreonUserId?: string, evidence?: unknown) {
-        const value = token();
-        await database("patreon_oauth_states", "POST", {
-            token_hash: await hash(value), kind, user_id: userId,
-            operation_id: context.operation_id, expected_generation: context.expected_generation, return_path: context.return_path,
-            ...(evidence ? { evidence } : {}),
-            ...(patreonUserId ? { patreon_user_id: patreonUserId } : {}),
-            expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-        });
-        return value;
-    }
-
     async function consume(value: string, kind: "ticket" | "state"): Promise<Record<string, unknown> | null> {
         if (!tokenPattern.test(value)) return null;
         // DELETE ... RETURNING atomically consumes a token, including under concurrent callbacks.
@@ -91,8 +60,34 @@ export function createPatreonHandler(config: PatreonConfig, mode: "start" | "cal
             token_hash: `eq.${await hash(value)}`, kind: `eq.${kind}`,
             expires_at: `gt.${new Date().toISOString()}`,
         });
-        const rows = await database(`patreon_oauth_states?${query}`, "DELETE");
+        const result = await requestFetch(`${config.supabaseUrl}/rest/v1/patreon_oauth_states?${query}`, {
+            method: "DELETE",
+            headers: {
+                apikey: config.serviceRoleKey,
+                Authorization: `Bearer ${config.serviceRoleKey}`,
+                "Content-Type": "application/json",
+                Prefer: "return=representation,resolution=merge-duplicates",
+            },
+            redirect: "error",
+            signal: AbortSignal.timeout(4_000),
+        });
+        if (result.status === 429) throw new MembershipRateLimit();
+        if (!result.ok) await checkDatabaseContention(result);
+        if (!result.ok) throw new Error("Patreon storage operation failed");
+        const rows = await boundedJson(result) as Record<string, unknown>[];
         return rows[0] ?? null;
+    }
+
+    async function issue(userId: string, kind: "state" | "complete", context: Record<string, unknown>, patreonUserId?: string, evidence?: unknown) {
+        const value = token();
+        await store.insertPatreonState({
+            token_hash: await hash(value), kind, user_id: userId,
+            operation_id: context.operation_id, expected_generation: context.expected_generation, return_path: context.return_path,
+            ...(evidence ? { evidence } : {}),
+            ...(patreonUserId ? { patreon_user_id: patreonUserId } : {}),
+            expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        });
+        return value;
     }
 
     return async function handle(request: Request): Promise<Response> {

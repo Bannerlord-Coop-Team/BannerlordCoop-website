@@ -153,7 +153,7 @@ it("starts a new campaign only after confirmation, replays the same request on r
     await act(async () => button("New campaign").click());
     expect(dialog().open).toBe(true);
     expect(dialog().textContent).toContain("deletes every campaign");
-    expect(dialog().textContent).toContain("Starting a new campaign currently removes uploaded mods too. Keep your mod files so you can upload them again.");
+    expect(dialog().textContent).toContain("Your mods stay installed, and enabled mods stay on unless you turn them off in Mods. If the server can’t keep your mods, it won’t reset the campaign. Keep a copy of your mod files.");
     await act(async () => button("Delete saves and start fresh").click());
     const first = mocks.change.mock.calls[0]![0] as { requestId: string };
     expect(mocks.change).toHaveBeenCalledWith({ requestId: first.requestId, action: "reset-campaign", serverId, expectedUpdatedAt: stopped.updatedAt }, "owner");
@@ -177,11 +177,24 @@ async function beginReset() {
     await act(async () => button("Delete saves and start fresh").click());
 }
 
+it("offers removal only after the runner confirms uploads and refuses the reset", async () => {
+    await beginReset();
+    const status = { serverId, jobId: freshId, state: "failed", errorCode: "campaign_mods_require_removal", instruction: null } as const;
+    const message = campaignResetStatusMessage(status, createTranslator("en", serverTestMessages["managed-server"]).t);
+    mocks.resetStatus.mockResolvedValue({ ok: true, status, message });
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(container.textContent).toContain("export your save and keep copies of your mod files");
+    expect(container.textContent).toContain("remove all uploaded mods, including disabled ones. Then retry New campaign.");
+    expect(container.textContent).toContain("This deletes every campaign on the server.");
+    expect(container.textContent).toContain("request a server update in a General Help ticket on our Discord.");
+    expect(mocks.change).toHaveBeenCalledTimes(1);
+});
+
 it("shows the retained native reset refusal without another Reset or a changed campaign", async () => {
     await beginReset();
     mocks.resetStatus.mockResolvedValue({ ok: true, status: { serverId, jobId: freshId, state: "failed", errorCode: "agent_capability_unavailable", instruction: CAMPAIGN_RESET_RUNNER_UPDATE_INSTRUCTION }, message: runnerUpdateMessage });
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(container.textContent).toContain("Please create a General Help support ticket in our Discord to request a runner update");
+    expect(container.textContent).toContain("Nothing was deleted. Wait for the server update and try resetting the campaign again, or open a General Help ticket on our Discord.");
     expect(container.querySelector('a[href="https://discord.gg/5vJzfz5Zzy"]')?.getAttribute("rel")).toBe("noopener noreferrer");
     expect(container.textContent).toContain("Default New Game");
     expect(mocks.change).toHaveBeenCalledTimes(1);

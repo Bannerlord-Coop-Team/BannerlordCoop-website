@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "provenance": {
+    "website": {
+      "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/600",
+      "testedHead": "eeeee71e5ecc0a265480393b8241990b20560276"
+    },
+    "controlPlane": {
+      "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2750",
+      "testedHead": "c3e6d2867b77950a3c78aa20a5cba294e2be1a55",
+      "base": "36a920202a5a864fef85048006958710cba42b44"
+    },
+    "source": "Website admin client through ControlPlane request validation, inventory reads with empty telemetry or PGlite notice creation, web projection and Website decoding. Synthetic data only.",
+    "projection": "Byte lengths and SHA-256 of compact UTF-8 request followed by response, with the host count and last service or the SQL target count and outcome."
+  },
+  "input": {
+    "base": {
+      "servers": 480,
+      "hosts": 120,
+      "targets": 250
+    },
+    "draft": {
+      "servers": 1000,
+      "hosts": 1000,
+      "targets": 1000
+    },
+    "readNow": "2026-10-17T00:00:00.000Z",
+    "noticeNow": "2026-09-07T12:00:00.000Z",
+    "notice": {
+      "title": "Maintenance",
+      "body": "Restart scheduled.",
+      "severity": "info",
+      "expiresAt": null
+    },
+    "ids": "syntheticFleetServerId from zero for targets, 2001 through 2003 for requests in order"
+  },
+  "exchanges": [
+    {"release": "base", "operation": "fleet-capacity", "requestBytes": 104, "responseBytes": 269555, "sha256": "5f44c8e173d3e398d9cbc5040356c8631b43650f6489d0466133ef88ad2722e5", "hosts": 120, "lastHost": "vps-119"},
+    {"release": "base", "operation": "slot-sizing", "requestBytes": 101, "responseBytes": 69288, "sha256": "f8a73b908205d62099522320a854a5b0dee46a6723896796519877266c0def4e", "hosts": 120, "lastHost": "vps-119"},
+    {"release": "base", "operation": "create-notice", "requestBytes": 9951, "responseBytes": 478, "sha256": "06220d408e2e908a00e6872d603789adeab398a175295850675d3d2de3bdb5ff", "targets": 250, "outcome": "created"},
+    {"release": "draft", "operation": "fleet-capacity", "requestBytes": 104, "responseBytes": 1622759, "sha256": "3566f6a57e9b66f7599de930e878ebce1689ce0cbb4399338820d5ea9780d4d5", "hosts": 1000, "lastHost": "vps-999"},
+    {"release": "draft", "operation": "slot-sizing", "requestBytes": 101, "responseBytes": 574408, "sha256": "042954a38acd4ae217116f75314f792e2ddab95f1472d807d01aa1b98aebebc3", "hosts": 1000, "lastHost": "vps-999"},
+    {"release": "draft", "operation": "create-notice", "requestBytes": 39201, "responseBytes": 478, "sha256": "5d9e3260f398207b0b56d2c127353211e822ce6d9fc7faf57e1346436cacb862", "targets": 1000, "outcome": "created"}
+  ]
+}

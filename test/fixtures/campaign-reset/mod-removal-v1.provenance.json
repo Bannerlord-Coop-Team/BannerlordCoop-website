@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.campaign-reset-status",
+  "fixture": "mod-removal-v1.json",
+  "fixtureSha256": "63c4eb4a3a57c60ed945eef5319b6f6e33723038f9f85937af27da5b53f52f53",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2751",
+    "testedHead": "e2df14d4d1986047677ed703d04bd41587c33be6",
+    "validator": "test/hosting-api/reset-campaign-restart.test.ts"
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/599",
+    "testedHead": "f264943f47bb6b47172be6f2c399794048ac26bd",
+    "validator": "src/app/lib/hosting/server-campaigns.test.ts"
+  },
+  "request": {
+    "version": 1,
+    "requestId": "aaaaaaaa-1111-4111-8111-111111111111",
+    "operation": "reset-campaign-status",
+    "input": {
+      "serverId": "11111111-1111-4111-8111-111111111111",
+      "jobId": "22222222-2222-4222-8222-222222222222",
+      "includeModRemoval": true
+    }
+  },
+  "capture": {
+    "scenario": "A stopped synthetic runner without campaign-mods-v1 returns a valid list containing one disabled owner upload. Reset refuses before any purge. The owner requests the distinct refusal.",
+    "scope": "Website client and my-servers Edge handler, loopback owner HTTP, IPC, worker and ephemeral PGlite with a simulated runner.",
+    "normalization": "Generated request, server and job UUIDs are replaced with fixed synthetic bindings. Headers are omitted. All result fields come from the owner API."
+  }
+}

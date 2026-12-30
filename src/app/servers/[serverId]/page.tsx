@@ -21,7 +21,8 @@ import { getMyServerSaveGenerations, listAllMyServerSaves } from "@/app/lib/host
 import { ManagedServerControls, ManagedServerPassword } from "@/app/components/servers/ManagedServerControls";
 import { ManagedServerPollingProvider } from "@/app/components/servers/ManagedServerPollingProvider";
 import { ManagedServerMaintenance, ManagedServerMaintenanceProvider } from "@/app/components/servers/ManagedServerMaintenance";
-import { ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
+import Link from "next/link";
+import { DeletionProgress, ManagedServerDelete } from "@/app/components/servers/ManagedServerDelete";
 import { ManagedServerMods } from "@/app/components/servers/ServerModsPanel";
 import { readManagedServerStatusFingerprint } from "@/app/servers/managed-server-actions";
 import type { MyServerMove, MyServerNotice, MyServerSavePage, MyServerSummary } from "@/app/lib/control-plane/types";
@@ -120,6 +121,16 @@ async function AuthorizedServerPage({ params, searchParams }: ServerPageProps) {
                 </ServerManagementWorkspace>;
             }
             throw error;
+        }
+        // A completed Delete removes the server from normal reads. Only its owner can still read the receipt.
+        const deletion = error.code === "invalid_request" ? null
+            : await getMyServerDeletionStatus(accessToken, serverId, AbortSignal.timeout(5_000)).catch(() => null);
+        if (deletion?.operationState === "deleted" && deletion.job?.state === "succeeded") {
+            const { t: shared } = await getTranslations("server-common");
+            return <main className="site-container py-6">
+                <Link href="/servers" className="text-sm text-foreground-muted hover:text-gold">{shared("managementWorkspace.allServers")}</Link>
+                <DeletionProgress job={deletion.job} />
+            </main>;
         }
         return <ServerManagementWorkspace
             name={<h1 id="server-heading" className="font-display text-2xl font-semibold sm:text-4xl">{t("action.console.thisServerIsUnavailableOrYourAccessChanged")}</h1>}
