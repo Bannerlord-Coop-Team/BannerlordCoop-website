@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "Esta actualización requiere Bannerlord {required}.",
+  "action.refusal.gameVersionHeld": "Esta actualización aún no está disponible para los servidores que alojamos.",
+  "action.refusal.gameVersionKept": "Tu servidor seguirá en la versión {current} por ahora. No se ha realizado ningún cambio.",
+  "action.refusal.serverUnchanged": "No se ha realizado ningún cambio en tu servidor.",
   "support.discord": "nuestro Discord",
   "campaigns.resetUnverifiedMods": "Tu campaña y tus mods siguen intactos. No pudimos verificar a quién pertenecen estos mods ({mods}). Elimínalos o vuelve a subirlos en Mods y luego intenta restablecer la campaña de nuevo.",
   "campaigns.resetModsUnavailable": "No pudimos verificar tus mods y se detuvo el restablecimiento. Revisa Mods o abre un ticket de «General Help» en {supportLink}.",

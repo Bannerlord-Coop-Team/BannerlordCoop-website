@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "이 업데이트에는 Bannerlord {required} 버전이 필요합니다.",
+  "action.refusal.gameVersionHeld": "호스팅 서버에는 아직 이 업데이트를 적용할 수 없습니다.",
+  "action.refusal.gameVersionKept": "서버는 당분간 {current} 버전을 유지합니다. 변경 사항은 없습니다.",
+  "action.refusal.serverUnchanged": "서버는 변경되지 않았습니다.",
   "support.discord": "공식 Discord",
   "campaigns.resetUnverifiedMods": "캠페인과 모드는 그대로 유지됩니다. {mods} 모드의 소유자를 확인할 수 없습니다. 모드 탭에서 해당 모드를 삭제하거나 다시 업로드한 후 초기화를 다시 시도하세요.",
   "campaigns.resetModsUnavailable": "모드를 확인할 수 없어 초기화를 중단했습니다. 모드 탭을 확인하거나 {supportLink}에서 ‘General Help’ 지원 티켓을 만들어 주세요.",

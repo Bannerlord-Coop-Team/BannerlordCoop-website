@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "本次更新需要《骑马与砍杀2：霸主》{required} 版。",
+  "action.refusal.gameVersionHeld": "托管服务器暂时无法使用本次更新。",
+  "action.refusal.gameVersionKept": "你的托管服务器暂时继续运行 {current} 版，未做任何更改。",
+  "action.refusal.serverUnchanged": "你的服务器未做任何更改。",
   "support.discord": "我们的 Discord 服务器",
   "campaigns.resetUnverifiedMods": "战役和模组均未更改。我们无法确认以下模组的归属（{mods}）。请在“模组”中移除或重新上传这些模组，然后再次尝试重置战役。",
   "campaigns.resetModsUnavailable": "无法验证模组，已停止重置。请检查“模组”或在 {supportLink} 的“General Help”类别中提交支持工单。",

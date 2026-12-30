@@ -93,10 +93,10 @@ const handlers: [string, () => Promise<Result>, Partial<Result>][] = [
     ["dismiss-notice", () => dismissManagedServerNotice({ serverId: id, noticeId: id }), {}],
 ];
 
-async function envelopeError(code: string, retryable = false, operationId?: string) {
+async function envelopeError(code: string, retryable = false, operationId?: string, message = "The request was refused.") {
     try {
         await readMyServersResponse(Response.json({ version: 1, requestId: id, ok: false,
-            error: { code, message: "The request was refused.", retryable, ...(operationId ? { operationId } : {}) } }, { status: 409 }), id);
+            error: { code, message, retryable, ...(operationId ? { operationId } : {}) } }, { status: 409 }), id);
     } catch (error) { return error; }
     throw new Error("Expected refusal");
 }
@@ -152,10 +152,30 @@ for (const [name, run, settlement] of handlers) {
     });
 }
 
+it.each(["update", "release", "restore-backup"])("explains a held game version on %s without suggesting a retry", async name => {
+    const [, run, settlement] = handlers.find(([handler]) => handler === name)!;
+    mocks.call.mockRejectedValue(await envelopeError("game_version_held", false, undefined,
+        "The Bannerlord 1.5.8 update isn't available for hosted servers yet. Your server stays on 1.5.7."));
+    expect(await run()).toEqual({ ok: false, ...settlement,
+        message: "This update needs Bannerlord 1.5.8. Your hosted server is staying on 1.5.7 for now. No changes were made." });
+    expect(mocks.call).toHaveBeenCalledOnce();
+});
+
+it("uses only the version numbers supplied by the hold, including when a label is missing", async () => {
+    const t = createTranslator("en", messages).t;
+    const explain = async (message: string) => ownerRefusalMessage(await envelopeError("game_version_held", false, undefined, message), t);
+    expect(await explain("The Bannerlord 1.5.10 update isn't available for hosted servers yet. Your server stays on its current version."))
+        .toBe("This update needs Bannerlord 1.5.10. Your server hasn’t changed.");
+    expect(await explain("This update isn't available for hosted servers yet. Your server stays on 1.5.9."))
+        .toBe("This update isn’t available for hosted servers yet. Your hosted server is staying on 1.5.9 for now. No changes were made.");
+    expect(await explain("Internal detail")).toBe("This update isn’t available for hosted servers yet. Your server hasn’t changed.");
+});
+
 it("does not classify retryable, accepted-job, local, future or pre-replay authority failures as definitive", async () => {
     const t = createTranslator("en", messages).t;
     for (const error of [
         await envelopeError("server_suspended", true), await envelopeError("server_suspended", false, id),
+        await envelopeError("game_version_held", true), await envelopeError("game_version_held", false, id),
         await envelopeError("operation_timeout"), await envelopeError("request_conflict"), await envelopeError("forbidden"),
         await envelopeError("server_not_found"), await envelopeError("future_error"),
         new MyServersApiError("server_suspended", "Local error"), new Error("Network"),
@@ -191,7 +211,7 @@ it.each(["safe_stop_required", "save_not_found"])("keeps the campaign refresh fo
         .toMatchObject({ ok: false, notSubmitted: true, refresh: true });
 });
 
-it.each(["nightly_unavailable", "validated_build_unavailable", "release_compatibility_unknown", "release_compatibility_unsafe"])("keeps German release copy after the fresh-revision retry: %s", async code => {
+it.each(["nightly_unavailable", "validated_build_unavailable", "release_compatibility_unknown", "release_compatibility_unsafe", "game_version_held"])("keeps German release copy after the fresh-revision retry: %s", async code => {
     mocks.locale = "de";
     const input = { ...receipt, releaseChannel: "nightly", previousChannel: "stable" };
     mocks.call.mockRejectedValueOnce(await envelopeError(code));

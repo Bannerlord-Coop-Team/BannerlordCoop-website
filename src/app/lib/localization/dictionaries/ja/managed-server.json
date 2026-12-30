@@ -1,4 +1,8 @@
 {
+  "action.refusal.gameVersionRequired": "このアップデートには Bannerlord {required} が必要です。",
+  "action.refusal.gameVersionHeld": "このアップデートは当サービスのサーバーではまだ利用できません。",
+  "action.refusal.gameVersionKept": "お使いのサーバーは当面 {current} のままです。変更は行われていません。",
+  "action.refusal.serverUnchanged": "お使いのサーバーに変更はありません。",
   "support.discord": "公式Discord",
   "campaigns.resetUnverifiedMods": "キャンペーンと Mod は変更されていません。{mods} の所有者を確認できませんでした。「Mod」で該当する Mod を削除するか再アップロードしてから、もう一度リセットしてください。",
   "campaigns.resetModsUnavailable": "Mod を確認できなかったため、リセットを中止しました。「Mod」を確認するか、{supportLink} で「General Help」のサポートチケットを作成してください。",
