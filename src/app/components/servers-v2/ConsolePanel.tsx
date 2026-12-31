@@ -1,0 +1,145 @@
+"use client";
+
+import { BookOpen, Download, Ellipsis, FastForward, FileText, Pause, Play, Save, Terminal } from "lucide-react";
+import { useRef, useState } from "react";
+import type { V2GameSpeed } from "@/app/lib/control-plane-v2/contract";
+import { useTranslations } from "@/app/lib/localization/client";
+import { requestV2, saveFile } from "./client";
+import { CommandBrowser } from "./CommandBrowser";
+import { CommandField } from "./CommandField";
+import { ConsoleOutput } from "./ConsoleOutput";
+import { OperationNotice } from "./Notices";
+import { PowerControls } from "./PowerControls";
+import { ResourceUsage } from "./ResourceUsage";
+import { SleepingConsole } from "./SleepingConsole";
+import { buttonClass, segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./styles";
+import { ActionNotice, Card } from "./ui";
+import { canStart, isAsleep, isOnMachine, isReady, isRunning, type ServerView } from "./use-server";
+
+/** The console tab: power, live output, the command field and the in-game controls. */
+export function ConsolePanel({ view, onStarted }: { view: ServerView; onStarted: () => void }) {
+    const { t } = useTranslations("server-v2");
+    const { live } = view;
+    const input = useRef<HTMLInputElement>(null);
+    const [draft, setDraft] = useState("");
+    const [browsing, setBrowsing] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [result, setResult] = useState<{ error: boolean; text: string } | null>(null);
+    const ready = live.consoleAttached;
+    const connecting = live.state === "connecting" || live.state === "reconnecting" || (live.state === "open" && !ready && isRunning(view.state));
+
+    /** Says why there is no output right now; empty while there is. */
+    function consoleMessage() {
+        if (live.state === "reconnecting" || live.state === "refused") return t(`console.${live.state}`);
+        if (connecting) return t("console.connecting");
+        if (ready) return live.entries.length > 0 ? "" : t("console.attached");
+        return t(canStart(view.state) ? "console.stopped" : "console.unavailable");
+    }
+
+    /** Sends one command; a refused one comes back into the field, one lost with the connection does not, as it may have worked. */
+    async function send(command: string) {
+        setResult(null);
+        setSending(true);
+        const { outcome } = await live.send({ type: "command", text: command });
+        setSending(false);
+        // The box in the output already shows what the game answered.
+        if (outcome === "DONE" || outcome === "FAILED") return;
+        setResult({ error: outcome !== "SENT", text: t(`command.${outcome}`, { command }) });
+        if (outcome === "REFUSED") setDraft((current) => current || command);
+    }
+
+    if (isAsleep(view.state)) return <SleepingConsole view={view} onStarted={onStarted} />;
+
+    return <Card headingId="console-heading" icon={Terminal} title={t("console.title")} flush actions={<>
+        {!canStart(view.state) && <button type="button" disabled={!ready || sending} onClick={() => send("save")} className={`${toolbarButtonClass} flex-1 sm:flex-none`}><Save aria-hidden="true" className="size-4 shrink-0" />{t("console.save")}</button>}
+        <PowerControls view={view} onStarted={onStarted} />
+        <MoreMenu view={view} />
+    </>}>
+        <div className="flex flex-col items-start gap-2 border-b border-white/10 px-5 py-3 empty:hidden">
+            <OperationNotice view={view} operations={["install", "update", "wake"]} />
+            <ActionNotice view={view} place="power" />
+            <ActionNotice view={view} place="log" />
+        </div>
+        <ConsoleOutput entries={live.entries} message={consoleMessage()} busy={connecting} />
+        <div className="border-t border-white/10 px-5 py-4">
+            <div className="relative flex gap-2 sm:gap-3">
+                <button type="button" disabled={!ready} aria-expanded={browsing} aria-controls="command-browser" onClick={() => setBrowsing(!browsing)} className={buttonClass}><BookOpen aria-hidden="true" className="size-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t("browser.open")}</span></button>
+                <CommandField ref={input} draft={draft} disabled={!ready} sending={sending} onDraft={setDraft} onSend={send} />
+            </div>
+            <p role={result?.error ? "alert" : "status"} className={`mt-2 text-sm leading-6 break-words empty:hidden ${result?.error ? "text-red-300" : "text-foreground-muted"}`}>{result?.text}</p>
+            {browsing && ready && <CommandBrowser id="command-browser" onSelect={(command) => { setDraft(command); setBrowsing(false); input.current?.focus(); }} />}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/10 px-5 py-3"><SpeedControls view={view} /><ResourceUsage view={view} className="flex-1 basis-72 sm:ml-auto sm:max-w-2xl" /></div>
+    </Card>;
+}
+
+/** The menu of rarer server actions, beside the card's title on phones; leaving it or pressing Escape closes it. */
+function MoreMenu({ view }: { view: ServerView }) {
+    const { t } = useTranslations("server-v2");
+    const { server } = view.state;
+    const menu = useRef<HTMLDetailsElement>(null);
+
+    /** Confirms the interruption, then installs the newest version of the current channel. */
+    function update() {
+        menu.current!.open = false;
+        if (window.confirm(t("update.confirm", { name: server.name }))) void view.operate("power", "update", { target_image_ref: server.release_channel });
+    }
+
+    /** Saves what the game wrote so far, also after a crash, as a text file. */
+    async function downloadLog() {
+        menu.current!.open = false;
+        view.report("log", { text: t("log.loading") });
+        const log = await requestV2<{ text: string }>(server.server_guid, "log");
+        if (!log.ok) return view.report("log", log);
+        if (log.data.text === "") return view.report("log", { text: t("log.empty") });
+        view.clearNotice("log");
+        // Windows allows no colon in a file name.
+        const minute = new Date().toISOString().slice(0, 16).replace(":", "-");
+        saveFile(`${server.name}-log-${minute}.txt`, new Blob([log.data.text], { type: "text/plain" }));
+    }
+
+    const itemClass = "flex min-h-10 w-full items-center gap-2 rounded px-3 text-sm hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-not-allowed disabled:opacity-40";
+    return <details ref={menu} className="absolute top-2 right-5 sm:relative sm:top-0 sm:right-0"
+        onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) currentTarget.open = false; }}
+        onKeyDown={({ key, currentTarget }) => { if (key === "Escape") currentTarget.open = false; }}>
+        <summary aria-label={t("power.more")} title={t("power.more")} className={`${toolbarButtonClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}><Ellipsis aria-hidden="true" className="size-4" /></summary>
+        {/* Focusable, because Safari does not focus a clicked button and the menu would close before the click. */}
+        <div tabIndex={-1} className="absolute top-full right-0 z-30 mt-2 w-max rounded-md border border-white/15 bg-surface-raised p-1 shadow-xl outline-none">
+            <button type="button" disabled={!isOnMachine(view.state)} onClick={downloadLog} className={itemClass}><FileText aria-hidden="true" className="size-4" />{t("log.download")}</button>
+            <button type="button" disabled={!isReady(view.state)} onClick={update} className={itemClass}><Download aria-hidden="true" className="size-4" />{t("update.now")}</button>
+        </div>
+    </details>;
+}
+
+const SPEEDS: readonly { speed: V2GameSpeed; name: string; label?: string; icon: typeof Pause }[] = [
+    { speed: "PAUSE", name: "pause", icon: Pause }, { speed: "PLAY_1X", name: "normal", label: "1×", icon: Play }, { speed: "PLAY_2X", name: "double", label: "2×", icon: FastForward },
+];
+
+/** The campaign speed buttons: the pressed one is the speed the game runs at, whoever set it. */
+function SpeedControls({ view }: { view: ServerView }) {
+    const { t } = useTranslations("server-v2");
+    const { status } = view.state;
+    const [sending, setSending] = useState<V2GameSpeed | null>(null);
+    const [problem, setProblem] = useState("");
+    const enabled = status?.kind === "RUNNING" && view.live.consoleAttached;
+
+    /** Asks for one speed; only a failure needs words, because a change shows on the buttons. */
+    async function set(speed: V2GameSpeed, command: string) {
+        // Disabling the buttons meanwhile would take the keyboard focus away.
+        if (sending !== null) return;
+        setSending(speed);
+        setProblem("");
+        const { outcome, output } = await view.live.send({ type: "set_speed", speed });
+        setSending(null);
+        if (outcome !== "DONE") setProblem(outcome === "FAILED" ? output : t(`command.${outcome}`, { command }));
+    }
+
+    return <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div role="group" aria-label={t("speed.label")} className={segmentedGroupClass}>{SPEEDS.map(({ speed, name, label, icon: Icon }) =>
+            <button key={speed} type="button" disabled={!enabled} aria-label={label ? `${label} ${t(`speed.${name}`)}` : undefined} aria-pressed={status?.speed === speed} onClick={() => set(speed, t(`speed.${name}`))} className={segmentedButtonClass}>
+                <Icon aria-hidden="true" className={`size-3.5 ${sending === speed ? "animate-pulse motion-reduce:animate-none" : ""}`} />{label ?? t(`speed.${name}`)}</button>)}
+        </div>
+        {status?.players === 0 && <p className="text-xs leading-5 text-foreground-muted">{t("speed.nobody")}</p>}
+        {problem && <p role="alert" className="text-xs leading-5 text-red-300">{problem}</p>}
+    </div>;
+}

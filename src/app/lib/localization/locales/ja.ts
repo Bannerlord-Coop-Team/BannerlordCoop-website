@@ -19,6 +19,7 @@ const definition: LocaleDefinition = {
         "not-found": () => import("../dictionaries/ja/not-found.json"),
         "server-common": () => import("../dictionaries/ja/server-common.json"),
         "server-wireframe": () => import("../dictionaries/ja/server-wireframe.json"),
+        "server-v2": () => import("../dictionaries/ja/server-v2.json"),
         "servers": () => import("../dictionaries/ja/servers.json"),
         "support": () => import("../dictionaries/ja/support.json"),
         "hosting": () => import("../dictionaries/ja/hosting.json"),

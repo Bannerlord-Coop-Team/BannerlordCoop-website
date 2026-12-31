@@ -1,0 +1,76 @@
+"use client";
+
+import { Moon, Server, Truck } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { V2RegionCapacity } from "@/app/lib/control-plane-v2/contract";
+import { useTranslations } from "@/app/lib/localization/client";
+import { requestV2, type V2Result } from "./client";
+import { Field, chosenRegion, RegionField } from "./fields";
+import { buttonClass, primaryButtonClass } from "./styles";
+import { ActionNotice, Card, DialogActions, Modal } from "./ui";
+import { isAsleep, isReady, type ServerView } from "./use-server";
+
+/** Puts the server to sleep, or moves it to another machine. */
+export function MachineCard({ view }: { view: ServerView }) {
+    const { t } = useTranslations("server-v2");
+    const [moving, setMoving] = useState(false);
+    const ready = isReady(view.state);
+
+    /** Confirms what sleep means for the players before it starts. */
+    function hibernate() {
+        if (window.confirm(t("hibernate.confirm", { name: view.state.server.name }))) void view.operate("machine", "hibernate");
+    }
+
+    return <Card headingId="machine-heading" icon={Server} title={t("machine.title")}>
+        {isAsleep(view.state) && <p className="mb-4 text-sm leading-6">{t("machine.asleep")}</p>}
+        <div className="space-y-4">
+            <MachineAction help={t("hibernate.help")}><button type="button" disabled={!ready} onClick={hibernate} className={buttonClass}><Moon aria-hidden="true" className="size-4" />{t("hibernate.button")}</button></MachineAction>
+            <MachineAction help={t("move.help")}><button type="button" disabled={!ready} onClick={() => setMoving(true)} className={buttonClass}><Truck aria-hidden="true" className="size-4" />{t("move.button")}</button></MachineAction>
+        </div>
+        <ActionNotice view={view} place="machine" className="mt-3" />
+        {moving && <MoveDialog view={view} onClose={() => setMoving(false)} />}
+    </Card>;
+}
+
+/** What an action is for, beside its button. */
+function MachineAction({ help, children }: { help: string; children: ReactNode }) {
+    return <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-xl text-sm leading-6 text-foreground-muted">{help}</p>
+        <div className="shrink-0">{children}</div>
+    </div>;
+}
+
+/** The Regions with the server's own first; the API leaves that one out when no other machine is there, so it counts as full. */
+function homeFirst(found: V2Result<V2RegionCapacity[]>, home: string): V2Result<V2RegionCapacity[]> {
+    if (!found.ok) return found;
+    const isHome = ({ region_code }: V2RegionCapacity) => region_code === home;
+    return { ok: true, data: [found.data.find(isHome) ?? { region_code: home, free_slots: 0 }, ...found.data.filter((region) => !isHome(region))] };
+}
+
+/** Offers the Regions the server can move to right now and says what a move does. */
+function MoveDialog({ view, onClose }: { view: ServerView; onClose: () => void }) {
+    const { t } = useTranslations("server-v2");
+    const { server_guid: serverGuid, region_code: home } = view.state.server;
+    /** Null until loaded. */
+    const [found, setFound] = useState<V2Result<V2RegionCapacity[]> | null>(null);
+    const [chosen, setChosen] = useState<string | null>(null);
+    useEffect(() => { void requestV2<V2RegionCapacity[]>(serverGuid, "move").then((answer) => setFound(homeFirst(answer, home))); }, [serverGuid, home]);
+
+    const region = chosenRegion(found, chosen);
+
+    /** Starts the move, whose progress the page shows above its tabs. */
+    function move() {
+        onClose();
+        void view.operate("machine", "move", { region_code: region?.region_code });
+    }
+
+    return <Modal title={t("move.title")} onClose={onClose}>
+        <div className="mt-5 space-y-4 text-sm leading-6">
+            <p className="text-foreground-muted">{t("move.warning")}</p>
+            <Field label={t("move.region")}><RegionField found={found} value={region} none={t("move.none")} onChange={setChosen} /></Field>
+        </div>
+        <DialogActions onCancel={onClose}>
+            <button type="button" disabled={!region?.free_slots || !isReady(view.state)} onClick={move} className={primaryButtonClass}>{t("move.confirm")}</button>
+        </DialogActions>
+    </Modal>;
+}

@@ -20,3 +20,10 @@ gates; use its native `npm test`, `npm run lint` and `npm run build` as applicab
   limits into the PR body. Name the owning paired fixture validators as the
   replacement when merged; a pending validator alone does not block this interim
   path. Preserve existing approval and deployment requirements.
+
+## V2 server pages
+
+- V2 pages live in `src/app/v2`, `src/app/api/v2`, `src/app/components/servers-v2` and `src/app/lib/control-plane-v2`, and talk only to Control Plane V2.
+- When working on V2, never read, import or copy from the V1 server pages, components or libraries; lint refuses the imports.
+- V2 behaviour comes from the BannerlordCoop.ControlPlaneV2 repo: its contracts, `REQUIREMENTS.md` and `docs/design/`.
+- The live console is a WebSocket, which Next.js cannot accept, so `cloudflare-worker.mjs` (live) and `scripts/dev-server.mjs` (the local V2 environment) answer it in front of Next.js. The Worker sees every request of the live site: keep it tiny, and let it touch nothing else.
