@@ -22,7 +22,7 @@ test("the website accepts the captured control-plane public directory responses"
         assert.deepEqual(items, response.result.items);
     }
 });
-test("requires a boolean password setting and keeps protected campaigns protected on older deployments", async () => {
+test("treats legacy null as protected and still rejects a missing password setting", async () => {
     const fetchPage = (passwordProtected: unknown): typeof fetch => async (_url, init) => {
         const headers = new Headers(init?.headers);
         assert.equal(headers.has("x-public-password-state"), false);
@@ -30,7 +30,8 @@ test("requires a boolean password setting and keeps protected campaigns protecte
             result: { items: [{ ...server, passwordProtected }], nextCursor: null } });
     };
     for (const value of [false, true]) assert.deepEqual(await listPublicServers(fetchPage(value)), [{ ...server, passwordProtected: value }]);
-    for (const value of [null, undefined]) await assert.rejects(listPublicServers(fetchPage(value)), /Invalid public server summary/);
+    assert.deepEqual(await listPublicServers(fetchPage(null)), [server]);
+    await assert.rejects(listPublicServers(fetchPage(undefined)), /Invalid public server summary/);
 });
 
 test("public loader uses anonymous no-store route, bounded pagination, and fails closed", async () => {

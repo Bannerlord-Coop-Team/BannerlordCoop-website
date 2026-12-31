@@ -54,7 +54,7 @@ export function parsePublicServerPage(value: unknown): PublicServerPage {
     const items = value.items.map(item => {
         if (!isRecord(item) || !hasExactKeys(item, keys)
                 || (item.releaseChannel !== "stable" && item.releaseChannel !== "nightly")
-                || typeof item.passwordProtected !== "boolean"
+                || (item.passwordProtected !== null && typeof item.passwordProtected !== "boolean")
                 || (item.playerCount === null ? item.playerCountExpiresAt !== null : !timestamp(item.playerCountExpiresAt))
                 || (item.playerCount !== null && (typeof item.playerCount !== "number" || !Number.isSafeInteger(item.playerCount) || item.playerCount < 0))
             || typeof item.serverId !== "string" || !SERVER_ID.test(item.serverId)
@@ -63,7 +63,8 @@ export function parsePublicServerPage(value: unknown): PublicServerPage {
             || (item.connectionIp !== null && !isGameIp(item.connectionIp)) || !isGamePorts(item.gamePorts)
             || ids.has(item.serverId)) throw new Error("Invalid public server summary");
         ids.add(item.serverId);
-        return item as PublicServerSummary;
+        // Older deployments returned null while a launch was unverified. Never list those games as open.
+        return { ...item, passwordProtected: item.passwordProtected ?? true } as PublicServerSummary;
     });
     return { items, nextCursor: value.nextCursor as string | null };
 }

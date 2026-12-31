@@ -25,16 +25,17 @@ test("the compatibility proxy forwards the captured count, channel and protectio
     }
 });
 
-test("also returns a boolean for callers that send the legacy header", async () => {
+test("keeps mixed pages available and treats only legacy null as protected", async () => {
+    const open = { ...server, serverId: "bbbbbbbb-1111-4111-8111-111111111111", passwordProtected: false };
     const header = "x-public-password-state";
     const run = handler(async (_url, init) => {
         assert.equal(new Headers(init?.headers).has(header), false);
-        return ok({ items: [server], nextCursor: null });
+        return ok({ items: [{ ...server, passwordProtected: null }, open], nextCursor: null });
     });
     const response = await run(request("", { headers: { "x-request-id": requestId, [header]: "1" } }));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get(header), "1");
-    assert.deepEqual(parsePublicServerPage((await response.json()).result).items, [server]);
+    assert.deepEqual((await response.json()).result.items, [server, open]);
 });
 
 test("anonymous proxy only forwards public listing, no credentials, no cache", async () => {
@@ -73,7 +74,7 @@ test("rejects unexpected fields instead of leaking infrastructure or private inv
         { ...server, playerCount: 0 }, { ...current, playerCount: -1 }, { ...current, playerCount: 1.5 },
         { ...current, playerCount: Number.MAX_SAFE_INTEGER + 1 }, { ...current, releaseChannel: "preview" },
         { ...current, playerCountExpiresAt: null }, { ...current, playerCountExpiresAt: "invalid" }, { ...current, playerCount: null },
-        { ...current, passwordProtected: null }, { ...current, passwordProtected: undefined },
+        { ...current, passwordProtected: undefined },
         { ...current, passwordProtected: "secret-password" }, { ...current, password: "secret-password" }, { ...current, gamePasswordSecretRef: "private-ref" }]) {
         const response = await handler(async () => ok({ items: [item], nextCursor: null }))(request());
         assert.equal(response.status, 502);
