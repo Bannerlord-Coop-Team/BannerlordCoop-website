@@ -4,8 +4,10 @@ import { GITHUB_RELEASES_URL } from "./repository";
 
 const RELEASE_TAG = /^v\d+\.\d+\.\d+$/u;
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
-/** Public R2 bucket the release workflow uploads the client and dedicated server archives to. */
-const RELEASE_BUCKET_ORIGIN = "https://pub-c80efa34191141fd803f8508e025f726.r2.dev";
+/** Edge-cached custom domain on the release R2 bucket; downloads always go here. */
+const RELEASE_DOWNLOAD_ORIGIN = "https://downloads.bannerlordcoop.com";
+/** The same bucket's rate-limited, uncached r2.dev URL, which older manifests still list. */
+const LEGACY_RELEASE_BUCKET_ORIGIN = "https://pub-c80efa34191141fd803f8508e025f726.r2.dev";
 const GITHUB_RELEASE_DOWNLOADS = `${GITHUB_RELEASES_URL}/download`;
 
 /** One downloadable archive listed in a release manifest. */
@@ -33,13 +35,17 @@ function parseReleaseFile(value: unknown, tag: string, expectedName: string): Re
     const { bytes, sha256, url } = value;
     if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes <= 0) return null;
     if (typeof sha256 !== "string" || !SHA256_HEX.test(sha256)) return null;
-    if (typeof url !== "string" || !isPublishedUrl(url, tag, expectedName)) return null;
-    return { name: expectedName, bytes, sha256, url };
+    const downloadUrl = typeof url === "string" ? toDownloadUrl(url, tag, expectedName) : null;
+    if (downloadUrl === null) return null;
+    return { name: expectedName, bytes, sha256, url: downloadUrl };
 }
 
-// Allows only the exact release bucket key or GitHub release asset for this tag and file name.
-function isPublishedUrl(url: string, tag: string, name: string): boolean {
-    return url === `${RELEASE_BUCKET_ORIGIN}/release/${tag}/${name}` || url === `${GITHUB_RELEASE_DOWNLOADS}/${tag}/${name}`;
+// Maps the exact release bucket key (on either origin) to the cached domain; keeps an exact GitHub asset; rejects the rest.
+function toDownloadUrl(url: string, tag: string, name: string): string | null {
+    const key = `/release/${tag}/${name}`;
+    if (url === `${RELEASE_DOWNLOAD_ORIGIN}${key}` || url === `${LEGACY_RELEASE_BUCKET_ORIGIN}${key}`) return `${RELEASE_DOWNLOAD_ORIGIN}${key}`;
+    if (url === `${GITHUB_RELEASE_DOWNLOADS}/${tag}/${name}`) return url;
+    return null;
 }
 
 // Narrows an unknown JSON value to a plain object.

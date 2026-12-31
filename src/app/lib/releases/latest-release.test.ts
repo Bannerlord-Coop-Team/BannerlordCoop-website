@@ -24,10 +24,11 @@ test("fetches the fixed latest manifest asset with a ten-minute revalidate", asy
     assert.deepEqual(calls[0]?.init.next, { revalidate: 600 });
 });
 
-test("redirects each kind to its own archive", async () => {
+test("redirects each kind to its own archive on the cached downloads domain", async () => {
     const { reader } = readerFor(async () => Response.json(V018_MANIFEST));
-    assert.equal(await planReleaseDownload(reader, "mod"), V018_MANIFEST.client.url);
-    assert.equal(await planReleaseDownload(reader, "server"), V018_MANIFEST.windows.url);
+    const downloads = "https://downloads.bannerlordcoop.com/release/v0.1.8";
+    assert.equal(await planReleaseDownload(reader, "mod"), `${downloads}/BannerlordCoop-v0.1.8.zip`);
+    assert.equal(await planReleaseDownload(reader, "server"), `${downloads}/BannerlordCoop-DedicatedServer-Win64-v0.1.8.7z`);
 });
 
 test("falls back to the releases page and logs when the manifest is unusable", async () => {
