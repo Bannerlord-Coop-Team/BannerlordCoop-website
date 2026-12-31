@@ -44,8 +44,7 @@ export function createPublicServersHandler(options: {
         try {
             const upstream = await fetcher(endpoint, {
                 method: "POST", redirect: "error", cache: "no-store",
-                headers: { "content-type": "application/json", "x-request-id": requestId,
-                    ...(passwordStates ? { [PUBLIC_PASSWORD_STATE_HEADER]: "1" } : {}) },
+                headers: { "content-type": "application/json", "x-request-id": requestId },
                 body: JSON.stringify({ version: 1, requestId, operation: "public-servers", input: { cursor, limit } }),
                 signal: AbortSignal.timeout(15_000),
             });
@@ -53,9 +52,8 @@ export function createPublicServersHandler(options: {
             const envelope = await readPublicResponse(upstream);
             if (!isRecord(envelope) || !hasExactKeys(envelope, ["version", "requestId", "ok", "result"])
                 || envelope.version !== 1 || envelope.requestId !== requestId || envelope.ok !== true) throw new Error("Invalid envelope");
-            const expanded = passwordStates && upstream.headers.get(PUBLIC_PASSWORD_STATE_HEADER) === "1";
-            const result = parsePublicServerPage(envelope.result, expanded);
-            if (expanded) headers[PUBLIC_PASSWORD_STATE_HEADER] = "1";
+            const result = parsePublicServerPage(envelope.result);
+            if (passwordStates) headers[PUBLIC_PASSWORD_STATE_HEADER] = "1";
             if (result.items.length > limit) throw new Error("Invalid page size");
             return new Response(JSON.stringify({ version: 1, requestId, ok: true, result }), { headers });
         } catch { return fail(502, "directory_unavailable"); }

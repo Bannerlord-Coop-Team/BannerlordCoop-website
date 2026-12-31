@@ -16,7 +16,7 @@ export function AllServersDirectory({
     renderedAt,
     initialQuery = parsePublicDirectoryQuery({}),
 }: {
-    servers: readonly ManagedServerDirectoryEntry[];
+    servers: readonly (ManagedServerDirectoryEntry & { passwordProtected: boolean })[];
     renderedAt: number;
     initialQuery?: PublicDirectoryQuery;
 }) {
@@ -50,10 +50,9 @@ export function AllServersDirectory({
     const filteredServers = useMemo(() => {
         const search = query.q.trim().toLocaleLowerCase(locale);
         const names = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
-        type Entry = ManagedServerDirectoryEntry;
+        type Entry = (typeof servers)[number];
         const players = (a: Entry, b: Entry) => (b.players ?? -1) - (a.players ?? -1);
-        const passwordRank = ({ passwordProtected }: Entry) => passwordProtected === false ? 0 : passwordProtected === true ? 2 : 1;
-        const password = (a: Entry, b: Entry) => passwordRank(a) - passwordRank(b);
+        const password = (a: Entry, b: Entry) => Number(a.passwordProtected) - Number(b.passwordProtected);
         const releaseRank = { stable: 0, nightly: 1 } as const;
         const release = (a: Entry, b: Entry) =>
             (a.releaseChannel ? releaseRank[a.releaseChannel] : 2) - (b.releaseChannel ? releaseRank[b.releaseChannel] : 2);
@@ -68,7 +67,7 @@ export function AllServersDirectory({
         return servers.map(server => server.playerCountExpiresAt
             && Date.parse(server.playerCountExpiresAt) <= asOf ? { ...server, players: null } : server
         ).filter(server =>
-            (!query.open || server.passwordProtected !== true) &&
+            (!query.open || server.passwordProtected === false) &&
             (!query.active || (server.players ?? 0) > 0) &&
             (query.release === "all" || server.releaseChannel === query.release) &&
             (!search || server.name.toLocaleLowerCase(locale).includes(search) ||

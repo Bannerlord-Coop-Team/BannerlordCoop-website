@@ -137,14 +137,14 @@ it("public directory maps runtime metadata and its totals omit offline servers",
         { ...publicServer("running", "running"), playerCount: 0, releaseChannel: "stable", passwordProtected: false },
         { ...publicServer("active", "running"), playerCount: 7, releaseChannel: "nightly", passwordProtected: true },
         { ...publicServer("stale", "running"), playerCount: null, releaseChannel: "nightly", passwordProtected: true },
-        publicServer("stopped", "stopped"), publicServer("failed", "failed"), publicServer("unknown", null),
+        publicServer("stopped", "stopped"), publicServer("failed", "failed"), { ...publicServer("unknown", null), passwordProtected: true },
     ]);
     const html = await renderPage();
     expect(mocks.directory.mock.calls[0][0].servers).toMatchObject([
         { id: "running", status: "Online", players: 0, releaseChannel: "stable", passwordProtected: false },
         { id: "active", status: "Online", players: 7, releaseChannel: "nightly", passwordProtected: true },
         { id: "stale", status: "Online", players: null, releaseChannel: "nightly", passwordProtected: true },
-        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: null },
+        { id: "unknown", status: "Unknown", players: null, releaseChannel: undefined, passwordProtected: true },
     ]);
     expect(html).toContain("4 servers in the directory");
 });

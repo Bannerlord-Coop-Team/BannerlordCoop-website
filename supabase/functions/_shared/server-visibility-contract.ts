@@ -13,7 +13,7 @@ export type PublicServerSummary = {
     playerCount?: number | null;
     playerCountExpiresAt?: string | null;
     releaseChannel?: ReleaseChannel;
-    passwordProtected?: boolean | null;
+    passwordProtected: boolean;
 };
 export type PublicServerPage = { items: PublicServerSummary[]; nextCursor: string | null };
 export type VisibilityMutation = {
@@ -44,20 +44,19 @@ export function isGamePorts(value: unknown): value is number[] {
     return Array.isArray(value) && value.length <= 32
         && value.every(port => Number.isInteger(port) && port >= 1 && port <= 65_535);
 }
-export function parsePublicServerPage(value: unknown, passwordStates = false): PublicServerPage {
+export function parsePublicServerPage(value: unknown): PublicServerPage {
     if (!isRecord(value) || !hasExactKeys(value, ["items", "nextCursor"]) || !Array.isArray(value.items)
         || value.items.length > 100 || (value.nextCursor !== null && !text(value.nextCursor, 2_048))) {
         throw new Error("Invalid public server page");
     }
     const ids = new Set<string>();
-    const legacyKeys = ["serverId", "displayName", "friendlyRegion", "observedGameState", "connectionIp", "gamePorts"];
-    const keys = [...legacyKeys, "playerCount", "playerCountExpiresAt", "releaseChannel", "passwordProtected"];
+    const keys = ["serverId", "displayName", "friendlyRegion", "observedGameState", "connectionIp", "gamePorts", "playerCount", "playerCountExpiresAt", "releaseChannel", "passwordProtected"];
     const items = value.items.map(item => {
-        if (!isRecord(item) || (!hasExactKeys(item, legacyKeys) && (!hasExactKeys(item, keys)
+        if (!isRecord(item) || !hasExactKeys(item, keys)
                 || (item.releaseChannel !== "stable" && item.releaseChannel !== "nightly")
-                || (typeof item.passwordProtected !== "boolean" && (!passwordStates || item.passwordProtected !== null))
+                || typeof item.passwordProtected !== "boolean"
                 || (item.playerCount === null ? item.playerCountExpiresAt !== null : !timestamp(item.playerCountExpiresAt))
-                || (item.playerCount !== null && (typeof item.playerCount !== "number" || !Number.isSafeInteger(item.playerCount) || item.playerCount < 0))))
+                || (item.playerCount !== null && (typeof item.playerCount !== "number" || !Number.isSafeInteger(item.playerCount) || item.playerCount < 0))
             || typeof item.serverId !== "string" || !SERVER_ID.test(item.serverId)
             || !isDisplayName(item.displayName) || (item.friendlyRegion !== null && !text(item.friendlyRegion, 128))
             || (item.observedGameState !== null && !text(item.observedGameState, 64))
