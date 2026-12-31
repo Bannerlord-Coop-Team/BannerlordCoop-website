@@ -5,7 +5,8 @@ import { parsePublicServerPage } from "../_shared/server-visibility-contract.ts"
 import capture from "../../../tests/fixtures/public-directory-v1.json";
 
 const requestId = "aaaaaaaa-1111-4111-8111-111111111111";
-const server = { serverId: requestId, displayName: "Public campaign", friendlyRegion: "Europe", observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200] };
+const server = { serverId: requestId, displayName: "Public campaign", friendlyRegion: "Europe", observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200],
+    playerCount: null, playerCountExpiresAt: null, releaseChannel: "stable", passwordProtected: true };
 function handler(fetchImplementation: typeof fetch) {
     return createPublicServersHandler({ allowedOrigins: ["https://website.test"], controlPlaneUrl: "https://cp.test", fetchImplementation });
 }
@@ -24,28 +25,17 @@ test("the compatibility proxy forwards the captured count, channel and protectio
     }
 });
 
-test("preserves the negotiated states while legacy clients and upstreams use the boolean contract", async () => {
+test("keeps mixed pages available and treats only legacy null as protected", async () => {
+    const open = { ...server, serverId: "bbbbbbbb-1111-4111-8111-111111111111", passwordProtected: false };
     const header = "x-public-password-state";
-    for (const upgraded of [false, true]) {
-        const run = handler(async (_url, init) => {
-            const requested = new Headers(init?.headers).get(header) === "1";
-            const expanded = upgraded && requested;
-            const items = [false, expanded ? null : true, true].map((passwordProtected, index) => ({ ...server,
-                serverId: `aaaaaaaa-1111-4111-8111-11111111111${index}`, playerCount: null, playerCountExpiresAt: null,
-                releaseChannel: "stable", passwordProtected }));
-            const response = ok({ items, nextCursor: null });
-            if (expanded) response.headers.set(header, "1");
-            return response;
-        });
-        for (const requested of [false, true]) {
-            const response = await run(request("", { headers: { "x-request-id": requestId, ...(requested ? { [header]: "1" } : {}) } }));
-            const expanded = upgraded && requested;
-            assert.equal(response.status, 200);
-            assert.equal(response.headers.get(header), expanded ? "1" : null);
-            const page = parsePublicServerPage((await response.json()).result, expanded);
-            assert.deepEqual(page.items.map(item => item.passwordProtected), [false, expanded ? null : true, true]);
-        }
-    }
+    const run = handler(async (_url, init) => {
+        assert.equal(new Headers(init?.headers).has(header), false);
+        return ok({ items: [{ ...server, passwordProtected: null }, open], nextCursor: null });
+    });
+    const response = await run(request("", { headers: { "x-request-id": requestId, [header]: "1" } }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get(header), "1");
+    assert.deepEqual((await response.json()).result.items, [server, open]);
 });
 
 test("anonymous proxy only forwards public listing, no credentials, no cache", async () => {
@@ -84,6 +74,7 @@ test("rejects unexpected fields instead of leaking infrastructure or private inv
         { ...server, playerCount: 0 }, { ...current, playerCount: -1 }, { ...current, playerCount: 1.5 },
         { ...current, playerCount: Number.MAX_SAFE_INTEGER + 1 }, { ...current, releaseChannel: "preview" },
         { ...current, playerCountExpiresAt: null }, { ...current, playerCountExpiresAt: "invalid" }, { ...current, playerCount: null },
+        { ...current, passwordProtected: undefined },
         { ...current, passwordProtected: "secret-password" }, { ...current, password: "secret-password" }, { ...current, gamePasswordSecretRef: "private-ref" }]) {
         const response = await handler(async () => ok({ items: [item], nextCursor: null }))(request());
         assert.equal(response.status, 502);

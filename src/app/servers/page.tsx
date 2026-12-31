@@ -261,7 +261,7 @@ const LIVE_STATUSES: ReadonlyMap<string, "Online" | "Asleep" | "Starting"> = new
 
 /** Loads joinable public inventory (offline servers hidden) independently, keeping failures inside its section. */
 async function loadPublicInventory() {
-    let allServers: ManagedServerDirectoryEntry[] = [];
+    let allServers: (ManagedServerDirectoryEntry & { passwordProtected: boolean })[] = [];
     let publicServersError = "";
     try {
         const listedServers = (await listPublicServers())
@@ -276,7 +276,7 @@ async function loadPublicInventory() {
             players: server.playerCount ?? null,
             playerCountExpiresAt: server.playerCountExpiresAt,
             releaseChannel: server.releaseChannel,
-            passwordProtected: server.passwordProtected ?? null,
+            passwordProtected: server.passwordProtected,
         }));
     } catch {
         publicServersError = "page.error.publicUnavailable";

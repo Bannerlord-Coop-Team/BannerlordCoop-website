@@ -9,7 +9,7 @@ import servers from "@/app/lib/localization/dictionaries/en/servers.json";
 import serverCommon from "@/app/lib/localization/dictionaries/en/server-common.json";
 import { parsePublicDirectoryQuery } from "./public-directory-query";
 
-const entry = { id: "unchanged-id", name: "Online {region} Campaign", status: "Online" as const, connectionType: "Direct" as const, joinUrl: "bannerlordcoop://join/unchanged-id", connectionAddress: "192.0.2.1:7210", players: 1234, manageUrl: "/servers/unchanged-id" };
+const entry = { passwordProtected: false, id: "unchanged-id", name: "Online {region} Campaign", status: "Online" as const, connectionType: "Direct" as const, joinUrl: "bannerlordcoop://join/unchanged-id", connectionAddress: "192.0.2.1:7210", players: 1234, manageUrl: "/servers/unchanged-id" };
 const dictionary = { ...servers, "search.label": "Find campaigns", "search.placeholder": "Campaign query", "search.clear": "Reset query", "search.shown": { one: "Visible: {countLabel}", other: "Visible: {countLabel}" }, "search.empty": "No matching campaigns", "table.direct": "Direkt", "table.status.Online": "Running label", "table.name": "Campaign label", "table.manage": "Manage label" };
 
 it("formats table numbers and translates enum labels without touching user names, addresses or routes", () => {
@@ -28,19 +28,22 @@ it("renders zero, active and unknown counts next to the public release badges", 
         <AllServersDirectory renderedAt={0} servers={[
             { ...entry, id: "empty", players: 0, releaseChannel: "stable", passwordProtected: false },
             { ...entry, id: "active", players: 7, releaseChannel: "nightly", passwordProtected: true },
-            { ...entry, id: "stale", players: null, releaseChannel: "nightly", passwordProtected: null },
-            { ...entry, id: "legacy", players: null, passwordProtected: null },
+            { ...entry, id: "stale", players: null, releaseChannel: "nightly", passwordProtected: true },
+            { ...entry, id: "legacy", players: null, passwordProtected: true },
         ]} />
     </LocalizationProvider>);
     const document = new DOMParser().parseFromString(html, "text/html");
+    const actions = Array.from(document.querySelectorAll("tbody tr td:last-child"));
+    expect(actions.map(cell => cell.textContent?.includes("Ask the server owner for the password."))).toEqual([false, true, true, true]);
+    expect(actions[3].querySelector("button")?.title).toContain(entry.connectionAddress);
     expect(Array.from(document.querySelectorAll("tbody tr"), row => [
         row.children[1].lastElementChild?.textContent,
         Array.from(row.children[2].querySelectorAll("span"), badge => badge.textContent),
     ])).toEqual([
         ["0", ["Direct", "Stable", "No password"]],
-        ["—", ["Direct", "Nightly", "Password unknown"]],
-        ["—", ["Direct", "Password unknown"]],
         ["7", ["Direct", "Nightly", "Password required"]],
+        ["—", ["Direct", "Nightly", "Password required"]],
+        ["—", ["Direct", "Password required"]],
     ]);
 });
 
@@ -97,8 +100,8 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
     const rows = [
         { ...entry, id: "atlas", name: "Atlas", players: null, releaseChannel: "nightly", passwordProtected: false },
         { ...entry, id: "cedar", name: "Cedar", players: 15, releaseChannel: "nightly", passwordProtected: true },
-        { ...entry, id: "birch", name: "Birch", players: 12, releaseChannel: "nightly", passwordProtected: null },
-        { ...entry, id: "ash", name: "Ash", players: 1, releaseChannel: "stable", passwordProtected: null },
+        { ...entry, id: "birch", name: "Birch", players: 12, releaseChannel: "nightly", passwordProtected: true },
+        { ...entry, id: "ash", name: "Ash", players: 1, releaseChannel: "stable", passwordProtected: true },
         { ...entry, id: "haven", name: "Haven", players: 3, releaseChannel: "stable", passwordProtected: false },
         { ...entry, id: "dawn", name: "Dawn", players: 0, releaseChannel: "stable", passwordProtected: false },
         { ...entry, id: "grove", name: "Grove", players: 3, releaseChannel: "nightly", passwordProtected: false },
@@ -113,9 +116,8 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
         await act(async () => root.render(<LocalizationProvider locale="en" messages={{ servers, "server-common": serverCommon }}>
             <AllServersDirectory servers={rows} renderedAt={0} initialQuery={parsePublicDirectoryQuery({ sort: "default" })} />
         </LocalizationProvider>));
-        expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Birch", "Ash", "Cedar"]);
+        expect(names()).toEqual(["Grove", "Haven", "Dawn", "Atlas", "Cedar", "Birch", "Ash"]);
         expect(container.textContent).toContain("No password");
-        expect(container.textContent).toContain("Password unknown");
         expect(container.textContent).toContain("Password required");
         await select(0, "name");
         expect(names()).toEqual(["Ash", "Atlas", "Birch", "Cedar", "Dawn", "Grove", "Haven"]);
@@ -129,9 +131,9 @@ it("sorts and combines directory filters while retaining unrelated URL state", a
         await select(1, "nightly");
         const [open, active] = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
         await act(async () => open.click());
-        expect(names()).toEqual(["Atlas", "Grove", "Birch"]);
+        expect(names()).toEqual(["Atlas", "Grove"]);
         await act(async () => active.click());
-        expect(names()).toEqual(["Grove", "Birch"]);
+        expect(names()).toEqual(["Grove"]);
         expect(new URL(window.location.href).searchParams.toString()).toBe("source=keep&sort=password&release=nightly&open=1&active=1");
         expect(window.location.hash).toBe("#directory");
 

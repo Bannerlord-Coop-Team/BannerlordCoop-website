@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { listPublicServers } from "./public-servers";
 import capture from "../../../../tests/fixtures/public-directory-v1.json";
 
-const server = { serverId: "aaaaaaaa-1111-4111-8111-111111111111", displayName: "Public", friendlyRegion: null, observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200] };
+const server = { serverId: "aaaaaaaa-1111-4111-8111-111111111111", displayName: "Public", friendlyRegion: null, observedGameState: "running", connectionIp: "203.0.113.4", gamePorts: [4200],
+    playerCount: null, playerCountExpiresAt: null, releaseChannel: "stable", passwordProtected: true };
 
 test("the website accepts the captured control-plane public directory responses", async () => {
     for (const response of Object.values(capture.responses)) {
@@ -18,21 +19,19 @@ test("the website accepts the captured control-plane public directory responses"
             assert.deepEqual(JSON.parse(String(init?.body)), { ...capture.request.body, requestId });
             return Response.json({ ...response, requestId });
         });
-        assert.deepEqual(items, response.result.items.map(item => item.passwordProtected === true ? { ...item, passwordProtected: null } : item));
+        assert.deepEqual(items, response.result.items);
     }
 });
-test("accepts the negotiated three states and rejects null without negotiation", async () => {
-    const items = [false, null, true].map((passwordProtected, index) => ({ ...server,
-        serverId: `aaaaaaaa-1111-4111-8111-11111111111${index}`, playerCount: null, playerCountExpiresAt: null,
-        releaseChannel: "stable", passwordProtected }));
-    const fetchPage = (version: boolean): typeof fetch => async (_url, init) => {
+test("treats legacy null as protected and still rejects a missing password setting", async () => {
+    const fetchPage = (passwordProtected: unknown): typeof fetch => async (_url, init) => {
         const headers = new Headers(init?.headers);
-        assert.equal(headers.get("x-public-password-state"), "1");
-        return Response.json({ version: 1, requestId: headers.get("x-request-id"), ok: true, result: { items, nextCursor: null } },
-            { headers: version ? { "x-public-password-state": "1" } : {} });
+        assert.equal(headers.has("x-public-password-state"), false);
+        return Response.json({ version: 1, requestId: headers.get("x-request-id"), ok: true,
+            result: { items: [{ ...server, passwordProtected }], nextCursor: null } });
     };
-    assert.deepEqual(await listPublicServers(fetchPage(true)), items);
-    await assert.rejects(listPublicServers(fetchPage(false)), /Invalid public server summary/);
+    for (const value of [false, true]) assert.deepEqual(await listPublicServers(fetchPage(value)), [{ ...server, passwordProtected: value }]);
+    assert.deepEqual(await listPublicServers(fetchPage(null)), [server]);
+    await assert.rejects(listPublicServers(fetchPage(undefined)), /Invalid public server summary/);
 });
 
 test("public loader uses anonymous no-store route, bounded pagination, and fails closed", async () => {
