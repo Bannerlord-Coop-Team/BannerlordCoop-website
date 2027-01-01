@@ -152,8 +152,8 @@ into source, logs or PRs. Missing/invalid recipients refuse boot instead of
 silently dropping an operator. No recipient configuration was changed in this PR.
 
 Preserve the scheduler secret, creator credential, mail password, campaign and
-daily cron. These source changes do not invoke, schedule, deploy or send the live report.
-Alert functions and migrations remain outside automated hosting API deployment.
+daily cron. The [hosting workflow](supabase-hosting-deployment.md) deploys the
+report source and probes it with GET. It cannot apply migrations or send a report.
 
 ### Ordered production rollout (ORCH owns the slot)
 
@@ -177,7 +177,7 @@ function can send its links.
    deployments, so the sign-in fix is available. Confirm the reviewed/merge source
    identity and migration SHA-256
    `e86aa8680c5ba60554252c41061c6a2447cbb3380c3362ad49f6342db33fc633`.
-   These workflows do not deploy the report function or apply its SQL.
+   Keep the report source compatible with the active schema until step 5.
 3. Under separate production database authorization, apply only the reviewed
    `202611090002_patreon_lapse_report_links.sql` through the supported Supabase
    Management SQL endpoint for project `wfvqnijwuyqjibhlcrhz`, with its normal
@@ -199,18 +199,13 @@ function can send its links.
    accept `202611090002` as external history and exclude it from the private
    pending suffix. This link change does not authorize applying any other private
    migration. Do not count the expected refused ordinary Deploy as activation.
-5. From Website's exact reviewed merge, deploy **only** the report function with
-   the prior rollout's pinned CLI/API route:
-
-   ```sh
-   npx --yes supabase@2.120.0 functions deploy patreon-lapse-alert --project-ref wfvqnijwuyqjibhlcrhz --use-api --no-verify-jwt
-   ```
+5. Merge the reviewed report change after its prerequisites are active. Check
+   the hosting deployment receipt for `patreon-lapse-alert` at that merge.
 
    Read back ACTIVE/version, `verify_jwt=false` and the downloaded transitive
    source graph against that merge before declaring delivery complete. Preserve
    the existing two private recipients, SMTP/creator/scheduler secrets, campaign
-   and cron; no secret-setting command is needed for this change. The hosting
-   deploy allowlist remains `my-servers`, `control-plane-admin`, `public-servers`.
+   and cron. No secret-setting command is needed for this change.
    Do not manually invoke the report or send a real email without ORCH's separate
    approval. The v1 RPC and old function stay usable until this final switch.
 

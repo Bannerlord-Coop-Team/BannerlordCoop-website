@@ -7,7 +7,7 @@ and control plane accepted the expanded mod configuration, but the older
 
 `.github/workflows/deploy-hosting-functions.yml` tests the hosting API contracts
 on relevant pull requests and deploys affected APIs on pushes to main. Manual
-dispatch is restricted to main and checks all three APIs. Configure the encrypted
+dispatch is restricted to main and checks every listed function. Configure the encrypted
 GitHub Actions secret `SUPABASE_ACCESS_TOKEN` with a Supabase management access
 token authorized to deploy to project `wfvqnijwuyqjibhlcrhz`. A service-role key
 or database password is not a management token. Never print or commit the token.
@@ -19,10 +19,15 @@ The explicit deployment scope is:
 | `my-servers` | Required |
 | `control-plane-admin` | Required |
 | `public-servers` | Disabled for the existing read-only public directory |
+| `subscription-grace-alert` | Disabled, checks its scheduler secret |
+| `patreon-roles` | Disabled, checks the scheduler secret or webhook signature |
+| `patreon-start`, `patreon-complete` | Disabled, verify the Supabase user in the handler |
+| `patreon-callback` | Disabled, validates the OAuth state and cookie |
+| `patreon-lapse-alert` | Disabled, checks its scheduler secret |
 
-Membership/OAuth functions, alert schedulers, database migrations, runtime
-secrets, and control-plane/runner deployments remain outside this workflow.
-Their documented commissioning and coordinated-release requirements still apply.
+Other functions, schedules, database migrations, runtime secrets and control-plane
+or runner deployments remain outside this workflow. Complete any required
+commissioning before merging a function that depends on it.
 
 A separate main-only audit runs after the deploy job, including a failed or
 skipped deploy. If the read-only credential is absent, the workflow warns and
@@ -52,11 +57,14 @@ deployment and download; it does not launch Docker. Deployment runs are serializ
 and an active run is never cancelled by a newer commit. Every run keeps its own
 checked-out source SHA.
 
-The source check follows relative imports and re-exports, including type-only and
-transitive shared dependencies. Every run checks all three APIs against live
-source, so skipped intermediate commits cannot hide an undeployed change.
+The source check follows relative imports and re-exports, including transitive
+shared dependencies. It includes type-only dependencies except for `patreon-roles`,
+whose downloaded bundle omits the type-only Boosty policy. The independent audit
+checks any type-only files returned by Supabase. Every run compares every listed
+function with live source, so skipped commits cannot hide an undeployed change.
 A shared configuration change therefore redeploys every importing API.
-Unrelated shared membership code does not change hosting source digests.
+Only the role worker may import both `node:crypto` and `node:buffer`. The Patreon
+lapse report also uses `node:crypto`.
 Unsupported external/dynamic imports, runtime/import-map configuration, and
 authentication policy changes fail closed until the recipe is updated.
 
@@ -69,6 +77,10 @@ it never claims deployment completion or automatically rolls back.
 
 The read-only smoke checks confirm that protected APIs reject requests without
 authentication and that the public directory returns a valid success envelope.
+The Patreon checks require HTTP 405 for a deliberately unsupported method,
+POST for the callback and GET for the others. This avoids starting OAuth, a
+membership read or an email delivery. Verify scheduled sync and individual
+allowance changes separately after a membership policy rollout.
 The job summary and `supabase-hosting-deployment.json` artifact record the source
 commit, per-function digest, deployed version, JWT policy, and smoke result.
 Partial failures retain the verified entries and mark the overall receipt failed.
@@ -81,7 +93,7 @@ npm run test:supabase:deployment
 node scripts/deploy-hosting-functions.mjs plan
 ```
 
-These read-only commands verify the three deployment-managed APIs or audit every
+These read-only commands verify the deployment-managed functions or audit every
 website Edge function. The first uses the pinned CLI and the deployment token.
 The second uses `SUPABASE_EDGE_READ_TOKEN` and the Management API directly:
 
