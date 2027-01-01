@@ -111,16 +111,17 @@ function chargeTimestamp(value: unknown): number | null {
 }
 
 // Private creator-read diagnostics. Keep them outside the evidence, verdict and retry codes.
-export type PatreonCheck = { nullCharge?: { reason: string; nextChargeFuture: boolean } };
+export type PatreonCheck = { reason?: string };
 
-function nullChargeReason(billing: Record<string, unknown>, hasQualifyingTier: boolean) {
+function checkReason(billing: Record<string, unknown>, hasQualifyingTier: boolean) {
+    if (!hasQualifyingTier) return "no_eligible_tier";
+    if (hasExplicitNonpayment(billing)) return "nonpayment";
+    if (billing.last_charge_status !== null || billing.last_charge_date !== null) return;
     if (billing.is_free_trial === true) return "free_trial";
     if (billing.is_gifted === true) return "gift";
     if (billing.patron_status === "former_patron") return "patron_former";
-    if (billing.patron_status === "declined_patron") return "patron_declined";
     if (billing.patron_status === null) return "patron_missing";
     if (billing.patron_status !== "active_patron") return "patron_invalid";
-    if (!hasQualifyingTier) return "no_eligible_tier";
     const amount = billing.currently_entitled_amount_cents;
     if (amount === 0) return "zero_amount";
     if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0) return "entitlement_invalid";
@@ -224,10 +225,7 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
                 evidence.tierIds = tierIds.sort();
                 const billing = member.attributes;
                 if (!record(billing)) incomplete("Missing payment/status evidence");
-                if (check && billing.last_charge_status === null && billing.last_charge_date === null) {
-                    const next = chargeTimestamp(billing.next_charge_date);
-                    check.nullCharge = { reason: nullChargeReason(billing, hasQualifyingTier), nextChargeFuture: next !== null && next > Date.parse(now) };
-                }
+                if (check) check.reason = checkReason(billing, hasQualifyingTier);
                 const first = firstChargeState(billing, now);
                 evidence.verification = first === "ended" ? "nonqualifying" : memberVerdict(billing, hasQualifyingTier, now, hasQualifyingTier && first === "pending");
                 // Only creator reads can mark paid access ended. The worker's loss breaker

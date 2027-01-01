@@ -39,12 +39,11 @@ type MemberRead = { job: ObjectValue; snapshot: ObjectValue } & Partial<Awaited<
 type MemberFailureReason = PatreonEvidenceFailure["reason"] | "upstream_unavailable" | "reconciliation_failed";
 type MemberFailure = { job: ObjectValue; reason: MemberFailureReason; detail?: string };
 
-function logNullCharge(job: ObjectValue, check: PatreonCheck, code?: string) {
+function logUnqualified(job: ObjectValue, check: PatreonCheck, code: string) {
     const account = record(job.allocationFence) && job.allocationFence.accountId;
-    if (!check.nullCharge || !code || typeof account !== "string" || !UUID.test(account)) return;
+    if (typeof account !== "string" || !UUID.test(account)) return;
     try {
-        console.info(JSON.stringify({ account: account.slice(0, 8), code, reason: check.nullCharge.reason,
-            nextChargeFuture: check.nullCharge.nextChargeFuture }));
+        console.info(JSON.stringify({ account: account.slice(0, 8), code, reason: check.reason ?? code }));
     } catch { /* Logging must never affect a member check. */ }
 }
 
@@ -277,7 +276,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     try {
                         const result = await patreon(`members/${job.memberId}`, {
                             include: allocationPolicy ? "campaign,currently_entitled_tiers.campaign,user" : "campaign,currently_entitled_tiers,user",
-                            "fields[member]": allocationPolicy ? `${PATREON_MEMBER_FIELDS},next_charge_date` : "is_free_trial,is_gifted,last_charge_status",
+                            "fields[member]": allocationPolicy ? PATREON_MEMBER_FIELDS : "is_free_trial,is_gifted,last_charge_status",
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";
@@ -290,7 +289,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             if (!(error instanceof Error)) throw error;
                             if (error.message === "charge_pending" && allocationPolicy && verifiedAt) {
                                 // Keep the original retry unless the full document proves a qualifying pending allowance.
-                                allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt).catch(() => undefined);
+                                allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check).catch(() => undefined);
                                 if (allocation?.evidence.verification !== "qualifying") throw error;
                                 snapshot = role(true);
                             } else if (error.message !== "charge_not_reported") throw error;
@@ -299,13 +298,15 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                         // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
                         if (!snapshot) throw new Error("charge_missing");
                         reads.push({ job, snapshot, ...allocation });
-                        logNullCharge(job, check, allocation?.detail ?? allocation?.evidence.verification);
+                        if (allocation && allocation.evidence.verification !== "qualifying") {
+                            logUnqualified(job, check, allocation.detail ?? allocation.evidence.verification);
+                        }
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
                         const failure = { job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason,
                             detail: error instanceof Error ? failureDetails.get(error.message) : undefined };
                         failures.push(failure);
-                        logNullCharge(job, check, failure.detail ?? failure.reason);
+                        logUnqualified(job, check, failure.detail ?? failure.reason);
                         // Evidence for one member can fail independently. Bound load after transport failure.
                         if (reason === "upstream_unavailable" && !(error instanceof PatreonEvidenceFailure)) break;
                     }
