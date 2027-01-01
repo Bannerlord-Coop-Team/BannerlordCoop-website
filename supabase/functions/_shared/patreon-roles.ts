@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { firstChargeState, hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -112,7 +112,7 @@ function discoveryCursor(page: ObjectValue, campaignId: string, previous: string
     return cursor;
 }
 
-export function parsePatreonMembership(value: unknown, campaignId: string, tierId: string, memberId: string, verifiedAt?: string) {
+export function parsePatreonMembership(value: unknown, campaignId: string, tierId: string, memberId: string, verifiedAt?: string, pendingAllowance = false) {
     const document = object(value);
     const data = member(document.data, campaignId);
     if (data.id !== memberId) throw new Error("member_mismatch");
@@ -130,19 +130,14 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         const charge = attributes.last_charge_status;
         const trial = attributes.is_free_trial;
         const gifted = attributes.is_gifted;
-        const first = verifiedAt ? firstChargeState(attributes, verifiedAt) : undefined;
-        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes) || first === "ended";
+        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes);
         const knownBillingFlags = (trial === null || typeof trial === "boolean") && typeof gifted === "boolean";
         if (!knownBillingFlags) {
             if (!knownUnpaid) throw new Error("billing_flags_invalid");
         } else if (trial !== true) {
             // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
-            else if (!knownUnpaid) {
-                const reason = unsettledCharge(charge, attributes.last_charge_date, verifiedAt);
-                // Let the allocation validator check the tier without granting the independent website role.
-                if (reason !== "charge_pending" || first !== "pending") throw new Error(reason);
-            }
+            else if (!knownUnpaid && !(charge === "Pending" && pendingAllowance)) throw new Error(unsettledCharge(charge, attributes.last_charge_date, verifiedAt));
         }
     }
     // The database resolves this stable identity through the existing OAuth link.
@@ -276,15 +271,21 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";
-                        let snapshot;
+                        const verifiedAt = allocationPolicy ? lease.allocationVerifiedAt as string : undefined;
+                        const role = (pending = false) => parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId as string, verifiedAt, pending);
+                        let snapshot, allocation;
                         try {
-                            snapshot = parsePatreonMembership(result, options.campaignId, options.tierId, job.memberId,
-                                allocationPolicy ? lease.allocationVerifiedAt as string : undefined);
+                            snapshot = role();
                         } catch (error) {
-                            // The role parser sees nulls before the allocation validator checks the rest of the document.
-                            if (!(error instanceof Error) || error.message !== "charge_not_reported") throw error;
+                            if (!(error instanceof Error)) throw error;
+                            if (error.message === "charge_pending" && allocationPolicy && verifiedAt) {
+                                // Keep the original retry unless the full document proves a qualifying pending allowance.
+                                allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt).catch(() => undefined);
+                                if (allocation?.evidence.verification !== "qualifying") throw error;
+                                snapshot = role(true);
+                            } else if (error.message !== "charge_not_reported") throw error;
                         }
-                        const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
+                        if (!allocation && allocationPolicy && verifiedAt) allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt);
                         // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
                         if (!snapshot) throw new Error("charge_missing");
                         reads.push({ job, snapshot, ...allocation });

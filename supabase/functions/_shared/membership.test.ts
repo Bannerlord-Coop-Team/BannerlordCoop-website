@@ -73,21 +73,23 @@ test("rechecks and relinks stop funding at 48 hours from the pledge, with no all
         Object.assign(body.included[0].attributes, { last_charge_status: "Pending", last_charge_date: null,
             campaign_lifetime_support_cents: 0, pledge_relationship_start: now });
         const oauth = await verifyPatreonMembership(body, policy, at);
-        const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, at);
-        const expired = elapsed >= 48 * hour;
-        for (const { evidence } of [oauth, creator]) {
-            assert.equal(evidence.paidThroughAt, null);
-            assert.equal(evidence.verification, expired ? "nonqualifying" : "qualifying");
-            if (!expired) assert.ok(Date.parse(validUntil(evidence)!) <= start + 72 * hour);
-            else assert.deepEqual(evidence.tierIds, []);
+        const creator = verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, at);
+        if (elapsed >= 48 * hour) {
+            assert.equal(oauth.evidence.verification, "unknown");
+            await assert.rejects(creator, /charge_pending/u);
+            continue;
         }
-        assert.equal(oauth.evidence.paidAccessEndedAt, undefined);
-        assert.equal(creator.evidence.paidAccessEndedAt, expired ? at : undefined);
+        for (const { evidence } of [oauth, await creator]) {
+            assert.equal(evidence.paidThroughAt, null);
+            assert.equal(evidence.verification, "qualifying");
+            assert.ok(Date.parse(validUntil(evidence)!) <= start + 72 * hour);
+            assert.equal(evidence.paidAccessEndedAt, undefined);
+        }
     }
 });
 
 test("a failed first payment confirms loss only on a creator read, leaving renewals unchanged", async () => {
-    for (const status of ["Declined", "Deleted", null]) {
+    for (const status of ["Declined", "Deleted"]) {
         for (const lifetime of [0, 1, null]) {
             const body = identity();
             Object.assign(body.included[0].attributes, { last_charge_status: status, campaign_lifetime_support_cents: lifetime, pledge_relationship_start: now });
@@ -101,8 +103,8 @@ test("a failed first payment confirms loss only on a creator read, leaving renew
     }
 });
 
-test("a null charge without a valid pledge start cannot prove first-charge loss", async () => {
-    for (const start of [undefined, null, "invalid", "2099-01-01T00:00:00Z"]) {
+test("a null charge cannot prove first-charge loss even with zero history and a recent pledge", async () => {
+    for (const start of [undefined, null, "invalid", "2099-01-01T00:00:00Z", now, "2026-08-01T00:00:00Z"]) {
         const body = identity();
         Object.assign(body.included[0].attributes, { last_charge_status: null, campaign_lifetime_support_cents: 0, pledge_relationship_start: start });
         const { evidence } = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
@@ -140,9 +142,9 @@ test("a pending first payment cannot substitute for an entitled hosting tier", a
         Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0, pledge_relationship_start: now });
         if (empty) body.included[0].relationships!.currently_entitled_tiers!.data = [];
         else body.included[2].attributes.amount_cents = 0;
-        assert.notEqual((await verifyPatreonMembership(body, policy, now)).evidence.verification, "qualifying");
+        assert.equal((await verifyPatreonMembership(body, policy, now)).evidence.verification, "review_required");
         const result = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
-        assert.notEqual(result.evidence.verification, "qualifying");
+        assert.equal(result.evidence.verification, "review_required");
     }
 });
 
