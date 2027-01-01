@@ -32,13 +32,9 @@ The independent [website role worker](patreon-website-roles.md) uses a distinct 
 3. Register the exact `PATREON_REDIRECT_URI` in your Patreon app's redirect URLs.
 4. Deploy updated Patreon functions plus `website-account`, `my-servers` and the
    dedicated private `control-plane-membership-v1` function per the membership
-   rollout gates. The original Patreon functions are:
-
-   ```sh
-   supabase functions deploy patreon-start --project-ref <project-ref>
-   supabase functions deploy patreon-callback --project-ref <project-ref>
-   supabase functions deploy patreon-complete --project-ref <project-ref>
-   ```
+   rollout gates. Verify the [hosting deployment receipt](supabase-hosting-deployment.md)
+   for `patreon-start`, `patreon-callback`, `patreon-complete` and `my-servers`.
+   The other two functions still require separate releases.
 
    `supabase/config.toml` sets `verify_jwt = false` for these functions. Start and
    complete independently validate bearer tokens using Supabase Auth; the callback

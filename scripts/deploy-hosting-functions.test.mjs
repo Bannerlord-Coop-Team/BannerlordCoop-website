@@ -5,7 +5,7 @@ import os from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { FUNCTIONS, sources, sourceDigest, checkAuthentication, auditedFunctions, matchesDeployment, ensureDeployment, boundedJson } from "./deploy-hosting-functions.mjs";
+import { FUNCTIONS, sources, sourceDigest, checkAuthentication, auditedFunctions, matchesDeployment, ensureDeployment, boundedJson, smoke } from "./deploy-hosting-functions.mjs";
 import { auditEdgeFunctions } from "./audit-edge-functions.mjs";
 
 async function fixture(t, extra = {}) {
@@ -32,9 +32,10 @@ async function fixture(t, extra = {}) {
 
 test("shared contracts change every importing source digest, including type-only dependencies", async (t) => {
   const root = await fixture(t);
-  const before = new Map(await Promise.all(Object.keys(FUNCTIONS).map(async (name) => [name, sourceDigest(await sources(root, name))])));
+  const names = ["my-servers", "public-servers", "control-plane-admin", "subscription-grace-alert"];
+  const before = new Map(await Promise.all(names.map(async (name) => [name, sourceDigest(await sources(root, name))])));
   await writeFile(path.join(root, "supabase/functions/_shared/contract.ts"), "export type Contract = number;");
-  for (const name of Object.keys(FUNCTIONS)) {
+  for (const name of names) {
     assert.equal(before.get(name) === sourceDigest(await sources(root, name)), ["control-plane-admin", "subscription-grace-alert"].includes(name));
   }
 });
@@ -87,7 +88,7 @@ test("rejects imports outside the bundle and unsupported dynamic or external imp
     await assert.rejects(sources(root, "my-servers"));
   }
   const root = await fixture(t);
-  await assert.rejects(sources(root, "patreon-start"), /Unsupported hosting function/u);
+  await assert.rejects(sources(root, "nightly-gateway"), /Unsupported hosting function/u);
   await writeFile(path.join(root, "supabase/functions/deno.json"), "{}");
   await assert.rejects(sources(root, "my-servers"), /runtime configuration/u);
 });
@@ -179,6 +180,39 @@ test("repository graph captures the live bug's configuration module and JWT poli
   assert.ok(files.get("_shared/managed-server-configuration.ts").includes("coopClansEnabled"));
   assert.ok(!(await sources(root, "public-servers")).has("_shared/server-release-contract.ts"));
   checkAuthentication(await readFile(path.join(root, "supabase/config.toml"), "utf8"));
+});
+
+test("the deploy plan covers every Patreon membership consumer and probes only unsupported methods", async () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const names = ["patreon-roles", "patreon-start", "patreon-callback", "patreon-complete", "patreon-lapse-alert"];
+  for (const name of names) {
+    assert.equal(FUNCTIONS[name], false);
+    assert.ok((await sources(root, name)).has("_shared/patreon-membership.ts"));
+    await smoke(name, async (url, init) => {
+      assert.equal(new URL(url).pathname, "/functions/v1/" + name);
+      assert.equal(init.method, name === "patreon-callback" ? "POST" : "GET");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.body, undefined);
+      return new Response(null, { status: 405 });
+    });
+    for (const status of [200, 401, 500]) {
+      await assert.rejects(smoke(name, async () => new Response(null, { status })), /expected method rejection/u);
+    }
+  }
+});
+
+test("a role download can omit type-only imports but must include every runtime module", async (t) => {
+  const name = "patreon-roles";
+  const root = await fixture(t, { "patreon-roles/index.ts": 'import "node:crypto"; import "node:buffer"; import "../_shared/owner.ts";' });
+  const expected = await sources(root, name);
+  assert.ok(expected.has("_shared/owner.ts"));
+  assert.ok((await sources(root, name, { audit: true, includeTypes: true })).has("_shared/contract.ts"));
+  await rm(path.join(root, "supabase/functions/_shared/contract.ts"));
+  assert.deepEqual(await sources(root, name, { downloaded: true }), expected);
+  await writeFile(path.join(root, "supabase/functions/_shared/owner.ts"), 'import "./contract.ts";');
+  await assert.rejects(sources(root, name, { downloaded: true }), { code: "ENOENT" });
+  await writeFile(path.join(root, "supabase/functions/_shared/owner.ts"), 'import "node:fs";');
+  await assert.rejects(sources(root, name), /External function imports/u);
 });
 
 test("the audit covers all website Edge functions and compares runtime dependencies", async (t) => {

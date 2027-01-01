@@ -180,8 +180,9 @@ access tokens and are not sufficient for unattended membership refresh.
    refresh exchange uses the existing `PATREON_CLIENT_ID` and
    `PATREON_CLIENT_SECRET`.
 4. Deploy the website administrator change (which clears grant ownership on a
-   manual edit) before enabling role sync. Deploy `patreon-roles` using its
-   `verify_jwt = false` configuration; its signature/scheduler authentication
+   manual edit) before enabling role sync. Verify the [hosting deployment
+   receipt](supabase-hosting-deployment.md) for `patreon-roles` with
+   `verify_jwt = false`. Its signature/scheduler authentication
    replaces gateway JWT checks. Register `members:create`, `members:update`,
    `members:delete`, `members:pledge:create`, `members:pledge:update` and
    `members:pledge:delete` on the existing client, targeting
