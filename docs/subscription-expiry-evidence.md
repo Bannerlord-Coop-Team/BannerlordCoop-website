@@ -11,8 +11,12 @@ pending charge. Remaining paid tiers stay in `tierIds`.
 For a [first charge](patreon-allocation-webhooks.md) with explicit zero campaign
 payment history and both trial and gift flags false, the worker also records
 loss at 48 hours of pending status measured from pledge start, or on `Declined`,
-`Deleted` or an explicit null charge status. An omitted status cannot establish
-a cleared charge. First-charge losses clear `tierIds` even if Patreon still lists
+`Deleted` or an explicit null charge status with a valid, nonfuture pledge start.
+Free members can have null charges without ever pledging. Before reporting
+a new first-charge loss, the worker checks the linked account's stored snapshot
+against the leased generation and revision. It skips publication and the breaker
+for an unfunded snapshot and retries a stale read. A recorded loss still receives
+fresh evidence for the grace deadline. First-charge losses clear `tierIds` even if Patreon still lists
 a tier, so the failed charge cannot fund a sponsor code.
 
 **Gifts.** An uncharged gift (`is_gifted: true`, `last_charge_status: null`) counts as paid.

@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { staticCreatorToken } from "../_shared/patreon-creator-token.ts";
+import { parseSnapshot } from "../_shared/membership.ts";
 import { createPatreonRoleHandler } from "../_shared/patreon-roles.ts";
 import { PatreonAdapter } from "../_shared/nightly-v2/entitlements.ts";
 import { singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
@@ -82,7 +83,7 @@ after(async () => { await db?.close(); });
 beforeEach(resetRoleFixtures);
 
 async function resetRoleFixtures() {
-    await db.exec("reset role; truncate public.membership_heads,public.membership_outbox,patreon_roles.audit,patreon_roles.grants,patreon_roles.memberships,patreon_roles.sync_state,auth.users,control_plane.hosting_subscription_grace,control_plane.managed_servers,net.requests,vault.decrypted_secrets cascade");
+    await db.exec("reset role; truncate public.membership_heads,public.membership_outbox,public.membership_loss_observations,patreon_roles.audit,patreon_roles.grants,patreon_roles.memberships,patreon_roles.sync_state,auth.users,control_plane.hosting_subscription_grace,control_plane.managed_servers,net.requests,vault.decrypted_secrets cascade");
     await db.query("insert into vault.decrypted_secrets values ('patreon_roles_function_url',$1),('patreon_roles_sync_secret',$2)", [endpoint, syncSecret]);
     await db.query("insert into patreon_roles.sync_state(campaign_id,tier_id,scan_due) values($1,$2,now()+interval '6 hours')", [campaign, tier]);
     await db.query("insert into auth.users(id,email_confirmed_at,raw_app_meta_data) values($1,now(),'{\"role\":\"User\"}')", [user]);
@@ -500,6 +501,8 @@ function allocationSnapshot(amount = 5000, id = member, identity = patreonUser) 
 }
 function allocationHandler(fetchImplementation: typeof fetch = async () => Response.json(allocationSnapshot()), roleRpc = rpc) {
     return createPatreonRoleHandler({ campaignId: campaign, tierId: tier, allocationPolicy,
+        priorSnapshot: async accountId => parseSnapshot((await db.query<{ snapshot: unknown }>(
+            "select public.membership_status($1,'123456789012345678')->'snapshot' as snapshot", [accountId])).rows[0].snapshot),
         creatorToken: staticCreatorToken("fixture-creator-token"), syncSecret, webhookSecret, rpc: roleRpc, fetchImplementation, lossBreaker: sqlLossBreaker(db, "patreon") });
 }
 async function allocationLink() {
@@ -687,6 +690,34 @@ for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "F
         await acknowledgeAllocation(Number(next.revision));
     });
 }
+
+for (const status of [null, "Declined", "Deleted", "Pending"]) {
+    test(`a previously unfunded link with ${status} never reports a first-charge loss`, async () => {
+        await allocationLink();
+        await db.exec("update public.membership_heads set evidence=evidence || '{\"verification\":\"review_required\"}'::jsonb");
+        const before = await allocationHead();
+        const fixture = allocationSnapshot();
+        Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, last_charge_status: status,
+            last_charge_date: null, pledge_relationship_start: "2026-09-01T00:00:00Z" });
+        assert.equal((await runWorker(allocationHandler(async () => Response.json(fixture)))).status, 200);
+        assert.deepEqual(await allocationHead(), before);
+        assert.equal((await db.query("select 1 from public.membership_loss_observations")).rows.length, 0);
+        assert.equal((await db.query("select 1 from public.membership_outbox")).rows.length, 0);
+    });
+}
+
+test("a relink during a first-charge failure retries before reporting a loss", async () => {
+    await allocationLink();
+    const fixture = allocationSnapshot();
+    Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, last_charge_status: "Declined" });
+    const worker = allocationHandler(async () => {
+        await db.exec("update public.membership_heads set link_generation=link_generation+1, revision=revision+1");
+        return Response.json(fixture);
+    });
+    assert.equal((await runWorker(worker)).status, 503);
+    assert.equal((await db.query("select 1 from public.membership_loss_observations")).rows.length, 0);
+    assert.equal((await db.query("select 1 from public.membership_outbox")).rows.length, 0);
+});
 
 test("a pending renewal preserves the acknowledged allowance and role on retry", async () => {
     await allocationLink();

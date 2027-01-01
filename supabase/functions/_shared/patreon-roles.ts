@@ -1,4 +1,4 @@
-import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
+import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy, type Snapshot } from "./membership.ts";
 import { firstChargeState, hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
@@ -27,6 +27,7 @@ export interface PatreonRoleOptions {
     webhookSecret: string;
     syncSecret: string;
     rpc: Rpc;
+    priorSnapshot?: (accountId: string) => Promise<Snapshot>;
     fetchImplementation?: typeof fetch;
     now?: () => number;
     /** Mass-loss breaker; without one every new loss is withheld and nobody is alerted. */
@@ -284,9 +285,20 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             // The role parser sees nulls before the allocation validator checks the rest of the document.
                             if (!(error instanceof Error) || error.message !== "charge_not_reported") throw error;
                         }
-                        const allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
+                        let allocation = allocationPolicy ? await verifyPatreonAllocation(result, allocationPolicy, lease.allocationVerifiedAt as string) : undefined;
                         // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
                         if (!snapshot) throw new Error("charge_missing");
+                        // A failed first payment is a new loss only if this binding had an allowance.
+                        // Already recorded losses still need fresh evidence for the grace deadline.
+                        const fence = job.allocationFence;
+                        if (allocation?.evidence.paidAccessEndedAt && job.allocationLost !== true && record(fence)
+                            && firstChargeState(object(object(result.data).attributes), lease.allocationVerifiedAt as string) === "ended") {
+                            if (!options.priorSnapshot || typeof fence.accountId !== "string") throw new Error("missing_snapshot");
+                            const prior = await options.priorSnapshot(fence.accountId);
+                            if (prior.accountId !== fence.accountId || prior.linkGeneration !== fence.generation || prior.revision !== fence.revision
+                                || prior.linkState !== "linked" || prior.patreonUserId !== snapshot.userId) throw new Error("stale_snapshot");
+                            if (prior.verification !== "qualifying") allocation = undefined;
+                        }
                         reads.push({ job, snapshot, ...allocation });
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
@@ -302,7 +314,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     try {
                         // A withheld read completes its role sync and keeps the account's current evidence.
                         await options.rpc("complete", { token, generation: read.job.generation, ...read.snapshot,
-                            ...(allocationPolicy && !withheld.has(read) ? { allocationEvidence: read.evidence, allocationFence: read.job.allocationFence ?? null } : {}),
+                            ...(read.evidence && !withheld.has(read) ? { allocationEvidence: read.evidence, allocationFence: read.job.allocationFence ?? null } : {}),
                             ...(read.detail && { detail: read.detail }),
                         });
                     } catch (error) {

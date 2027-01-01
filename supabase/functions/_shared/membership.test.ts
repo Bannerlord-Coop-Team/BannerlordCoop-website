@@ -90,7 +90,7 @@ test("a failed first payment confirms loss only on a creator read, leaving renew
     for (const status of ["Declined", "Deleted", null]) {
         for (const lifetime of [0, 1, null]) {
             const body = identity();
-            Object.assign(body.included[0].attributes, { last_charge_status: status, campaign_lifetime_support_cents: lifetime });
+            Object.assign(body.included[0].attributes, { last_charge_status: status, campaign_lifetime_support_cents: lifetime, pledge_relationship_start: now });
             const { evidence } = await verifyPatreonMembership(body, policy, now);
             assert.notEqual(evidence.verification, "qualifying");
             assert.equal(evidence.paidAccessEndedAt, undefined);
@@ -98,6 +98,16 @@ test("a failed first payment confirms loss only on a creator read, leaving renew
             assert.equal(creator.evidence.paidAccessEndedAt, lifetime === 0 ? now : undefined);
             if (lifetime === 0) assert.deepEqual(creator.evidence.tierIds, []);
         }
+    }
+});
+
+test("a null charge without a valid pledge start cannot prove first-charge loss", async () => {
+    for (const start of [undefined, null, "invalid", "2099-01-01T00:00:00Z"]) {
+        const body = identity();
+        Object.assign(body.included[0].attributes, { last_charge_status: null, campaign_lifetime_support_cents: 0, pledge_relationship_start: start });
+        const { evidence } = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+        assert.equal(evidence.paidAccessEndedAt, undefined);
+        assert.notEqual(evidence.verification, "qualifying");
     }
 });
 
