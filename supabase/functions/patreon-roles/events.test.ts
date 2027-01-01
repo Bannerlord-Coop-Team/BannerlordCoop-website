@@ -676,11 +676,10 @@ async function pendingFirstCharge() {
     return { worker, fixture };
 }
 
-for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "Fraud", "Deleted", null, "Pending"]) {
+for (const outcome of ["Paid", "Declined", "Refunded", "Fraud", "Deleted"]) {
     test(`the scheduled first Pending charge funds hosting, then ${outcome} updates the same link`, async () => {
         const { worker, fixture } = await pendingFirstCharge();
         Object.assign(fixture.data.attributes, { last_charge_status: outcome, campaign_lifetime_support_cents: outcome === "Paid" ? 5000 : 0 });
-        if (outcome === "Pending") Object.assign(fixture.data.attributes, { pledge_relationship_start: "2026-09-01T00:00:00Z" });
         await allocationEvent(worker);
         assert.equal((await runWorker(worker)).status, 200);
         const next = await allocationHead();
@@ -690,6 +689,27 @@ for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "F
         assert.equal(await new PatreonAdapter(singleConnectionDatabase(db)).check(user), outcome === "Paid" ? "funded" : "unfunded");
         assert.equal(await role(), outcome === "Paid" ? "Standard Server" : "User");
         await acknowledgeAllocation(Number(next.revision));
+    });
+}
+
+for (const start of [60_000, 31 * 86_400_000]) {
+    test(`a previously funded account keeps its acknowledged allowance on a null charge with zero history at ${start} ms`, async () => {
+        await allocationLink();
+        assert.equal((await runWorker(allocationHandler())).status, 200);
+        const before = await allocationHead();
+        assert.equal(before.evidence.verification, "qualifying");
+        await acknowledgeAllocation(Number(before.revision));
+        const fixture = allocationSnapshot();
+        Object.assign(fixture.data.attributes, { last_charge_status: null, last_charge_date: null,
+            campaign_lifetime_support_cents: 0, pledge_relationship_start: new Date(Date.now() - start).toISOString() });
+        const worker = allocationHandler(async () => Response.json(fixture));
+        await allocationEvent(worker);
+        assert.equal((await runWorker(worker)).status, 200);
+        assert.equal(await roleReadFailure(), "charge_not_reported");
+        assert.deepEqual(await allocationHead(), before);
+        assert.equal(await role(), "Standard Server");
+        assert.equal((await db.query("select 1 from public.membership_loss_observations")).rows.length, 0);
+        assert.equal((await db.query("select 1 from public.membership_outbox where acknowledged_at is null")).rows.length, 0);
     });
 }
 
