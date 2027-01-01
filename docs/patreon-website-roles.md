@@ -246,6 +246,14 @@ Unknown details fall back to the existing failure category. A successful
 ordinary check clears the code. Check `last_check_started_at` and the current
 link before interpreting it. The code cannot grant or withdraw access.
 
+For linked creator reads with explicit null charge status and date, the worker
+logs the first eight characters of the internal account ID, the existing check
+code, a more specific reason and `nextChargeFuture`. False means the read
+did not confirm a future charge, including when the date was absent or invalid.
+`active_entitled` requires active status, an eligible tier, a positive amount
+and explicit non-gift and non-trial flags. It does not establish payment.
+These fields stay out of the evidence and database.
+
 Release `20261228030000_patreon_check_reasons.sql` and
 `20261228030100_validate_patreon_check_reasons.sql` as separate migrations through
 the ControlPlane catalog before deploying `patreon-roles`. Earlier workers still work with
