@@ -308,7 +308,10 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                 if (upstreamRequest.operation === "save-server-settings") parseOwnerSettingsResult(envelope.result, upstreamRequest.input.serverId);
                 if (upstreamRequest.operation === "server-files") parseOwnerFileStatus(envelope.result);
                 if (upstreamRequest.operation === "server-saves" && parseCampaignPage(envelope.result).serverId !== upstreamRequest.input.serverId) throw new Error("Campaign page belongs to another server");
-                if (upstreamRequest.operation === "server-save-generations") parseSaveGenerationList(envelope.result, upstreamRequest.input.serverId, upstreamRequest.input.saveId);
+                if (upstreamRequest.operation === "server-save-generations") {
+                    const result = parseSaveGenerationList(envelope.result, upstreamRequest.input.serverId, upstreamRequest.input.saveId);
+                    responseBody = JSON.stringify({ ...envelope, result });
+                }
                 if (upstreamRequest.operation === "restore-save-generation") parseSaveGenerationRestoreResult(envelope.result);
                 if (upstreamRequest.operation === "select-save") {
                     const selection = parseCampaignSelection(envelope.result);

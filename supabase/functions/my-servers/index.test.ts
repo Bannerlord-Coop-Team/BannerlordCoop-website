@@ -522,6 +522,22 @@ test("website password controls preserve actor, generation and request ID withou
     assert.ok(!(await rejected.text()).includes(input.password));
 });
 
+test("returns the three owner-visible saves when a pre-restart copy is also present", async () => {
+    const serverId = "22222222-2222-4222-8222-222222222222";
+    const saveId = "77777777-7777-4777-8777-777777777777";
+    const observedAt = "2026-12-31T23:47:24.769Z";
+    const items = [
+        { generation: "current", byteSize: 9_032_270, lastModifiedAt: "2026-12-31T23:28:59.173Z", observedAt },
+        { generation: "backup1", byteSize: 9_032_147, lastModifiedAt: "2026-12-31T23:27:53.727Z", observedAt },
+        { generation: "backup2", byteSize: 9_034_305, lastModifiedAt: "2026-12-31T06:56:36.843Z", observedAt },
+        { generation: "pre-restart", byteSize: 8_745_853, lastModifiedAt: "2026-12-30T00:08:16.005Z", observedAt },
+    ];
+    const handler = createHandler(async () => successEnvelope({ serverId, saveId, items }));
+    const read = await handler(listRequest(`?resource=save-generations&serverId=${serverId}&saveId=${saveId}`));
+    assert.equal(read.status, 200);
+    assert.deepEqual((await read.json()).result, { serverId, saveId, items: items.slice(0, 3) });
+});
+
 test("routes autosave generations and earlier-autosave restores through closed operations", async () => {
     const serverId = "22222222-2222-4222-8222-222222222222";
     const saveId = "77777777-7777-4777-8777-777777777777";
@@ -563,6 +579,7 @@ test("routes autosave generations and earlier-autosave restores through closed o
         listRequest(`?resource=save-generations&saveId=${saveId}`),
         operationRequest({ ...restore, generation: "current" }),
         operationRequest({ ...restore, generation: "backup3" }),
+        operationRequest({ ...restore, generation: "pre-restart" }),
         operationRequest({ ...restore, generation: undefined }),
         operationRequest({ ...restore, saveId: "not-a-save" }),
         operationRequest({ ...restore, expectedUpdatedAt: "2026-10-16T11:58:00.000+02:00" }),

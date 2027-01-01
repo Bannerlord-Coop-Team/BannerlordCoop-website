@@ -751,6 +751,13 @@ function loadButtons() {
 }
 
 describe("ManagedServerBackups recent autosaves", () => {
+    it("offers no restore action for unfamiliar generations", async () => {
+        const extra = { ...autosaves.items[0], generation: "pre-restart" };
+        await renderAutosaves({ items: [...autosaves.items, extra] as ManagedServerAutosaves["items"] });
+        expect(autosaveSection()!.querySelectorAll("li")).toHaveLength(3);
+        expect(loadButtons()).toHaveLength(2);
+    });
+
     it("lists the current save and both earlier autosaves above the retained backups", async () => {
         await renderAutosaves();
         const section = autosaveSection()!;

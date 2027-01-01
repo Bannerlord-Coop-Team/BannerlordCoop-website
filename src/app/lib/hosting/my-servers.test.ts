@@ -725,6 +725,14 @@ test("reads the active campaign's autosave generations through the Edge and vali
             version: 1, requestId: undefined, operation: "server-save-generations", input: { serverId: FIRST_SERVER.serverId, saveId: SAVE_ID },
         });
 
+        // Extra generations can appear anywhere, including with fields unknown to the website.
+        const future = { generation: "backup3", format: "new" };
+        result = { serverId: FIRST_SERVER.serverId, saveId: SAVE_ID, items: [future] };
+        assert.deepEqual((await getMyServerSaveGenerations(TOKEN, FIRST_SERVER.serverId, SAVE_ID)).items, []);
+        result = { serverId: FIRST_SERVER.serverId, saveId: SAVE_ID,
+            items: [future, CURRENT_AUTOSAVE, { generation: "Backup1" }, SECOND_AUTOSAVE, future] };
+        assert.deepEqual((await getMyServerSaveGenerations(TOKEN, FIRST_SERVER.serverId, SAVE_ID)).items, [CURRENT_AUTOSAVE, SECOND_AUTOSAVE]);
+
         // Absent generations are simply missing; an empty list is valid.
         for (const items of [[], [CURRENT_AUTOSAVE], [CURRENT_AUTOSAVE, SECOND_AUTOSAVE], [FIRST_AUTOSAVE]]) {
             result = { serverId: FIRST_SERVER.serverId, saveId: SAVE_ID, items };
@@ -743,8 +751,9 @@ test("rejects autosave generations that are malformed, unordered, duplicated or 
         page([], { serverId: SECOND_SERVER.serverId }),
         page([], { nextCursor: null }),
         { serverId: FIRST_SERVER.serverId, saveId: SAVE_ID },
-        page([{ ...FIRST_AUTOSAVE, generation: "backup3" }]),
-        page([{ ...FIRST_AUTOSAVE, generation: "Backup1" }]),
+        page([{ ...FIRST_AUTOSAVE, generation: null }]),
+        page([{ generation: "pre-restart" }, { ...FIRST_AUTOSAVE, byteSize: 0 }]),
+        page([FIRST_AUTOSAVE, { generation: "archive" }, FIRST_AUTOSAVE]),
         page([FIRST_AUTOSAVE, FIRST_AUTOSAVE]),
         page([CURRENT_AUTOSAVE, CURRENT_AUTOSAVE]),
         page([FIRST_AUTOSAVE, CURRENT_AUTOSAVE]),
