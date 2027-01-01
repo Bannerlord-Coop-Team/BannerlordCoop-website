@@ -10,8 +10,8 @@ import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { WorkspaceCard, workspaceNoticeClass } from "./server-workspace-ui";
 
 /** Configured access is distinct from whether a running game has applied it yet. */
-export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, visibility, running, busy, children }: {
-    serverId: string; expectedUpdatedAt: string; serverAccess: "open" | "password"; visibility: ServerVisibility;
+export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, serverAccessPending, visibility, running, busy, children }: {
+    serverId: string; expectedUpdatedAt: string; serverAccess: "open" | "password"; serverAccessPending?: boolean; visibility: ServerVisibility;
     running: boolean; busy: boolean; children: ReactNode;
 }) {
     const { t } = useTranslations("managed-server");
@@ -22,15 +22,14 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
     const [generate, setGenerate] = useState(true);
     const [password, setPassword] = useState("");
     const [secret, setSecret] = useState<string | null>(null);
-    const [message, setMessage] = useState("");
-    const [restartPending, setRestartPending] = useState(false);
+    const [notice, setNotice] = useState<{ text: string; warnRestart?: boolean } | null>(null);
     const attempt = useRef<{ access: ServerVisibility; revision: string; id: string } | null>(null);
     const disabled = pending || busy;
     const listed = visibility === "public";
     const open = serverAccess === "open";
     const configured = listed === open ? visibility : null;
     const state = configured ? shared(`access.${configured}Help`) : t(listed ? "access.listedProtected" : "access.unlistedOpen");
-    const current = restartPending ? null : configured;
+    const current = serverAccessPending === false ? configured : null;
 
     function change(access: ServerVisibility) {
         if (disabled || (access === "private" && !generate && !password)) return;
@@ -44,29 +43,30 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
         const input: ServerAccessInput = access === "public" ? { serverId, expectedUpdatedAt: revision, access }
             : { serverId, expectedUpdatedAt: revision, access, password: generate ? null : password };
         setSecret(null);
-        setMessage("");
+        setNotice(null);
         startTransition(async () => {
             try {
                 const result = await setManagedServerAccess(input, requestId);
                 if (result.ok || result.rejected) attempt.current = null;
-                setMessage(result.message);
+                setNotice({ text: result.message, warnRestart: result.ok && result.warnRestart });
                 if (result.ok) {
-                    setRestartPending(result.restartPending);
                     setSecret(result.generatedPassword);
                     setPassword("");
                     setEditing(false);
                 }
             } catch {
-                setMessage(t("access.unconfirmed"));
+                setNotice({ text: t("access.unconfirmed") });
             }
             router.refresh();
         });
     }
 
     return <WorkspaceCard headingId="server-access-heading" title={shared("access.title")} icon={KeyRound}
-        description={restartPending ? <span role="status" className="text-gold">
-            {t("access.pending", { state })} {!open && t("access.pendingPrivate")}
-        </span> : t("access.configured", { state })}>
+        description={<span role="status" className={serverAccessPending ? "text-gold" : undefined}>
+            {t(serverAccessPending ? "access.pending" : "access.configured", { state })}{" "}
+            {serverAccessPending === undefined && t("access.afterRestart")}{" "}
+            {serverAccessPending !== false && !open && t("access.pendingPrivate")}
+        </span>}>
         <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">{shared("access.title")}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -94,7 +94,11 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
                 </div>
             </form>}
         </fieldset>
-        <p role="status" className="mt-3 text-sm text-foreground-muted">{pending ? t("controls.saving") : message}</p>
+        <p role="status" className="mt-3 text-sm text-foreground-muted">
+            {pending ? t("controls.saving") : notice && <>
+                {notice.warnRestart && serverAccessPending !== false && t("access.queued")} {notice.text}
+            </>}
+        </p>
         {secret && <div className={`mt-3 ${workspaceNoticeClass}`}>
             <p>{t("access.once")}</p>
             <code className="my-3 block select-all break-all text-base">{secret}</code>

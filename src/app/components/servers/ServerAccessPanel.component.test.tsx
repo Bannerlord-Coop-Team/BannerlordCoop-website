@@ -34,9 +34,10 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
 async function render(serverAccess: "password" | "open", running = false, revision = target.expectedUpdatedAt,
-    visibility: "public" | "private" = revision === target.expectedUpdatedAt ? "public" : "private") {
+    visibility: "public" | "private" = revision === target.expectedUpdatedAt ? "public" : "private", serverAccessPending?: boolean) {
     await act(async () => root.render(<TestLocalization>
-        <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} visibility={visibility} busy={false} running={running}>
+        <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} serverAccessPending={serverAccessPending}
+            visibility={visibility} busy={false} running={running}>
             <span>Legacy password form</span>
         </ServerAccessPanel>
     </TestLocalization>));
@@ -59,10 +60,12 @@ it("shows both parts of a listed, protected configuration and confirms opening a
     mocks.request.mockResolvedValue({ generatedPassword: null, restartQueued: true });
     await click("Public");
     expect(mocks.request).toHaveBeenCalledWith("verified", { ...target, access: "public" }, expect.any(String));
-    await render("open");
+    await render("open", true, target.expectedUpdatedAt, "public", true);
     expect(container.textContent).toContain("after the server restarts");
     expect(container.textContent).toContain("60 seconds");
     expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
+    await render("open", true, target.expectedUpdatedAt, "public", false);
+    expect(container.textContent).not.toMatch(/60 seconds|after the server restarts/);
 });
 
 it("retries generation with the same ID and dismisses the one-time password without persisting it", async () => {
@@ -86,7 +89,7 @@ it("replays the original generation after a lost reply and refresh, preserving t
     await click("Private");
     await click("Save as private");
     expect(mocks.refresh).toHaveBeenCalled();
-    await render("password", false, "2026-11-02T05:01:00.000Z");
+    await render("password", false, "2026-11-02T05:01:00.000Z", "private", true);
     await click("Save as private");
     expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")).toBeNull();
@@ -103,10 +106,10 @@ it.each(["public", "private"] as const)("shows a pending %s change without claim
     if (access === "private") {
         await click("Private");
         await click("Save as private");
-        await render("password", false, "2026-11-02T05:01:00.000Z");
+        await render("password", false, "2026-11-02T05:01:00.000Z", "private", true);
     } else {
         await click("Public");
-        await render("open");
+        await render("open", false, target.expectedUpdatedAt, "public", true);
     }
     expect(container.textContent).toContain("after the server restarts");
     expect(container.textContent).toContain(access === "public" ? "“Listed · No password”" : "“Unlisted · Password required”");
@@ -115,12 +118,38 @@ it.each(["public", "private"] as const)("shows a pending %s change without claim
     expect(container.textContent?.includes("may still be able to join without a password")).toBe(access === "private");
 });
 
+it("keeps the warning on reopening Settings and clears it only when the summary confirms the restart", async () => {
+    const reload = async (pending: boolean) => {
+        await act(async () => root.unmount());
+        root = createRoot(container);
+        await render("password", true, target.expectedUpdatedAt, "private", pending);
+    };
+    await reload(true);
+    expect(container.textContent).toContain("may still be able to join without a password");
+    expect(container.textContent).not.toContain("Configured access");
+    expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
+    await render("password", true, target.expectedUpdatedAt, "private", false);
+    expect(container.textContent).not.toContain("after the server restarts");
+    await reload(false);
+    expect(container.textContent).toContain("Configured access: Unlisted · Password required");
+    expect(container.textContent).not.toContain("may still be able to join");
+    expect(container.querySelector('[aria-pressed="true"]')?.textContent).toContain("Private");
+    expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it("qualifies the configured setting when the summary cannot confirm a restart", async () => {
+    await render("password", true, target.expectedUpdatedAt, "private");
+    expect(container.textContent).toContain("Configured access: Unlisted · Password required");
+    expect(container.textContent).toContain("once the server has restarted after the change");
+    expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
+});
+
 it("lets a cleared pending flag override a previously queued restart on replay", async () => {
     await render("open");
     mocks.request.mockResolvedValue({ generatedPassword: null, restartQueued: true, restartPending: false });
     await click("Private");
     await click("Save as private");
-    await render("password", false, "2026-11-02T05:01:00.000Z");
+    await render("password", false, "2026-11-02T05:01:00.000Z", "private", false);
     expect(container.textContent).toContain("Configured access: Unlisted · Password required");
     expect(container.textContent).toContain("set your own password");
     expect(container.textContent).not.toMatch(/60 seconds|may still be able to join/);
@@ -135,7 +164,7 @@ it.each([true, false])("uses the refreshed Public setting after another tab supe
     await render("password", false, "2026-11-02T05:01:00.000Z");
     await click("Save as private");
     expect(mocks.refresh).toHaveBeenCalledTimes(2);
-    await render("open", false, "2026-11-02T05:02:00.000Z", "public");
+    await render("open", false, "2026-11-02T05:02:00.000Z", "public", restartPending);
     expect(container.textContent).toContain(restartPending ? "“Listed · No password”" : "Configured access: Listed · No password");
     expect(container.textContent).not.toMatch(/The server is private|may still be able to join without/);
     expect(container.querySelector("code")).toBeNull();

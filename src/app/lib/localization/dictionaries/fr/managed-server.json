@@ -14,6 +14,7 @@
   "access.queued": "Les joueurs seront avertis 60 secondes avant le redémarrage.",
   "access.unconfirmed": "Impossible de confirmer la modification. Vérifiez l’accès actuel avant de réessayer.",
   "access.pending": "Accès enregistré. « {state} » prendra effet après le redémarrage du serveur.",
+  "access.afterRestart": "Ce réglage prend effet une fois le serveur redémarré après la modification.",
   "access.pendingPrivate": "D’ici là, les joueurs pourront peut-être encore rejoindre le serveur sans mot de passe.",
   "access.alreadyShown": "Le mot de passe généré a déjà été fourni. Vous pouvez définir votre propre mot de passe ici.",
   "action.refusal.gameVersionRequired": "Cette mise à jour nécessite Bannerlord {required}.",

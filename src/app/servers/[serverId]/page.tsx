@@ -233,7 +233,8 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         initialSection={initializing ? "Console" : initialSection}
         interactionLocked={initializing}
         address={address}
-        visibility={<ServerVisibilitySetting serverAccess={server.serverAccess} serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing || (impersonating && server.visibility !== "public")} />}
+        visibility={<ServerVisibilitySetting serverAccess={server.serverAccess} serverAccessPending={server.serverAccessPending}
+            serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing || (impersonating && server.visibility !== "public")} />}
         notice={server.runtimeInsightWarning ? rich("page.liveStatusDetailsUnavailable", discordSupportSlots(t)) : undefined}
         summary={t("page.managedSummary", { region: localizedRegionLabel(tServers, server.friendlyRegion), access: managedAccessLabels[server.accessRole] })}
         status={<Suspense fallback={<ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={false} />}>
@@ -268,7 +269,8 @@ function ManagedServerSections({
 }) {
     const hasAccessPanel = !impersonating && server.accessRole === "owner" && !!server.serverAccess && !!server.visibility;
     const passwordSettings = <ManagedServerPassword key={`${userId}:${server.serverId}`} serverId={server.serverId}
-        serverAccess={hasAccessPanel ? server.serverAccess : undefined} visibility={server.visibility} accessRole={server.accessRole}
+        serverAccess={hasAccessPanel ? server.serverAccess : undefined} serverAccessPending={server.serverAccessPending}
+        visibility={server.visibility} accessRole={server.accessRole}
         operationState={server.operationState} observedGameState={server.observedGameState} expectedUpdatedAt={server.updatedAt} />;
     return (
         <ManagedServerPollingProvider readStatus={readManagedServerStatusFingerprint} initialServer={{ serverId: server.serverId, updatedAt: server.updatedAt, operationState: server.operationState }}>

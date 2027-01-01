@@ -54,6 +54,13 @@ it.each(["open", "password", undefined])("requires new consent on stale publicat
     expect(mocks.set).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("retries stale publication only with a proven password (pending %s)", async serverAccessPending => {
+    mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
+    mocks.list.mockResolvedValue({ ...current, visibility: "private", serverAccess: "password", serverAccessPending });
+    expect((await setServerVisibility({ ...input, visibility: "public" })).ok).toBe(!serverAccessPending);
+    expect(mocks.set).toHaveBeenCalledTimes(serverAccessPending ? 1 : 2);
+});
+
 it("acknowledges without writing when the server already has the requested visibility", async () => {
     mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
     mocks.list.mockResolvedValue({ ...current, visibility: "private" });

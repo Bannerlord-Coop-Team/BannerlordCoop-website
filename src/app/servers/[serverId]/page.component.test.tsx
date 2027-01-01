@@ -395,6 +395,14 @@ it.each(["password", undefined])("hides publication controls in View as with pas
     expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccess: undefined });
 });
 
+it.each([true, false, undefined])("passes summary restart status %s to access and listing controls", async serverAccessPending => {
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, visibility: "private", serverAccess: "password", serverAccessPending });
+    const tree = await page();
+    const workspace = await findServerElement(tree, "ServerManagementWorkspace");
+    expect(workspace!.props.visibility.props.serverAccessPending).toBe(serverAccessPending);
+    expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccessPending });
+});
+
 it.each(["owner", "manager", "support", "admin"])("offers combined access only to a supported owner (%s)", async accessRole => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     mocks.managedServers.mockResolvedValue({ ...managedSummary, accessRole, visibility: "public", serverAccess: "password" });

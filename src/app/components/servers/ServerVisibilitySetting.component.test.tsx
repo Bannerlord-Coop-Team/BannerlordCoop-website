@@ -19,17 +19,18 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 
 it("requires campaign consent to list a known open server", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="open" visibility="private" /></TestLocalization>));
+    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="open" serverAccessPending={false} visibility="private" /></TestLocalization>));
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Anyone can find and join this server without a password and play in the campaign."));
     expect(mocks.update).not.toHaveBeenCalled();
 });
 
-it("warns about password-free joins even if a configured password is waiting for restart", async () => {
+it.each([true, false, undefined])("skips the join warning only for a proven password (pending %s)", async serverAccessPending => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="password" visibility="private" /></TestLocalization>));
+    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="password" serverAccessPending={serverAccessPending} visibility="private" /></TestLocalization>));
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("anyone can find and join it and play in the campaign"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("public directory with its game address"));
+    expect(confirm.mock.calls[0][0]?.includes("anyone can find and join it and play in the campaign")).toBe(serverAccessPending !== false);
     expect(mocks.update).not.toHaveBeenCalled();
 });
 

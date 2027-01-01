@@ -14,12 +14,13 @@ type Props = {
     serverId: string;
     visibility?: "public" | "private";
     serverAccess?: "open" | "password";
+    serverAccessPending?: boolean;
     accessRole: "owner" | "manager" | "support" | "admin";
     expectedUpdatedAt: string;
     disabled?: boolean;
 };
 // Presents and confirms the existing owner-only directory preference.
-export function ServerVisibilitySetting({ serverId, serverAccess, visibility, accessRole, expectedUpdatedAt, disabled = false }: Props) {
+export function ServerVisibilitySetting({ serverId, serverAccess, serverAccessPending, visibility, accessRole, expectedUpdatedAt, disabled = false }: Props) {
     const { t } = useTranslations("managed-server");
     const { t: shared } = useTranslations("server-common");
     const router = useRouter();
@@ -57,8 +58,8 @@ export function ServerVisibilitySetting({ serverId, serverAccess, visibility, ac
         if (disabled || accessRole !== "owner" || pending || target === current) return;
         if (target === "public") {
             const listing = t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts");
-            const warning = serverAccess === "open" ? shared("access.confirm")
-                : `${listing}\n\n${shared("access.unknown")}`;
+            const warning = serverAccessPending !== false || !serverAccess ? `${listing}\n\n${shared("access.unknown")}`
+                : serverAccess === "open" ? shared("access.confirm") : listing;
             if (!window.confirm(warning)) return;
         }
         if (!request.current || request.current.serverId !== serverId || request.current.visibility !== target

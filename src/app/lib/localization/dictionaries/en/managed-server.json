@@ -14,6 +14,7 @@
   "access.queued": "Players will have 60 seconds’ notice before the restart.",
   "access.unconfirmed": "We couldn’t confirm the change. Check the current access setting before trying again.",
   "access.pending": "Access saved. “{state}” takes effect after the server restarts.",
+  "access.afterRestart": "This setting applies once the server has restarted after the change.",
   "access.pendingPrivate": "Until then, players may still be able to join without a password.",
   "access.alreadyShown": "The generated password was already issued. You can set your own password here.",
   "action.refusal.gameVersionRequired": "This update needs Bannerlord {required}.",

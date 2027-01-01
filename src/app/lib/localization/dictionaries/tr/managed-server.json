@@ -14,6 +14,7 @@
   "access.queued": "Oyuncular yeniden başlatmadan 60 saniye önce uyarılacak.",
   "access.unconfirmed": "Değişiklik doğrulanamadı. Tekrar denemeden önce mevcut erişim ayarını kontrol edin.",
   "access.pending": "Erişim ayarları kaydedildi. “{state}” ayarı sunucu yeniden başlatıldıktan sonra geçerli olacak.",
+  "access.afterRestart": "Bu ayar, değişiklikten sonra sunucu yeniden başlatıldığında geçerli olur.",
   "access.pendingPrivate": "O zamana kadar oyuncular hâlâ şifresiz katılabilir.",
   "access.alreadyShown": "Oluşturulan şifre daha önce verildi. Buradan kendi şifrenizi belirleyebilirsiniz.",
   "action.refusal.gameVersionRequired": "Bu güncelleme için Bannerlord {required} sürümü gerekiyor.",

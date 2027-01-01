@@ -53,6 +53,8 @@ export type MyServerListItem = Pick<
     visibility?: "private" | "public";
     // Configured access from the authenticated summary header, independent of live directory proof.
     serverAccess?: "open" | "password";
+    // Only an explicit false confirms that no restart is needed for this configuration.
+    serverAccessPending?: boolean;
     // Missing maintenance fields disable these settings until the control plane is updated.
     maintenanceSlot?: string;
     timezone?: string;

@@ -14,6 +14,7 @@
   "access.queued": "Die Spieler werden 60 Sekunden vor dem Neustart gewarnt.",
   "access.unconfirmed": "Die Änderung konnte nicht bestätigt werden. Prüfe den aktuellen Zugang, bevor du es erneut versuchst.",
   "access.pending": "Zugang gespeichert. „{state}“ gilt nach dem Neustart des Servers.",
+  "access.afterRestart": "Diese Einstellung gilt, sobald der Server nach der Änderung neu gestartet wurde.",
   "access.pendingPrivate": "Bis dahin können Spieler möglicherweise noch ohne Passwort beitreten.",
   "access.alreadyShown": "Das erstellte Passwort wurde bereits ausgegeben. Du kannst hier ein eigenes Passwort festlegen.",
   "action.refusal.gameVersionRequired": "Dieses Update erfordert Bannerlord {required}.",

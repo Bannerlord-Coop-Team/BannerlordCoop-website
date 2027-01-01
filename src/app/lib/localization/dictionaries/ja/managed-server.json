@@ -14,6 +14,7 @@
   "access.queued": "再起動の60秒前にプレイヤーに通知されます。",
   "access.unconfirmed": "変更を確認できませんでした。現在のアクセス設定を確認してからやり直してください。",
   "access.pending": "アクセス設定を保存しました。サーバーの再起動後に「{state}」が反映されます。",
+  "access.afterRestart": "この設定は、変更後にサーバーが再起動すると有効になります。",
   "access.pendingPrivate": "それまでは、プレイヤーが引き続きパスワードなしで参加できる場合があります。",
   "access.alreadyShown": "自動生成されたパスワードは発行済みです。ここで自分のパスワードを設定できます。",
   "action.refusal.gameVersionRequired": "このアップデートには Bannerlord {required} が必要です。",

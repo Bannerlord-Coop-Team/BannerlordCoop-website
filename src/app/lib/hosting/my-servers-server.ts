@@ -35,8 +35,10 @@ export async function getMyServerSummary(accessToken: string, serverId: string, 
         response = await readOwnerResponse(accessToken, { operation: "server-summary", input: { serverId } }, signal);
     }
     const summary = parseServerSummary(response.result, serverId, insightRequested);
-    const access = response.serverAccess;
-    return access === "open" || access === "password" ? { ...summary, serverAccess: access } : summary;
+    const { serverAccess, serverAccessPending } = response;
+    if (serverAccess !== "open" && serverAccess !== "password") return summary;
+    return { ...summary, serverAccess, ...(serverAccessPending === "1" || serverAccessPending === "0"
+        ? { serverAccessPending: serverAccessPending === "1" } : {}) };
 }
 
 function parseServerSummary(value: unknown, serverId: string, insightRequested: boolean): MyServerSummary {
@@ -378,5 +380,6 @@ async function readOwnerResponse(accessToken: string, request: OwnerRead, signal
     }
     const result = await readMyServersResponse(response, requestId,
         { signal, maximumBytes: request.operation !== "my-servers" ? 65_536 : undefined });
-    return { result, serverAccess: response.headers.get("x-server-access") };
+    return { result, serverAccess: response.headers.get("x-server-access"),
+        serverAccessPending: response.headers.get("x-server-access-pending") };
 }

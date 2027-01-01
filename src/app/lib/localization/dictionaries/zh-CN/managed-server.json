@@ -14,6 +14,7 @@
   "access.queued": "玩家将在重启前 60 秒收到提醒。",
   "access.unconfirmed": "无法确认更改。请先检查当前访问设置，再重试。",
   "access.pending": "访问设置已保存。服务器重启后，“{state}”将生效。",
+  "access.afterRestart": "此设置将在更改后首次重启服务器时生效。",
   "access.pendingPrivate": "在此之前，玩家可能仍然无需密码就能加入。",
   "access.alreadyShown": "自动生成的密码已发放。你可以在这里自行设置密码。",
   "action.refusal.gameVersionRequired": "本次更新需要《骑马与砍杀2：霸主》{required} 版。",

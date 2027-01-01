@@ -14,6 +14,7 @@
   "access.queued": "Os jogadores serão avisados 60 segundos antes do reinício.",
   "access.unconfirmed": "Não foi possível confirmar a alteração. Verifica o acesso atual antes de tentares novamente.",
   "access.pending": "Acesso guardado. «{state}» terá efeito após o reinício do servidor.",
+  "access.afterRestart": "Esta definição entra em vigor quando o servidor é reiniciado após a alteração.",
   "access.pendingPrivate": "Até lá, os jogadores poderão ainda conseguir entrar sem palavra-passe.",
   "access.alreadyShown": "A palavra-passe gerada já foi fornecida. Podes definir a tua própria palavra-passe aqui.",
   "action.refusal.gameVersionRequired": "Esta atualização requer o Bannerlord {required}.",
