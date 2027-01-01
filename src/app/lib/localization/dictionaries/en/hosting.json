@@ -33,7 +33,7 @@
   "steps.connect.title": "Sign in and connect Patreon",
   "steps.connect.description": "Sign in here on the website and connect your Patreon account so we can confirm your membership.",
   "steps.play.title": "Name it, pick a region, play",
-  "steps.play.description": "Choose a name and region, set a game password and share the connection details with your friends. Import an existing save or start a new campaign.",
+  "steps.play.description": "Choose a name and region. Keep your server private with a password or make it public so anyone can join without one. Import a save or start a new campaign.",
   "faq.eyebrow": "Questions",
   "faq.heading": "Frequently asked questions",
   "faq.different.question": "How is this different from regular Bannerlord server hosting?",

@@ -13,13 +13,16 @@ const ACKNOWLEDGEMENT_MILLISECONDS = 6_000;
 type Props = {
     serverId: string;
     visibility?: "public" | "private";
+    serverAccess?: "open" | "password";
+    serverAccessPending?: boolean;
     accessRole: "owner" | "manager" | "support" | "admin";
     expectedUpdatedAt: string;
     disabled?: boolean;
 };
 // Presents and confirms the existing owner-only directory preference.
-export function ServerVisibilitySetting({ serverId, visibility, accessRole, expectedUpdatedAt, disabled = false }: Props) {
+export function ServerVisibilitySetting({ serverId, serverAccess, serverAccessPending, visibility, accessRole, expectedUpdatedAt, disabled = false }: Props) {
     const { t } = useTranslations("managed-server");
+    const { t: shared } = useTranslations("server-common");
     const router = useRouter();
     const picker = useRef<HTMLDetailsElement>(null);
     const [pending, startTransition] = useTransition();
@@ -53,7 +56,12 @@ export function ServerVisibilitySetting({ serverId, visibility, accessRole, expe
     // Confirms publishing before dispatching the retained visibility request.
     function changeVisibility(target: "private" | "public") {
         if (disabled || accessRole !== "owner" || pending || target === current) return;
-        if (target === "public" && !window.confirm(t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts"))) return;
+        if (target === "public") {
+            const listing = t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts");
+            const warning = serverAccessPending !== false || !serverAccess ? `${listing}\n\n${shared("access.unknown")}`
+                : serverAccess === "open" ? shared("access.confirm") : listing;
+            if (!window.confirm(warning)) return;
+        }
         if (!request.current || request.current.serverId !== serverId || request.current.visibility !== target
             || request.current.expectedUpdatedAt !== expectedUpdatedAt) {
             request.current = { serverId, visibility: target, expectedUpdatedAt, requestId: crypto.randomUUID() };
@@ -82,7 +90,9 @@ export function ServerVisibilitySetting({ serverId, visibility, accessRole, expe
             } catch { setError(t("visibilitySetting.theUpdateCouldNotBeConfirmedTryAgainToRetry")); }
         });
     }
-    const label = isPublic ? t("visibilitySetting.public") : t("visibilitySetting.private");
+    const directoryLabel = (listed: boolean) => serverAccess ? t(listed ? "access.listed" : "access.unlisted")
+        : t(listed ? "visibilitySetting.public" : "visibilitySetting.private");
+    const label = directoryLabel(isPublic);
     const Icon = isPublic ? Globe2 : LockKeyhole;
     return <div className="relative ml-auto">
         {accessRole === "owner" ? <details ref={picker} className="relative" onKeyDown={event => {
@@ -101,7 +111,7 @@ export function ServerVisibilitySetting({ serverId, visibility, accessRole, expe
                         const OptionIcon = value === "public" ? Globe2 : LockKeyhole;
                         return <button key={value} type="button" disabled={pending || selected} aria-pressed={selected} onClick={() => changeVisibility(value)}
                             className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-gold disabled:cursor-default disabled:opacity-60">
-                            <OptionIcon className="size-4" aria-hidden="true" />{value === "public" ? t("visibilitySetting.public") : t("visibilitySetting.private")}{selected && <Check className="ml-auto size-4" aria-hidden="true" />}
+                            <OptionIcon className="size-4" aria-hidden="true" />{directoryLabel(value === "public")}{selected && <Check className="ml-auto size-4" aria-hidden="true" />}
                         </button>;
                     })}
                 </div>

@@ -1,0 +1,153 @@
+[
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000001",
+      "operation": "create-server",
+      "input": {
+        "displayName": "Campaign One",
+        "region": "poland",
+        "access": "public"
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000001",
+      "ok": true,
+      "result": {
+        "action": "create-server",
+        "serverId": "11111111-2222-4333-8444-555555555555",
+        "displayName": "Campaign One",
+        "region": "poland",
+        "state": "stopped",
+        "createdAt": "2026-12-31T12:00:01.000Z",
+        "passwordManagement": "website-owner-controls"
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000002",
+      "operation": "create-server",
+      "input": {
+        "displayName": "Campaign One",
+        "region": "poland",
+        "access": "private"
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000002",
+      "ok": true,
+      "result": {
+        "action": "create-server",
+        "serverId": "33333333-2222-4333-8444-555555555555",
+        "displayName": "Campaign One",
+        "region": "poland",
+        "state": "stopped",
+        "createdAt": "2026-12-31T12:00:02.000Z",
+        "passwordManagement": "website-owner-controls"
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000003",
+      "operation": "set-server-access",
+      "input": {
+        "serverId": "11111111-2222-4333-8444-555555555555",
+        "expectedUpdatedAt": "2026-12-31T12:00:02.000Z",
+        "access": "private",
+        "password": null
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000003",
+      "ok": true,
+      "result": {
+        "changed": true,
+        "access": "private",
+        "updatedAt": "2026-12-31T12:00:03.000Z",
+        "restartQueued": false,
+        "generatedPassword": "Bc!7-ExampleOnlyNotARealValue"
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000003",
+      "operation": "set-server-access",
+      "input": {
+        "serverId": "11111111-2222-4333-8444-555555555555",
+        "expectedUpdatedAt": "2026-12-31T12:00:02.000Z",
+        "access": "private",
+        "password": null
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000003",
+      "ok": true,
+      "result": {
+        "changed": true,
+        "access": "private",
+        "updatedAt": "2026-12-31T12:00:03.000Z",
+        "restartQueued": false,
+        "generatedPassword": null
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000004",
+      "operation": "set-server-access",
+      "input": {
+        "serverId": "11111111-2222-4333-8444-555555555555",
+        "expectedUpdatedAt": "2026-12-31T12:00:03.000Z",
+        "access": "private",
+        "password": "custom-example"
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000004",
+      "ok": true,
+      "result": {
+        "changed": true,
+        "access": "private",
+        "updatedAt": "2026-12-31T12:00:04.000Z",
+        "restartQueued": false,
+        "generatedPassword": null
+      }
+    }
+  },
+  {
+    "request": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000005",
+      "operation": "set-server-access",
+      "input": {
+        "serverId": "11111111-2222-4333-8444-555555555555",
+        "expectedUpdatedAt": "2026-12-31T12:00:04.000Z",
+        "access": "public"
+      }
+    },
+    "response": {
+      "version": 1,
+      "requestId": "22222222-3333-4444-8555-000000000005",
+      "ok": true,
+      "result": {
+        "changed": true,
+        "access": "public",
+        "updatedAt": "2026-12-31T12:00:05.000Z",
+        "restartQueued": true,
+        "generatedPassword": null
+      }
+    }
+  }
+]

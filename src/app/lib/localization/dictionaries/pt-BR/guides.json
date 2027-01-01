@@ -42,7 +42,7 @@
   "guide.invite.summary": "Passe um endereço para os amigos, abra a porta e coloque todo mundo para dentro.",
   "guide.invite.s1": "Mande o convite",
   "guide.invite.s1.1": "O Painel mostra os endereços que seus amigos podem usar, tanto pela internet quanto na sua rede de casa.",
-  "guide.invite.s1.2": "Escolha Copiar convite e mande para seus amigos. O convite traz o endereço e a porta, mas nunca a senha, então mande a senha à parte.",
+  "guide.invite.s1.2": "Selecione Copiar convite e envie o convite aos seus amigos. Ele inclui o endereço e a porta. Se você definiu uma senha, compartilhe-a separadamente.",
   "guide.invite.s1.3": "Todo mundo precisa dos mesmos mods do servidor, nas mesmas versões.",
   "guide.invite.s2": "Deixe os amigos entrarem pela internet",
   "guide.invite.s2.1": "O servidor usa a porta UDP 4200, a não ser que você mude isso na aba Config. do servidor. Amigos de fora da sua rede de casa só conseguem entrar com essa porta aberta.",

@@ -33,7 +33,7 @@
   "steps.connect.title": "サインインしてPatreonを連携",
   "steps.connect.description": "このウェブサイトにサインインしてPatreonアカウントを連携すると、メンバーシップを確認できます。",
   "steps.play.title": "名前とリージョンを決めてプレイ",
-  "steps.play.description": "名前とリージョンを選び、ゲームパスワードを設定して、接続情報をフレンドに共有します。既存のセーブをインポートするか、新しいキャンペーンを始めましょう。",
+  "steps.play.description": "名前とリージョンを選びます。パスワードを設定して非公開にするか、誰でもパスワードなしで参加できるように公開します。既存のセーブをインポートするか、新しいキャンペーンを始めましょう。",
   "faq.eyebrow": "質問",
   "faq.heading": "よくある質問",
   "faq.different.question": "一般的なBannerlordサーバーホスティングとの違いは？",

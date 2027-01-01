@@ -1,7 +1,8 @@
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { onboardingCreated, onboardingRequested, ONBOARDING_TEST_ID } from "../../../tests/onboarding-fixtures";
-const mocks = vi.hoisted(() => ({ getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), availability: vi.fn(), revalidate: vi.fn() }));
+vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: mocks.viewAs }));
+const mocks = vi.hoisted(() => ({ viewAs: vi.fn(), getUser: vi.fn(), getSession: vi.fn(), request: vi.fn(), availability: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ auth: { getUser: mocks.getUser, getSession: mocks.getSession } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
 vi.mock("@/app/lib/hosting/my-servers", async (original) => ({ ...await original<object>(), requestServerOnboarding: mocks.request }));
@@ -11,11 +12,19 @@ import { MyServersApiError } from "@/app/lib/hosting/my-servers";
 const intent = { action: "create-server", displayName: "My Campaign", region: "us-west", requestId: ONBOARDING_TEST_ID };
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.viewAs.mockResolvedValue(false);
     mocks.getUser.mockResolvedValue({ data: { user: { id: "account-a" } } });
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: "current-verified-token" } } });
     mocks.request.mockResolvedValue(onboardingCreated());
 });
 describe("onboarding server action authentication and replay policy", () => {
+    it("blocks public creation in View as while keeping private creation on the original wire format", async () => {
+        mocks.viewAs.mockResolvedValueOnce(true);
+        expect(await submitServerOnboarding({ ...intent, access: "public" }, "account-a")).toMatchObject({ ok: false, retrySameRequest: false });
+        expect(mocks.request).not.toHaveBeenCalled();
+        expect((await submitServerOnboarding({ ...intent, access: "private" }, "account-a")).ok).toBe(true);
+        expect(mocks.request.mock.calls[0][1]).toEqual(intent);
+    });
     it("releases an address-less region request with email verification guidance", async () => {
         mocks.request.mockRejectedValue(new MyServersApiError("verified_email_required", "Internal message", false));
         expect(await submitServerOnboarding({ action: "request-region", region: "france", requestId: ONBOARDING_TEST_ID }, "account-a")).toEqual({

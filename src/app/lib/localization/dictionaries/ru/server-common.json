@@ -1,4 +1,11 @@
 {
+  "access.unknown": "Если на сервере нет пароля, любой сможет найти его, зайти и играть в кампании.",
+  "access.title": "Доступ к серверу",
+  "access.private": "Закрытый",
+  "access.public": "Открытый",
+  "access.privateHelp": "Не в списке · Нужен пароль",
+  "access.publicHelp": "В списке · Без пароля",
+  "access.confirm": "Любой сможет найти этот сервер, зайти без пароля и играть в кампании. Открыть сервер?",
   "error.maintenance": "Сервис временно недоступен из-за технических работ. Повторите попытку через несколько минут.",
   "managementWorkspace.information": "Информация",
   "managementWorkspace.listAvailableConsoleCommands": "Показать доступные команды консоли",

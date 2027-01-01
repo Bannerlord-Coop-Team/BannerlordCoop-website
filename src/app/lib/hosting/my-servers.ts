@@ -5,7 +5,7 @@ import { parseBuildStatus, type BuildStatus } from "../../../../supabase/functio
 import { parseSaveDeletionStatus } from "../../../../supabase/functions/_shared/server-save-deletion-contract";
 import { parseStartCancellationInput, parseStartCancellationResult, type StartCancellationInput } from "../../../../supabase/functions/_shared/server-start-queue-contract";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "../../../../supabase/functions/_shared/server-settings-contract";
-import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "../../../../supabase/functions/_shared/server-visibility-contract";
+import { parseServerAccessInput, parseServerAccessResult, type ServerAccessInput, parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import { parseSaveGenerationList, parseSaveGenerationRestoreMutation, parseSaveGenerationRestoreResult, type RestorableSaveGeneration } from "../../../../supabase/functions/_shared/server-save-generation-contract";
 import type {
     HostingPage,
@@ -303,6 +303,15 @@ export async function dismissServerNotice(accessToken: string, input: { serverId
     });
     if (!isRecord(result) || !hasExactKeys(result, ["dismissed"]) || result.dismissed !== true) throw invalidResponse();
     return { dismissed: true as const };
+}
+
+export async function requestServerAccess(accessToken: string, input: ServerAccessInput, requestId: string) {
+    if (!REQUEST_ID.test(requestId)) throw new MyServersApiError("invalid_request", "Invalid access request ID.");
+    const parsed = parseServerAccessInput(input);
+    const result = await requestMyServersApi(accessToken, {
+        method: "POST", body: JSON.stringify({ action: "set-server-access", ...parsed }), requestId,
+    });
+    try { return parseServerAccessResult(result, parsed); } catch { throw invalidResponse(); }
 }
 
 export async function requestServerVisibility(accessToken: string, input: VisibilityMutation, requestId: string) {

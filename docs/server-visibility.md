@@ -1,5 +1,15 @@
 # Server directory and address visibility
 
+## Server access
+
+On a successful authenticated summary, `x-server-access: open` indicates a blank configured password and `x-server-access: password` indicates a configured password. Settings combines this with the directory preference. The owner can choose Public (listed, no password) or Private (unlisted, password required). A listed server with a password and an unlisted server without one both keep their settings until changed. A missing or unknown `x-server-access` header leaves the independent controls in place.
+
+The website reads `server-summary` directly from the control plane on each authenticated page load. The summary header `x-server-access-pending: 1` means the game may still use its previous password. Settings shows a warning until the header is `0`. A missing or invalid value shows the configured setting and explains that it applies after restart.
+
+The website forwards `set-server-access` with a request ID and the exact server revision through the authenticated `my-servers` Edge function. Public has no password field. Private takes a password of 1–128 characters or an explicit null for generation. Only the requesting owner sees a generated password, once. If delivery is uncertain, retrying keeps the original revision and request ID across the server refresh. A replay cannot recover a generated password. The owner can set a new one. A running or sleeping game can keep its previous password until restart. Settings reads the configuration from the refreshed summary, never from an old receipt. The Edge function validates the optional `restartPending` flag on mutation receipts. Older replies use `restartQueued` as a fallback. Only a newly queued restart warrants the 60-second notice. The public directory uses only its own verified `passwordProtected` flag. It never infers joinability from an owner preference.
+
+The header still controls listing independently. Publishing is unavailable during View as. Listing requires campaign consent unless the latest summary confirms a password and no pending restart. The same condition governs automatic retries of stale publication requests. A refused creation retry cannot resolve a lost reply, so the original request stays available alongside a link to My Servers. The password-only form still changes the password without changing listing. The listing rules below apply to the separate visibility operation.
+
 ## Current backend compatibility
 
 The website implements the public directory page at `/servers` and the anonymous `public-servers` Edge proxy. The page's server-side directory read uses the existing control-plane public API directly at the fixed reviewed `https://control-plane.bannerlordcoop.com/v1/public/control-plane` endpoint; only the validated server-only `CONTROL_PLANE_ORIGIN` setting can replace its origin. Browser and other Edge consumers retain the proxy. Settings and the header describe Public as allowing discovery with the server's game address; Private excludes the server from the directory. Visibility does not grant management access or change game connection permissions.

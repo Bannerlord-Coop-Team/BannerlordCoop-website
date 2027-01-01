@@ -17,6 +17,23 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
+it("requires campaign consent to list a known open server", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="open" serverAccessPending={false} visibility="private" /></TestLocalization>));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Anyone can find and join this server without a password and play in the campaign."));
+    expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it.each([true, false, undefined])("skips the join warning only for a proven password (pending %s)", async serverAccessPending => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="password" serverAccessPending={serverAccessPending} visibility="private" /></TestLocalization>));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("public directory with its game address"));
+    expect(confirm.mock.calls[0][0]?.includes("anyone can find and join it and play in the campaign")).toBe(serverAccessPending !== false);
+    expect(mocks.update).not.toHaveBeenCalled();
+});
+
 it("defaults missing visibility to private and requires explicit publishing confirmation", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await act(async () => root.render(<TestLocalization>{<ServerVisibilitySetting {...props} />} </TestLocalization>));
@@ -24,6 +41,7 @@ it("defaults missing visibility to private and requires explicit publishing conf
     expect(container.textContent).toContain("public directory with its game address");
     expect(container.textContent).toContain("does not grant management access or change game connection permissions");
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("If this server has no password, anyone can find and join it and play in the campaign."));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("public directory with its game address"));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("does not grant management access or change game connection permissions"));
     expect(mocks.update).not.toHaveBeenCalled();

@@ -27,13 +27,21 @@ export async function getMyServerSummary(accessToken: string, serverId: string, 
     if (!REQUEST_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid managed server ID.");
     const signal = ownerReadSignal(accessToken, callerSignal);
     let insightRequested = options.includeRuntimeInsight === true;
-    let value: unknown;
-    try { value = await readOwner(accessToken, { operation: "server-summary", input: { serverId, ...(insightRequested ? { includeRuntimeInsight: true } : {}) } }, signal); }
+    let response;
+    try { response = await readOwnerResponse(accessToken, { operation: "server-summary", input: { serverId, ...(insightRequested ? { includeRuntimeInsight: true } : {}) } }, signal); }
     catch (error) {
         if (!insightRequested || !(error instanceof MyServersApiError) || error.code !== "invalid_request") throw error;
         insightRequested = false;
-        value = await readOwner(accessToken, { operation: "server-summary", input: { serverId } }, signal);
+        response = await readOwnerResponse(accessToken, { operation: "server-summary", input: { serverId } }, signal);
     }
+    const summary = parseServerSummary(response.result, serverId, insightRequested);
+    const { serverAccess, serverAccessPending } = response;
+    if (serverAccess !== "open" && serverAccess !== "password") return summary;
+    return { ...summary, serverAccess, ...(serverAccessPending === "1" || serverAccessPending === "0"
+        ? { serverAccessPending: serverAccessPending === "1" } : {}) };
+}
+
+function parseServerSummary(value: unknown, serverId: string, insightRequested: boolean): MyServerSummary {
     const hasRuntimeInsight = isRecord(value) && Object.hasOwn(value, "runtimeInsight");
     if (!isRecord(value) || !hasExactKeys(value, ["serverId", "displayName", "accessRole", "friendlyRegion", "operationState",
         "observedGameState", "releaseChannel", "maintenanceSlot", "timezone", "visibility", "connectionIp", "gamePorts", "updatedAt",
@@ -100,8 +108,10 @@ function isSubscriptionHold(value: unknown) {
 
 /** Called after website account synchronization; eligibility and capacity are freshly checked by Oracle. */
 export async function getServerOnboarding(accessToken: string, callerSignal?: AbortSignal) {
-    const result = await readOwner(accessToken, onboardingSummaryRequest(), ownerReadSignal(accessToken, callerSignal));
-    try { return parseOnboardingSummary(result); } catch {
+    const { result, serverAccess } = await readOwnerResponse(accessToken, onboardingSummaryRequest(), ownerReadSignal(accessToken, callerSignal));
+    try {
+        return { ...parseOnboardingSummary(result), ...(serverAccess === "1" ? { supportsServerAccess: true } : {}) };
+    } catch {
         throw new MyServersApiError("invalid_response", "The managed-server API returned an invalid response.", true);
     }
 }
@@ -331,8 +341,7 @@ function ownerReadSignal(accessToken: string, callerSignal?: AbortSignal) {
         : AbortSignal.timeout(30_000);
 }
 
-// Posts one owner read to the control plane and returns its result after checking the redirect, content type and length.
-async function readOwner(accessToken: string, request:
+type OwnerRead =
     | { operation: "my-servers"; input: { cursor: string | null; limit: 100 } }
     | { operation: "server-summary"; input: { serverId: string; includeRuntimeInsight?: boolean } }
     | OnboardingSummaryRequest
@@ -341,7 +350,14 @@ async function readOwner(accessToken: string, request:
     | { operation: "server-resources"; input: { serverId: string } }
     | { operation: "server-notices"; input: { serverId: string } }
     | { operation: "server-move-status"; input: { serverId: string } }
-    | { operation: "server-managers"; input: { serverId: string } }, signal: AbortSignal) {
+    | { operation: "server-managers"; input: { serverId: string } };
+
+async function readOwner(accessToken: string, request: OwnerRead, signal: AbortSignal) {
+    return (await readOwnerResponse(accessToken, request, signal)).result;
+}
+
+// Feature headers are read only alongside a validated, successful response. JSON stays closed for older clients.
+async function readOwnerResponse(accessToken: string, request: OwnerRead, signal: AbortSignal) {
     const requestId = crypto.randomUUID();
     let response: Response;
     try {
@@ -362,6 +378,8 @@ async function readOwner(accessToken: string, request:
         void response.body?.cancel().catch(() => undefined);
         throw new MyServersApiError("invalid_response", "The managed-server API returned an invalid response.", true);
     }
-    return readMyServersResponse(response, requestId,
+    const result = await readMyServersResponse(response, requestId,
         { signal, maximumBytes: request.operation !== "my-servers" ? 65_536 : undefined });
+    return { result, serverAccess: response.headers.get("x-server-access"),
+        serverAccessPending: response.headers.get("x-server-access-pending") };
 }

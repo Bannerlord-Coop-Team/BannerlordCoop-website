@@ -34,8 +34,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 /** Renders the real onboarding state machine with its delivered messages. */
-async function render(summary: OnboardingSummary | null = onboardingSummary(), userId = "account-a", strict = false) {
-    const session = <LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><ServerOnboarding summary={summary} userId={userId} /></LocalizationProvider>;
+async function render(summary: (OnboardingSummary & { supportsServerAccess?: boolean }) | null = onboardingSummary(), userId = "account-a", strict = false, impersonating = false) {
+    const session = <LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><ServerOnboarding impersonating={impersonating} summary={summary} userId={userId} /></LocalizationProvider>;
     await act(async () => root.render(strict ? <StrictMode>{session}</StrictMode> : session));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 }
@@ -192,6 +192,85 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.textContent).toContain("Nightly Release · maintenance");
         expect(stored()).toBeNull();
     });
+    it("keeps the old create request without an advertised choice and defaults supported creation to private", async () => {
+        await setup();
+        expect(container.querySelector('input[name="server-access"]')).toBeNull();
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        expect(container.querySelector<HTMLInputElement>('input[name="server-access"]:checked')?.value).toBe("private");
+        await name("My Campaign");
+        await click("Create server");
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
+    });
+    it("hides public creation in View as and sends the usual private request", async () => {
+        await render({ ...onboardingSummary(), supportsServerAccess: true }, "account-a", false, true);
+        await click("Set up server ");
+        expect(container.querySelector('input[name="server-access"]')).toBeNull();
+        await name("My Campaign");
+        await click("Create server");
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
+    });
+    it("lets the owner choose Private after an old Edge definitively refuses Public", async () => {
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        mocks.request.mockRejectedValueOnce(new MyServersApiError("invalid_request", "Invalid", false, undefined, true, null, 400));
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        await click("Set up server ");
+        await name("My Campaign");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="public"]')!.click());
+        await click("Create server");
+        expect(stored()).toBeNull();
+        expect(container.textContent).toContain("Choose Private");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="private"]')!.click());
+        await click("Create server");
+        expect(mocks.request.mock.calls[1][1]).not.toHaveProperty("access");
+        expect(mocks.request.mock.calls[1][1].requestId).not.toBe(mocks.request.mock.calls[0][1].requestId);
+    });
+    it("keeps a lost Public create through rollback and later refusals until the original receipt arrives", async () => {
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        mocks.request.mockRejectedValueOnce(new Error("response lost"))
+            .mockRejectedValueOnce(new MyServersApiError("invalid_request", "Invalid", false, undefined, true, null, 400))
+            .mockRejectedValueOnce(new MyServersApiError("invalid_region", "Removed", false));
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        await click("Set up server ");
+        await name("My Campaign");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="public"]')!.click());
+        await click("Create server");
+        const original = stored();
+        await click("Retry pending request");
+        expect(stored()).toEqual(original);
+        expect(container.textContent).not.toContain("Choose Private");
+        expect(container.textContent).toContain("outcome is unconfirmed");
+        expect(button("Create server").disabled).toBe(true);
+        expect(container.querySelector('a[href="#my-servers"]')?.textContent).toBe("My Servers");
+        await act(async () => root.unmount()); root = createRoot(container);
+        await render({ ...onboardingSummary(), regions: [] });
+        await click("Retry pending request");
+        expect(stored()).toEqual(original);
+        expect(container.textContent).not.toContain("Discard pending request");
+        expect(button("Set up server ").disabled).toBe(true);
+        await click("Retry pending request");
+        for (const call of mocks.request.mock.calls) expect(call[1]).toEqual(original);
+        expect(stored()).toBeNull();
+        expect(container.textContent).toContain("Server assigned");
+    });
+    it("requires consent before persisting a public create and keeps its access on exact retries", async () => {
+        const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        await click("Set up server ");
+        await name("My Campaign");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="public"]')!.click());
+        await click("Create server");
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining("play in the campaign"));
+        expect(stored()).toBeNull();
+        expect(mocks.request).not.toHaveBeenCalled();
+        confirm.mockReturnValue(true);
+        mocks.request.mockRejectedValueOnce(new Error("offline"));
+        await click("Create server");
+        const original = mocks.request.mock.calls[0][1];
+        expect(original.access).toBe("public");
+        expect(stored()).toEqual(original);
+        await click(servers["onboarding.retry"]);
+        expect(mocks.request.mock.calls[1][1]).toEqual(original);
+    });
     it("validates normalized name, submits once, reports assigned not running and refreshes real inventory", async () => {
         await setup(); expect(container.querySelectorAll('input[name="region"]')).toHaveLength(2);
         expect(container.querySelector<HTMLInputElement>('input[value="stable"]')?.checked).toBe(true);
@@ -202,6 +281,7 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         await act(async () => { submit.click(); submit.click(); });
         expect(mocks.request).toHaveBeenCalledTimes(1);
         expect(mocks.request.mock.calls[0][1]).toMatchObject({ action: "create-server", displayName: "My Campaign", region: "us-west", releaseChannel: "stable" });
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
         expect(stored()).toBeNull(); expect(container.textContent).toContain("Server assigned"); expect(container.textContent).toContain("While your server will be available in the site immediately"); expect(container.textContent).not.toContain("Setup does not start the server");
         expect(container.textContent).not.toContain("Discord owner controls");
         expect(container.textContent).not.toContain("Refresh status and My Servers");

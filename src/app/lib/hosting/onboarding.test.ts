@@ -34,6 +34,13 @@ test("real website facade → real strict Edge → synthetic upstream preserves 
         const regionRequest = { action: "request-region", requestId: ONBOARDING_TEST_ID, region: "france" } as const;
         assert.deepEqual(await requestServerOnboarding("synthetic-test-access-token", regionRequest), receiptFixture.response.result);
         assert.deepEqual(calls[2], receiptFixture.request);
+        for (const access of ["public", "private"] as const) {
+            await requestServerOnboarding("synthetic-test-access-token", { ...intent, access });
+            assert.deepEqual(calls.at(-1)?.input, { displayName: intent.displayName, region: intent.region, access });
+        }
+        for (const access of [null, "", "friends", true, ["public"]]) {
+            assert.throws(() => parseOnboardingMutation({ action: "create-server", displayName: intent.displayName, region: intent.region, access }));
+        }
         assert.throws(() => parseOnboardingResult(onboardingCreated(), nightly));
         assert.throws(() => parseOnboardingMutation({ action: "create-server", displayName: "My Campaign", region: "us-west", releaseChannel: "preview" }));
         globalThis.fetch = async (_url, init) => Response.json({ version: 1, requestId: new Headers(init?.headers).get("x-request-id"), ok: true, result: { ...onboardingCreated(), credential: "private" } });

@@ -1,4 +1,11 @@
 {
+  "access.unknown": "Si el servidor no tiene contraseña, cualquiera podrá encontrarlo, entrar y jugar en la campaña.",
+  "access.title": "Acceso al servidor",
+  "access.private": "Privado",
+  "access.public": "Público",
+  "access.privateHelp": "Oculto de la lista · Requiere contraseña",
+  "access.publicHelp": "Visible en la lista · Sin contraseña",
+  "access.confirm": "Cualquiera podrá encontrar el servidor, entrar sin contraseña y jugar en la campaña. ¿Quieres hacerlo público?",
   "error.maintenance": "El servicio no está disponible temporalmente por mantenimiento. Vuelve a intentarlo en unos minutos.",
   "managementWorkspace.information": "Información",
   "managementWorkspace.listAvailableConsoleCommands": "Mostrar los comandos de consola disponibles",

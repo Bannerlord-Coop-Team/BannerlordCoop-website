@@ -22,6 +22,7 @@ import { ServerOnboarding } from "@/app/components/servers/ServerOnboarding";
 import type { OnboardingSummary } from "../../../supabase/functions/_shared/server-onboarding-contract";
 import { listPublicServers } from "@/app/lib/hosting/public-servers";
 import { connectionAddress } from "@/app/lib/hosting/connection-address";
+import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerViewer } from "@/app/lib/supabase/server";
 import {
     LoaderCircle,
@@ -83,9 +84,9 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
                 <GameVersionNotice t={t} />
 
                 <Suspense fallback={<DirectoryLoading label={t("page.hosting")} />}>
-                    {Promise.all([hostingStatus, managedInventory]).then(([{ user, identity, account, onboarding }, { ownedIds }]) => {
+                    {Promise.all([hostingStatus, managedInventory]).then(([{ user, identity, account, onboarding, impersonating }, { ownedIds }]) => {
                         const websiteSummary = composeOnboarding(user?.id ?? null, identity, account, onboarding, ownedIds);
-                        return user ? <ServerOnboarding userId={user.id} summary={onboarding} websiteSummary={websiteSummary} /> : <MembershipNextStep summary={websiteSummary} />;
+                        return user ? <ServerOnboarding impersonating={impersonating} userId={user.id} summary={onboarding} websiteSummary={websiteSummary} /> : <MembershipNextStep summary={websiteSummary} />;
                     })}
                 </Suspense>
 
@@ -220,7 +221,7 @@ async function loadHostingStatus(user: User | null, accessToken: string | null,
         try { onboarding = await getServerOnboarding(accessToken); }
         catch { /* Unknown eligibility/capacity must never become a positive or empty snapshot. */ }
     }
-    return { user, identity, account, onboarding };
+    return { user, identity, account, onboarding, impersonating: !!user && await hasImpersonationSelection() };
 }
 
 /** Loads authenticated managed inventory once for all private directory sections. */

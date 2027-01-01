@@ -42,7 +42,7 @@
   "guide.invite.summary": "Give friends an address, open the port and get everyone in.",
   "guide.invite.s1": "Send the invite",
   "guide.invite.s1.1": "The Dashboard shows the addresses your friends can use, both over the internet and on your home network.",
-  "guide.invite.s1.2": "Choose Copy invite and send it to your friends. It has the address and port but never the password, so share that separately.",
+  "guide.invite.s1.2": "Choose Copy invite and send it to your friends. The invite includes the address and port. If you set a password, share it separately.",
   "guide.invite.s1.3": "Everyone needs the same mods as the server, at the same versions.",
   "guide.invite.s2": "Let friends in over the internet",
   "guide.invite.s2.1": "The server uses UDP port 4200 unless you change it on the Server config tab. Friends outside your home network can only join while that port is open.",

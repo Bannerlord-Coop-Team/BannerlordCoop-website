@@ -3,6 +3,7 @@
 import { useTranslations } from "@/app/lib/localization/client";
 import { MembershipNextStep } from "./MembershipNextStep";
 import { discordSupportSlots } from "@/app/components/ui/DiscordSupportLink";
+import type { ServerVisibility } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import type { WebsiteOnboardingSummary } from "@/app/lib/hosting/membership-onboarding";
 import { ArrowRight, CircleHelp, LoaderCircle, Server, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { readRegionRequestAvailability, submitServerOnboarding } from "@/app/servers/onboarding-actions";
 import { clearOnboardingIntent, onboardingIntentKey, readOnboardingIntent, storeOnboardingIntent } from "@/app/servers/onboarding-intent";
-import { normalizeOnboardingName, type OnboardingReleaseChannel, type OnboardingIntent, type OnboardingResult, type OnboardingSummary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
+import { normalizeOnboardingName, type OnboardingReleaseChannel, type OnboardingIntent, type OnboardingResult, type OnboardingSummary as Summary } from "../../../../supabase/functions/_shared/server-onboarding-contract";
 import { HOSTING_CONTINENTS, HOSTING_REGIONS, type HostingContinent, type HostingRegionDefinition } from "../../../../supabase/functions/_shared/hosting-regions";
 import { localizedContinentLabel, localizedRegionLabel } from "@/app/lib/hosting/region-labels";
 import { NIGHTLY_INSTALLER_GUIDE_URL } from "@/app/lib/nightly/links";
@@ -27,8 +28,10 @@ const releaseChannelInfo = {
     nightly: "Released every night to supporters and testers.",
 } as const;
 
+type OnboardingSummary = Summary & { supportsServerAccess?: boolean };
+
 type Props = {
-    userId: string; summary: OnboardingSummary | null; websiteSummary?: WebsiteOnboardingSummary;
+    impersonating?: boolean; userId: string; summary: OnboardingSummary | null; websiteSummary?: WebsiteOnboardingSummary;
     // The website region catalog that supplies each offered region's continent; the real catalog unless injected.
     catalog?: readonly HostingRegionDefinition[];
 };
@@ -37,8 +40,9 @@ export function ServerOnboarding(props: Props) {
     return <OnboardingSession key={props.userId} {...props} />;
 }
 /** Presents localized setup and recovery guidance around the existing request state machine. */
-function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_REGIONS }: Props) {
+function OnboardingSession({ impersonating, userId, summary, websiteSummary, catalog = HOSTING_REGIONS }: Props) {
     const { t, number } = useTranslations("servers");
+    const { t: shared } = useTranslations("server-common");
     const router = useRouter();
     const key = onboardingIntentKey(userId);
     const [ready, setReady] = useState(false);
@@ -85,6 +89,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         ? postSaveSummary : null;
     const directorySummary = websiteEligible && summary !== staleSnapshot && !postRequestAvailability?.pending ? summary : null;
     const setupSummary = receiptSummary ?? directorySummary;
+    const offerAccess = !impersonating && setupSummary?.supportsServerAccess === true;
     const canOffer = setupSummary !== null && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
     const offerReceiptRefresh = postRequestAvailability !== null && receiptSummary === null;
     const busy = !ready || storageError || pending;
@@ -121,6 +126,9 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
     async function dispatch(candidate: OnboardingIntent, newRegionRequest = false) {
         const authority = completionAuthority.current;
         if (!authority || inFlight.current || !ready || storageError) return;
+        if (candidate.action === "create-server" && candidate.access === "public"
+            && !window.confirm(shared("access.confirm"))) return;
+        const replayingCreate = candidate.action === "create-server" && intentRef.current !== null;
         inFlight.current = true;
         try {
             // Write before any dispatch; retries ignore current eligibility/capacity/list state.
@@ -139,13 +147,18 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
             const response = await submitServerOnboarding(candidate, userId);
             // Unmounted sessions leave even identical retained intents for the new session to replay.
             if (completionAuthority.current !== authority) return;
+            // A rollback can reject a retry before looking up the original creation receipt.
+            if (replayingCreate && !response.ok && !response.retrySameRequest) {
+                setMessage(t("onboarding.unconfirmed"));
+                return;
+            }
             setDispatchUnconfirmed(!response.ok && response.retrySameRequest);
             if (response.ok || !response.retrySameRequest) {
                 try { clearOnboardingIntent(window.sessionStorage, key, candidate); }
                 catch { setStorageError(true); }
                 intentRef.current = null;
                 setIntent(null);
-                setStaleSnapshot(directorySnapshot.current);
+                if (response.ok || !response.editAccess) setStaleSnapshot(directorySnapshot.current);
                 availabilityGeneration.current++;
                 if (response.ok && response.result.action === "request-region") void refreshAfterRegionRequest();
                 else setPostRequestAvailability(null);
@@ -170,13 +183,13 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         }
     }
     /** Creates a request only for an available region and unused authorized allocation. */
-    function createCandidate(displayName: string, region: string, releaseChannel: OnboardingReleaseChannel) {
+    function createCandidate(displayName: string, region: string, releaseChannel: OnboardingReleaseChannel, access: ServerVisibility) {
         if (!canOffer || busy || intentRef.current !== null || inFlight.current) return;
         const entry = setupSummary.regions.find((entry) => entry.region === region);
         if (!entry?.available) return;
         try {
             const requestId = crypto.randomUUID();
-            void dispatch({ action: "create-server", displayName, region, releaseChannel, requestId });
+            void dispatch({ action: "create-server", displayName, region, releaseChannel, requestId, ...(offerAccess && access === "public" ? { access } : {}) });
         } catch { setStorageError(true); }
     }
     /** Records demand for a full region the account has not already requested. */
@@ -199,18 +212,20 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         setMessage("");
         setDispatchUnconfirmed(false);
     }
-    // A retained intent may name a region since removed from either catalog. Retry settles it (an unknown key is a
-    // definite rejection), so Discard is offered only once a dispatch has ended without a definite outcome.
-    const intentUnoffered = intent !== null && summary !== null && !offeredRegions(summary, catalog).some((region) => region === intent.region);
+    // Only a region request can be discarded. An unconfirmed create may already have allocated a server.
+    const intentUnoffered = intent?.action === "request-region" && summary !== null && !offeredRegions(summary, catalog).some((region) => region === intent.region);
     const canDiscard = intentUnoffered && dispatchUnconfirmed;
     const recovery = <>
         {storageError && <p role="alert" className="mt-4 text-sm text-red-200">{t("onboarding.storageError")}</p>}
         {intent && <div className="mt-4 border border-gold/30 bg-surface p-4 text-sm">
             <p>{intent.action === "create-server" ? t("onboarding.pendingServer", { name: intent.displayName, region: localizedRegionLabel(t, intent.region) }) : t("onboarding.pendingRegion", { region: localizedRegionLabel(t, intent.region) })}</p>
+            {intent.action === "create-server" && intent.access && <p>{shared(`access.${intent.access}`)} · {shared(`access.${intent.access}Help`)}</p>}
             <p className="mt-2 text-foreground-muted">{t("onboarding.recoveryHint")}</p>
             {intentUnoffered && <p className="mt-2 text-amber-200">{t("onboarding.unofferedPending", { region: localizedRegionLabel(t, intent.region) })}</p>}
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <button type="button" disabled={busy} onClick={() => { if (intentRef.current) void dispatch(intentRef.current); }} className={secondaryButton}>{pending ? t("onboarding.confirming") : t("onboarding.retry")}</button>
+                {intent.action === "create-server" && !pending && <a href="#my-servers" className={secondaryButton}
+                    onClick={() => { setOpen(false); router.refresh(); }}>{t("page.myHeading")}</a>}
                 {canDiscard && <button type="button" disabled={busy} onClick={discardIntent} className={secondaryButton}>{t("onboarding.discardPending")}</button>}
             </div>
         </div>}
@@ -241,7 +256,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 onChoose={openAlternative} disabled={busy || intent !== null || postRequestAvailability?.pending === true}
                 onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
         </div>}
-        {open && <SetupDialog summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
+        {open && <SetupDialog offerAccess={offerAccess} summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
             selected={selected} onSelect={setSelected} onContinue={() => setResult(null)} onSubmit={createCandidate} onRequest={requestCandidate}
             onDismiss={() => setOpen(false)} onRefresh={refreshAvailability} receiptAvailabilityPending={postRequestAvailability?.pending === true}
             offerReceiptRefresh={offerReceiptRefresh} fallbackFocus={() => fallbackRef.current?.focus()} />}
@@ -321,11 +336,11 @@ function activeContinent(continents: readonly ContinentTab[], selected: string |
 }
 
 /** Collects validated server details while preserving native dialog focus and submission rules. */
-function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
-    summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
+function SetupDialog({ offerAccess, summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
+    offerAccess: boolean; summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
     selected: string | null; onSelect: (region: string) => void; onContinue: () => void;
     receiptAvailabilityPending: boolean; offerReceiptRefresh: boolean;
-    onSubmit: (name: string, region: string, releaseChannel: OnboardingReleaseChannel) => void; onRequest: (region: string) => void; onDismiss: () => void; onRefresh: () => void; fallbackFocus: () => void;
+    onSubmit: (name: string, region: string, releaseChannel: OnboardingReleaseChannel, access: ServerVisibility) => void; onRequest: (region: string) => void; onDismiss: () => void; onRefresh: () => void; fallbackFocus: () => void;
 }) {
     const { t } = useTranslations("servers");
     const dialogRef = useRef<HTMLDialogElement>(null);
@@ -334,6 +349,8 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
     const closeRef = useRef<HTMLButtonElement>(null);
     const focusAlternative = useRef(false);
     const [name, setName] = useState("");
+    const { t: shared } = useTranslations("server-common");
+    const [access, setAccess] = useState<ServerVisibility>("private");
     const [releaseChannel, setReleaseChannel] = useState<OnboardingReleaseChannel>("stable");
     const [error, setError] = useState("");
     const [isRefreshing, startRefresh] = useTransition();
@@ -398,7 +415,7 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
         }
         setError("");
         setName(normalized);
-        onSubmit(normalized, entry.region, releaseChannel);
+        onSubmit(normalized, entry.region, releaseChannel, access);
     }
     return <dialog ref={dialogRef} aria-labelledby="server-setup-title" aria-describedby="server-setup-description"
         onCancel={(event) => { event.preventDefault(); onDismiss(); }}
@@ -469,6 +486,17 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                         </label>)}</div>
                     </fieldset></div></div>
                         </li>
+                        {offerAccess && entry?.available && <li className="rounded-sm border border-white/10 bg-background/30 p-4">
+                            <fieldset className="min-w-0">
+                                <legend className="flex items-center gap-3 text-sm font-semibold"><span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-gold font-bold text-background">4</span>{shared("access.title")}</legend>
+                                <div className="mt-3 grid gap-2 sm:ml-10 sm:grid-cols-2">
+                                    {(["private", "public"] as const).map(value => <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-sm border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-gold ${access === value ? "border-gold bg-gold/10" : "border-white/15 bg-surface"}`}>
+                                        <input type="radio" name="server-access" value={value} checked={value === access} onChange={() => setAccess(value)} className="mt-1 shrink-0 accent-gold" />
+                                        <span className="text-sm font-medium">{shared(`access.${value}`)}<span className="mt-1 block text-xs font-normal leading-5 text-foreground-muted">{shared(`access.${value}Help`)}</span></span>
+                                    </label>)}
+                                </div>
+                            </fieldset>
+                        </li>}
                     </ol>
                 </fieldset>
                 {!canOffer && <p role="status" className="mt-4 text-sm text-gold">{t("onboarding.changed")}</p>}

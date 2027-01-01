@@ -42,7 +42,7 @@
   "guide.invite.summary": "Gib Freunden eine Adresse, öffne den Port und hol alle rein.",
   "guide.invite.s1": "Einladung senden",
   "guide.invite.s1.1": "Die „Übersicht“ zeigt die Adressen, die deine Freunde nutzen können, übers Internet und in deinem Heimnetz.",
-  "guide.invite.s1.2": "Wähle „Einladung kopieren“ und schick sie deinen Freunden. Sie enthält Adresse und Port, aber nie das Passwort. Das teilst du getrennt.",
+  "guide.invite.s1.2": "Wähle „Einladung kopieren“ und sende die Einladung an deine Freunde. Sie enthält die Adresse und den Port. Falls du ein Passwort festgelegt hast, teile es separat mit.",
   "guide.invite.s1.3": "Alle brauchen dieselben Mods wie der Server, in denselben Versionen.",
   "guide.invite.s2": "Freunde übers Internet reinlassen",
   "guide.invite.s2.1": "Der Server nutzt UDP-Port 4200, außer du änderst ihn im Tab „Serverkonfiguration“. Freunde außerhalb deines Heimnetzes können nur beitreten, wenn dieser Port offen ist.",

@@ -1,4 +1,11 @@
 {
+  "access.unknown": "Wenn dieser Server kein Passwort hat, kann jeder ihn finden, ihm beitreten und in der Kampagne mitspielen.",
+  "access.title": "Serverzugang",
+  "access.private": "Privat",
+  "access.public": "Öffentlich",
+  "access.privateHelp": "Nicht gelistet · Passwort erforderlich",
+  "access.publicHelp": "Gelistet · Kein Passwort",
+  "access.confirm": "Jeder kann diesen Server finden, ihm ohne Passwort beitreten und in der Kampagne mitspielen. Server öffentlich machen?",
   "error.maintenance": "Der Dienst ist wegen Wartungsarbeiten vorübergehend nicht verfügbar. Bitte versuche es in ein paar Minuten erneut.",
   "managementWorkspace.information": "Informationen",
   "managementWorkspace.listAvailableConsoleCommands": "Verfügbare Konsolenbefehle auflisten",

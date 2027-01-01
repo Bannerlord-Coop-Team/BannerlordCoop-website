@@ -44,6 +44,7 @@ import { ManagedServerUnavailable } from "@/app/components/servers/ManagedServer
 import { ManagedServerLoadError } from "@/app/components/servers/ManagedServerLoadError";
 import { ManagedServerMoveProvider, ManagedServerMoveStatus } from "@/app/components/servers/ManagedServerMoveStatus";
 import { getServerForRole } from "@/app/lib/hosting/servers";
+import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { HardDrive, MemoryStick, Server } from "lucide-react";
 import type { Metadata } from "next";
@@ -196,13 +197,14 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
     const { rich, t } = await getTranslations("managed-server");
     // Region names live with onboarding in the servers namespace, so both pages share one translation.
     const { t: tServers } = await getTranslations("servers");
-    const [deletionStatus, notices, move, managers] = await Promise.all([
+    const [deletionStatus, notices, move, managers, impersonating] = await Promise.all([
         server.accessRole === "owner"
             ? getMyServerDeletionStatus(accessToken, server.serverId, AbortSignal.timeout(5_000)).catch(() => null)
             : null,
         readServerNotices(accessToken, server.serverId),
         readServerMoveStatus(accessToken, server.serverId),
         server.accessRole === "owner" ? readServerManagers(accessToken, server.serverId) : null,
+        hasImpersonationSelection(),
     ]);
     const initializing = INITIALIZING_SERVER_STATES.has(server.operationState);
     // Installation finishes before the first health check. A setup retry can still erase uploads.
@@ -231,14 +233,15 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
         initialSection={initializing ? "Console" : initialSection}
         interactionLocked={initializing}
         address={address}
-        visibility={<ServerVisibilitySetting serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing} />}
+        visibility={<ServerVisibilitySetting serverAccess={server.serverAccess} serverAccessPending={server.serverAccessPending}
+            serverId={server.serverId} visibility={server.visibility} accessRole={server.accessRole} expectedUpdatedAt={server.updatedAt} disabled={initializing || (impersonating && server.visibility !== "public")} />}
         notice={server.runtimeInsightWarning ? rich("page.liveStatusDetailsUnavailable", discordSupportSlots(t)) : undefined}
         summary={t("page.managedSummary", { region: localizedRegionLabel(tServers, server.friendlyRegion), access: managedAccessLabels[server.accessRole] })}
         status={<Suspense fallback={<ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={false} />}>
             <ManagedServerStatus accessToken={accessToken} server={server} move={move} checkBackup={server.accessRole === "owner" || server.accessRole === "manager"} />
         </Suspense>}
     >
-        <ManagedServerSections userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} managers={managers} campaignReads={campaignReads} />
+        <ManagedServerSections impersonating={impersonating} userId={userId} accessToken={accessToken} server={server} deletionStatus={deletionStatus} managers={managers} campaignReads={campaignReads} />
         <ServerWorkspacePanel section="Mods">
             <ManagedServerMods key={`${userId}:${server.serverId}`} serverId={server.serverId} canManage={server.accessRole === "owner" || server.accessRole === "manager"}
                 beforeFirstStart={beforeFirstStart} warSails={campaignReads ? readCampaignWarSails(campaignReads) : undefined} />
@@ -248,6 +251,7 @@ async function ManagedServerManagementPage({ userId, accessToken, server, initia
 
 // Keeps managed controls, commands and output in the console workspace.
 function ManagedServerSections({
+    impersonating,
     userId,
     accessToken,
     server,
@@ -255,6 +259,7 @@ function ManagedServerSections({
     managers,
     campaignReads,
 }: {
+    impersonating: boolean;
     userId: string;
     accessToken: string;
     server: MyServerSummary;
@@ -262,6 +267,11 @@ function ManagedServerSections({
     managers: readonly ServerManager[] | null;
     campaignReads: CampaignReads | null;
 }) {
+    const hasAccessPanel = !impersonating && server.accessRole === "owner" && !!server.serverAccess && !!server.visibility;
+    const passwordSettings = <ManagedServerPassword key={`${userId}:${server.serverId}`} serverId={server.serverId}
+        serverAccess={hasAccessPanel ? server.serverAccess : undefined} serverAccessPending={server.serverAccessPending}
+        visibility={server.visibility} accessRole={server.accessRole}
+        operationState={server.operationState} observedGameState={server.observedGameState} expectedUpdatedAt={server.updatedAt} />;
     return (
         <ManagedServerPollingProvider readStatus={readManagedServerStatusFingerprint} initialServer={{ serverId: server.serverId, updatedAt: server.updatedAt, operationState: server.operationState }}>
             <ManagedServerMaintenanceProvider>
@@ -272,8 +282,9 @@ function ManagedServerSections({
                 </ServerWorkspacePanel>
                 <ServerWorkspacePanel section="Settings">
                     <ManagedServerMaintenance serverId={server.serverId} userId={userId} canUpdate={server.accessRole === "owner" || server.accessRole === "manager"} releaseChannel={server.releaseChannel} />
-                    <ServerSettingsPanel settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
-                    <ManagedServerPassword serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
+                    {hasAccessPanel && passwordSettings}
+                    <ServerSettingsPanel hideVisibility={hasAccessPanel || impersonating} settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
+                    {!hasAccessPanel && passwordSettings}
                     <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />
                 </ServerWorkspacePanel>
                 <Suspense fallback={<><ServerWorkspacePanel section="Backups"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel><ServerWorkspacePanel section="Save & config"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel></>}>

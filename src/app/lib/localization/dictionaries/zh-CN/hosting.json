@@ -33,7 +33,7 @@
   "steps.connect.title": "登录并连接 Patreon",
   "steps.connect.description": "在本网站登录并连接你的 Patreon 账户，以便我们确认你的会员资格。",
   "steps.play.title": "命名、选择地区、开玩",
-  "steps.play.description": "选择名称和地区，设置游戏密码，并将连接信息分享给好友。你可以导入现有存档，也可以开始新的战役。",
+  "steps.play.description": "选择名称和地区。你可以设置密码，让服务器保持私密，也可以公开服务器，让任何人都能免密加入。导入存档或开始新战役。",
   "faq.eyebrow": "问题",
   "faq.heading": "常见问题",
   "faq.different.question": "这和普通的 Bannerlord 服务器托管有什么不同？",

@@ -6,6 +6,7 @@ import { ownerRefusalMessage } from "@/app/lib/hosting/owner-refusal";
 
 import { MyServersApiError, requestServerVisibility } from "@/app/lib/hosting/my-servers";
 import { getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
+import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { hasExactKeys, isRecord } from "../../../supabase/functions/_shared/dto-validation";
 import { parseVisibilityMutation, REQUEST_ID, type VisibilityMutation } from "../../../supabase/functions/_shared/server-visibility-contract";
@@ -25,6 +26,9 @@ export async function setServerVisibility(value: unknown): Promise<{ ok: boolean
     } catch { return { ok: false, rejected: true, message: t("server-visibility.theVisibilityUpdateIsInvalid") }; }
     let accessToken: string;
     try {
+        if (input.visibility === "public" && await hasImpersonationSelection()) {
+            return { ok: false, rejected: true, message: t("access.ownerOnly") };
+        }
         const supabase = await getSupabaseServerClient();
         const [{ data: userData }, { data: sessionData }] = await Promise.all([
             supabase.auth.getUser(), supabase.auth.getSession(),
@@ -70,13 +74,13 @@ export async function setServerVisibility(value: unknown): Promise<{ ok: boolean
 
 /**
  * A revision conflict usually means another write advanced the server, not that its visibility changed.
- * Visibility has only two values, so if it still differs from the owner's explicit choice, apply that choice
- * once at the current revision. Returns the acknowledged revision, or null when the owner can no longer act.
+ * Retry publishing only if the latest summary proves the password has taken effect.
  */
 async function retryAtCurrentRevision(accessToken: string, input: VisibilityMutation): Promise<string | null> {
     const server = await getMyServerSummary(accessToken, input.serverId, undefined, { includeRuntimeInsight: false });
     if (!server || server.accessRole !== "owner") return null;
     if ((server.visibility ?? "private") === input.visibility) return server.updatedAt;
+    if (input.visibility === "public" && (server.serverAccess !== "password" || server.serverAccessPending !== false)) return null;
     const result = await requestServerVisibility(accessToken, { ...input, expectedUpdatedAt: server.updatedAt }, crypto.randomUUID());
     return result.updatedAt;
 }

@@ -1,4 +1,11 @@
 {
+  "access.unknown": "Si le serveur n’a pas de mot de passe, tout le monde pourra le trouver, le rejoindre et participer à la campagne.",
+  "access.title": "Accès au serveur",
+  "access.private": "Privé",
+  "access.public": "Public",
+  "access.privateHelp": "Non répertorié · Mot de passe requis",
+  "access.publicHelp": "Répertorié · Sans mot de passe",
+  "access.confirm": "Tout le monde pourra trouver ce serveur, le rejoindre sans mot de passe et participer à la campagne. Le rendre public ?",
   "error.maintenance": "Le service est temporairement indisponible pour maintenance. Réessayez dans quelques minutes.",
   "managementWorkspace.information": "Informations",
   "managementWorkspace.listAvailableConsoleCommands": "Lister les commandes de console disponibles",

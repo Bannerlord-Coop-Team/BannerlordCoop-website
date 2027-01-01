@@ -26,7 +26,8 @@ vi.mock("@/app/lib/localization/server", () => ({
     getTranslations: async (namespace: keyof typeof serverTestMessages) => createTranslator("en", serverTestMessages[namespace]),
 }));
 
-const mocks = vi.hoisted(() => ({
+vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: mocks.viewAs }));
+const mocks = vi.hoisted(() => ({ viewAs: vi.fn(),
     getUser: vi.fn(), getSession: vi.fn(), managedServers: vi.fn(), preview: vi.fn(), hostedAccess: vi.fn(),
     backups: vi.fn(), backupStatus: vi.fn(), files: vi.fn(), requestBackup: vi.fn(), requestVisibility: vi.fn(), refresh: vi.fn(),
     saves: vi.fn(), generations: vi.fn(), notices: vi.fn(), move: vi.fn(), deletion: vi.fn(),
@@ -80,6 +81,7 @@ function page(serverId: string = managedId) {
 
 beforeEach(() => {
     vi.resetAllMocks();
+    mocks.viewAs.mockResolvedValue(false);
     mocks.getUser.mockResolvedValue({ data: { user: { id: "user" } } });
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: "token" } } });
     mocks.hostedAccess.mockReturnValue(true);
@@ -381,6 +383,42 @@ it("keeps preview visibility non-operational without a managed server", async ()
     const settings = await findServerElement(tree, "ServerSettingsPanel");
     expect(settings!.props.visibilityAccess).toBeUndefined();
     expect(settings!.props.visibility).toBeUndefined();
+});
+
+it.each(["password", undefined])("hides publication controls in View as with password state %s", async serverAccess => {
+    mocks.viewAs.mockResolvedValue(true);
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, visibility: "private", serverAccess });
+    const tree = await page();
+    const workspace = await findServerElement(tree, "ServerManagementWorkspace");
+    expect(workspace!.props.visibility.props.disabled).toBe(true);
+    expect((await findServerElement(tree, "ServerSettingsPanel"))!.props.hideVisibility).toBe(true);
+    expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccess: undefined });
+});
+
+it.each([true, false, undefined])("passes summary restart status %s to access and listing controls", async serverAccessPending => {
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, visibility: "private", serverAccess: "password", serverAccessPending });
+    const tree = await page();
+    const workspace = await findServerElement(tree, "ServerManagementWorkspace");
+    expect(workspace!.props.visibility.props.serverAccessPending).toBe(serverAccessPending);
+    expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccessPending });
+});
+
+it.each(["owner", "manager", "support", "admin"])("offers combined access only to a supported owner (%s)", async accessRole => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, accessRole, visibility: "public", serverAccess: "password" });
+    const tree = await page();
+    const settings = await findServerElement(tree, "ServerSettingsPanel");
+    const password = await findServerElement(tree, "ManagedServerPassword");
+    expect(settings!.props.hideVisibility).toBe(accessRole === "owner");
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerPollingProvider>{password}</ManagedServerPollingProvider></TestLocalization>));
+        if (accessRole === "owner") {
+            expect(container.textContent).toContain("Listed · Password required");
+            expect(container.querySelector('details input[type="password"]')).not.toBeNull();
+        } else expect(container.children).toHaveLength(0);
+    } finally { await act(async () => root.unmount()); }
 });
 
 it("updates the managed identity through both controls and waits for authoritative refresh", async () => {

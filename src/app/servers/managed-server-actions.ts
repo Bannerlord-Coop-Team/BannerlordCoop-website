@@ -14,12 +14,15 @@ import {
     requestMyServerOperation,
     requestMyServerUpdate,
     requestMyServerPassword,
+    requestServerAccess,
     type MyServerOperation,
 } from "@/app/lib/hosting/my-servers";
 import { getMyServerDeletionStatus, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
 import { serverResourceUsage, type ServerResourceUsage } from "@/app/lib/hosting/server-resource-usage";
+import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { parseServerAccessInput, REQUEST_ID } from "../../../supabase/functions/_shared/server-visibility-contract";
 import { parseStartCancellationInput, type StartCancellationInput } from "../../../supabase/functions/_shared/server-start-queue-contract";
 
 const SERVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -195,6 +198,40 @@ function hasExactKeys(value: Record<string, unknown>, expected: readonly string[
 // Recognizes plain request objects for existing validation.
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Submit one confirmed change at exactly the revision the owner saw. Never retry at a newer revision. */
+export async function setManagedServerAccess(input: unknown, requestId: string) {
+    const { t } = await getTranslations("managed-server");
+    let parsed;
+    try {
+        if (typeof requestId !== "string" || !REQUEST_ID.test(requestId)) throw new Error("Invalid request ID");
+        parsed = parseServerAccessInput(input);
+    } catch {
+        return { ok: false, rejected: true, message: t("action.actions.theServerOperationIsInvalid") } as const;
+    }
+    try {
+        if (await hasImpersonationSelection()) return { ok: false, rejected: true, message: t("access.ownerOnly") } as const;
+        const supabase = await getSupabaseServerClient();
+        const [{ data: { user } }, { data: { session } }] = await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
+        if (!user || !session || session.user.id !== user.id) {
+            return { ok: false, rejected: false, message: t("action.actions.yourServerAccessCouldNotBeConfirmedSignInAgain") } as const;
+        }
+        const result = await requestServerAccess(session.access_token, parsed, requestId);
+        revalidatePath(`/servers/${parsed.serverId}`);
+        revalidatePath("/servers");
+        // A prior restart may still be outstanding. On replay it may already have completed.
+        const restartPending = result.restartPending ?? result.restartQueued;
+        const replay = parsed.access === "private" && parsed.password === null && result.generatedPassword === null;
+        // The refreshed summary owns the displayed configuration. A replay only acknowledges the old request.
+        const message = [!restartPending && t("access.saved"), replay && t("access.alreadyShown")].filter(Boolean).join(" ");
+        return { ok: true, generatedPassword: result.generatedPassword, message, warnRestart: restartPending && result.restartQueued } as const;
+    } catch (error) {
+        const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);
+        const refusal = ownerRefusalMessage(error, t);
+        return { ok: false, rejected: stale || refusal !== null, message: refusal ?? await ownerMaintenanceMessage(error)
+            ?? t(stale ? "server-visibility.theServerChangedRefreshAndTryAgain" : "access.unconfirmed") } as const;
+    }
 }
 
 // Authenticates password changes and localizes the existing result.

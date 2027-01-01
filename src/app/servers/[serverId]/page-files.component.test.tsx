@@ -7,6 +7,7 @@ import type { OwnerFileStatus } from "../../../../supabase/functions/_shared/ser
 import ServerPage from "./page";
 import { createTranslator } from "@/app/lib/localization/translator";
 
+vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: async () => false }));
 vi.mock("@/app/lib/localization/server", () => ({
     getLocale: async () => "en",
     getMessages: async () => serverTestMessages,

@@ -1,5 +1,6 @@
 // Shared closed, public DTOs: usable by both the Edge boundary and website facade.
 // Regions are keys only: the control plane resolves each key against its own stored catalog.
+import type { ServerVisibility } from "./server-visibility-contract.ts";
 import { hasExactKeys, isRecord } from "./dto-validation.ts";
 import { isRegionKey, MAXIMUM_REGIONS } from "./hosting-regions.ts";
 
@@ -9,7 +10,7 @@ const MAXIMUM_OTHER_REQUESTS = 32;
 export const ONBOARDING_UNAVAILABLE_REASONS = ["provider_cannot_assign", "required_approval_missing", "pilot_only", "provisioning_paused", "validated_build_unavailable"] as const;
 export type OnboardingReleaseChannel = "stable" | "nightly";
 export type OnboardingMutation =
-    | { action: "create-server"; displayName: string; releaseChannel?: OnboardingReleaseChannel; region: string }
+    | { action: "create-server"; access?: ServerVisibility; displayName: string; releaseChannel?: OnboardingReleaseChannel; region: string }
     | { action: "request-region"; region: string };
 export type OnboardingIntent = OnboardingMutation & { requestId: string };
 // A stored request keeps the key it was made with, which may no longer be offered.
@@ -32,7 +33,7 @@ export type OnboardingResult =
 /** The exact control-plane operations onboarding sends; owners never send placements. */
 type OnboardingControlPlaneRequest =
     | { operation: "server-onboarding"; input: { version: typeof ONBOARDING_SUMMARY_VERSION } }
-    | { operation: "create-server"; input: { displayName: string; region: string; releaseChannel?: OnboardingReleaseChannel } }
+    | { operation: "create-server"; input: { access?: ServerVisibility; displayName: string; region: string; releaseChannel?: OnboardingReleaseChannel } }
     | { operation: "request-region"; input: { region: string } };
 
 /** The control-plane request for the owner's onboarding summary. */
@@ -73,11 +74,14 @@ export function parseOnboardingMutation(value: unknown): OnboardingMutation {
     }
     if (value.action !== "create-server") throw invalid();
     const hasChannel = Object.hasOwn(value, "releaseChannel");
-    if (!hasExactKeys(value, ["action", "displayName", "region", ...(hasChannel ? ["releaseChannel"] : [])])) throw invalid();
+    const hasAccess = Object.hasOwn(value, "access");
+    if (hasAccess && value.access !== "public" && value.access !== "private") throw invalid();
+    if (!hasExactKeys(value, ["action", "displayName", "region", ...(hasAccess ? ["access"] : []), ...(hasChannel ? ["releaseChannel"] : [])])) throw invalid();
     if (hasChannel && value.releaseChannel !== "stable" && value.releaseChannel !== "nightly") throw invalid();
     const displayName = normalizeOnboardingName(value.displayName);
     if (displayName === null) throw invalid();
     return { action: value.action, displayName, region: value.region,
+        ...(hasAccess ? { access: value.access as ServerVisibility } : {}),
         ...(hasChannel ? { releaseChannel: value.releaseChannel as OnboardingReleaseChannel } : {}) };
 }
 /** Parses a retained or submitted intent: a mutation plus its lowercased idempotency UUID. */
