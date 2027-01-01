@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, pendingFirstCharge, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { firstChargeState, hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -130,7 +130,8 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         const charge = attributes.last_charge_status;
         const trial = attributes.is_free_trial;
         const gifted = attributes.is_gifted;
-        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes);
+        const first = verifiedAt ? firstChargeState(attributes, verifiedAt) : undefined;
+        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes) || first === "ended";
         const knownBillingFlags = (trial === null || typeof trial === "boolean") && typeof gifted === "boolean";
         if (!knownBillingFlags) {
             if (!knownUnpaid) throw new Error("billing_flags_invalid");
@@ -140,7 +141,7 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
             else if (!knownUnpaid) {
                 const reason = unsettledCharge(charge, attributes.last_charge_date, verifiedAt);
                 // Let the allocation validator check the tier without granting the independent website role.
-                if (!verifiedAt || reason !== "charge_pending" || !pendingFirstCharge(attributes)) throw new Error(reason);
+                if (reason !== "charge_pending" || first !== "pending") throw new Error(reason);
             }
         }
     }

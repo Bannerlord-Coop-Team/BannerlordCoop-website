@@ -35,9 +35,13 @@ test("policy is bounded, closed and disabled without reviewed IDs", () => {
 });
 test("only an active, entitled first Pending charge qualifies through OAuth and creator reads", async () => {
     assert.ok(new URL(PATREON_IDENTITY_URL).searchParams.get("fields[member]")?.split(",").includes("campaign_lifetime_support_cents"));
+    assert.ok(new URL(PATREON_IDENTITY_URL).searchParams.get("fields[member]")?.split(",").includes("pledge_relationship_start"));
     for (const [label, changes, qualifies] of [
         ["pending", {}, true],
         ["undated", { last_charge_date: null }, true],
+        ["missing start", { pledge_relationship_start: undefined }, false],
+        ["invalid start", { pledge_relationship_start: "2026-02-30T00:00:00Z" }, false],
+        ["future start", { pledge_relationship_start: "2026-09-07T12:00:00.001Z" }, false],
         ["renewal", { campaign_lifetime_support_cents: 1 }, false],
         ["unknown history", { campaign_lifetime_support_cents: null }, false],
         ["invalid history", { campaign_lifetime_support_cents: "0" }, false],
@@ -51,7 +55,7 @@ test("only an active, entitled first Pending charge qualifies through OAuth and 
         ["invalid date", { last_charge_date: "invalid" }, false],
     ] as const) {
         const body = identity();
-        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0 }, changes);
+        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0, pledge_relationship_start: now }, changes);
         const oauth = await verifyPatreonMembership(body, policy, now);
         assert.equal(oauth.evidence.verification === "qualifying", qualifies, label);
         assert.equal(oauth.evidence.paidThroughAt, null);
@@ -61,8 +65,29 @@ test("only an active, entitled first Pending charge qualifies through OAuth and 
     }
 });
 
+test("rechecks and relinks stop funding at 48 hours from the pledge, with no allowance beyond 72 hours", async () => {
+    const start = Date.parse(now), hour = 3_600_000;
+    for (const elapsed of [0, 6 * hour, 36 * hour, 48 * hour - 1, 48 * hour, 60 * hour, 72 * hour, 96 * hour]) {
+        const at = new Date(start + elapsed).toISOString();
+        const body = identity();
+        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", last_charge_date: null,
+            campaign_lifetime_support_cents: 0, pledge_relationship_start: now });
+        const oauth = await verifyPatreonMembership(body, policy, at);
+        const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, at);
+        const expired = elapsed >= 48 * hour;
+        for (const { evidence } of [oauth, creator]) {
+            assert.equal(evidence.paidThroughAt, null);
+            assert.equal(evidence.verification, expired ? "nonqualifying" : "qualifying");
+            if (!expired) assert.ok(Date.parse(validUntil(evidence)!) <= start + 72 * hour);
+            else assert.deepEqual(evidence.tierIds, []);
+        }
+        assert.equal(oauth.evidence.paidAccessEndedAt, undefined);
+        assert.equal(creator.evidence.paidAccessEndedAt, expired ? at : undefined);
+    }
+});
+
 test("a failed first payment confirms loss only on a creator read, leaving renewals unchanged", async () => {
-    for (const status of ["Declined", "Deleted"]) {
+    for (const status of ["Declined", "Deleted", null]) {
         for (const lifetime of [0, 1, null]) {
             const body = identity();
             Object.assign(body.included[0].attributes, { last_charge_status: status, campaign_lifetime_support_cents: lifetime });
@@ -71,6 +96,30 @@ test("a failed first payment confirms loss only on a creator read, leaving renew
             assert.equal(evidence.paidAccessEndedAt, undefined);
             const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
             assert.equal(creator.evidence.paidAccessEndedAt, lifetime === 0 ? now : undefined);
+            if (lifetime === 0) assert.deepEqual(creator.evidence.tierIds, []);
+        }
+    }
+});
+
+test("an old pledge alone cannot end a payment, gift, renewal or incomplete read", async () => {
+    for (const [changes, expected] of [
+        [{ last_charge_status: "Paid" }, "qualifying"],
+        [{ last_charge_status: null, is_gifted: true }, "qualifying"],
+        [{ last_charge_status: "Pending", campaign_lifetime_support_cents: 1 }, "review_required"],
+        [{ last_charge_status: "Pending", campaign_lifetime_support_cents: undefined }, "review_required"],
+        [{ last_charge_status: "Pending", is_free_trial: true }, "review_required"],
+        [{ last_charge_status: undefined }, "unknown"],
+    ] as const) {
+        const body = identity();
+        Object.assign(body.included[0].attributes, { campaign_lifetime_support_cents: 0, pledge_relationship_start: "2026-01-01T00:00:00Z" }, changes);
+        const { evidence } = await verifyPatreonMembership(body, policy, now);
+        assert.equal(evidence.verification, expected);
+        const read = verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+        if (expected === "unknown") await assert.rejects(read, /Invalid charge status/u);
+        else {
+            const creator = await read;
+            assert.equal(creator.evidence.verification, expected);
+            assert.equal(creator.evidence.paidAccessEndedAt, undefined);
         }
     }
 });
@@ -78,7 +127,7 @@ test("a failed first payment confirms loss only on a creator read, leaving renew
 test("a pending first payment cannot substitute for an entitled hosting tier", async () => {
     for (const empty of [true, false]) {
         const body = identity();
-        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0 });
+        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0, pledge_relationship_start: now });
         if (empty) body.included[0].relationships!.currently_entitled_tiers!.data = [];
         else body.included[2].attributes.amount_cents = 0;
         assert.notEqual((await verifyPatreonMembership(body, policy, now)).evidence.verification, "qualifying");

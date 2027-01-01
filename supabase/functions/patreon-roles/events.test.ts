@@ -7,6 +7,8 @@ import { after, before, beforeEach, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { staticCreatorToken } from "../_shared/patreon-creator-token.ts";
 import { createPatreonRoleHandler } from "../_shared/patreon-roles.ts";
+import { PatreonAdapter } from "../_shared/nightly-v2/entitlements.ts";
+import { singleConnectionDatabase } from "../nightly-gateway/test-harness.ts";
 
 const campaign = "12345", tier = "28995946", patreonUser = "123";
 const member = "11111111-1111-4111-8111-111111111111";
@@ -647,7 +649,7 @@ test("a blocked link qualifies at its next retry without another OAuth or webhoo
     assert.equal(await roleReadFailure(), "charge_pending");
     // Advance the retry in the fixture and supply the newly requested campaign history.
     await db.exec("update patreon_roles.memberships set due_at=now()");
-    Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0 });
+    Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, pledge_relationship_start: new Date(Date.now() - 60_000).toISOString() });
     assert.equal((await runWorker(worker)).status, 200);
     assert.equal(await roleReadFailure(), null);
     const head = await allocationHead();
@@ -655,14 +657,16 @@ test("a blocked link qualifies at its next retry without another OAuth or webhoo
     await acknowledgeAllocation(Number(head.revision));
 });
 
-for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "Fraud", "Deleted"]) {
+for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "Fraud", "Deleted", null, "Pending"]) {
     test(`the scheduled first Pending charge funds hosting, then ${outcome} updates the same link`, async () => {
         await allocationLink();
         const fixture = allocationSnapshot();
-        Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, last_charge_status: "Pending", last_charge_date: null });
+        Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, last_charge_status: "Pending", last_charge_date: null,
+            pledge_relationship_start: new Date(Date.now() - 60_000).toISOString() });
         const worker = allocationHandler(async input => {
             const url = new URL(String(input));
             assert.ok(url.searchParams.get("fields[member]")?.split(",").includes("campaign_lifetime_support_cents"));
+            assert.ok(url.searchParams.get("fields[member]")?.split(",").includes("pledge_relationship_start"));
             return Response.json(fixture);
         });
         assert.equal((await runWorker(worker)).status, 200);
@@ -671,11 +675,14 @@ for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "F
         assert.equal(await role(), "User");
         await acknowledgeAllocation(Number(pending.revision));
         Object.assign(fixture.data.attributes, { last_charge_status: outcome, campaign_lifetime_support_cents: outcome === "Paid" ? 5000 : 0 });
+        if (outcome === "Pending") Object.assign(fixture.data.attributes, { pledge_relationship_start: "2026-09-01T00:00:00Z" });
         await allocationEvent(worker);
         assert.equal((await runWorker(worker)).status, 200);
         const next = await allocationHead();
         assert.equal(next.evidence.verification, outcome === "Paid" ? "qualifying" : "nonqualifying");
         assert.equal(typeof next.evidence.paidAccessEndedAt === "string", outcome !== "Paid");
+        if (outcome !== "Paid") assert.deepEqual(next.evidence.tierIds, []);
+        assert.equal(await new PatreonAdapter(singleConnectionDatabase(db)).check(user), outcome === "Paid" ? "funded" : "unfunded");
         assert.equal(await role(), outcome === "Paid" ? "Standard Server" : "User");
         await acknowledgeAllocation(Number(next.revision));
     });

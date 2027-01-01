@@ -3,24 +3,24 @@
 A member qualifies only while entitled to a paid tier or level whose list price is at
 least $20 (`minimumCents` / `minimumPrice`), whatever its id and whatever discount they
 pay; `qualifyingTierIds`/`qualifyingLevelIds` stay in the policy but no longer gate.
-A complete creator-authenticated Patreon read of an `active_patron`, `declined_patron`
-or `former_patron` whose last charge is not `Pending` adds `nonqualifying` evidence with
-`paidAccessEndedAt` (the observation time, not a guessed expiry) when:
+A creator read records `nonqualifying` evidence with `paidAccessEndedAt` set to
+the observation time for a reversal (`Refunded`, `Refunded by Patreon`, `Fraud`),
+or when an active, declined or former patron has no qualifying tier and no
+pending charge. Remaining paid tiers stay in `tierIds`.
 
-- no such tier is entitled
-- a [first charge](patreon-allocation-webhooks.md) ends in `Declined` or `Deleted` with
-  zero campaign payment history and both trial and gift flags false, or
-- the last charge is reversed (`Refunded`, `Refunded by Patreon`, `Fraud`), even while
-  Patreon still lists the tier.
-
-`tierIds` keeps the remaining paid tiers, for example a $5 tier, and drops $0 tiers.
+For a [first charge](patreon-allocation-webhooks.md) with explicit zero campaign
+payment history and both trial and gift flags false, the worker also records
+loss at 48 hours of pending status measured from pledge start, or on `Declined`,
+`Deleted` or an explicit null charge status. An omitted status cannot establish
+a cleared charge. First-charge losses clear `tierIds` even if Patreon still lists
+a tier, so the failed charge cannot fund a sponsor code.
 
 **Gifts.** An uncharged gift (`is_gifted: true`, `last_charge_status: null`) counts as paid.
 Patreon has no gift expiry field, so a gift ends when its $20+ tier is no longer entitled.
 That read records loss at the observation time, including with `patron_status: null`.
 Ended gifts fire no `members:pledge:delete` webhook, so the six-hour refresh finds them.
 
-- **Never loss:** a still-entitled $20+ tier with an unreversed renewal, a pending charge,
+- **Never loss:** a still-entitled $20+ tier with an unreversed renewal, a pending renewal,
   incomplete or conflicting data, free trials, a gift still listing the tier, outages, OAuth reads (a reversed
   charge there is `nonqualifying` without `paidAccessEndedAt`), and an ungifted
   `patron_status: null` (free, never paid; stays `review_required`).

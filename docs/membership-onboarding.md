@@ -79,7 +79,7 @@ stays outside the membership snapshot and outbox.
 
 The fixed identity URL requests `identity identity.memberships`, includes
 `memberships.campaign,memberships.currently_entitled_tiers.campaign,memberships.user`,
-and explicitly requests member status, charge, campaign payment history, entitled amount, trial and gift flags,
+and explicitly requests member status, charge, pledge start, campaign payment history, entitled amount, trial and gift flags,
 campaign currency and tier amount fields. HTTPS destinations are fixed, redirects
 refused, response bodies/counts and request deadlines bounded. Provider access and
 refresh tokens exist only during callback processing; no tokens/raw bodies are

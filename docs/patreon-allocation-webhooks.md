@@ -16,8 +16,12 @@ A qualifying member needs an entitled tier of the configured campaign listed at
 and complete billing evidence. A `Paid` charge or an uncharged gift qualifies.
 For a first `Pending` charge, both OAuth and the worker require a positive current
 entitlement, explicit non-trial and non-gift flags, and exactly zero
-[`campaign_lifetime_support_cents`](https://docs.patreon.com/#member). Prior
-payments or unknown history keep the renewal rules. The worker can publish
+[`campaign_lifetime_support_cents`](https://docs.patreon.com/#member). The
+provider's `pledge_relationship_start` must be valid, at or before verification
+and less than 48 hours old. Relinking does not reset the clock. Each check
+can fund new allocations for at most 24 hours, so even the last pending
+allowance expires within 72 hours of pledge start. Prior payments or unknown
+history keep the renewal rules. The worker can publish
 this allowance without granting the separate Standard Server role. Webhooks
 and the regular six-hour refresh check the outcome. Downgrades, loss of
 qualification and cancellation/expiry updates withdraw the membership allowance.
