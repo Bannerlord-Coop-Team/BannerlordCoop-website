@@ -1,4 +1,5 @@
 {
+  "action.publicUnavailable": "Şu anda herkese açık bir sunucu oluşturulamıyor. Özel seçeneğini seçin veya daha sonra tekrar deneyin.",
   "gameVersion.heading": "Katılmak için herkesin Bannerlord 1.5.7 sürümünü kullanması gerekiyor",
   "gameVersion.reason": "Steam, Bannerlord’u 1.5.8 sürümüne güncelledi. Sunucularımız hâlâ 1.5.7 sürümünü kullanıyor.",
   "gameVersion.properties": "Steam kütüphanenizde Bannerlord’a sağ tıklayıp “Özellikler”i seçin.",

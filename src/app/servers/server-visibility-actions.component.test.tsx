@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { MyServersApiError } from "@/app/lib/hosting/my-servers";
 import { setServerVisibility } from "./server-visibility-actions";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), set: vi.fn(), list: vi.fn(), revalidate: vi.fn() }));
+vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: mocks.viewAs }));
+const mocks = vi.hoisted(() => ({ viewAs: vi.fn(), auth: vi.fn(), set: vi.fn(), list: vi.fn(), revalidate: vi.fn() }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: mocks.auth }));
 vi.mock("@/app/lib/hosting/my-servers", async original => ({ ...await original<typeof import("@/app/lib/hosting/my-servers")>(), requestServerVisibility: mocks.set }));
 vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getMyServerSummary: mocks.list }));
@@ -23,6 +24,7 @@ const current = { serverId, accessRole: "owner", visibility: "public", updatedAt
 
 beforeEach(() => {
     vi.resetAllMocks();
+    mocks.viewAs.mockResolvedValue(false);
     mocks.auth.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: "owner" } } }),
         getSession: async () => ({ data: { session: { user: { id: "owner" }, access_token: "verified-token" } } }) } });
     mocks.set.mockResolvedValue({ outcome: "updated", serverId, visibility: "private", updatedAt: "2026-10-01T00:00:06.000Z" });
@@ -39,9 +41,15 @@ it("applies the owner's choice once at the current revision when another write a
     expect(mocks.revalidate).toHaveBeenCalledWith(`/servers/${serverId}`);
 });
 
-it("does not publish a now password-free campaign on a stale listing confirmation", async () => {
+it("refuses View as publication before forwarding a listing request", async () => {
+    mocks.viewAs.mockResolvedValueOnce(true);
+    expect(await setServerVisibility({ ...input, visibility: "public" })).toMatchObject({ ok: false, rejected: true });
+    expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it.each(["open", undefined])("requires new consent on stale publication with password state %s", async serverAccess => {
     mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
-    mocks.list.mockResolvedValue({ ...current, visibility: "private", serverAccess: "open" });
+    mocks.list.mockResolvedValue({ ...current, visibility: "private", serverAccess });
     expect(await setServerVisibility({ ...input, visibility: "public" })).toMatchObject({ ok: false, rejected: true });
     expect(mocks.set).toHaveBeenCalledTimes(1);
 });

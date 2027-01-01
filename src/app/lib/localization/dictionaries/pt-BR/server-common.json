@@ -1,4 +1,5 @@
 {
+  "access.unknown": "Se o servidor não tiver senha, qualquer pessoa poderá encontrá-lo, entrar e jogar na campanha.",
   "access.title": "Acesso ao servidor",
   "access.private": "Privado",
   "access.public": "Público",

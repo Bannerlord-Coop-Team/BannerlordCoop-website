@@ -36,6 +36,7 @@ export function ServerSettingsPanel({ name, hideVisibility, visibility, visibili
     name: string; hideVisibility?: boolean; visibility?: Visibility; visibilityAccess?: VisibilityAccess;
 }) {
     const { rich, t } = useTranslations("managed-server");
+    const { t: shared } = useTranslations("server-common");
     const router = useRouter();
     const [saving, setSaving] = useState(false);
     const [refreshing, startRefresh] = useTransition();
@@ -142,7 +143,9 @@ export function ServerSettingsPanel({ name, hideVisibility, visibility, visibili
             nameInput.current?.focus();
             return;
         }
-        if (visibilityDirty && visibilityState.draft === "public" && !window.confirm(t("settingsPanel.makeThisServerDiscoverableInThePublicDirectoryWithIts"))) return;
+        // The independent Settings picker is used when the configured password state is unknown.
+        if (visibilityDirty && visibilityState.draft === "public"
+            && !window.confirm(`${t("settingsPanel.makeThisServerDiscoverableInThePublicDirectoryWithIts")}\n\n${shared("access.unknown")}`)) return;
         savingRef.current = true;
         setSaving(true);
         setMessage("");

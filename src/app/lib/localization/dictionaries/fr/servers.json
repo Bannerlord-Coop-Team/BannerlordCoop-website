@@ -1,4 +1,5 @@
 {
+  "action.publicUnavailable": "Impossible de créer un serveur public. Choisissez Privé ou réessayez plus tard.",
   "gameVersion.heading": "Tout le monde doit avoir Bannerlord 1.5.7 pour rejoindre la partie",
   "gameVersion.reason": "Steam a mis à jour Bannerlord vers la version 1.5.8. Nos serveurs utilisent encore la version 1.5.7.",
   "gameVersion.properties": "Dans votre bibliothèque Steam, faites un clic droit sur Bannerlord et sélectionnez « Propriétés ».",

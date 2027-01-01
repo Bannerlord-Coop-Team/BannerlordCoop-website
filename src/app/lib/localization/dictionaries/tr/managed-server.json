@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "Sunucu erişimini yalnızca sahibi değiştirebilir. Devam etmek için başka bir kullanıcı olarak görüntüleme modundan çıkın.",
   "access.listed": "Listede",
   "access.unlisted": "Listede yok",
   "access.configured": "Erişim ayarı: {state}",
@@ -12,7 +13,7 @@
   "access.saved": "Erişim ayarları kaydedildi.",
   "access.queued": "Erişim ayarları kaydedildi. Oyuncular yeniden başlatmadan 60 saniye önce uyarılacak. Yeni şifre ayarı yeniden başlatmadan sonra geçerli olacak.",
   "access.unconfirmed": "Değişiklik doğrulanamadı. Tekrar denemeden önce mevcut erişim ayarını kontrol edin.",
-  "access.alreadyShown": "Bu şifre daha önce verildi. Kaydetmediyseniz yeni bir şifre belirleyin.",
+  "access.alreadyShown": "Sunucu özel. Oluşturulan şifre daha önce verildi. Buradan kendi şifrenizi belirleyebilirsiniz.",
   "action.refusal.gameVersionRequired": "Bu güncelleme için Bannerlord {required} sürümü gerekiyor.",
   "action.refusal.gameVersionHeld": "Bu güncelleme henüz barındırdığımız sunucularda kullanılamıyor.",
   "action.refusal.gameVersionKept": "Sunucunuz şimdilik {current} sürümünde kalacak. Değişiklik yapılmadı.",

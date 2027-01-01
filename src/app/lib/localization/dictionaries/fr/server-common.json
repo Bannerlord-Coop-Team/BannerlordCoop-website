@@ -1,4 +1,5 @@
 {
+  "access.unknown": "Si le serveur n’a pas de mot de passe, tout le monde pourra le trouver, le rejoindre et participer à la campagne.",
   "access.title": "Accès au serveur",
   "access.private": "Privé",
   "access.public": "Public",

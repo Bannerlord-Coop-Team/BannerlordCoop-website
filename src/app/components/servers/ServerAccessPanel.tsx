@@ -33,25 +33,25 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
         if (disabled || (access === "private" && !generate && !password)) return;
         const warning = [access === "public" && shared("access.confirm"), running && t("access.restart")].filter(Boolean).join("\n\n");
         if (warning && !window.confirm(warning)) return;
-        // Keep the same ID for an uncertain retry. Editing the password invalidates it without storing the secret.
-        if (attempt.current?.access !== access || attempt.current.revision !== expectedUpdatedAt) {
+        // A refresh may already reflect a committed rotation. Replay its original revision and ID together.
+        if (attempt.current?.access !== access) {
             attempt.current = { access, revision: expectedUpdatedAt, id: crypto.randomUUID() };
         }
-        const requestId = attempt.current.id;
-        const input: ServerAccessInput = access === "public" ? { serverId, expectedUpdatedAt, access }
-            : { serverId, expectedUpdatedAt, access, password: generate ? null : password };
+        const { id: requestId, revision } = attempt.current;
+        const input: ServerAccessInput = access === "public" ? { serverId, expectedUpdatedAt: revision, access }
+            : { serverId, expectedUpdatedAt: revision, access, password: generate ? null : password };
         setSecret(null);
         setMessage("");
         startTransition(async () => {
             try {
                 const result = await setManagedServerAccess(input, requestId);
-                setMessage(result.message);
+                if (result.ok || result.rejected) attempt.current = null;
+                const replay = result.ok && access === "private" && generate && !result.generatedPassword;
+                setMessage(replay ? `${result.message} ${t("access.alreadyShown")}` : result.message);
                 if (result.ok) {
-                    attempt.current = null;
                     setSecret(result.generatedPassword);
                     setPassword("");
                     setEditing(false);
-                    if (access === "private" && generate && !result.generatedPassword) setMessage(t("access.alreadyShown"));
                 }
             } catch {
                 setMessage(t("access.unconfirmed"));

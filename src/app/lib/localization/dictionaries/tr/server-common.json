@@ -1,4 +1,5 @@
 {
+  "access.unknown": "Sunucunun şifresi yoksa herkes sunucuyu bulabilir, katılabilir ve seferde oynayabilir.",
   "access.title": "Sunucu erişimi",
   "access.private": "Özel",
   "access.public": "Herkese açık",

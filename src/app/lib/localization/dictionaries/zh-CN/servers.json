@@ -1,4 +1,5 @@
 {
+  "action.publicUnavailable": "目前无法创建公开服务器。请选择私密或稍后重试。",
   "gameVersion.heading": "所有玩家都需要使用《骑马与砍杀2：霸主》1.5.7 版才能加入",
   "gameVersion.reason": "Steam 已将游戏更新至 1.5.8 版。我们托管的服务器仍在运行 1.5.7 版。",
   "gameVersion.properties": "在 Steam 库中右键点击《骑马与砍杀2：霸主》，选择“属性”。",

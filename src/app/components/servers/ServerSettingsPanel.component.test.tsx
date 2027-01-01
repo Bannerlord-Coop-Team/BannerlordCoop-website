@@ -156,6 +156,15 @@ it("tells the owner when there are no managers or the list could not be read", a
     expect(container.textContent).toContain("The manager list could not be loaded.");
     expect(container.querySelector("#manager-account-email")).not.toBeNull();
 });
+it("requires conditional campaign consent in the legacy listing picker", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await render();
+    await act(async () => container.querySelector<HTMLInputElement>('input[value="public"]')!.click());
+    await submit();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("If this server has no password, anyone can find and join it and play in the campaign."));
+    expect(mocks.visibility).not.toHaveBeenCalled();
+});
+
 it("saves name and maintenance once, then carries each returned generation into visibility and release", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await render();

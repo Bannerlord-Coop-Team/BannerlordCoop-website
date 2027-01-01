@@ -1,4 +1,5 @@
 {
+  "access.unknown": "パスワードが設定されていない場合、誰でもこのサーバーを見つけて参加し、キャンペーンをプレイできます。",
   "access.title": "サーバーへのアクセス",
   "access.private": "非公開",
   "access.public": "公開",

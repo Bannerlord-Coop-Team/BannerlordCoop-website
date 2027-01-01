@@ -31,7 +31,7 @@ const releaseChannelInfo = {
 type OnboardingSummary = Summary & { supportsServerAccess?: boolean };
 
 type Props = {
-    userId: string; summary: OnboardingSummary | null; websiteSummary?: WebsiteOnboardingSummary;
+    impersonating?: boolean; userId: string; summary: OnboardingSummary | null; websiteSummary?: WebsiteOnboardingSummary;
     // The website region catalog that supplies each offered region's continent; the real catalog unless injected.
     catalog?: readonly HostingRegionDefinition[];
 };
@@ -40,7 +40,7 @@ export function ServerOnboarding(props: Props) {
     return <OnboardingSession key={props.userId} {...props} />;
 }
 /** Presents localized setup and recovery guidance around the existing request state machine. */
-function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_REGIONS }: Props) {
+function OnboardingSession({ impersonating, userId, summary, websiteSummary, catalog = HOSTING_REGIONS }: Props) {
     const { t, number } = useTranslations("servers");
     const { t: shared } = useTranslations("server-common");
     const router = useRouter();
@@ -89,6 +89,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         ? postSaveSummary : null;
     const directorySummary = websiteEligible && summary !== staleSnapshot && !postRequestAvailability?.pending ? summary : null;
     const setupSummary = receiptSummary ?? directorySummary;
+    const offerAccess = !impersonating && setupSummary?.supportsServerAccess === true;
     const canOffer = setupSummary !== null && setupSummary.eligibility.eligible && setupSummary.unavailableReason === null;
     const offerReceiptRefresh = postRequestAvailability !== null && receiptSummary === null;
     const busy = !ready || storageError || pending;
@@ -151,7 +152,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 catch { setStorageError(true); }
                 intentRef.current = null;
                 setIntent(null);
-                setStaleSnapshot(directorySnapshot.current);
+                if (response.ok || !response.editAccess) setStaleSnapshot(directorySnapshot.current);
                 availabilityGeneration.current++;
                 if (response.ok && response.result.action === "request-region") void refreshAfterRegionRequest();
                 else setPostRequestAvailability(null);
@@ -182,7 +183,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
         if (!entry?.available) return;
         try {
             const requestId = crypto.randomUUID();
-            void dispatch({ action: "create-server", displayName, region, releaseChannel, requestId, ...(setupSummary.supportsServerAccess ? { access } : {}) });
+            void dispatch({ action: "create-server", displayName, region, releaseChannel, requestId, ...(offerAccess && access === "public" ? { access } : {}) });
         } catch { setStorageError(true); }
     }
     /** Records demand for a full region the account has not already requested. */
@@ -248,7 +249,7 @@ function OnboardingSession({ userId, summary, websiteSummary, catalog = HOSTING_
                 onChoose={openAlternative} disabled={busy || intent !== null || postRequestAvailability?.pending === true}
                 onRefresh={offerReceiptRefresh ? refreshAvailability : undefined} />}
         </div>}
-        {open && <SetupDialog summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
+        {open && <SetupDialog offerAccess={offerAccess} summary={setupSummary} catalog={catalog} canOffer={canOffer} disabled={busy || intent !== null} pending={pending} result={result} receiptEmail={receiptEmail} recovery={recovery}
             selected={selected} onSelect={setSelected} onContinue={() => setResult(null)} onSubmit={createCandidate} onRequest={requestCandidate}
             onDismiss={() => setOpen(false)} onRefresh={refreshAvailability} receiptAvailabilityPending={postRequestAvailability?.pending === true}
             offerReceiptRefresh={offerReceiptRefresh} fallbackFocus={() => fallbackRef.current?.focus()} />}
@@ -328,8 +329,8 @@ function activeContinent(continents: readonly ContinentTab[], selected: string |
 }
 
 /** Collects validated server details while preserving native dialog focus and submission rules. */
-function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
-    summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
+function SetupDialog({ offerAccess, summary, catalog, canOffer, disabled, pending, result, receiptEmail, recovery, selected, onSelect, onContinue, onSubmit, onRequest, onDismiss, onRefresh, receiptAvailabilityPending, offerReceiptRefresh, fallbackFocus }: {
+    offerAccess: boolean; summary: OnboardingSummary | null; catalog: readonly HostingRegionDefinition[]; canOffer: boolean; disabled: boolean; pending: boolean; result: OnboardingResult | null; receiptEmail: boolean; recovery: ReactNode;
     selected: string | null; onSelect: (region: string) => void; onContinue: () => void;
     receiptAvailabilityPending: boolean; offerReceiptRefresh: boolean;
     onSubmit: (name: string, region: string, releaseChannel: OnboardingReleaseChannel, access: ServerVisibility) => void; onRequest: (region: string) => void; onDismiss: () => void; onRefresh: () => void; fallbackFocus: () => void;
@@ -478,7 +479,7 @@ function SetupDialog({ summary, catalog, canOffer, disabled, pending, result, re
                         </label>)}</div>
                     </fieldset></div></div>
                         </li>
-                        {summary?.supportsServerAccess && entry?.available && <li className="rounded-sm border border-white/10 bg-background/30 p-4">
+                        {offerAccess && entry?.available && <li className="rounded-sm border border-white/10 bg-background/30 p-4">
                             <fieldset className="min-w-0">
                                 <legend className="flex items-center gap-3 text-sm font-semibold"><span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-gold font-bold text-background">4</span>{shared("access.title")}</legend>
                                 <div className="mt-3 grid gap-2 sm:ml-10 sm:grid-cols-2">

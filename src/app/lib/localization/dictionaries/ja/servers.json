@@ -1,4 +1,5 @@
 {
+  "action.publicUnavailable": "現在、公開サーバーは作成できません。非公開を選ぶか、後でもう一度お試しください。",
   "gameVersion.heading": "参加者全員に Bannerlord 1.5.7 が必要です",
   "gameVersion.reason": "Steam では Bannerlord が 1.5.8 に更新されましたが、当サービスのサーバーは引き続き 1.5.7 で動作しています。",
   "gameVersion.properties": "Steam ライブラリで Bannerlord を右クリックし、「プロパティ」を選びます。",

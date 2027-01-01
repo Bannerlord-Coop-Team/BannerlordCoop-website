@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "Somente o proprietário pode alterar o acesso ao servidor. Saia do modo “Ver como” para continuar.",
   "access.listed": "Na lista",
   "access.unlisted": "Fora da lista",
   "access.configured": "Acesso configurado: {state}",
@@ -12,7 +13,7 @@
   "access.saved": "Acesso salvo.",
   "access.queued": "Acesso salvo. Os jogadores receberão um aviso 60 segundos antes da reinicialização. A nova configuração de senha será aplicada após a reinicialização.",
   "access.unconfirmed": "Não foi possível confirmar a alteração. Verifique o acesso atual antes de tentar de novo.",
-  "access.alreadyShown": "Esta senha já foi fornecida. Se você não a salvou, defina outra.",
+  "access.alreadyShown": "O servidor é privado. A senha gerada já foi fornecida. Você pode definir sua própria senha aqui.",
   "action.refusal.gameVersionRequired": "Esta atualização requer o Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "Esta atualização ainda não está disponível para os servidores que hospedamos.",
   "action.refusal.gameVersionKept": "Por enquanto, seu servidor continuará na versão {current}. Nada foi alterado.",

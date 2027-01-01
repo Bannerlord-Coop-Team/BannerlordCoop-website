@@ -1,4 +1,5 @@
 {
+  "access.unknown": "If this server has no password, anyone can find and join it and play in the campaign.",
   "access.title": "Server access",
   "access.private": "Private",
   "access.public": "Public",

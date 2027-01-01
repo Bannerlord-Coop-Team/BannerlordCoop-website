@@ -5,7 +5,8 @@ import { setManagedServerAccess } from "@/app/servers/managed-server-actions";
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
 import { ServerAccessPanel } from "./ServerAccessPanel";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
+vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: mocks.viewAs }));
+const mocks = vi.hoisted(() => ({ viewAs: vi.fn(), request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
@@ -23,6 +24,7 @@ function session(id: string) {
 }
 beforeEach(() => {
     vi.resetAllMocks();
+    mocks.viewAs.mockResolvedValue(false);
     session("owner");
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     container = document.createElement("div");
@@ -31,9 +33,9 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
-async function render(serverAccess: "password" | "open", running = false) {
+async function render(serverAccess: "password" | "open", running = false, revision = target.expectedUpdatedAt) {
     await act(async () => root.render(<TestLocalization>
-        <ServerAccessPanel {...target} serverAccess={serverAccess} visibility="public" busy={false} running={running}>
+        <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} visibility={revision === target.expectedUpdatedAt ? "public" : "private"} busy={false} running={running}>
             <span>Legacy password form</span>
         </ServerAccessPanel>
     </TestLocalization>));
@@ -74,13 +76,26 @@ it("retries generation with the same ID and dismisses the one-time password with
     expect(container.textContent).not.toContain("test-only-generated");
 });
 
-it("reports a replay without pretending another password is available", async () => {
+it("replays the original generation after a lost reply and refresh, preserving the queued restart notice", async () => {
     await render("open");
-    mocks.request.mockResolvedValue({ generatedPassword: null });
+    mocks.request.mockRejectedValueOnce(new Error("delivery lost"))
+        .mockResolvedValueOnce({ generatedPassword: null, restartQueued: true });
     await click("Private");
     await click("Save as private");
+    expect(mocks.refresh).toHaveBeenCalled();
+    await render("password", false, "2026-11-02T05:01:00.000Z");
+    await click("Save as private");
+    expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")).toBeNull();
-    expect(container.textContent).toContain("already issued");
+    expect(container.textContent).toContain("The server is private");
+    expect(container.textContent).toContain("set your own password");
+    expect(container.textContent).toContain("60 seconds");
+});
+
+it("refuses a direct Public switch during View as", async () => {
+    mocks.viewAs.mockResolvedValueOnce(true);
+    expect(await setManagedServerAccess({ ...target, access: "public" }, target.serverId)).toMatchObject({ ok: false, rejected: true });
+    expect(mocks.request).not.toHaveBeenCalled();
 });
 
 it("submits a typed password without generating or echoing it", async () => {

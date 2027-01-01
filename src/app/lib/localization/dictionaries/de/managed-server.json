@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "Nur der Besitzer kann den Serverzugang ändern. Beende „Anzeigen als“, um fortzufahren.",
   "access.listed": "Gelistet",
   "access.unlisted": "Nicht gelistet",
   "access.configured": "Eingestellter Zugang: {state}",
@@ -12,7 +13,7 @@
   "access.saved": "Zugang gespeichert.",
   "access.queued": "Zugang gespeichert. Die Spieler werden 60 Sekunden vor dem Neustart gewarnt. Die neue Passworteinstellung gilt nach dem Neustart.",
   "access.unconfirmed": "Die Änderung konnte nicht bestätigt werden. Prüfe den aktuellen Zugang, bevor du es erneut versuchst.",
-  "access.alreadyShown": "Dieses Passwort wurde bereits ausgegeben. Lege ein neues fest, wenn du es nicht gespeichert hast.",
+  "access.alreadyShown": "Der Server ist privat. Das erstellte Passwort wurde bereits ausgegeben. Du kannst hier ein eigenes Passwort festlegen.",
   "action.refusal.gameVersionRequired": "Dieses Update erfordert Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "Dieses Update ist für unsere gehosteten Server noch nicht verfügbar.",
   "action.refusal.gameVersionKept": "Dein Server bleibt vorerst auf Version {current}. Es wurde nichts geändert.",

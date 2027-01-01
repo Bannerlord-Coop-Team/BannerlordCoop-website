@@ -55,7 +55,12 @@ export function ServerVisibilitySetting({ serverId, serverAccess, visibility, ac
     // Confirms publishing before dispatching the retained visibility request.
     function changeVisibility(target: "private" | "public") {
         if (disabled || accessRole !== "owner" || pending || target === current) return;
-        if (target === "public" && !window.confirm(serverAccess === "open" ? shared("access.confirm") : t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts"))) return;
+        if (target === "public") {
+            const listing = t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts");
+            const warning = serverAccess === "open" ? shared("access.confirm")
+                : serverAccess === "password" ? listing : `${listing}\n\n${shared("access.unknown")}`;
+            if (!window.confirm(warning)) return;
+        }
         if (!request.current || request.current.serverId !== serverId || request.current.visibility !== target
             || request.current.expectedUpdatedAt !== expectedUpdatedAt) {
             request.current = { serverId, visibility: target, expectedUpdatedAt, requestId: crypto.randomUUID() };

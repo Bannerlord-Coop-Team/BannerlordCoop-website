@@ -34,8 +34,8 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 /** Renders the real onboarding state machine with its delivered messages. */
-async function render(summary: (OnboardingSummary & { supportsServerAccess?: boolean }) | null = onboardingSummary(), userId = "account-a", strict = false) {
-    const session = <LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><ServerOnboarding summary={summary} userId={userId} /></LocalizationProvider>;
+async function render(summary: (OnboardingSummary & { supportsServerAccess?: boolean }) | null = onboardingSummary(), userId = "account-a", strict = false, impersonating = false) {
+    const session = <LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><ServerOnboarding impersonating={impersonating} summary={summary} userId={userId} /></LocalizationProvider>;
     await act(async () => root.render(strict ? <StrictMode>{session}</StrictMode> : session));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 }
@@ -199,7 +199,30 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.querySelector<HTMLInputElement>('input[name="server-access"]:checked')?.value).toBe("private");
         await name("My Campaign");
         await click("Create server");
-        expect(mocks.request.mock.calls[0][1].access).toBe("private");
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
+    });
+    it("hides public creation in View as and sends the usual private request", async () => {
+        await render({ ...onboardingSummary(), supportsServerAccess: true }, "account-a", false, true);
+        await click("Set up server ");
+        expect(container.querySelector('input[name="server-access"]')).toBeNull();
+        await name("My Campaign");
+        await click("Create server");
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
+    });
+    it("lets the owner choose Private after an old Edge definitively refuses Public", async () => {
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        mocks.request.mockRejectedValueOnce(new MyServersApiError("invalid_request", "Invalid", false, undefined, true, null, 400));
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        await click("Set up server ");
+        await name("My Campaign");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="public"]')!.click());
+        await click("Create server");
+        expect(stored()).toBeNull();
+        expect(container.textContent).toContain("Choose Private");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="private"]')!.click());
+        await click("Create server");
+        expect(mocks.request.mock.calls[1][1]).not.toHaveProperty("access");
+        expect(mocks.request.mock.calls[1][1].requestId).not.toBe(mocks.request.mock.calls[0][1].requestId);
     });
     it("requires consent before persisting a public create and keeps its access on exact retries", async () => {
         const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);

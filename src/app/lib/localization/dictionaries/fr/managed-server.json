@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "Seul le propriétaire peut modifier l’accès au serveur. Quittez le mode « Voir en tant que » pour continuer.",
   "access.listed": "Répertorié",
   "access.unlisted": "Non répertorié",
   "access.configured": "Accès configuré : {state}",
@@ -12,7 +13,7 @@
   "access.saved": "Accès enregistré.",
   "access.queued": "Accès enregistré. Les joueurs seront avertis 60 secondes avant le redémarrage. Le nouveau réglage du mot de passe s’appliquera après le redémarrage.",
   "access.unconfirmed": "Impossible de confirmer la modification. Vérifiez l’accès actuel avant de réessayer.",
-  "access.alreadyShown": "Ce mot de passe a déjà été fourni. Si vous ne l’avez pas enregistré, définissez-en un autre.",
+  "access.alreadyShown": "Le serveur est privé. Le mot de passe généré a déjà été fourni. Vous pouvez définir votre propre mot de passe ici.",
   "action.refusal.gameVersionRequired": "Cette mise à jour nécessite Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "Cette mise à jour n’est pas encore disponible sur les serveurs que nous hébergeons.",
   "action.refusal.gameVersionKept": "Votre serveur reste pour l’instant en version {current}. Aucune modification n’a été apportée.",

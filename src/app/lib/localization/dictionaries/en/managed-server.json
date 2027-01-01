@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "Only the owner can change server access. Exit View as to continue.",
   "access.listed": "Listed",
   "access.unlisted": "Unlisted",
   "access.configured": "Configured access: {state}",
@@ -12,7 +13,7 @@
   "access.saved": "Access saved.",
   "access.queued": "Access saved. Players will have 60 seconds’ notice before the restart. The new password setting takes effect after restart.",
   "access.unconfirmed": "We couldn’t confirm the change. Check the current access setting before trying again.",
-  "access.alreadyShown": "This password was already issued. If you didn’t save it, set a new one.",
+  "access.alreadyShown": "The server is private. The generated password was already issued. You can set your own password here.",
   "action.refusal.gameVersionRequired": "This update needs Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "This update isn’t available for hosted servers yet.",
   "action.refusal.gameVersionKept": "Your hosted server is staying on {current} for now. No changes were made.",

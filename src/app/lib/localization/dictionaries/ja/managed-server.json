@@ -1,4 +1,5 @@
 {
+  "access.ownerOnly": "サーバーのアクセス設定を変更できるのは所有者だけです。別のユーザーとしての表示を終了してください。",
   "access.listed": "一覧に表示",
   "access.unlisted": "一覧に非表示",
   "access.configured": "現在の設定：{state}",
@@ -12,7 +13,7 @@
   "access.saved": "アクセス設定を保存しました。",
   "access.queued": "アクセス設定を保存しました。再起動の60秒前にプレイヤーに通知されます。新しいパスワード設定は再起動後に反映されます。",
   "access.unconfirmed": "変更を確認できませんでした。現在のアクセス設定を確認してからやり直してください。",
-  "access.alreadyShown": "このパスワードは発行済みです。保存しなかった場合は新しいパスワードを設定してください。",
+  "access.alreadyShown": "サーバーは非公開です。自動生成されたパスワードは発行済みです。ここで自分のパスワードを設定できます。",
   "action.refusal.gameVersionRequired": "このアップデートには Bannerlord {required} が必要です。",
   "action.refusal.gameVersionHeld": "このアップデートは当サービスのサーバーではまだ利用できません。",
   "action.refusal.gameVersionKept": "お使いのサーバーは当面 {current} のままです。変更は行われていません。",

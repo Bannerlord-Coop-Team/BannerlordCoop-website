@@ -19,6 +19,7 @@ import {
 } from "@/app/lib/hosting/my-servers";
 import { getMyServerDeletionStatus, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
 import { serverResourceUsage, type ServerResourceUsage } from "@/app/lib/hosting/server-resource-usage";
+import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { parseServerAccessInput, REQUEST_ID } from "../../../supabase/functions/_shared/server-visibility-contract";
@@ -207,13 +208,14 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
         if (typeof requestId !== "string" || !REQUEST_ID.test(requestId)) throw new Error("Invalid request ID");
         parsed = parseServerAccessInput(input);
     } catch {
-        return { ok: false, message: t("action.actions.theServerOperationIsInvalid") } as const;
+        return { ok: false, rejected: true, message: t("action.actions.theServerOperationIsInvalid") } as const;
     }
     try {
+        if (await hasImpersonationSelection()) return { ok: false, rejected: true, message: t("access.ownerOnly") } as const;
         const supabase = await getSupabaseServerClient();
         const [{ data: { user } }, { data: { session } }] = await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
         if (!user || !session || session.user.id !== user.id) {
-            return { ok: false, message: t("action.actions.yourServerAccessCouldNotBeConfirmedSignInAgain") } as const;
+            return { ok: false, rejected: false, message: t("action.actions.yourServerAccessCouldNotBeConfirmedSignInAgain") } as const;
         }
         const result = await requestServerAccess(session.access_token, parsed, requestId);
         revalidatePath(`/servers/${parsed.serverId}`);
@@ -222,7 +224,8 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
             message: t(result.restartQueued ? "access.queued" : "access.saved") } as const;
     } catch (error) {
         const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);
-        return { ok: false, message: ownerRefusalMessage(error, t) ?? await ownerMaintenanceMessage(error)
+        const refusal = ownerRefusalMessage(error, t);
+        return { ok: false, rejected: stale || refusal !== null, message: refusal ?? await ownerMaintenanceMessage(error)
             ?? t(stale ? "server-visibility.theServerChangedRefreshAndTryAgain" : "access.unconfirmed") } as const;
     }
 }
