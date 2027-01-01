@@ -108,9 +108,10 @@ test("creator requests, access and retries match main across billing combination
             if (!lines.length) continue;
             const entry = JSON.parse(lines.pop()!);
             const code = expected.detail ?? expected.verdict ?? expected.failure;
-            assert.deepEqual(Object.keys(entry).sort(), ["account", "code", "reason"]);
+            assert.deepEqual(Object.keys(entry).sort(), ["account", "activePatron", "eligibleTier", "reason"]);
             assert.equal(entry.account, "22222222");
-            assert.equal(entry.code, code);
+            assert.equal(entry.activePatron, status === "active_patron");
+            assert.equal(entry.eligibleTier, entitled);
             assert.match(entry.reason, /^[a-z_]+$/u);
             if (code === "billing_flags_invalid") assert.equal(entry.reason, code);
             else if (!entitled) assert.equal(entry.reason, "no_eligible_tier");

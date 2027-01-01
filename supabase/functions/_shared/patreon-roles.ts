@@ -43,7 +43,8 @@ function logUnqualified(job: ObjectValue, check: PatreonCheck, code: string) {
     const account = record(job.allocationFence) && job.allocationFence.accountId;
     if (typeof account !== "string" || !UUID.test(account)) return;
     try {
-        console.info(JSON.stringify({ account: account.slice(0, 8), code, reason: check.reason ?? code }));
+        console.info(JSON.stringify({ account: account.slice(0, 8), reason: check.reason ?? code,
+            activePatron: check.activePatron, eligibleTier: check.eligibleTier }));
     } catch { /* Logging must never affect a member check. */ }
 }
 
@@ -271,7 +272,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     const job = object(rawJob);
                     if (typeof job.memberId !== "string" || !MEMBER_ID.test(job.memberId)
                         || !Number.isSafeInteger(job.generation) || Number(job.generation) < 1) throw new Error("invalid_job");
-                    const check: PatreonCheck = {};
+                    const check: PatreonCheck = { activePatron: false, eligibleTier: false };
                     let reason: MemberFailureReason = "upstream_unavailable";
                     try {
                         const result = await patreon(`members/${job.memberId}`, {
@@ -292,7 +293,15 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                                 allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check).catch(() => undefined);
                                 if (allocation?.evidence.verification !== "qualifying") throw error;
                                 snapshot = role(true);
-                            } else if (error.message !== "charge_not_reported") throw error;
+                            } else if (error.message !== "charge_not_reported") {
+                                // A role billing error can precede tier validation. Read only the flags from the same document.
+                                if (allocationPolicy && verifiedAt && job.allocationFence && (error.message === "billing_flags_invalid"
+                                    || error.message.startsWith("charge_") || error.message === "future_charge")) {
+                                    await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check).catch(() => undefined);
+                                    check.reason = undefined;
+                                }
+                                throw error;
+                            }
                         }
                         if (!allocation && allocationPolicy && verifiedAt) allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check);
                         // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.

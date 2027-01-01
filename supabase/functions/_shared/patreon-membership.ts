@@ -111,7 +111,7 @@ function chargeTimestamp(value: unknown): number | null {
 }
 
 // Private creator-read diagnostics. Keep them outside the evidence, verdict and retry codes.
-export type PatreonCheck = { reason?: string };
+export type PatreonCheck = { reason?: string; activePatron: boolean; eligibleTier: boolean };
 
 function checkReason(billing: Record<string, unknown>, hasQualifyingTier: boolean) {
     if (!hasQualifyingTier) return "no_eligible_tier";
@@ -225,7 +225,11 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
                 evidence.tierIds = tierIds.sort();
                 const billing = member.attributes;
                 if (!record(billing)) incomplete("Missing payment/status evidence");
-                if (check) check.reason = checkReason(billing, hasQualifyingTier);
+                if (check) {
+                    check.activePatron = billing.patron_status === "active_patron";
+                    check.eligibleTier = hasQualifyingTier;
+                    check.reason = checkReason(billing, hasQualifyingTier);
+                }
                 const first = firstChargeState(billing, now);
                 evidence.verification = first === "ended" ? "nonqualifying" : memberVerdict(billing, hasQualifyingTier, now, hasQualifyingTier && first === "pending");
                 // Only creator reads can mark paid access ended. The worker's loss breaker
