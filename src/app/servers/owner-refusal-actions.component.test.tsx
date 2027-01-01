@@ -21,6 +21,7 @@ import { dismissManagedServerNotice } from "./server-notice-actions";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), locale: "en" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/app/lib/localization/server", () => ({ getTranslations: async (namespace: string) => createTranslator("en",
     JSON.parse(readFileSync(`src/app/lib/localization/dictionaries/${mocks.locale}/${namespace}.json`, "utf8"))) }));
 vi.mock("@/app/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ auth: {

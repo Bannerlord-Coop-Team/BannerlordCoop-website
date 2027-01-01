@@ -23,11 +23,14 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
     const [password, setPassword] = useState("");
     const [secret, setSecret] = useState<string | null>(null);
     const [message, setMessage] = useState("");
+    const [restartPending, setRestartPending] = useState(false);
     const attempt = useRef<{ access: ServerVisibility; revision: string; id: string } | null>(null);
     const disabled = pending || busy;
     const listed = visibility === "public";
     const open = serverAccess === "open";
-    const current = listed === open ? visibility : null;
+    const configured = listed === open ? visibility : null;
+    const state = configured ? shared(`access.${configured}Help`) : t(listed ? "access.listedProtected" : "access.unlistedOpen");
+    const current = restartPending ? null : configured;
 
     function change(access: ServerVisibility) {
         if (disabled || (access === "private" && !generate && !password)) return;
@@ -46,9 +49,9 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
             try {
                 const result = await setManagedServerAccess(input, requestId);
                 if (result.ok || result.rejected) attempt.current = null;
-                const replay = result.ok && access === "private" && generate && !result.generatedPassword;
-                setMessage(replay ? `${result.message} ${t("access.alreadyShown")}` : result.message);
+                setMessage(result.message);
                 if (result.ok) {
+                    setRestartPending(result.restartPending);
                     setSecret(result.generatedPassword);
                     setPassword("");
                     setEditing(false);
@@ -61,7 +64,9 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, v
     }
 
     return <WorkspaceCard headingId="server-access-heading" title={shared("access.title")} icon={KeyRound}
-        description={t("access.configured", { state: current ? shared(`access.${current}Help`) : t(listed ? "access.listedProtected" : "access.unlistedOpen") })}>
+        description={restartPending ? <span role="status" className="text-gold">
+            {t("access.pending", { state })} {!open && t("access.pendingPrivate")}
+        </span> : t("access.configured", { state })}>
         <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">{shared("access.title")}</legend>
             <div className="grid gap-3 sm:grid-cols-2">

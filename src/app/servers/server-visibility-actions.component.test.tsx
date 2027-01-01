@@ -47,7 +47,7 @@ it("refuses View as publication before forwarding a listing request", async () =
     expect(mocks.set).not.toHaveBeenCalled();
 });
 
-it.each(["open", undefined])("requires new consent on stale publication with password state %s", async serverAccess => {
+it.each(["open", "password", undefined])("requires new consent on stale publication with password state %s", async serverAccess => {
     mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
     mocks.list.mockResolvedValue({ ...current, visibility: "private", serverAccess });
     expect(await setServerVisibility({ ...input, visibility: "public" })).toMatchObject({ ok: false, rejected: true });

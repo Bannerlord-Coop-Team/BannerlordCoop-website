@@ -128,6 +128,7 @@ function OnboardingSession({ impersonating, userId, summary, websiteSummary, cat
         if (!authority || inFlight.current || !ready || storageError) return;
         if (candidate.action === "create-server" && candidate.access === "public"
             && !window.confirm(shared("access.confirm"))) return;
+        const replayingCreate = candidate.action === "create-server" && intentRef.current !== null;
         inFlight.current = true;
         try {
             // Write before any dispatch; retries ignore current eligibility/capacity/list state.
@@ -146,6 +147,11 @@ function OnboardingSession({ impersonating, userId, summary, websiteSummary, cat
             const response = await submitServerOnboarding(candidate, userId);
             // Unmounted sessions leave even identical retained intents for the new session to replay.
             if (completionAuthority.current !== authority) return;
+            // A rollback can reject a retry before looking up the original creation receipt.
+            if (replayingCreate && !response.ok && !response.retrySameRequest) {
+                setMessage(t("onboarding.unconfirmed"));
+                return;
+            }
             setDispatchUnconfirmed(!response.ok && response.retrySameRequest);
             if (response.ok || !response.retrySameRequest) {
                 try { clearOnboardingIntent(window.sessionStorage, key, candidate); }
@@ -206,9 +212,8 @@ function OnboardingSession({ impersonating, userId, summary, websiteSummary, cat
         setMessage("");
         setDispatchUnconfirmed(false);
     }
-    // A retained intent may name a region since removed from either catalog. Retry settles it (an unknown key is a
-    // definite rejection), so Discard is offered only once a dispatch has ended without a definite outcome.
-    const intentUnoffered = intent !== null && summary !== null && !offeredRegions(summary, catalog).some((region) => region === intent.region);
+    // Only a region request can be discarded. An unconfirmed create may already have allocated a server.
+    const intentUnoffered = intent?.action === "request-region" && summary !== null && !offeredRegions(summary, catalog).some((region) => region === intent.region);
     const canDiscard = intentUnoffered && dispatchUnconfirmed;
     const recovery = <>
         {storageError && <p role="alert" className="mt-4 text-sm text-red-200">{t("onboarding.storageError")}</p>}
@@ -219,6 +224,8 @@ function OnboardingSession({ impersonating, userId, summary, websiteSummary, cat
             {intentUnoffered && <p className="mt-2 text-amber-200">{t("onboarding.unofferedPending", { region: localizedRegionLabel(t, intent.region) })}</p>}
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <button type="button" disabled={busy} onClick={() => { if (intentRef.current) void dispatch(intentRef.current); }} className={secondaryButton}>{pending ? t("onboarding.confirming") : t("onboarding.retry")}</button>
+                {intent.action === "create-server" && !pending && <a href="#my-servers" className={secondaryButton}
+                    onClick={() => { setOpen(false); router.refresh(); }}>{t("page.myHeading")}</a>}
                 {canDiscard && <button type="button" disabled={busy} onClick={discardIntent} className={secondaryButton}>{t("onboarding.discardPending")}</button>}
             </div>
         </div>}

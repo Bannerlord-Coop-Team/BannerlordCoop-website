@@ -33,9 +33,10 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
-async function render(serverAccess: "password" | "open", running = false, revision = target.expectedUpdatedAt) {
+async function render(serverAccess: "password" | "open", running = false, revision = target.expectedUpdatedAt,
+    visibility: "public" | "private" = revision === target.expectedUpdatedAt ? "public" : "private") {
     await act(async () => root.render(<TestLocalization>
-        <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} visibility={revision === target.expectedUpdatedAt ? "public" : "private"} busy={false} running={running}>
+        <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} visibility={visibility} busy={false} running={running}>
             <span>Legacy password form</span>
         </ServerAccessPanel>
     </TestLocalization>));
@@ -58,7 +59,9 @@ it("shows both parts of a listed, protected configuration and confirms opening a
     mocks.request.mockResolvedValue({ generatedPassword: null, restartQueued: true });
     await click("Public");
     expect(mocks.request).toHaveBeenCalledWith("verified", { ...target, access: "public" }, expect.any(String));
-    expect(container.textContent).toContain("after restart");
+    await render("open");
+    expect(container.textContent).toContain("after the server restarts");
+    expect(container.textContent).toContain("60 seconds");
     expect(mocks.revalidate).toHaveBeenCalledWith("/servers");
 });
 
@@ -87,9 +90,55 @@ it("replays the original generation after a lost reply and refresh, preserving t
     await click("Save as private");
     expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")).toBeNull();
-    expect(container.textContent).toContain("The server is private");
+    expect(container.textContent).not.toContain("The server is private");
     expect(container.textContent).toContain("set your own password");
     expect(container.textContent).toContain("60 seconds");
+    expect(container.textContent).toContain("may still be able to join without a password");
+});
+
+it.each(["public", "private"] as const)("shows a pending %s change without claiming a new restart or applied access", async access => {
+    await render(access === "public" ? "password" : "open");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mocks.request.mockResolvedValue({ generatedPassword: null, restartQueued: false, restartPending: true });
+    if (access === "private") {
+        await click("Private");
+        await click("Save as private");
+        await render("password", false, "2026-11-02T05:01:00.000Z");
+    } else {
+        await click("Public");
+        await render("open");
+    }
+    expect(container.textContent).toContain("after the server restarts");
+    expect(container.textContent).toContain(access === "public" ? "“Listed · No password”" : "“Unlisted · Password required”");
+    expect(container.textContent).not.toMatch(/The server is private|60 seconds|Configured access/);
+    expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(container.textContent?.includes("may still be able to join without a password")).toBe(access === "private");
+});
+
+it("lets a cleared pending flag override a previously queued restart on replay", async () => {
+    await render("open");
+    mocks.request.mockResolvedValue({ generatedPassword: null, restartQueued: true, restartPending: false });
+    await click("Private");
+    await click("Save as private");
+    await render("password", false, "2026-11-02T05:01:00.000Z");
+    expect(container.textContent).toContain("Configured access: Unlisted · Password required");
+    expect(container.textContent).toContain("set your own password");
+    expect(container.textContent).not.toMatch(/60 seconds|may still be able to join/);
+});
+
+it.each([true, false])("uses the refreshed Public setting after another tab superseded a Private replay (pending %s)", async restartPending => {
+    await render("open");
+    mocks.request.mockRejectedValueOnce(new Error("lost reply"))
+        .mockResolvedValueOnce({ generatedPassword: null, restartQueued: false, restartPending });
+    await click("Private");
+    await click("Save as private");
+    await render("password", false, "2026-11-02T05:01:00.000Z");
+    await click("Save as private");
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    await render("open", false, "2026-11-02T05:02:00.000Z", "public");
+    expect(container.textContent).toContain(restartPending ? "“Listed · No password”" : "Configured access: Listed · No password");
+    expect(container.textContent).not.toMatch(/The server is private|may still be able to join without/);
+    expect(container.querySelector("code")).toBeNull();
 });
 
 it("refuses a direct Public switch during View as", async () => {

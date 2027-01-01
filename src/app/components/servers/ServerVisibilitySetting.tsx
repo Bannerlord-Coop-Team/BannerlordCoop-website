@@ -58,7 +58,7 @@ export function ServerVisibilitySetting({ serverId, serverAccess, visibility, ac
         if (target === "public") {
             const listing = t("visibilitySetting.makeThisServerDiscoverableInThePublicDirectoryWithIts");
             const warning = serverAccess === "open" ? shared("access.confirm")
-                : serverAccess === "password" ? listing : `${listing}\n\n${shared("access.unknown")}`;
+                : `${listing}\n\n${shared("access.unknown")}`;
             if (!window.confirm(warning)) return;
         }
         if (!request.current || request.current.serverId !== serverId || request.current.visibility !== target

@@ -25,6 +25,14 @@ it("requires campaign consent to list a known open server", async () => {
     expect(mocks.update).not.toHaveBeenCalled();
 });
 
+it("warns about password-free joins even if a configured password is waiting for restart", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => root.render(<TestLocalization><ServerVisibilitySetting {...props} serverAccess="password" visibility="private" /></TestLocalization>));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')!.click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("anyone can find and join it and play in the campaign"));
+    expect(mocks.update).not.toHaveBeenCalled();
+});
+
 it("defaults missing visibility to private and requires explicit publishing confirmation", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await act(async () => root.render(<TestLocalization>{<ServerVisibilitySetting {...props} />} </TestLocalization>));

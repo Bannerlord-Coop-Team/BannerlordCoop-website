@@ -114,7 +114,7 @@ export type ServerAccessInput = { serverId: string; expectedUpdatedAt: string } 
     | { access: "private"; password: string | null }
 );
 export type ServerAccessResult = {
-    access: ServerVisibility; changed: boolean; updatedAt: string; restartQueued: boolean; generatedPassword: string | null;
+    access: ServerVisibility; changed: boolean; updatedAt: string; restartQueued: boolean; restartPending?: boolean; generatedPassword: string | null;
 };
 
 function validPassword(value: unknown): value is string {
@@ -134,7 +134,9 @@ export function parseServerAccessInput(value: unknown): ServerAccessInput {
 
 /** A replay may omit the secret (null). Never forward a password for any other request. */
 export function parseServerAccessResult(value: unknown, input: ServerAccessInput): ServerAccessResult {
-    if (!isRecord(value) || !hasExactKeys(value, ["access", "changed", "updatedAt", "restartQueued", "generatedPassword"])
+    if (!isRecord(value) || !hasExactKeys(value, ["access", "changed", "updatedAt", "restartQueued", "generatedPassword",
+        ...(Object.hasOwn(value, "restartPending") ? ["restartPending"] : [])])
+        || (Object.hasOwn(value, "restartPending") && typeof value.restartPending !== "boolean")
         || value.access !== input.access || !timestamp(value.updatedAt)
         || typeof value.changed !== "boolean" || typeof value.restartQueued !== "boolean"
         || (value.generatedPassword !== null && !(input.access === "private" && input.password === null

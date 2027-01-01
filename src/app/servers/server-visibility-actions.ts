@@ -74,15 +74,14 @@ export async function setServerVisibility(value: unknown): Promise<{ ok: boolean
 
 /**
  * A revision conflict usually means another write advanced the server, not that its visibility changed.
- * Visibility has only two values, so if it still differs from the owner's explicit choice, apply that choice
- * once at the current revision. Returns the acknowledged revision, or null when the owner can no longer act.
+ * Retry unlisting once at the current revision. Publishing again requires fresh consent.
  */
 async function retryAtCurrentRevision(accessToken: string, input: VisibilityMutation): Promise<string | null> {
     const server = await getMyServerSummary(accessToken, input.serverId, undefined, { includeRuntimeInsight: false });
     if (!server || server.accessRole !== "owner") return null;
     if ((server.visibility ?? "private") === input.visibility) return server.updatedAt;
-    // The old confirmation may have been for a password-protected listing. Ask again before exposing an open campaign.
-    if (input.visibility === "public" && server.serverAccess !== "password") return null;
+    // The summary describes configured access only. A running game may still allow password-free joins.
+    if (input.visibility === "public") return null;
     const result = await requestServerVisibility(accessToken, { ...input, expectedUpdatedAt: server.updatedAt }, crypto.randomUUID());
     return result.updatedAt;
 }

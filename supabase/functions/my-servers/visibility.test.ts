@@ -107,10 +107,20 @@ test("rejects invalid access locally without relaxing the legacy password operat
     assert.equal(calls, 0);
 });
 
+test("forwards pending, applied and legacy access results unchanged", async () => {
+    for (const status of [{ restartPending: true }, { restartPending: false }, {}]) {
+        const receipt = { changed: true, access: "public", updatedAt: result.updatedAt, restartQueued: false, generatedPassword: null, ...status };
+        const run = handler(async () => Response.json({ version: 1, requestId, ok: true, result: receipt }));
+        const response = await run(request(access));
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).result, receipt);
+    }
+});
+
 test("never returns unexpected secrets or mismatched access receipts", async () => {
     const receipt = { changed: true, access: "public", updatedAt: result.updatedAt, restartQueued: true, generatedPassword: null };
     for (const invalid of [{ generatedPassword: "unexpected" }, { access: "private" }, { updatedAt: "bad" },
-        { password: "unexpected" }, { restartQueued: 1 }, { changed: null }]) {
+        { password: "unexpected" }, { restartQueued: 1 }, { restartPending: null }, { restartPending: "false" }, { changed: null }]) {
         const run = handler(async () => Response.json({ version: 1, requestId, ok: true, result: { ...receipt, ...invalid } }));
         const response = await run(request(access));
         assert.equal(response.status, 502);
