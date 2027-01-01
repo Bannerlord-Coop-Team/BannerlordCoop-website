@@ -588,18 +588,65 @@ it("does not render a historical succeeded receipt or hide controls after a relo
     } finally { await act(async () => root.unmount()); }
 });
 
-it.each(["running", "failed", "cancelled"] as const)("names an adopted %s restart receipt as Restart", async state => {
+it.each([
+    ["stop", "operation_queued"], ["restart-game", "operation_queued"],
+    ["stop", "queue_timeout"], ["restart-game", "queue_timeout"],
+] as const)("reports %s %s through the direct route without resending", async (action, code) => {
+    vi.useFakeTimers();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const queued = code === "operation_queued";
+    const message = queued ? "Your server command is queued behind earlier server or shared-host work. Follow its operation status."
+        : "The managed server operation could not be confirmed.";
+    const edge = createMyServersHandler({ allowedOrigins: ["https://bannerlordcoop.com"], controlPlaneUrl: "https://control-plane.example.test",
+        waitUntil: () => {}, fetchImplementation: async () => Response.json({
+            ok: false, error: { code, message, retryable: false, operationId: progressJobId },
+        }, { status: 409 }) });
+    request.mockReset().mockImplementationOnce(async () => readMyServersResponse(await edge(new Request("https://function.example.test", {
+        method: "POST", headers: { authorization: "Bearer synthetic-access-token-with-enough-characters", "content-type": "application/json",
+            "x-request-id": progressServerId }, body: JSON.stringify({ serverId: progressServerId, action }),
+    })), progressServerId));
+    beginPolling.mockClear();
+    startStatus.mockReset().mockResolvedValue({ ...progress("queued", "queued", message), action });
+    const container = document.createElement("div"); const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} operationState="running" observedGameState="running" /></TestLocalization>));
+        await act(async () => container.querySelectorAll("button")[action === "stop" ? 1 : 2].click());
+        expect(container.textContent).toContain(queued
+            ? `Your server will ${action === "stop" ? "stop" : "restart"} as soon as the work already running there is finished.`
+            : "Your request expired before it could run.");
+        expect(container.textContent).not.toMatch(/shared-host|couldn.t confirm|Restarting your server/u);
+        expect(beginPolling).toHaveBeenCalledTimes(queued && action === "stop" ? 1 : 0);
+        if (queued && action === "restart-game") {
+            expect(startStatus).toHaveBeenCalledExactlyOnceWith("token", progressServerId, progressJobId);
+            startStatus.mockResolvedValue({ ...progress("failed", "failed"), action, attemptCount: 0, failureCode: "operation_failed" });
+            await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+            expect(container.textContent).toContain("Your restart request ended before it could run.");
+            expect(container.textContent).not.toContain("Your server will restart");
+        } else expect(startStatus).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledExactlyOnceWith("token", { serverId: progressServerId, action });
+    } finally { await act(async () => root.unmount()); confirm.mockRestore(); }
+});
+
+it.each(["stop", "restart-game"] as const)("does not treat an unreferenced %s response as a confirmed job", async action => {
+    request.mockReset().mockRejectedValue(new MyServersApiError("operation_queued", "Queued"));
+    expect(await serverActions.operateManagedServer({ serverId: progressServerId, action })).toMatchObject({ ok: false, checkStatus: true });
+});
+
+it.each(["queued", "running", "failed", "cancelled"] as const)("names an adopted %s restart receipt as Restart", async state => {
+    request.mockClear();
     const container = document.createElement("div"); const root = createRoot(container);
     const receipt = { action: "restart-game" as const, jobId: progressJobId, state,
         phase: state === "running" ? "preparing" as const : state, progress: "Restart receipt.",
-        attemptCount: 1, maximumAttempts: 5, nextRetryAt: null, stoppedRetrying: state !== "running",
+        attemptCount: state === "queued" ? 0 : 1, maximumAttempts: 5, nextRetryAt: null, stoppedRetrying: state === "failed" || state === "cancelled",
         failureCode: state === "failed" ? "operation_failed" as const : null, recommendedAction: null };
     const insight: OwnerRuntimeInsight = { desiredState: "running", observedAt: null, allowedActions: [],
         crashLoopDetected: false, failureCode: null, recommendedAction: null, failureMessage: null, recommendation: null, start: receipt };
     startStatus.mockReset().mockResolvedValue({ serverId: progressServerId, ...receipt });
     try {
         await act(async () => root.render(<TestLocalization><ManagedServerControls {...progressProps} observedGameState="starting" runtimeInsight={insight} /></TestLocalization>));
-        expect(container.textContent).toContain(state === "running" ? "Restarting your server" : state === "failed" ? "Server could not restart" : "Restart cancelled");
+        expect(container.textContent).toContain(state === "queued" ? "Your server will restart as soon as the work already running there is finished."
+            : state === "running" ? "Restarting your server" : state === "failed" ? "Server could not restart" : "Restart cancelled");
+        expect(request).not.toHaveBeenCalled();
         expect(container.textContent).not.toContain("Starting your server");
     } finally { await act(async () => root.unmount()); }
 });

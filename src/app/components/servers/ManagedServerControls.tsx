@@ -53,7 +53,7 @@ const RESTART_WATCH_MILLISECONDS = 5 * 60_000;
 /** An unconfirmed request is checked for at least this long before the observed state is reported. */
 const VERIFY_WINDOW_MILLISECONDS = 20_000;
 
-type StartProgressStatus = Pick<ManagedStartStatus, "action" | "state" | "phase" | "progress" | "modLoadFailure" | "stoppedRetrying" | "failureCode" | "queue">;
+type StartProgressStatus = Pick<ManagedStartStatus, "action" | "state" | "phase" | "progress" | "attemptCount" | "modLoadFailure" | "stoppedRetrying" | "failureCode" | "queue">;
 
 type Operation = "start" | "stop" | "restart-game" | "update-now";
 
@@ -504,6 +504,14 @@ export function ManagedServerControls({
                     ...(operation === "update-now" ? { expectedUpdatedAt, ...(releaseChannel ? { expectedReleaseChannel: releaseChannel } : {}) } : {}),
                 });
                 if (operation === "restart-game" && result.ok) {
+                    if (result.operationId) {
+                        // Follow the durable Restart receipt. Console activity can still belong to the previous game.
+                        updateRestart(null);
+                        setRestartRevision(null);
+                        setStartJobId(result.operationId);
+                        setStartStatus({ action: operation, state: "queued", phase: "queued", progress: result.message });
+                        return;
+                    }
                     followRestart();
                     return;
                 }
@@ -542,6 +550,7 @@ export function ManagedServerControls({
         && runtimeInsight?.start?.state !== "succeeded"
         && (startJobId === null || startJobId === receiptId) ? runtimeInsight?.start ?? null : null;
     const displayedStartStatus = startStatus ?? serverReceipt;
+    const followingRestart = trackingStart && displayedStartStatus?.action === "restart-game";
     const showStart = pendingOperation === "start" || startJobId !== null || displayedStartStatus !== null;
     // With a Maintenance card, Update now reports beside its own button instead of in the console.
     const updateMessageInSlot = updateSlot !== undefined && lastOperation === "update-now" && updateJob === null;
@@ -608,7 +617,7 @@ export function ManagedServerControls({
                             label={t("controls.start")}
                             icon={Play}
                             disabled={busy || !canStart}
-                            pending={pendingOperation === "start" || trackingStart}
+                            pending={pendingOperation === "start" || (trackingStart && !followingRestart)}
                             onClick={() => requestOperation("start")}
                         />
                         <ControlButton
@@ -624,7 +633,7 @@ export function ManagedServerControls({
                             label={t("controls.restart")}
                             icon={RotateCw}
                             disabled={busy || saving || !canRestart}
-                            pending={pendingOperation === "restart-game"}
+                            pending={pendingOperation === "restart-game" || followingRestart}
                             onClick={() => requestOperation("restart-game")}
                         />
                     </div>
@@ -685,6 +694,12 @@ function StartProgress({ status, paused }: { status: StartProgressStatus | null;
             revealAddress();
         }
     }, [revealAddress, status?.state]);
+    if (restarting && status.state === "queued") {
+        return <p className="max-w-xl text-sm leading-6 text-foreground-muted" role="status">{t("controls.restartQueued")}</p>;
+    }
+    if (restarting && status.state === "failed" && status.attemptCount === 0 && status.failureCode === "operation_failed") {
+        return <p className="max-w-xl text-sm leading-6 text-foreground-muted" role="status">{t("controls.restartDidNotRun")}</p>;
+    }
     return <OperationProgress
         title={failed ? status.state === "cancelled" ? t(restarting ? "controls.restartCancelled" : "controls.startCancelled") : t(restarting ? "controls.serverCouldNotRestart" : "controls.serverCouldNotStart")
             : status?.state === "succeeded" ? t("controls.yourServerIsReadyToJoin") : t(restarting ? "controls.restartingYourServer" : "controls.startingYourServer")}
