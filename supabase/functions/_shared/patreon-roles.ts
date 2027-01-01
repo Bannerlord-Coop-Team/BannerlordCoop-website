@@ -1,5 +1,5 @@
 import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { firstChargeState, hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -130,14 +130,19 @@ export function parsePatreonMembership(value: unknown, campaignId: string, tierI
         const charge = attributes.last_charge_status;
         const trial = attributes.is_free_trial;
         const gifted = attributes.is_gifted;
-        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes);
+        const first = verifiedAt ? firstChargeState(attributes, verifiedAt) : undefined;
+        const knownUnpaid = charge === "Deleted" || hasExplicitNonpayment(attributes) || first === "ended";
         const knownBillingFlags = (trial === null || typeof trial === "boolean") && typeof gifted === "boolean";
         if (!knownBillingFlags) {
             if (!knownUnpaid) throw new Error("billing_flags_invalid");
         } else if (trial !== true) {
             // Roles deliberately accept any gift, Pending charge included; hosting accepts only uncharged gifts.
             if (gifted || (charge === "Paid" && !knownUnpaid)) eligible = true;
-            else if (!knownUnpaid) throw new Error(unsettledCharge(charge, attributes.last_charge_date, verifiedAt));
+            else if (!knownUnpaid) {
+                const reason = unsettledCharge(charge, attributes.last_charge_date, verifiedAt);
+                // Let the allocation validator check the tier without granting the independent website role.
+                if (reason !== "charge_pending" || first !== "pending") throw new Error(reason);
+            }
         }
     }
     // The database resolves this stable identity through the existing OAuth link.
@@ -267,7 +272,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     try {
                         const result = await patreon(`members/${job.memberId}`, {
                             include: allocationPolicy ? "campaign,currently_entitled_tiers.campaign,user" : "campaign,currently_entitled_tiers,user",
-                            "fields[member]": allocationPolicy ? "patron_status,last_charge_status,last_charge_date,currently_entitled_amount_cents,is_free_trial,is_gifted" : "is_free_trial,is_gifted,last_charge_status",
+                            "fields[member]": allocationPolicy ? PATREON_MEMBER_FIELDS : "is_free_trial,is_gifted,last_charge_status",
                             ...(allocationPolicy ? { "fields[campaign]": "currency", "fields[tier]": "amount_cents" } : {}),
                         });
                         reason = "evidence_unavailable";

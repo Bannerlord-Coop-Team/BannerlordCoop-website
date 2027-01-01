@@ -24,9 +24,10 @@ function memberRead(id: string, qualifying: boolean, emptyTiers = false) {
             { type: "tier", id: tier, attributes: { amount_cents: 5000 }, relationships: { campaign: { data: { type: "campaign", id: campaign } } } }] };
 }
 
-type Run = { lapsing: number; renewing: number; breaker?: LossBreaker; alreadyLost?: boolean; emptyTiers?: boolean; first?: number };
+type Run = { lapsing: number; renewing: number; breaker?: LossBreaker; alreadyLost?: boolean; emptyTiers?: boolean; first?: number;
+    customize?: (member: ReturnType<typeof memberRead>, index: number) => void };
 // Runs one worker pass over `lapsing` newly lost and `renewing` qualifying linked members, numbered from `first`.
-async function run({ lapsing, renewing, breaker, alreadyLost = false, emptyTiers = false, first = 0 }: Run) {
+async function run({ lapsing, renewing, breaker, alreadyLost = false, emptyTiers = false, first = 0, customize }: Run) {
     const completes: Record<string, unknown>[] = [], alerts: MassLossAlert[] = [], reported: string[][] = [];
     const handler = createPatreonRoleHandler({ campaignId: campaign, tierId: tier, allocationPolicy: policy, creatorToken: staticCreatorToken("fixture-creator-token"),
         syncSecret, webhookSecret, alert: async kind => { alerts.push(kind); },
@@ -36,11 +37,15 @@ async function run({ lapsing, renewing, breaker, alreadyLost = false, emptyTiers
                 jobs: Array.from({ length: lapsing + renewing }, (_, i) => ({ memberId: memberId(first + i), generation: 1,
                     allocationFence: { accountId: accountId(first + i), generation: "1", revision: "1" }, allocationLost: alreadyLost && i < lapsing })) };
             if (operation === "complete") completes.push(input);
+            if (operation === "failed" && input.detail === "charge_not_reported") return { checked: true };
             return {};
         },
         fetchImplementation: async input => {
             const id = new URL(String(input)).pathname.split("/").at(-1)!;
-            return Response.json(memberRead(id, Number(id.slice(-12)) - first >= lapsing, emptyTiers));
+            const index = Number(id.slice(-12)) - first;
+            const member = memberRead(id, index >= lapsing, emptyTiers);
+            customize?.(member, index);
+            return Response.json(member);
         } });
     const response = await handler(new Request("https://edge.invalid/patreon-roles", { method: "POST", headers: { "x-patreon-sync-key": syncSecret } }));
     assert.equal(response.status, 200);
@@ -65,6 +70,20 @@ test("a Patreon run reports its newly lost accounts and withholds only their los
         { reported: [], alerts: [], losses: 0, qualifying: 4, withheld: 0 }, "a run without new loss never asks");
     assert.deepEqual((await run({ lapsing: 6, renewing: 14, alreadyLost: true, breaker: answering({ withhold: true, bypass: false, alert: true }) })).reported, [], "recorded loss is not new");
     assert.deepEqual(await run({ lapsing: 1, renewing: 1 }), { reported: [], alerts: [], losses: 0, qualifying: 1, withheld: 1 }, "without a breaker new loss is withheld");
+});
+
+test("three free members among ten linked members do not withhold a genuine refund", async () => {
+    const { db, link, lease, breaker } = await lossBreakerDatabase();
+    try {
+        await lease("patreon", token);
+        await link("patreon", 10);
+        const result = await run({ lapsing: 3, renewing: 7, breaker: breaker("patreon"), customize(member, i) {
+            if (i < 3) Object.assign(member.data.attributes, { patron_status: null, campaign_lifetime_support_cents: 0,
+                last_charge_status: null, last_charge_date: null, pledge_relationship_start: null });
+            if (i === 3) member.data.attributes.last_charge_status = "Refunded";
+        } });
+        assert.deepEqual(result, { reported: [[accountId(3)]], alerts: [], losses: 1, qualifying: 6, withheld: 0 });
+    } finally { await db.close(); }
 });
 
 test("the real breaker freezes an empty-tier glitch and small runs that together pass 25% of the linked members", async () => {
