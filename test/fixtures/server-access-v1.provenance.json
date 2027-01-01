@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.server-access",
+  "fixtureFile": "server-access-v1.json",
+  "fixtureVersion": 1,
+  "fixtureSha256": "2a247ee243943353e71ddcec03858b4a73abdb6bbf0b296336fad4a23b5758a4",
+  "producer": {
+    "captureHead": "004bc1bcace54fffbacee4f32f735a97c2ea15d5",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2793"
+  },
+  "consumer": {
+    "captureHead": "5e95cb0dc2dbdd7d1f43af457f39f032aec8dd02",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/606"
+  }
+}
