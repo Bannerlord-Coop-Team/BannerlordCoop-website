@@ -8,11 +8,12 @@ the observation time for a reversal (`Refunded`, `Refunded by Patreon`, `Fraud`)
 or when an active, declined or former patron has no qualifying tier and no
 pending charge. Remaining paid tiers stay in `tierIds`.
 
-For a [first charge](patreon-allocation-webhooks.md) with explicit zero campaign
-payment history and both trial and gift flags false, the worker also records
-loss at 48 hours of pending status measured from pledge start, or on `Declined`,
-`Deleted` or an explicit null charge status with a valid, nonfuture pledge start.
-Free members can have null charges without ever pledging. An OAuth refresh
+The [first-charge rule](patreon-allocation-webhooks.md) adds loss only for an
+explicit `Declined`, `Deleted`, `Refunded` or `Fraud` with zero campaign support,
+both trial and gift flags false and a valid, nonfuture pledge start at most
+seven days old. A null charge or a pledge still pending at 48 hours cannot
+establish a first-charge failure. The last allowance expires normally.
+An OAuth refresh
 can temporarily set verification to `unknown`. A confirmed loss still applies
 on the current generation. If the refresh changes the generation during a
 creator read, the database queues a fresh read. First-charge losses clear

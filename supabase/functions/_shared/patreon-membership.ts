@@ -71,19 +71,17 @@ const REVERSED_CHARGE_STATUSES: unknown[] = ["Refunded", "Refunded by Patreon", 
 // Whether a last charge status is a documented Patreon reversal; Patreon keeps listing the paid tier until the next charge date.
 export function isReversedCharge(status: unknown): boolean { return REVERSED_CHARGE_STATUSES.includes(status); }
 
-// Patreon documents zero as never paid to this campaign. A missing status is not an explicit null.
+// Zero campaign support alone cannot tell us whether a member previously had access.
 // A final grant just before 48 hours stays fresh for 24 hours at most, even after a relink.
-export function firstChargeState(member: Record<string, unknown>, now: string): "pending" | "ended" | undefined {
+function firstChargeState(member: Record<string, unknown>, now: string): "pending" | "ended" | undefined {
     if (member.campaign_lifetime_support_cents !== 0 || member.is_gifted !== false || member.is_free_trial !== false) return;
     const charge = member.last_charge_status;
-    if (charge === "Declined" || charge === "Deleted" || isReversedCharge(charge)) return "ended";
-    if (charge !== null && charge !== "Pending") return;
     const start = chargeTimestamp(member.pledge_relationship_start);
     if (start === null) return;
     const age = Date.parse(now) - start;
-    if (!Number.isFinite(age) || age < 0) return;
-    // Free members also have a null charge. Only a real pledge can have cleared.
-    if (charge === null || age >= 48 * 3_600_000) return "ended";
+    if (!Number.isFinite(age) || age < 0 || age > 7 * 86_400_000) return;
+    if (charge === "Declined" || charge === "Deleted" || charge === "Refunded" || charge === "Fraud") return "ended";
+    if (charge !== "Pending" || age >= 48 * 3_600_000) return;
     const amount = member.currently_entitled_amount_cents;
     if (member.patron_status === "active_patron" && typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0) return "pending";
 }
@@ -100,7 +98,6 @@ function giftFunded(member: Record<string, unknown>): boolean {
 // A charge reversal is conclusive. A missing $20+ tier also needs a known patron status (or an ended gift) and no pending charge.
 function confirmsLoss(member: Record<string, unknown>, hasQualifyingTier: boolean): boolean {
     if (isReversedCharge(member.last_charge_status)) return true;
-    if (member.last_charge_status === null && member.campaign_lifetime_support_cents === 0 && member.is_gifted === false) return false;
     if (hasQualifyingTier || member.last_charge_status === "Pending") return false;
     // A gift without a patron status has ended, charged or not: the lost tier, not the charge, shows the end.
     return LOSS_STATUSES.includes(member.patron_status) || (member.patron_status === null && member.is_gifted === true);
@@ -210,7 +207,7 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
                 const billing = member.attributes;
                 if (!record(billing)) incomplete("Missing payment/status evidence");
                 const first = firstChargeState(billing, now);
-                evidence.verification = first === "ended" ? "nonqualifying" : memberVerdict(billing, hasQualifyingTier, now, first === "pending");
+                evidence.verification = first === "ended" ? "nonqualifying" : memberVerdict(billing, hasQualifyingTier, now, hasQualifyingTier && first === "pending");
                 // Only creator reads can mark paid access ended. The worker's loss breaker
                 // guards a broad loss of tier data before it can change existing servers.
                 if (confirmEndedAccess && (first === "ended" || confirmsLoss(billing, hasQualifyingTier))) {

@@ -41,8 +41,8 @@ in the configured USD campaign. The tier list price determines eligibility.
 OAuth and creator reads share the [allocation rules](patreon-allocation-webhooks.md)
 for paid memberships, uncharged gifts and a pending first charge. All identity,
 member/user, member/campaign and entitled-tier/campaign relationships must be
-complete and agree. Campaign payment history distinguishes a first payment
-from a renewal and cannot establish eligibility on its own.
+complete and agree. Zero campaign support alone cannot establish eligibility
+or prove that a member has never received an allowance.
 
 **Intentional unpaid-upgrade case:** Patreon documents currently-entitled tiers
 and amount as including a *current pledge OR a payment covering the current

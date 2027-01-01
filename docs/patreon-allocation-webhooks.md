@@ -20,8 +20,10 @@ entitlement, explicit non-trial and non-gift flags, and exactly zero
 provider's `pledge_relationship_start` must be valid, at or before verification
 and less than 48 hours old. Relinking does not reset the clock. Each check
 can fund new allocations for at most 24 hours, so even the last pending
-allowance expires within 72 hours of pledge start. Prior payments or unknown
-history keep the renewal rules. The worker can publish
+allowance expires within 72 hours of pledge start. At 48 hours the usual
+pending retry rules resume. A missing charge cannot by itself revoke earlier
+funding. See [confirmed loss](subscription-expiry-evidence.md) for explicit
+failures during the first seven days. The worker can publish
 this allowance without granting the separate Standard Server role. Webhooks
 and the regular six-hour refresh check the outcome. Downgrades, loss of
 qualification and cancellation/expiry updates withdraw the membership allowance.
