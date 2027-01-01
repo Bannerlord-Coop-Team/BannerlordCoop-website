@@ -1,5 +1,4 @@
-import { parsePolicy, parseSnapshot, record } from "../_shared/membership.ts";
-import { membershipStore } from "../_shared/membership-store.ts";
+import { parsePolicy } from "../_shared/membership.ts";
 import { createCreatorTokenProvider, createCreatorTokenRpc, staticCreatorToken } from "../_shared/patreon-creator-token.ts";
 import { createPatreonRoleHandler, createPatreonRoleRpc } from "../_shared/patreon-roles.ts";
 import { createLossBreakerRpc, massLossAlertMessage } from "../_shared/loss-breaker.ts";
@@ -23,7 +22,6 @@ const campaignId = required("PATREON_CAMPAIGN_ID");
 const tierId = required("PATREON_STANDARD_TIER_ID");
 const supabaseUrl = required("SUPABASE_URL");
 const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
-const accounts = membershipStore({ supabaseUrl, serviceRoleKey: serviceKey });
 const creatorAccessToken = required("PATREON_CREATOR_ACCESS_TOKEN");
 const webhookSecret = required("PATREON_WEBHOOK_SECRET");
 const syncSecret = required("PATREON_SYNC_SECRET");
@@ -50,12 +48,6 @@ Deno.serve(createPatreonRoleHandler({
     webhookSecret,
     syncSecret,
     rpc: createPatreonRoleRpc({ campaignId, tierId, supabaseUrl, serviceKey }),
-    priorSnapshot: async accountId => {
-        const binding = await accounts.binding(accountId);
-        if (binding.deleted) throw new Error("deleted_account");
-        const status = await accounts.rpc("membership_status", { p_account_id: accountId, p_discord_user_id: binding.discordUserId });
-        return parseSnapshot(record(status) && status.snapshot);
-    },
     lossBreaker: createLossBreakerRpc({ supabaseUrl, serviceKey, provider: "patreon" }),
     alert: async (kind) => {
         if (alertConfig === null) return console.error("Patreon mass-loss alert skipped: SMTP_PASS is not set");
