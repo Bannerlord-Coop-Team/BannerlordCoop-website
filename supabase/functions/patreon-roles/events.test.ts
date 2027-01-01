@@ -638,6 +638,63 @@ for (const earlierResult of ["banned accounts", "recorded failures"] as const) {
     });
 }
 
+test("a blocked link qualifies at its next retry without another OAuth or webhook event", async () => {
+    await allocationLink();
+    const fixture = allocationSnapshot();
+    fixture.data.attributes.last_charge_status = "Pending";
+    const worker = allocationHandler(async () => Response.json(fixture));
+    assert.equal((await runWorker(worker)).status, 503);
+    assert.equal(await roleReadFailure(), "charge_pending");
+    // Advance the retry in the fixture and supply the newly requested campaign history.
+    await db.exec("update patreon_roles.memberships set due_at=now()");
+    Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0 });
+    assert.equal((await runWorker(worker)).status, 200);
+    assert.equal(await roleReadFailure(), null);
+    const head = await allocationHead();
+    assert.equal(head.evidence.verification, "qualifying");
+    await acknowledgeAllocation(Number(head.revision));
+});
+
+for (const outcome of ["Paid", "Declined", "Refunded", "Refunded by Patreon", "Fraud", "Deleted"]) {
+    test(`the scheduled first Pending charge funds hosting, then ${outcome} updates the same link`, async () => {
+        await allocationLink();
+        const fixture = allocationSnapshot();
+        Object.assign(fixture.data.attributes, { campaign_lifetime_support_cents: 0, last_charge_status: "Pending", last_charge_date: null });
+        const worker = allocationHandler(async input => {
+            const url = new URL(String(input));
+            assert.ok(url.searchParams.get("fields[member]")?.split(",").includes("campaign_lifetime_support_cents"));
+            return Response.json(fixture);
+        });
+        assert.equal((await runWorker(worker)).status, 200);
+        const pending = await allocationHead();
+        assert.equal(pending.evidence.verification, "qualifying");
+        assert.equal(await role(), "User");
+        await acknowledgeAllocation(Number(pending.revision));
+        Object.assign(fixture.data.attributes, { last_charge_status: outcome, campaign_lifetime_support_cents: outcome === "Paid" ? 5000 : 0 });
+        await allocationEvent(worker);
+        assert.equal((await runWorker(worker)).status, 200);
+        const next = await allocationHead();
+        assert.equal(next.evidence.verification, outcome === "Paid" ? "qualifying" : "nonqualifying");
+        assert.equal(typeof next.evidence.paidAccessEndedAt === "string", outcome !== "Paid");
+        assert.equal(await role(), outcome === "Paid" ? "Standard Server" : "User");
+        await acknowledgeAllocation(Number(next.revision));
+    });
+}
+
+test("a pending renewal preserves the acknowledged allowance and role on retry", async () => {
+    await allocationLink();
+    assert.equal((await runWorker(allocationHandler())).status, 200);
+    const before = await allocationHead();
+    await acknowledgeAllocation(Number(before.revision));
+    const fixture = allocationSnapshot();
+    Object.assign(fixture.data.attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 5000 });
+    await allocationEvent();
+    assert.equal((await runWorker(allocationHandler(async () => Response.json(fixture)))).status, 503);
+    assert.equal(await roleReadFailure(), "charge_pending");
+    assert.deepEqual(await allocationHead(), before);
+    assert.equal(await role(), "Standard Server");
+});
+
 for (const [status, expected] of [["Pending", "charge_pending"], [null, "charge_missing"], ["untrusted-provider-text", "charge_other"]] as const) {
     test(`an unsettled entitled role records only ${expected} and retries without changing funding`, async () => {
         await allocationLink();

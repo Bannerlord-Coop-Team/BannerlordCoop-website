@@ -33,6 +33,60 @@ test("policy is bounded, closed and disabled without reviewed IDs", () => {
     for (const p of [{ ...policy, minimumCents: 100 }, { ...policy, qualifyingTierIds: ["20", "20"] }, { ...policy, campaignId: "marketing-name" }, { ...policy, secret: "no" }]) assert.throws(() => parsePolicy(JSON.stringify(p)));
     const url = new URL(PATREON_IDENTITY_URL); assert.equal(url.origin, "https://www.patreon.com"); assert.match(url.searchParams.get("include")!, /currently_entitled_tiers/u); assert.doesNotMatch(url.search, /next_charge_date/u);
 });
+test("only an active, entitled first Pending charge qualifies through OAuth and creator reads", async () => {
+    assert.ok(new URL(PATREON_IDENTITY_URL).searchParams.get("fields[member]")?.split(",").includes("campaign_lifetime_support_cents"));
+    for (const [label, changes, qualifies] of [
+        ["pending", {}, true],
+        ["undated", { last_charge_date: null }, true],
+        ["renewal", { campaign_lifetime_support_cents: 1 }, false],
+        ["unknown history", { campaign_lifetime_support_cents: null }, false],
+        ["invalid history", { campaign_lifetime_support_cents: "0" }, false],
+        ["former", { patron_status: "former_patron" }, false],
+        ["declined", { patron_status: "declined_patron" }, false],
+        ["free", { currently_entitled_amount_cents: 0 }, false],
+        ["trial", { is_free_trial: true }, false],
+        ["unknown trial status", { is_free_trial: null }, false],
+        ["gift", { is_gifted: true }, false],
+        ["future", { last_charge_date: "2099-01-01T00:00:00Z" }, false],
+        ["invalid date", { last_charge_date: "invalid" }, false],
+    ] as const) {
+        const body = identity();
+        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0 }, changes);
+        const oauth = await verifyPatreonMembership(body, policy, now);
+        assert.equal(oauth.evidence.verification === "qualifying", qualifies, label);
+        assert.equal(oauth.evidence.paidThroughAt, null);
+        const creator = verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+        if (label === "invalid date" || label === "unknown trial status") await assert.rejects(creator, /charge date|trial flag/u);
+        else assert.equal((await creator).evidence.verification === "qualifying", qualifies, label);
+    }
+});
+
+test("a failed first payment confirms loss only on a creator read, leaving renewals unchanged", async () => {
+    for (const status of ["Declined", "Deleted"]) {
+        for (const lifetime of [0, 1, null]) {
+            const body = identity();
+            Object.assign(body.included[0].attributes, { last_charge_status: status, campaign_lifetime_support_cents: lifetime });
+            const { evidence } = await verifyPatreonMembership(body, policy, now);
+            assert.notEqual(evidence.verification, "qualifying");
+            assert.equal(evidence.paidAccessEndedAt, undefined);
+            const creator = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+            assert.equal(creator.evidence.paidAccessEndedAt, lifetime === 0 ? now : undefined);
+        }
+    }
+});
+
+test("a pending first payment cannot substitute for an entitled hosting tier", async () => {
+    for (const empty of [true, false]) {
+        const body = identity();
+        Object.assign(body.included[0].attributes, { last_charge_status: "Pending", campaign_lifetime_support_cents: 0 });
+        if (empty) body.included[0].relationships!.currently_entitled_tiers!.data = [];
+        else body.included[2].attributes.amount_cents = 0;
+        assert.notEqual((await verifyPatreonMembership(body, policy, now)).evidence.verification, "qualifying");
+        const result = await verifyPatreonAllocation({ data: body.included[0], included: body.included.slice(1) }, policy, now);
+        assert.notEqual(result.evidence.verification, "qualifying");
+    }
+});
+
 test("current entitled upgrade qualifies intentionally, not proof of captured $20 funds; no inferred paid-through", async () => {
     const body = identity();
     // A previous lower payment followed by an upgrade can produce this exact provider

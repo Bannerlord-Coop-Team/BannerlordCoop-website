@@ -13,9 +13,13 @@ minute). Website roles and manual allocation grants remain independent.
 
 A qualifying member needs an entitled tier of the configured campaign listed at
 2,000 USD cents or more (any tier id; a discounted pledge still counts), `active_patron`,
-a `Paid` charge status or an uncharged gift (`is_gifted: true`, no charge status), and
-complete valid billing evidence. Free trials are excluded. This is current benefit
-eligibility, not proof that a specific payment settled. Downgrades, loss of
+and complete billing evidence. A `Paid` charge or an uncharged gift qualifies.
+For a first `Pending` charge, both OAuth and the worker require a positive current
+entitlement, explicit non-trial and non-gift flags, and exactly zero
+[`campaign_lifetime_support_cents`](https://docs.patreon.com/#member). Prior
+payments or unknown history keep the renewal rules. The worker can publish
+this allowance without granting the separate Standard Server role. Webhooks
+and the regular six-hour refresh check the outcome. Downgrades, loss of
 qualification and cancellation/expiry updates withdraw the membership allowance.
 A cancellation event is only a refresh signal; the current API evidence decides
 eligibility. A member with no entitled qualifying tier records [confirmed

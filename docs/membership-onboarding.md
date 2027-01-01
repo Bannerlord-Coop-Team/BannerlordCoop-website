@@ -34,17 +34,15 @@ This composes reviewed website histories `93ab60b` (owner onboarding) and
 separate regional administrator PR95. Backend contract: local `4160f7b` and
 `docs/managed-hosting/membership-onboarding.md` in the control-plane repository.
 
-## Subscription-benefit policy, not payment settlement
+## Subscription-benefit policy
 
-The parent explicitly approved **Patreon-reported current entitlement**, not
-proof that the most recent $20 charge settled. Policy v1 requires the exact
-configured campaign and qualifying tier IDs, campaign currency USD, the tier's
-reported amount at least 2000 cents, member currently-entitled amount at least
-2000, `patron_status=active_patron`, `last_charge_status=Paid` with a nonfuture
-last-charge timestamp or an uncharged gift, and an explicitly false free-trial flag. All identity,
+Policy v1 requires an active patron with a currently entitled qualifying tier
+in the configured USD campaign. The tier list price determines eligibility.
+OAuth and creator reads share the [allocation rules](patreon-allocation-webhooks.md)
+for paid memberships, uncharged gifts and a pending first charge. All identity,
 member/user, member/campaign and entitled-tier/campaign relationships must be
-complete and agree. Marketing names, lifetime contributions, email, and metadata
-are never membership evidence.
+complete and agree. Campaign payment history distinguishes a first payment
+from a renewal and cannot establish eligibility on its own.
 
 **Intentional unpaid-upgrade case:** Patreon documents currently-entitled tiers
 and amount as including a *current pledge OR a payment covering the current
@@ -61,7 +59,7 @@ supported response: `paidThroughAt` is always null. We never request or infer
 expiry from `next_charge_date`, pledge cadence, lifetime payment or last charge.
 Former/cancelled patrons without independent paid-through evidence are
 `review_required`; declined or reversed charge evidence is nonqualifying
-([paid-access loss](subscription-expiry-evidence.md)); pending charge status,
+([paid-access loss](subscription-expiry-evidence.md)); pending renewals,
 free trials, future charge dates, non-USD campaigns, tier/policy mapping
 disagreements and member identity conflicts require review. An incomplete or
 malformed provider read (missing or duplicate included resources, missing
@@ -81,7 +79,7 @@ stays outside the membership snapshot and outbox.
 
 The fixed identity URL requests `identity identity.memberships`, includes
 `memberships.campaign,memberships.currently_entitled_tiers.campaign,memberships.user`,
-and explicitly requests the member status/charge/entitled amount/free-trial/gift,
+and explicitly requests member status, charge, campaign payment history, entitled amount, trial and gift flags,
 campaign currency and tier amount fields. HTTPS destinations are fixed, redirects
 refused, response bodies/counts and request deadlines bounded. Provider access and
 refresh tokens exist only during callback processing; no tokens/raw bodies are

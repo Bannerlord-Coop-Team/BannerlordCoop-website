@@ -7,7 +7,9 @@ A complete creator-authenticated Patreon read of an `active_patron`, `declined_p
 or `former_patron` whose last charge is not `Pending` adds `nonqualifying` evidence with
 `paidAccessEndedAt` (the observation time, not a guessed expiry) when:
 
-- no such tier is entitled; or
+- no such tier is entitled
+- a [first charge](patreon-allocation-webhooks.md) ends in `Declined` or `Deleted` with
+  zero campaign payment history and both trial and gift flags false, or
 - the last charge is reversed (`Refunded`, `Refunded by Patreon`, `Fraud`), even while
   Patreon still lists the tier.
 
@@ -18,7 +20,7 @@ Patreon has no gift expiry field, so a gift ends when its $20+ tier is no longer
 That read records loss at the observation time, including with `patron_status: null`.
 Ended gifts fire no `members:pledge:delete` webhook, so the six-hour refresh finds them.
 
-- **Never loss:** a still-entitled $20+ tier with an unreversed charge, a pending charge,
+- **Never loss:** a still-entitled $20+ tier with an unreversed renewal, a pending charge,
   incomplete or conflicting data, free trials, a gift still listing the tier, outages, OAuth reads (a reversed
   charge there is `nonqualifying` without `paidAccessEndedAt`), and an ungifted
   `patron_status: null` (free, never paid; stays `review_required`).
