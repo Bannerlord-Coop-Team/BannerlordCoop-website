@@ -77,6 +77,8 @@ async function retryAtCurrentRevision(accessToken: string, input: VisibilityMuta
     const server = await getMyServerSummary(accessToken, input.serverId, undefined, { includeRuntimeInsight: false });
     if (!server || server.accessRole !== "owner") return null;
     if ((server.visibility ?? "private") === input.visibility) return server.updatedAt;
+    // The old confirmation may have been for a password-protected listing. Ask again before exposing an open campaign.
+    if (input.visibility === "public" && server.serverAccess === "open") return null;
     const result = await requestServerVisibility(accessToken, { ...input, expectedUpdatedAt: server.updatedAt }, crypto.randomUUID());
     return result.updatedAt;
 }

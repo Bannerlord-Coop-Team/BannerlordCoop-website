@@ -262,6 +262,10 @@ function ManagedServerSections({
     managers: readonly ServerManager[] | null;
     campaignReads: CampaignReads | null;
 }) {
+    const hasAccessPanel = server.accessRole === "owner" && !!server.serverAccess && !!server.visibility;
+    const passwordSettings = <ManagedServerPassword key={`${userId}:${server.serverId}`} serverId={server.serverId}
+        serverAccess={server.serverAccess} visibility={server.visibility} accessRole={server.accessRole}
+        operationState={server.operationState} observedGameState={server.observedGameState} expectedUpdatedAt={server.updatedAt} />;
     return (
         <ManagedServerPollingProvider readStatus={readManagedServerStatusFingerprint} initialServer={{ serverId: server.serverId, updatedAt: server.updatedAt, operationState: server.operationState }}>
             <ManagedServerMaintenanceProvider>
@@ -272,8 +276,9 @@ function ManagedServerSections({
                 </ServerWorkspacePanel>
                 <ServerWorkspacePanel section="Settings">
                     <ManagedServerMaintenance serverId={server.serverId} userId={userId} canUpdate={server.accessRole === "owner" || server.accessRole === "manager"} releaseChannel={server.releaseChannel} />
-                    <ManagedServerPassword key={`${userId}:${server.serverId}`} serverAccess={server.serverAccess} visibility={server.visibility} serverId={server.serverId} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} />
-                    <ServerSettingsPanel hideVisibility={server.accessRole === "owner" && !!server.serverAccess && !!server.visibility} settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
+                    {hasAccessPanel && passwordSettings}
+                    <ServerSettingsPanel hideVisibility={hasAccessPanel} settingsAccess={{ serverId: server.serverId, maintenanceSlot: server.maintenanceSlot, timezone: server.timezone, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} releaseAccess={{ serverId: server.serverId, channel: server.releaseChannel, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} managerAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner", managers }} name={server.displayName} visibility={server.visibility ?? "private"} visibilityAccess={{ serverId: server.serverId, expectedUpdatedAt: server.updatedAt, canEdit: server.accessRole === "owner" }} />
+                    {!hasAccessPanel && passwordSettings}
                     <ManagedServerDelete key={`${userId}:${server.serverId}`} serverId={server.serverId} displayName={server.displayName} accessRole={server.accessRole} operationState={server.operationState} expectedUpdatedAt={server.updatedAt} deletionStatus={deletionStatus} />
                 </ServerWorkspacePanel>
                 <Suspense fallback={<><ServerWorkspacePanel section="Backups"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel><ServerWorkspacePanel section="Save & config"><ManagedServerBackupsSkeleton /></ServerWorkspacePanel></>}>

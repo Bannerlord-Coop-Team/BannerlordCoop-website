@@ -383,6 +383,24 @@ it("keeps preview visibility non-operational without a managed server", async ()
     expect(settings!.props.visibility).toBeUndefined();
 });
 
+it.each(["owner", "manager", "support", "admin"])("offers combined access only to a supported owner (%s)", async accessRole => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    mocks.managedServers.mockResolvedValue({ ...managedSummary, accessRole, visibility: "public", serverAccess: "password" });
+    const tree = await page();
+    const settings = await findServerElement(tree, "ServerSettingsPanel");
+    const password = await findServerElement(tree, "ManagedServerPassword");
+    expect(settings!.props.hideVisibility).toBe(accessRole === "owner");
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+        await act(async () => root.render(<TestLocalization><ManagedServerPollingProvider>{password}</ManagedServerPollingProvider></TestLocalization>));
+        if (accessRole === "owner") {
+            expect(container.textContent).toContain("Listed · Password required");
+            expect(container.querySelector('details input[type="password"]')).not.toBeNull();
+        } else expect(container.children).toHaveLength(0);
+    } finally { await act(async () => root.unmount()); }
+});
+
 it("updates the managed identity through both controls and waits for authoritative refresh", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: "token", user: { id: "user" } } } });

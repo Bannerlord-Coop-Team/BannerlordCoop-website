@@ -720,8 +720,8 @@ function RestartProgressCard({ progress }: { progress: RestartProgress }) {
 }
 
 /** Owns the owner-only password form in Settings, preserving confirmation and pending guards. */
-export function ManagedServerPassword({ serverId, accessRole, operationState, expectedUpdatedAt, serverAccess, visibility }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState"> & {
-    serverAccess?: "open" | "password"; visibility?: "public" | "private";
+export function ManagedServerPassword({ serverId, accessRole, operationState, observedGameState, expectedUpdatedAt, serverAccess, visibility }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState"> & {
+    serverAccess?: "open" | "password"; visibility?: "public" | "private"; observedGameState?: string;
 }) {
     const { t } = useTranslations("managed-server");
     const router = useRouter();
@@ -762,7 +762,7 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ex
     </>;
     if (serverAccess && visibility) {
         return <ServerAccessPanel serverId={serverId} expectedUpdatedAt={expectedUpdatedAt} serverAccess={serverAccess}
-            visibility={visibility} busy={busy} running={operationState === "running"}>{form}</ServerAccessPanel>;
+            visibility={visibility} busy={busy} running={operationState === "running" || observedGameState === "running"}>{form}</ServerAccessPanel>;
     }
     return <WorkspaceCard headingId="game-password-heading" title={t("controls.gamePassword")} icon={KeyRound}>{form}</WorkspaceCard>;
 }

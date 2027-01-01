@@ -74,6 +74,15 @@ it("retries generation with the same ID and dismisses the one-time password with
     expect(container.textContent).not.toContain("test-only-generated");
 });
 
+it("reports a replay without pretending another password is available", async () => {
+    await render("open");
+    mocks.request.mockResolvedValue({ generatedPassword: null });
+    await click("Private");
+    await click("Save as private");
+    expect(container.querySelector("code")).toBeNull();
+    expect(container.textContent).toContain("already issued");
+});
+
 it("submits a typed password without generating or echoing it", async () => {
     await render("open");
     mocks.request.mockResolvedValue({ generatedPassword: null });

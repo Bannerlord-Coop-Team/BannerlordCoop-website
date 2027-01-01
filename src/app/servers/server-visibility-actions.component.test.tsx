@@ -39,6 +39,13 @@ it("applies the owner's choice once at the current revision when another write a
     expect(mocks.revalidate).toHaveBeenCalledWith(`/servers/${serverId}`);
 });
 
+it("does not publish a now password-free campaign on a stale listing confirmation", async () => {
+    mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
+    mocks.list.mockResolvedValue({ ...current, visibility: "private", serverAccess: "open" });
+    expect(await setServerVisibility({ ...input, visibility: "public" })).toMatchObject({ ok: false, rejected: true });
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+});
+
 it("acknowledges without writing when the server already has the requested visibility", async () => {
     mocks.set.mockRejectedValueOnce(new MyServersApiError("stale_interaction", "Stale"));
     mocks.list.mockResolvedValue({ ...current, visibility: "private" });
