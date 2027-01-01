@@ -51,6 +51,8 @@ export type MyServerListItem = Pick<
     installedVersion?: string | null;
     // Missing visibility is treated as private during the control-plane rollout.
     visibility?: "private" | "public";
+    // Configured access from the authenticated summary header, independent of live directory proof.
+    serverAccess?: "open" | "password";
     // Missing maintenance fields disable these settings until the control plane is updated.
     maintenanceSlot?: string;
     timezone?: string;

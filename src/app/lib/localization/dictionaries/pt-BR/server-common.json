@@ -1,4 +1,10 @@
 {
+  "access.title": "Acesso ao servidor",
+  "access.private": "Privado",
+  "access.public": "Público",
+  "access.privateHelp": "Fora da lista · Exige senha",
+  "access.publicHelp": "Na lista · Sem senha",
+  "access.confirm": "Qualquer pessoa poderá encontrar o servidor, entrar sem senha e jogar na campanha. Tornar o servidor público?",
   "error.maintenance": "O serviço está temporariamente indisponível para manutenção. Tente novamente em alguns minutos.",
   "managementWorkspace.information": "Informações",
   "managementWorkspace.listAvailableConsoleCommands": "Listar comandos disponíveis no console",

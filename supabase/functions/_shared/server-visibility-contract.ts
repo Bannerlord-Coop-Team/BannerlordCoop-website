@@ -108,3 +108,38 @@ export async function readPublicResponse(response: Response): Promise<unknown> {
         return JSON.parse(result);
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
+
+export type ServerAccessInput = { serverId: string; expectedUpdatedAt: string } & (
+    | { access: "public" }
+    | { access: "private"; password: string | null }
+);
+export type ServerAccessResult = {
+    access: ServerVisibility; changed: boolean; updatedAt: string; restartQueued: boolean; generatedPassword: string | null;
+};
+
+function validPassword(value: unknown): value is string {
+    return typeof value === "string" && value.length >= 1 && value.length <= 128;
+}
+
+/** Public never carries a password. Only an explicit private null requests generation. */
+export function parseServerAccessInput(value: unknown): ServerAccessInput {
+    if (!isRecord(value) || typeof value.serverId !== "string" || !SERVER_ID.test(value.serverId)
+        || !timestamp(value.expectedUpdatedAt)
+        || !hasExactKeys(value, ["serverId", "expectedUpdatedAt", "access", ...(value.access === "private" ? ["password"] : [])])
+        || !(value.access === "public" || (value.access === "private" && (value.password === null || validPassword(value.password))))) {
+        throw new Error("Invalid server access request");
+    }
+    return value as ServerAccessInput;
+}
+
+/** A replay may omit the secret (null). Never forward a password for any other request. */
+export function parseServerAccessResult(value: unknown, input: ServerAccessInput): ServerAccessResult {
+    if (!isRecord(value) || !hasExactKeys(value, ["access", "changed", "updatedAt", "restartQueued", "generatedPassword"])
+        || value.access !== input.access || !timestamp(value.updatedAt)
+        || typeof value.changed !== "boolean" || typeof value.restartQueued !== "boolean"
+        || (value.generatedPassword !== null && !(input.access === "private" && input.password === null
+            && value.changed && validPassword(value.generatedPassword)))) {
+        throw new Error("Invalid server access result");
+    }
+    return value as ServerAccessResult;
+}

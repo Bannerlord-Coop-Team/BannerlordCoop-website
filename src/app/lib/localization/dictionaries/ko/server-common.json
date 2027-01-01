@@ -1,4 +1,10 @@
 {
+  "access.title": "서버 접속 설정",
+  "access.private": "비공개",
+  "access.public": "공개",
+  "access.privateHelp": "목록에 표시 안 함 · 비밀번호 필요",
+  "access.publicHelp": "목록에 표시 · 비밀번호 불필요",
+  "access.confirm": "누구나 이 서버를 찾아 비밀번호 없이 접속하고 캠페인에 참여할 수 있습니다. 공개하시겠습니까?",
   "error.maintenance": "점검으로 인해 일시적으로 서비스를 이용할 수 없습니다. 몇 분 후에 다시 시도해 주세요.",
   "managementWorkspace.information": "정보",
   "managementWorkspace.listAvailableConsoleCommands": "사용 가능한 콘솔 명령어 목록을 표시합니다",

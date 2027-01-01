@@ -33,7 +33,7 @@
   "steps.connect.title": "Connectez-vous et liez Patreon",
   "steps.connect.description": "Connectez-vous sur ce site et liez votre compte Patreon pour que nous puissions confirmer votre abonnement.",
   "steps.play.title": "Nommez-le, choisissez une région, jouez",
-  "steps.play.description": "Choisissez un nom et une région, définissez un mot de passe de jeu et partagez les informations de connexion avec vos amis. Importez une sauvegarde existante ou lancez une nouvelle campagne.",
+  "steps.play.description": "Choisissez un nom et une région. Gardez votre serveur privé avec un mot de passe ou rendez-le public pour que tout le monde puisse le rejoindre sans mot de passe. Importez une sauvegarde ou lancez une nouvelle campagne.",
   "faq.eyebrow": "Questions",
   "faq.heading": "Questions fréquentes",
   "faq.different.question": "En quoi est-ce différent d’un hébergement Bannerlord classique ?",

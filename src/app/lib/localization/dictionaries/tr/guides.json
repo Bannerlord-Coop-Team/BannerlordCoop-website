@@ -42,7 +42,7 @@
   "guide.invite.summary": "Arkadaşlarınıza bir adres verin, portu açın ve herkesi oyuna alın.",
   "guide.invite.s1": "Daveti gönderin",
   "guide.invite.s1.1": "“Panel” sekmesi, arkadaşlarınızın kullanabileceği adresleri hem internet hem de ev ağınız için gösterir.",
-  "guide.invite.s1.2": "“Daveti kopyala” düğmesine tıklayın ve arkadaşlarınıza gönderin. Davette adres ve port vardır ama şifre asla yoktur, şifreyi ayrıca paylaşın.",
+  "guide.invite.s1.2": "Daveti kopyala seçeneğini kullanarak daveti arkadaşlarınıza gönderin. Davette adres ve bağlantı noktası yer alır. Şifre belirlediyseniz ayrıca paylaşın.",
   "guide.invite.s1.3": "Herkesin sunucuyla aynı modlara, aynı sürümlerde sahip olması gerekir.",
   "guide.invite.s2": "Arkadaşlarınızı internet üzerinden alın",
   "guide.invite.s2.1": "“Sunucu ayarları” sekmesinde değiştirmediğiniz sürece sunucu UDP 4200 portunu kullanır. Ev ağınızın dışındaki arkadaşlar yalnızca bu port açıkken katılabilir.",

@@ -312,6 +312,18 @@ it.each([
 
 const summary = { ...server, maintenanceSlot: "06:00-07:00", timezone: "America/Chicago", visibility: "private" };
 
+it.each([null, "1", "open", "password", "unknown"])("gates access on the operation-specific success header %s", async header => {
+    vi.stubGlobal("fetch", async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const request = input(init);
+        const response = accepted(request, request.operation === "server-summary" ? summary : onboardingSummary());
+        if (header) response.headers.set("x-server-access", header);
+        return response;
+    });
+    const server = await getMyServerSummary(TOKEN, summary.serverId, undefined, { includeRuntimeInsight: false });
+    expect(server.serverAccess).toBe(header === "open" || header === "password" ? header : undefined);
+    expect((await getServerOnboarding(TOKEN)).supportsServerAccess).toBe(header === "1" ? true : undefined);
+});
+
 const failedStartInsight = { action: "start", jobId: startJobId, state: "failed", phase: "failed", progress: "The game crashed while loading. Automatic retries have stopped. Attempt 1 of 5.",
     attemptCount: 1, maximumAttempts: 5, nextRetryAt: null, stoppedRetrying: true, failureCode: "game_crashed_during_load", recommendedAction: "review-backups" };
 const runtimeInsight = { desiredState: "running", observedAt: server.updatedAt, allowedActions: ["start"], crashLoopDetected: false,

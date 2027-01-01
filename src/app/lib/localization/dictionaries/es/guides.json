@@ -42,7 +42,7 @@
   "guide.invite.summary": "Da una dirección a tus amigos, abre el puerto y haz que entren todos.",
   "guide.invite.s1": "Envía la invitación",
   "guide.invite.s1.1": "El Panel muestra las direcciones que pueden usar tus amigos, tanto por internet como en tu red doméstica.",
-  "guide.invite.s1.2": "Elige Copiar invitación y envíasela a tus amigos. Incluye la dirección y el puerto, pero nunca la contraseña, así que compártela aparte.",
+  "guide.invite.s1.2": "Elige Copiar invitación y envíasela a tus amigos. La invitación incluye la dirección y el puerto. Si has configurado una contraseña, compártela por separado.",
   "guide.invite.s1.3": "Todos necesitan los mismos mods que el servidor, en las mismas versiones.",
   "guide.invite.s2": "Deja entrar a tus amigos por internet",
   "guide.invite.s2.1": "El servidor usa el puerto UDP 4200, salvo que lo cambies en la pestaña Configuración del servidor. Los amigos de fuera de tu red doméstica solo pueden unirse mientras ese puerto esté abierto.",

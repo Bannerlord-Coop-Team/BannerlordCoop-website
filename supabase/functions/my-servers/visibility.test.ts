@@ -91,3 +91,29 @@ test("release status forwards the server and rejects private or mismatched resul
         assert.equal(response.status, invalid ? 502 : 200);
     }
 });
+
+const access = { action: "set-server-access", serverId: input.serverId, expectedUpdatedAt: input.expectedUpdatedAt, access: "public" };
+test("rejects invalid access locally without relaxing the legacy password operation", async () => {
+    let calls = 0;
+    const run = handler(async () => { calls++; throw new Error("Unexpected fetch"); });
+    for (const body of [
+        { ...access, password: null }, { ...access, password: "" }, { ...access, access: "private" },
+        { ...access, access: "private", password: "" }, { ...access, access: "private", password: "x".repeat(129) },
+        { ...access, access: ["public"] }, { ...access, role: "owner" }, { ...access, expectedUpdatedAt: "today" },
+        { action: "set-password", serverId: input.serverId, expectedUpdatedAt: input.expectedUpdatedAt, password: "" },
+    ]) assert.equal((await run(request(body))).status, 400);
+    assert.equal((await run(request(access, "original-token-with-enough-characters", null))).status, 400);
+    assert.equal((await run(request(access, null))).status, 401);
+    assert.equal(calls, 0);
+});
+
+test("never returns unexpected secrets or mismatched access receipts", async () => {
+    const receipt = { changed: true, access: "public", updatedAt: result.updatedAt, restartQueued: true, generatedPassword: null };
+    for (const invalid of [{ generatedPassword: "unexpected" }, { access: "private" }, { updatedAt: "bad" },
+        { password: "unexpected" }, { restartQueued: 1 }, { changed: null }]) {
+        const run = handler(async () => Response.json({ version: 1, requestId, ok: true, result: { ...receipt, ...invalid } }));
+        const response = await run(request(access));
+        assert.equal(response.status, 502);
+        assert.doesNotMatch(await response.text(), /unexpected/u);
+    }
+});

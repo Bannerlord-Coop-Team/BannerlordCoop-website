@@ -29,11 +29,11 @@ type Visibility = "private" | "public";
 type VisibilityAccess = { serverId: string; expectedUpdatedAt: string; canEdit: boolean };
 
 // Presents authorized settings drafts and localized mutation feedback.
-export function ServerSettingsPanel({ name, visibility, visibilityAccess, releaseAccess, settingsAccess, managerAccess }: {
+export function ServerSettingsPanel({ name, hideVisibility, visibility, visibilityAccess, releaseAccess, settingsAccess, managerAccess }: {
     settingsAccess?: VisibilityAccess & { maintenanceSlot?: string; timezone?: string };
     releaseAccess?: VisibilityAccess & { channel: ReleaseChannel };
     managerAccess?: { serverId: string; expectedUpdatedAt: string; canEdit: boolean; managers?: readonly ServerManager[] | null };
-    name: string; visibility?: Visibility; visibilityAccess?: VisibilityAccess;
+    name: string; hideVisibility?: boolean; visibility?: Visibility; visibilityAccess?: VisibilityAccess;
 }) {
     const { rich, t } = useTranslations("managed-server");
     const router = useRouter();
@@ -112,7 +112,7 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
     const hasMaintenance = settingsAccess?.timezone === HOSTING_TIME_ZONE && HOSTING_MAINTENANCE_SLOTS.includes(settingsAccess.maintenanceSlot as MaintenanceSlot);
     const canChangeSettings = settingsAccess?.canEdit === true && hasMaintenance;
     const canRename = canChangeSettings;
-    const canChangeVisibility = visibilityAccess?.canEdit === true && visibility !== undefined;
+    const canChangeVisibility = !hideVisibility && visibilityAccess?.canEdit === true && visibility !== undefined;
     const nameDirty = canRename && nameState.draft.trim() !== nameState.saved;
     const visibilityDirty = canChangeVisibility && visibilityState.draft !== visibility;
     const maintenanceDirty = canChangeSettings && maintenanceState.draft !== settingsAccess?.maintenanceSlot;
@@ -123,7 +123,7 @@ export function ServerSettingsPanel({ name, visibility, visibilityAccess, releas
     const showName = matchesSettings(t("settingsPanel.serverName"));
     const showMaintenance = !!settingsAccess && matchesSettings(`${t("settingsPanel.maintenanceWindow")} ${t("settingsPanel.maintenanceSlot", { slot: "" })}`);
     const showRelease = !!releaseAccess && matchesSettings(`${t("settingsPanel.releaseChannel")} ${t("settingsPanel.stable")} ${t("settingsPanel.nightly")}`);
-    const showVisibility = matchesSettings(`${t("settingsPanel.directoryVisibility")} ${t("settingsPanel.private")} ${t("settingsPanel.public")} ${t("settingsPanel.hiddenFromThePublicDirectory")} ${t("settingsPanel.includeThisServerInThePublicDirectory")}`);
+    const showVisibility = !hideVisibility && matchesSettings(`${t("settingsPanel.directoryVisibility")} ${t("settingsPanel.private")} ${t("settingsPanel.public")} ${t("settingsPanel.hiddenFromThePublicDirectory")} ${t("settingsPanel.includeThisServerInThePublicDirectory")}`);
     const visibleSettings = Number(showName) + Number(showMaintenance) + Number(showRelease) + Number(showVisibility);
 
     // Checks a name draft with the rules its save path enforces, so problems appear beside the field.

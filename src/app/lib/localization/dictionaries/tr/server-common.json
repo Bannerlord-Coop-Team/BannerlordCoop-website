@@ -1,4 +1,10 @@
 {
+  "access.title": "Sunucu erişimi",
+  "access.private": "Özel",
+  "access.public": "Herkese açık",
+  "access.privateHelp": "Listede yok · Şifre gerekli",
+  "access.publicHelp": "Listede · Şifresiz",
+  "access.confirm": "Herkes bu sunucuyu bulabilir, şifresiz katılabilir ve seferde oynayabilir. Sunucu herkese açılsın mı?",
   "error.maintenance": "Hizmet bakım nedeniyle geçici olarak kullanılamıyor. Lütfen birkaç dakika sonra tekrar deneyin.",
   "managementWorkspace.information": "Bilgi",
   "managementWorkspace.listAvailableConsoleCommands": "Kullanılabilir konsol komutlarını listele",

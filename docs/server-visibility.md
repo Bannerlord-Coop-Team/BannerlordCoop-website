@@ -1,5 +1,13 @@
 # Server directory and address visibility
 
+## Server access
+
+On a successful authenticated summary, `x-server-access: open` indicates a blank configured password and `x-server-access: password` indicates a configured password. Settings combines this with the directory preference. The owner can choose Public (listed, no password) or Private (unlisted, password required). A listed server with a password and an unlisted server without one both keep their settings until changed. Missing or unknown headers leave the independent controls in place.
+
+The website forwards `set-server-access` with a request ID and the exact server revision through the authenticated `my-servers` Edge function. Public has no password field. Private takes a password of 1–128 characters or an explicit null for generation. Only the requesting owner sees a generated password, once. A replay cannot recover it. A running game changes its password after a restart with 60 seconds’ notice. The public directory uses only its own verified `passwordProtected` flag. It never infers joinability from an owner preference.
+
+The header still controls listing independently. The password-only form still changes the password without changing listing. The listing rules below apply to the separate visibility operation.
+
 ## Current backend compatibility
 
 The website implements the public directory page at `/servers` and the anonymous `public-servers` Edge proxy. The page's server-side directory read uses the existing control-plane public API directly at the fixed reviewed `https://control-plane.bannerlordcoop.com/v1/public/control-plane` endpoint; only the validated server-only `CONTROL_PLANE_ORIGIN` setting can replace its origin. Browser and other Edge consumers retain the proxy. Settings and the header describe Public as allowing discovery with the server's game address; Private excludes the server from the directory. Visibility does not grant management access or change game connection permissions.

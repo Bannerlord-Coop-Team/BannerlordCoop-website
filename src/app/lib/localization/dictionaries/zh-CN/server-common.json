@@ -1,4 +1,10 @@
 {
+  "access.title": "服务器访问权限",
+  "access.private": "私密",
+  "access.public": "公开",
+  "access.privateHelp": "不在列表中显示 · 需要密码",
+  "access.publicHelp": "在列表中显示 · 无需密码",
+  "access.confirm": "任何人都能找到此服务器，无需密码即可加入并参与战役。要公开服务器吗？",
   "error.maintenance": "服务正在维护，暂时不可用。请几分钟后再试。",
   "managementWorkspace.information": "信息",
   "managementWorkspace.listAvailableConsoleCommands": "列出可用的控制台命令",

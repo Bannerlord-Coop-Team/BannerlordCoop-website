@@ -14,12 +14,14 @@ import {
     requestMyServerOperation,
     requestMyServerUpdate,
     requestMyServerPassword,
+    requestServerAccess,
     type MyServerOperation,
 } from "@/app/lib/hosting/my-servers";
 import { getMyServerDeletionStatus, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
 import { serverResourceUsage, type ServerResourceUsage } from "@/app/lib/hosting/server-resource-usage";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { parseServerAccessInput, REQUEST_ID } from "../../../supabase/functions/_shared/server-visibility-contract";
 import { parseStartCancellationInput, type StartCancellationInput } from "../../../supabase/functions/_shared/server-start-queue-contract";
 
 const SERVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -195,6 +197,34 @@ function hasExactKeys(value: Record<string, unknown>, expected: readonly string[
 // Recognizes plain request objects for existing validation.
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Submit one confirmed change at exactly the revision the owner saw. Never retry at a newer revision. */
+export async function setManagedServerAccess(input: unknown, requestId: string) {
+    const { t } = await getTranslations("managed-server");
+    let parsed;
+    try {
+        if (typeof requestId !== "string" || !REQUEST_ID.test(requestId)) throw new Error("Invalid request ID");
+        parsed = parseServerAccessInput(input);
+    } catch {
+        return { ok: false, message: t("action.actions.theServerOperationIsInvalid") } as const;
+    }
+    try {
+        const supabase = await getSupabaseServerClient();
+        const [{ data: { user } }, { data: { session } }] = await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
+        if (!user || !session || session.user.id !== user.id) {
+            return { ok: false, message: t("action.actions.yourServerAccessCouldNotBeConfirmedSignInAgain") } as const;
+        }
+        const result = await requestServerAccess(session.access_token, parsed, requestId);
+        revalidatePath(`/servers/${parsed.serverId}`);
+        revalidatePath("/servers");
+        return { ok: true, generatedPassword: result.generatedPassword,
+            message: t(result.restartQueued ? "access.queued" : "access.saved") } as const;
+    } catch (error) {
+        const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);
+        return { ok: false, message: ownerRefusalMessage(error, t) ?? await ownerMaintenanceMessage(error)
+            ?? t(stale ? "server-visibility.theServerChangedRefreshAndTryAgain" : "access.unconfirmed") } as const;
+    }
 }
 
 // Authenticates password changes and localizes the existing result.

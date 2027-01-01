@@ -1,3 +1,6 @@
+import accessCapture from "../../../../test/fixtures/server-access-v1.json";
+import { parseOnboardingIntent } from "../../../../supabase/functions/_shared/server-onboarding-contract";
+import { parseServerAccessInput } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMyServersHandler } from "../../../../supabase/functions/_shared/my-servers";
@@ -19,6 +22,8 @@ import {
     requestMyServerBackupOperation,
     requestMyServerOperation,
     requestMyServerUpdate,
+    requestServerAccess,
+    requestServerOnboarding,
     requestServerVisibility,
     requestMyServerSettings,
 } from "./my-servers";
@@ -186,6 +191,32 @@ test("uses CP #143 connection fields through the authenticated Edge and website 
     } finally {
         restoreEnvironment();
     }
+});
+
+test("replays creation and access through the website and Edge against the paired control-plane capture", async () => {
+    configureEnvironment();
+    try {
+        for (const { request, response } of accessCapture) {
+            const edge = createMyServersHandler({
+                allowedOrigins: ["https://bannerlordcoop.com"], controlPlaneUrl: "https://control-plane.example.test", waitUntil: () => {},
+                fetchImplementation: async (_url, init) => {
+                    assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${TOKEN}`);
+                    assert.deepEqual(JSON.parse(String(init?.body)), request);
+                    return Response.json(response);
+                },
+            });
+            globalThis.fetch = async (url, init) => {
+                const result = await edge(new Request(url, init));
+                assert.equal(result.headers.get("cache-control"), "private, no-store");
+                return result;
+            };
+            const { operation, input, requestId } = request;
+            const result = operation === "create-server"
+                ? await requestServerOnboarding(TOKEN, parseOnboardingIntent({ ...input, action: operation, requestId }))
+                : await requestServerAccess(TOKEN, parseServerAccessInput(input), requestId);
+            assert.deepEqual(result, response.result);
+        }
+    } finally { restoreEnvironment(); }
 });
 
 test("accepts CP #144 updated and replay receipts through the Edge and client", async () => {

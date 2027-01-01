@@ -23,6 +23,7 @@ import { modLoadFailureMessage } from "./server-mods-messages";
 import { isWarSailsFailureCode, warSailsFailureMessage } from "@/app/lib/hosting/war-sails";
 import { Check, Download, KeyRound, LoaderCircle, Play, RotateCw, Square } from "lucide-react";
 import { filePrimaryButtonClass } from "./server-file-styles";
+import { ServerAccessPanel } from "./ServerAccessPanel";
 import { WorkspaceCard } from "./server-workspace-ui";
 import { fileButtonClass } from "./server-file-styles";
 import { useEffect, useEffectEvent, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
@@ -719,7 +720,9 @@ function RestartProgressCard({ progress }: { progress: RestartProgress }) {
 }
 
 /** Owns the owner-only password form in Settings, preserving confirmation and pending guards. */
-export function ManagedServerPassword({ serverId, accessRole, operationState, expectedUpdatedAt }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState">) {
+export function ManagedServerPassword({ serverId, accessRole, operationState, expectedUpdatedAt, serverAccess, visibility }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState"> & {
+    serverAccess?: "open" | "password"; visibility?: "public" | "private";
+}) {
     const { t } = useTranslations("managed-server");
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
@@ -739,7 +742,7 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ex
             try {
                 const result = await setManagedServerPassword({ serverId, expectedUpdatedAt, password });
                 setMessage(result.message);
-                if (result.checkStatus) router.refresh();
+                if (result.checkStatus || (serverAccess && result.ok)) router.refresh();
             } catch {
                 setMessage(t("controls.weCouldnTConfirmThePasswordChangeSoWeRefreshed"));
                 router.refresh();
@@ -749,14 +752,19 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ex
         });
     }
 
-    return <WorkspaceCard headingId="game-password-heading" title={t("controls.gamePassword")} icon={KeyRound}>
+    const form = <>
         <form onSubmit={savePassword} className="flex max-w-xl flex-col gap-2 sm:flex-row sm:items-end">
             <label className="min-w-0 flex-1 text-sm font-medium">{t("controls.newGamePassword")}<input className="mt-2 block min-h-10 w-full rounded-md border border-white/15 bg-background px-3 py-2 text-sm outline-none focus:border-gold focus:ring-1 focus:ring-gold disabled:opacity-40" type="password" autoComplete="new-password" required maxLength={128} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} />
             </label>
             <button type="submit" disabled={busy || !password} className={`${filePrimaryButtonClass} shrink-0`}>{isPending ? t("controls.saving") : t("controls.setPassword")}</button>
         </form>
         {message && <p role="status" className="mt-3 text-sm leading-6 text-foreground-muted">{message}</p>}
-    </WorkspaceCard>;
+    </>;
+    if (serverAccess && visibility) {
+        return <ServerAccessPanel serverId={serverId} expectedUpdatedAt={expectedUpdatedAt} serverAccess={serverAccess}
+            visibility={visibility} busy={busy} running={operationState === "running"}>{form}</ServerAccessPanel>;
+    }
+    return <WorkspaceCard headingId="game-password-heading" title={t("controls.gamePassword")} icon={KeyRound}>{form}</WorkspaceCard>;
 }
 
 /** Renders a lifecycle action with consistent target size and pending feedback, as a toolbar button or segment. */

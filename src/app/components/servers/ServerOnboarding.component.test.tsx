@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 /** Renders the real onboarding state machine with its delivered messages. */
-async function render(summary: OnboardingSummary | null = onboardingSummary(), userId = "account-a", strict = false) {
+async function render(summary: (OnboardingSummary & { supportsServerAccess?: boolean }) | null = onboardingSummary(), userId = "account-a", strict = false) {
     const session = <LocalizationProvider locale="en" messages={{ servers: dictionary, "server-common": serverCommon }}><ServerOnboarding summary={summary} userId={userId} /></LocalizationProvider>;
     await act(async () => root.render(strict ? <StrictMode>{session}</StrictMode> : session));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -192,6 +192,34 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         expect(container.textContent).toContain("Nightly Release · maintenance");
         expect(stored()).toBeNull();
     });
+    it("keeps the old create request without an advertised choice and defaults supported creation to private", async () => {
+        await setup();
+        expect(container.querySelector('input[name="server-access"]')).toBeNull();
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        expect(container.querySelector<HTMLInputElement>('input[name="server-access"]:checked')?.value).toBe("private");
+        await name("My Campaign");
+        await click("Create server");
+        expect(mocks.request.mock.calls[0][1].access).toBe("private");
+    });
+    it("requires consent before persisting a public create and keeps its access on exact retries", async () => {
+        const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+        await render({ ...onboardingSummary(), supportsServerAccess: true });
+        await click("Set up server ");
+        await name("My Campaign");
+        await act(async () => container.querySelector<HTMLInputElement>('input[name="server-access"][value="public"]')!.click());
+        await click("Create server");
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining("play in the campaign"));
+        expect(stored()).toBeNull();
+        expect(mocks.request).not.toHaveBeenCalled();
+        confirm.mockReturnValue(true);
+        mocks.request.mockRejectedValueOnce(new Error("offline"));
+        await click("Create server");
+        const original = mocks.request.mock.calls[0][1];
+        expect(original.access).toBe("public");
+        expect(stored()).toEqual(original);
+        await click(servers["onboarding.retry"]);
+        expect(mocks.request.mock.calls[1][1]).toEqual(original);
+    });
     it("validates normalized name, submits once, reports assigned not running and refreshes real inventory", async () => {
         await setup(); expect(container.querySelectorAll('input[name="region"]')).toHaveLength(2);
         expect(container.querySelector<HTMLInputElement>('input[value="stable"]')?.checked).toBe(true);
@@ -202,6 +230,7 @@ describe("ServerOnboarding real component and server-action recovery", () => {
         await act(async () => { submit.click(); submit.click(); });
         expect(mocks.request).toHaveBeenCalledTimes(1);
         expect(mocks.request.mock.calls[0][1]).toMatchObject({ action: "create-server", displayName: "My Campaign", region: "us-west", releaseChannel: "stable" });
+        expect(mocks.request.mock.calls[0][1]).not.toHaveProperty("access");
         expect(stored()).toBeNull(); expect(container.textContent).toContain("Server assigned"); expect(container.textContent).toContain("While your server will be available in the site immediately"); expect(container.textContent).not.toContain("Setup does not start the server");
         expect(container.textContent).not.toContain("Discord owner controls");
         expect(container.textContent).not.toContain("Refresh status and My Servers");

@@ -4,7 +4,7 @@ import { parseBuildStatus } from "./server-build-contract.ts";
 import { parseOwnerSettingsMutation, parseOwnerSettingsResult, type OwnerSettingsMutation } from "./server-settings-contract.ts";
 import { serverLogDownloadHeaders } from "./server-log-contract.ts";
 import { MAXIMUM_WEB_FILE_REQUEST_BYTES, MAXIMUM_WEB_FILE_RESPONSE_BYTES, parseOwnerFileMutation, parseOwnerFileStatus, parseOwnerFileResult, parseOwnerFileDownload, requireUuid, SaveImportSizeError, type OwnerFileMutation } from "./server-file-contract.ts";
-import { parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
+import { parseServerAccessInput, parseServerAccessResult, type ServerAccessInput, parseVisibilityMutation, parseVisibilityResult, type VisibilityMutation } from "./server-visibility-contract.ts";
 import { onboardingMutationRequest, onboardingRequestMutation, onboardingSummaryRequest, parseOnboardingMutation, parseOnboardingResult, parseOnboardingSummary, type OnboardingMutationRequest } from "./server-onboarding-contract.ts";
 import { parseRunnerConfigurationFile, parseRunnerConfigurationMutation, requireRunnerConfigurationPart, wireRunnerConfigurationFile, type RunnerConfigurationMutation, type RunnerConfigurationPart } from "./server-configuration-contract.ts";
 import { CAMPAIGN_MOD_REMOVAL_HEADER, MAXIMUM_CAMPAIGN_LIMIT, parseCampaignMutation, parseCampaignPage, parseCampaignResetResult, parseCampaignResetStatus, parseCampaignSelection } from "./server-campaign-contract.ts";
@@ -61,6 +61,7 @@ type UpstreamRequest =
     | { operation: "file-transfer"; input: OwnerFileMutation }
     | { operation: "configuration-file"; input: { serverId: string; configPart: RunnerConfigurationPart } }
     | { operation: "save-configuration-file"; input: RunnerConfigurationMutation }
+    | { operation: "set-server-access"; input: ServerAccessInput }
     | { operation: "set-server-visibility"; input: Omit<VisibilityMutation, "action"> }
     | { operation: "set-server-manager"; input: { serverId: string; managerAccountId: string; enabled: boolean; expectedUpdatedAt: string } }
     | { operation: "dismiss-server-notice"; input: { serverId: string; noticeId: string } }
@@ -177,7 +178,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                     ? await operationRequest(request)
                     : (() => { throw new MethodNotAllowedError(); })();
             // Durable mutations must retain the caller's UUID for exactly-once handling.
-            if (upstreamRequest.operation === "delete-server" || upstreamRequest.operation === "save-server-settings" || upstreamRequest.operation === "set-release-channel" || upstreamRequest.operation === "console-command" || upstreamRequest.operation === "file-transfer" || upstreamRequest.operation === "save-configuration-file" || upstreamRequest.operation === "create-server" || upstreamRequest.operation === "request-region" || upstreamRequest.operation === "set-server-visibility" || upstreamRequest.operation === "set-server-manager" || upstreamRequest.operation === "update-server" || upstreamRequest.operation === "restore-save-generation" || upstreamRequest.operation === "select-save" || upstreamRequest.operation === "reset-campaign" || upstreamRequest.operation === "dismiss-server-notice") {
+            if (upstreamRequest.operation === "delete-server" || upstreamRequest.operation === "save-server-settings" || upstreamRequest.operation === "set-release-channel" || upstreamRequest.operation === "console-command" || upstreamRequest.operation === "file-transfer" || upstreamRequest.operation === "save-configuration-file" || upstreamRequest.operation === "create-server" || upstreamRequest.operation === "request-region" || upstreamRequest.operation === "set-server-access" || upstreamRequest.operation === "set-server-visibility" || upstreamRequest.operation === "set-server-manager" || upstreamRequest.operation === "update-server" || upstreamRequest.operation === "restore-save-generation" || upstreamRequest.operation === "select-save" || upstreamRequest.operation === "reset-campaign" || upstreamRequest.operation === "dismiss-server-notice") {
                 if (!REQUEST_ID.test(request.headers.get("x-request-id") ?? "")) {
                     throw new Error("A mutation request ID is required");
                 }
@@ -325,6 +326,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
                     && (!isRecord(envelope.result) || envelope.result.configPart !== upstreamRequest.input.configPart)) {
                     throw new Error("Configuration response belongs to another file");
                 }
+                if (upstreamRequest.operation === "set-server-access") parseServerAccessResult(envelope.result, upstreamRequest.input);
                 if (upstreamRequest.operation === "set-server-visibility") {
                     parseVisibilityResult(envelope.result, { action: "set-server-visibility", ...upstreamRequest.input });
                 }
@@ -535,6 +537,10 @@ async function operationRequest(request: Request): Promise<UpstreamRequest> {
     if (value.action === "set-release-channel") {
         const parsed = parseReleaseMutation(value);
         return { operation: "set-release-channel", input: { serverId: parsed.serverId, releaseChannel: parsed.releaseChannel, expectedUpdatedAt: parsed.expectedUpdatedAt } };
+    }
+    if (value.action === "set-server-access") {
+        const { action, ...input } = value;
+        return { operation: action, input: parseServerAccessInput(input) };
     }
     if (value.action === "set-server-visibility") {
         const parsed = parseVisibilityMutation(value);

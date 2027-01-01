@@ -1,4 +1,10 @@
 {
+  "access.title": "サーバーへのアクセス",
+  "access.private": "非公開",
+  "access.public": "公開",
+  "access.privateHelp": "一覧に非表示 · パスワードが必要",
+  "access.publicHelp": "一覧に表示 · パスワード不要",
+  "access.confirm": "誰でもこのサーバーを見つけ、パスワードなしで参加してキャンペーンをプレイできます。公開しますか？",
   "error.maintenance": "メンテナンスのため一時的にご利用いただけません。数分後にもう一度お試しください。",
   "managementWorkspace.information": "情報",
   "managementWorkspace.listAvailableConsoleCommands": "利用可能なコンソールコマンドを一覧表示",
