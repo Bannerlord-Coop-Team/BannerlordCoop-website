@@ -3,7 +3,7 @@ import { REQUEST_ID } from "./server-visibility-contract.ts";
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
-/** The runner keeps the current save plus two earlier autosave copies, always listed in this order. */
+/** Owner-visible generations, in display order. Other recovery copies are not owner restore targets. */
 export const SAVE_GENERATIONS = ["current", "backup1", "backup2"] as const;
 export type SaveGeneration = typeof SAVE_GENERATIONS[number];
 /** Only earlier autosaves can be restored; the current save is what they replace. */
@@ -21,21 +21,24 @@ export type SaveGenerationRestoreResult = { outcome: "enqueued" | "existing"; jo
 /** Accepts only the requested campaign's generations: unique, ordered, and at most one per slot. */
 export function parseSaveGenerationList(value: unknown, serverId: string, saveId: string): SaveGenerationList {
     if (!isRecord(value) || !hasExactKeys(value, ["serverId", "saveId", "items"]) || value.serverId !== serverId
-        || value.saveId !== saveId || !Array.isArray(value.items) || value.items.length > SAVE_GENERATIONS.length) {
+        || value.saveId !== saveId || !Array.isArray(value.items)) {
         throw new Error("Invalid save generations");
     }
     let previous = -1;
-    const items = value.items.map((item): SaveGenerationSummary => {
-        if (!isRecord(item) || !hasExactKeys(item, ["generation", "byteSize", "lastModifiedAt", "observedAt"])
-            || typeof item.generation !== "string" || typeof item.byteSize !== "number"
+    const items: SaveGenerationSummary[] = [];
+    for (const item of value.items) {
+        if (!isRecord(item) || typeof item.generation !== "string") throw new Error("Invalid save generation");
+        const index = SAVE_GENERATIONS.indexOf(item.generation as SaveGeneration);
+        // Ignore unknown generations (e.g. pre-restart) without exposing their fields to owners.
+        if (index === -1) continue;
+        if (!hasExactKeys(item, ["generation", "byteSize", "lastModifiedAt", "observedAt"])
+            || typeof item.byteSize !== "number"
             || !Number.isSafeInteger(item.byteSize) || item.byteSize < 1
             || !isTimestamp(item.lastModifiedAt) || !isTimestamp(item.observedAt)) throw new Error("Invalid save generation");
-        const index = SAVE_GENERATIONS.indexOf(item.generation as SaveGeneration);
-        // A strictly increasing position rejects unknown, duplicate and out-of-order generations alike.
         if (index <= previous) throw new Error("Invalid save generation order");
         previous = index;
-        return { generation: item.generation as SaveGeneration, byteSize: item.byteSize, lastModifiedAt: item.lastModifiedAt, observedAt: item.observedAt };
-    });
+        items.push({ generation: SAVE_GENERATIONS[index], byteSize: item.byteSize, lastModifiedAt: item.lastModifiedAt, observedAt: item.observedAt });
+    }
     return { serverId, saveId, items };
 }
 

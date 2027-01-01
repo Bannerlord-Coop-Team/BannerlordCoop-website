@@ -721,7 +721,7 @@ type EarlierAutosave = MyServerSaveGenerationSummary & { generation: MyServerRes
 
 // Narrows an autosave to one that can replace the current save.
 function isEarlierAutosave(item: MyServerSaveGenerationSummary): item is EarlierAutosave {
-    return item.generation !== "current";
+    return item.generation === "backup1" || item.generation === "backup2";
 }
 
 // Describes how long ago an autosave was written, in the selected locale's own wording.
