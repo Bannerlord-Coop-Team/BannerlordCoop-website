@@ -11,7 +11,7 @@ const REFUSAL_CODES = new Set([
     "backup_build_mismatch", "no_update_available", "validated_build_unavailable", "nightly_unavailable",
     "release_compatibility_unknown", "release_compatibility_unsafe", "game_version_held", "settings_unchanged",
     "first_start_required", "impersonation_read_only", "battle_size_runner_unsupported",
-    "war_sails_save_mismatch", "war_sails_unsupported",
+    "war_sails_save_mismatch", "war_sails_unsupported", "mods_unsupported_by_build",
     "configuration_option_unavailable", "configuration_agent_unsupported",
 ]);
 
