@@ -101,6 +101,13 @@ it("Patreon callback immediately commits via current account JWT and duplicate c
     expect(mocks.invoke).toHaveBeenCalledTimes(2);
     expect(mocks.invoke).toHaveBeenLastCalledWith("patreon-complete", { headers: { Authorization: "Bearer synthetic-jwt" }, body: { token }, timeout: 10_000 });
 });
+it.each([[429, "rate_limited"], [403, "error"]] as const)("Patreon callback reports HTTP %i without retrying completion", async (status, outcome) => {
+    mocks.invoke.mockResolvedValue({ data: null, error: { context: new Response(null, { status }) } });
+    const response = await patreonCallback(new NextRequest(`https://website.example/account/patreon/callback?token=${token}`));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(`https://website.example/account?patreon=${outcome}`);
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+});
 it.each(["anonymous", "session", "invalid", "foreign", "expired", "failure", "redirect"])("Patreon callback rejects %s without storing browser completion authority", async scenario => {
     mocks.invoke.mockResolvedValue({ data: { linked: true, returnPath: "/servers" }, error: null });
     if (scenario === "anonymous") mocks.user.mockResolvedValue({ data: { user: null } });

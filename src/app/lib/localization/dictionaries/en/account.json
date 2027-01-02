@@ -5,7 +5,7 @@
   "defaultName": "Your account",
   "intro": "Manage your connected accounts and membership.",
   "status.unavailable": "Account status is temporarily unavailable. We’ll check again automatically.",
-  "error.rateLimited": "Too many account changes or synchronization is still catching up. Wait for updated status before trying again. Authorization expires within ten minutes. Unlink and existing server management remain available.",
+  "error.rateLimited": "Too many account changes or synchronization is still catching up. Please wait a few minutes, then check your account status before trying again. Authorization expires within ten minutes. Unlink and existing server management remain available.",
   "error.retry": "The account is busy. Check the updated connection status before trying again. A new authorization replaces unfinished attempts.",
   "error.lastIdentity": "Discord is your only sign-in method. Connect another sign-in method before disconnecting it.",
   "error.discordDisconnect": "Discord could not be disconnected. Status updates automatically; try again once it is available. If the problem continues, create a General Help support ticket in {supportLink}.",

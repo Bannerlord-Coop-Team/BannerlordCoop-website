@@ -5,7 +5,7 @@
   "defaultName": "Hesabınız",
   "intro": "Bağlı hesaplarınızı ve üyeliğinizi yönetin.",
   "status.unavailable": "Hesap durumu geçici olarak kullanılamıyor. Otomatik olarak yeniden kontrol edeceğiz.",
-  "error.rateLimited": "Çok fazla hesap değişikliği yapıldı ya da eşitleme hâlâ tamamlanmadı. Yeniden denemeden önce güncel durumun görünmesini bekleyin. Yetkilendirme on dakika içinde sona erer. Bağlantıyı kaldırma ve mevcut sunucu yönetimi kullanılabilir durumda kalır.",
+  "error.rateLimited": "Çok fazla hesap değişikliği yapıldı ya da eşitleme hâlâ tamamlanmadı. Lütfen birkaç dakika bekleyin ve yeniden denemeden önce hesap durumunuzu kontrol edin. Yetkilendirme on dakika içinde sona erer. Bağlantıyı kaldırma ve mevcut sunucu yönetimi kullanılabilir durumda kalır.",
   "error.retry": "Hesap şu anda meşgul. Yeniden denemeden önce güncel bağlantı durumunu kontrol edin. Yeni bir yetkilendirme, tamamlanmamış denemelerin yerini alır.",
   "error.lastIdentity": "Discord tek oturum açma yönteminizdir. Bağlantısını kesmeden önce başka bir oturum açma yöntemi bağlayın.",
   "error.discordDisconnect": "Discord bağlantısı kesilemedi. Durum otomatik olarak güncellenir; kullanılabilir olduğunda yeniden deneyin. Sorun devam ederse {supportLink} “General Help” kategorisinde bir destek talebi açın.",

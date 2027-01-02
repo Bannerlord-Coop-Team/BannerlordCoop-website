@@ -5,7 +5,7 @@
   "defaultName": "A sua conta",
   "intro": "Gira as suas contas associadas e a sua subscrição.",
   "status.unavailable": "O estado da conta está temporariamente indisponível. Voltaremos a verificá-lo automaticamente.",
-  "error.rateLimited": "Foram efetuadas demasiadas alterações à conta ou a sincronização ainda está em curso. Aguarde a atualização do estado antes de tentar novamente. A autorização expira no prazo de dez minutos. A desassociação de contas e a gestão dos servidores existentes continuam disponíveis.",
+  "error.rateLimited": "Foram efetuadas demasiadas alterações à conta ou a sincronização ainda está em curso. Aguarde alguns minutos e verifique o estado da sua conta antes de tentar novamente. A autorização expira no prazo de dez minutos. A desassociação de contas e a gestão dos servidores existentes continuam disponíveis.",
   "error.retry": "A conta está ocupada. Consulte o estado atualizado da associação antes de tentar novamente. Uma nova autorização substitui as tentativas por concluir.",
   "error.lastIdentity": "O Discord é o seu único método de início de sessão. Associe outro método de início de sessão antes de o desassociar.",
   "error.discordDisconnect": "Não foi possível desassociar o Discord. O estado é atualizado automaticamente; tente novamente quando estiver disponível. Se o problema persistir, abra um pedido de apoio em «General Help» no {supportLink}.",

@@ -5,7 +5,7 @@
   "defaultName": "Tu cuenta",
   "intro": "Gestiona tus cuentas conectadas y tu membresía.",
   "status.unavailable": "El estado de la cuenta no está disponible temporalmente. Lo volveremos a comprobar automáticamente.",
-  "error.rateLimited": "Se han realizado demasiados cambios en la cuenta o la sincronización aún está en curso. Espera a que se actualice el estado antes de volver a intentarlo. La autorización caduca en un plazo de diez minutos. Puedes seguir desconectando cuentas y gestionando los servidores existentes.",
+  "error.rateLimited": "Se han realizado demasiados cambios en la cuenta o la sincronización aún está en curso. Espera unos minutos y comprueba el estado de tu cuenta antes de volver a intentarlo. La autorización caduca en un plazo de diez minutos. Puedes seguir desconectando cuentas y gestionando los servidores existentes.",
   "error.retry": "La cuenta está ocupada. Comprueba el estado actualizado de la conexión antes de volver a intentarlo. Una nueva autorización sustituye los intentos sin terminar.",
   "error.lastIdentity": "Discord es tu único método para iniciar sesión. Conecta otro método para iniciar sesión antes de desconectarlo.",
   "error.discordDisconnect": "No se pudo desconectar Discord. El estado se actualiza automáticamente; vuelve a intentarlo cuando esté disponible. Si el problema persiste, abre un ticket de soporte en «General Help» en {supportLink}.",

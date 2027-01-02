@@ -5,7 +5,7 @@
   "defaultName": "Dein Konto",
   "intro": "Verwalte deine verbundenen Konten und deine Mitgliedschaft.",
   "status.unavailable": "Der Kontostatus ist vorübergehend nicht verfügbar. Wir prüfen ihn automatisch erneut.",
-  "error.rateLimited": "Zu viele Kontoänderungen oder die Synchronisierung läuft noch. Warte auf den aktualisierten Status, bevor du es erneut versuchst. Die Autorisierung läuft innerhalb von zehn Minuten ab. Das Trennen der Verknüpfung und die Verwaltung bestehender Server bleiben verfügbar.",
+  "error.rateLimited": "Zu viele Kontoänderungen oder die Synchronisierung läuft noch. Warte bitte ein paar Minuten und prüfe dann deinen Kontostatus, bevor du es erneut versuchst. Die Autorisierung läuft innerhalb von zehn Minuten ab. Das Trennen der Verknüpfung und die Verwaltung bestehender Server bleiben verfügbar.",
   "error.retry": "Das Konto ist gerade beschäftigt. Prüfe den aktualisierten Verbindungsstatus, bevor du es erneut versuchst. Eine neue Autorisierung ersetzt unvollständige Versuche.",
   "error.lastIdentity": "Discord ist deine einzige Anmeldemethode. Verbinde eine weitere Anmeldemethode, bevor du Discord trennst.",
   "error.discordDisconnect": "Discord konnte nicht getrennt werden. Der Status wird automatisch aktualisiert; versuche es erneut, sobald er verfügbar ist. Wenn das Problem weiterhin besteht, erstelle ein Support-Ticket unter „General Help“ auf {supportLink}.",

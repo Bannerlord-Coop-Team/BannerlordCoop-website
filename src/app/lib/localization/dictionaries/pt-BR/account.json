@@ -5,7 +5,7 @@
   "defaultName": "Sua conta",
   "intro": "Gerencie suas contas conectadas e sua assinatura.",
   "status.unavailable": "O status da conta está temporariamente indisponível. Verificaremos novamente de forma automática.",
-  "error.rateLimited": "Houve muitas alterações na conta ou a sincronização ainda está em andamento. Aguarde a atualização do status antes de tentar novamente. A autorização expira em até dez minutos. Você ainda pode desconectar contas e gerenciar os servidores existentes.",
+  "error.rateLimited": "Houve muitas alterações na conta ou a sincronização ainda está em andamento. Aguarde alguns minutos e confira o status da sua conta antes de tentar novamente. A autorização expira em até dez minutos. Você ainda pode desconectar contas e gerenciar os servidores existentes.",
   "error.retry": "A conta está ocupada. Confira o status atualizado da conexão antes de tentar novamente. Uma nova autorização substitui as tentativas não concluídas.",
   "error.lastIdentity": "O Discord é sua única forma de entrar. Conecte outra forma de entrar antes de desconectá-lo.",
   "error.discordDisconnect": "Não foi possível desconectar o Discord. O status é atualizado automaticamente; tente novamente quando ele estiver disponível. Se o problema persistir, abra um chamado de suporte em “General Help” no {supportLink}.",
