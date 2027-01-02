@@ -95,9 +95,9 @@ it.each([
 // Matrix: each response failure preserves its detailed default and accepts injected diagnostics.
 describe("log download diagnostics", () => {
     it.each([
-        ["log_not_found", "notFound", "No .log file was found in this server's logs directory."],
+        ["log_not_found", "notFound", "This server has no saved log yet. If it’s starting, try again when the start finishes or fails."],
         ["log_too_large", "tooLarge", "The latest log exceeds the 100 MiB download limit."],
-        ["other", "unavailable", "The log could not be downloaded. The server may be unavailable; try again."],
+        ["other", "unavailable", "The log is unavailable. On some servers, downloads have to wait until startup finishes or fails. Try again then."],
     ] as const)("localizes %s without using upstream prose", async (code, key, english) => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: { code, message: "upstream text" } }) }));
         await expect(downloadMyServerLog("token", "server-id")).rejects.toThrow(english);

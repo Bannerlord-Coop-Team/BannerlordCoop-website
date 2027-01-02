@@ -98,9 +98,9 @@ export type ServerLogDownloadMessages = {
 };
 
 const defaultLogMessages: ServerLogDownloadMessages = {
-    notFound: "No .log file was found in this server's logs directory.",
+    notFound: "This server has no saved log yet. If it’s starting, try again when the start finishes or fails.",
     tooLarge: "The latest log exceeds the 100 MiB download limit.",
-    unavailable: "The log could not be downloaded. The server may be unavailable; try again.",
+    unavailable: "The log is unavailable. On some servers, downloads have to wait until startup finishes or fails. Try again then.",
     incomplete: "The log download was incomplete. Try again.",
     invalid: "Invalid log download",
 };
