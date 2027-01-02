@@ -246,6 +246,15 @@ Unknown details fall back to the existing failure category. A successful
 ordinary check clears the code. Check `last_check_started_at` and the current
 link before interpreting it. The code cannot grant or withdraw access.
 
+For linked reads that fail or do not qualify, the worker logs the first eight
+characters of the internal account ID, one fixed reason and two booleans.
+`activePatron` and `eligibleTier` report what the read confirmed. An invalid
+or unavailable document cannot confirm either flag.
+A missing eligible tier takes precedence over gift and trial flags. For an
+unreported charge, `active_entitled` requires active status, an eligible tier,
+a positive amount and explicit non-gift and non-trial flags. It does not
+establish payment. The log does not change evidence or retry codes.
+
 Release `20261228030000_patreon_check_reasons.sql` and
 `20261228030100_validate_patreon_check_reasons.sql` as separate migrations through
 the ControlPlane catalog before deploying `patreon-roles`. Earlier workers still work with

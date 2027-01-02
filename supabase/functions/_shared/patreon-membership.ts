@@ -110,6 +110,25 @@ function chargeTimestamp(value: unknown): number | null {
     return timestamp;
 }
 
+// Private creator-read diagnostics. Keep them outside the evidence, verdict and retry codes.
+export type PatreonCheck = { reason?: string; activePatron: boolean; eligibleTier: boolean };
+
+function checkReason(billing: Record<string, unknown>, hasQualifyingTier: boolean) {
+    if (!hasQualifyingTier) return "no_eligible_tier";
+    if (hasExplicitNonpayment(billing)) return "nonpayment";
+    if (billing.last_charge_status !== null || billing.last_charge_date !== null) return;
+    if (billing.is_free_trial === true) return "free_trial";
+    if (billing.is_gifted === true) return "gift";
+    if (billing.patron_status === "former_patron") return "patron_former";
+    if (billing.patron_status === null) return "patron_missing";
+    if (billing.patron_status !== "active_patron") return "patron_invalid";
+    const amount = billing.currently_entitled_amount_cents;
+    if (amount === 0) return "zero_amount";
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0) return "entitlement_invalid";
+    if (billing.is_gifted !== false || billing.is_free_trial !== false) return "billing_flags_invalid";
+    return "active_entitled";
+}
+
 // Throws a fixed per-check message unless the billing attributes can be classified, then returns the parsed charge time.
 // `eligible` relaxes the trial flag (may be null), charge date (Patreon's null "never charged", as for an uncharged gift) and amount checks.
 function requireCompleteBilling(billing: Record<string, unknown>, eligible: boolean): number | null {
@@ -153,7 +172,7 @@ function memberVerdict(billing: Record<string, unknown>, hasQualifyingTier: bool
 // This is current subscription-benefit evidence, NOT proof of a settled charge.
 // Patreon documents entitled tiers/amount as including a current pledge. An upgrade
 // already reported as entitled and paid deliberately qualifies.
-export async function verifyPatreonMembership(body: unknown, policy: Policy | null, now = new Date().toISOString(), confirmEndedAccess = false): Promise<MembershipVerification> {
+export async function verifyPatreonMembership(body: unknown, policy: Policy | null, now = new Date().toISOString(), confirmEndedAccess = false, check?: PatreonCheck): Promise<MembershipVerification> {
     if (!record(body) || !resource(body.data, "user")) throw new Error("Invalid Patreon identity");
     const user = body.data;
     const evidence: Evidence = { verification: policy === null ? "unverified" : "review_required", campaignId: policy?.campaignId ?? null, memberId: null, tierIds: [], verifiedAt: policy === null ? null : now, paidThroughAt: null, policyVersion: policy?.policyVersion ?? POLICY_VERSION, evidenceSha256: null };
@@ -206,6 +225,11 @@ export async function verifyPatreonMembership(body: unknown, policy: Policy | nu
                 evidence.tierIds = tierIds.sort();
                 const billing = member.attributes;
                 if (!record(billing)) incomplete("Missing payment/status evidence");
+                if (check) {
+                    check.activePatron = billing.patron_status === "active_patron";
+                    check.eligibleTier = hasQualifyingTier;
+                    check.reason = checkReason(billing, hasQualifyingTier);
+                }
                 const first = firstChargeState(billing, now);
                 evidence.verification = first === "ended" ? "nonqualifying" : memberVerdict(billing, hasQualifyingTier, now, hasQualifyingTier && first === "pending");
                 // Only creator reads can mark paid access ended. The worker's loss breaker
@@ -257,7 +281,7 @@ function reviewReason(billing: unknown, failure: string | null) {
 }
 
 /** Reuse OAuth evidence validation for a creator-authenticated member read. */
-export async function verifyPatreonAllocation(body: unknown, policy: Policy, now: string) {
+export async function verifyPatreonAllocation(body: unknown, policy: Policy, now: string, check?: PatreonCheck) {
     if (!record(body) || !resource(body.data, "member") || !Array.isArray(body.included)) throw new Error("Invalid member response");
     const user = relationship(body.data, "user");
     if (!resource(user, "user")) throw new Error("Invalid member identity");
@@ -265,7 +289,7 @@ export async function verifyPatreonAllocation(body: unknown, policy: Policy, now
     const result = await verifyPatreonMembership({
         data: { type: "user", id: user.id, relationships: { memberships: { data: [{ type: "member", id: body.data.id }] } } },
         included: [body.data, ...body.included], links: body.links, meta: body.meta,
-    }, policy, now, true);
+    }, policy, now, true, check);
     // Let the creator worker retry instead of replacing the last authoritative allocation evidence.
     if (result.evidence.verification === "unknown") {
         if (result.failureReason === "policy_excluded" && record(body.data.attributes)) {

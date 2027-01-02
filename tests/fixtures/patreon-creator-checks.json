@@ -1,0 +1,38 @@
+{
+  "source": "34d31e3ee02a672b4e8d64814201e314a51b08d8",
+  "url": "https://www.patreon.com/api/oauth2/v2/members/11111111-1111-4111-8111-000000000000?include=campaign%2Ccurrently_entitled_tiers.campaign%2Cuser&fields%5Bmember%5D=patron_status%2Clast_charge_status%2Clast_charge_date%2Ccurrently_entitled_amount_cents%2Cis_free_trial%2Cis_gifted%2Ccampaign_lifetime_support_cents%2Cpledge_relationship_start&fields%5Bcampaign%5D=currency&fields%5Btier%5D=amount_cents",
+  "results": [
+    {"http": 200, "role": null, "verdict": null, "ended": null, "failure": "evidence_unavailable", "detail": "charge_not_reported", "validated": true},
+    {"http": 503, "role": null, "verdict": null, "ended": null, "failure": "policy_excluded", "detail": "free_trial", "validated": null},
+    {"http": 200, "role": false, "verdict": "nonqualifying", "ended": "2027-01-01T12:00:00.000Z", "failure": null, "detail": null, "validated": null},
+    {"http": 200, "role": false, "verdict": "review_required", "ended": null, "failure": null, "detail": "free_trial", "validated": null},
+    {"http": 503, "role": null, "verdict": null, "ended": null, "failure": "evidence_unavailable", "detail": "gift_flag_invalid", "validated": null},
+    {"http": 200, "role": true, "verdict": "qualifying", "ended": null, "failure": null, "detail": null, "validated": null},
+    {"http": 503, "role": null, "verdict": null, "ended": null, "failure": "evidence_unavailable", "detail": "billing_flags_invalid", "validated": null},
+    {"http": 503, "role": null, "verdict": null, "ended": null, "failure": "evidence_unavailable", "detail": "charge_pending", "validated": null},
+    {"http": 503, "role": null, "verdict": null, "ended": null, "failure": "policy_excluded", "detail": "gift_incomplete", "validated": null},
+    {"http": 200, "role": false, "verdict": "nonqualifying", "ended": null, "failure": null, "detail": null, "validated": null},
+    {"http": 200, "role": true, "verdict": "nonqualifying", "ended": null, "failure": null, "detail": null, "validated": null},
+    {"http": 200, "role": true, "verdict": "review_required", "ended": null, "failure": null, "detail": "patron_former", "validated": null},
+    {"http": 200, "role": true, "verdict": "review_required", "ended": null, "failure": null, "detail": "patron_missing", "validated": null},
+    {"http": 200, "role": false, "verdict": "review_required", "ended": null, "failure": null, "detail": "patron_missing", "validated": null}
+  ],
+  "cases": [
+    {"status": "active_patron", "charge": null, "outcomes": [0, 1, 2, 3, 4, 1, 0, 1, 2, 3, 4, 1, 0, 1, 5, 3, 6, 6, 0, 1, 5, 3, 6, 6]},
+    {"status": "active_patron", "charge": "Paid", "outcomes": [2, 3, 2, 3, 4, 1, 2, 3, 2, 3, 4, 1, 5, 3, 5, 3, 6, 6, 5, 3, 5, 3, 6, 6]},
+    {"status": "active_patron", "charge": "Pending", "outcomes": [7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 6, 6, 7, 1, 8, 1, 6, 6]},
+    {"status": "active_patron", "charge": "Declined", "outcomes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": "former_patron", "charge": null, "outcomes": [0, 1, 2, 3, 4, 1, 0, 1, 2, 3, 4, 1, 0, 1, 11, 3, 6, 6, 0, 1, 11, 3, 6, 6]},
+    {"status": "former_patron", "charge": "Paid", "outcomes": [2, 3, 2, 3, 4, 1, 2, 3, 2, 3, 4, 1, 11, 3, 11, 3, 6, 6, 11, 3, 11, 3, 6, 6]},
+    {"status": "former_patron", "charge": "Pending", "outcomes": [7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 6, 6, 7, 1, 8, 1, 6, 6]},
+    {"status": "former_patron", "charge": "Declined", "outcomes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": "declined_patron", "charge": null, "outcomes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": "declined_patron", "charge": "Paid", "outcomes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": "declined_patron", "charge": "Pending", "outcomes": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": "declined_patron", "charge": "Declined", "outcomes": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]},
+    {"status": null, "charge": null, "outcomes": [0, 1, 2, 3, 4, 1, 0, 1, 2, 3, 4, 1, 0, 1, 12, 3, 6, 6, 0, 1, 12, 3, 6, 6]},
+    {"status": null, "charge": "Paid", "outcomes": [13, 3, 2, 3, 4, 1, 13, 3, 2, 3, 4, 1, 12, 3, 12, 3, 6, 6, 12, 3, 12, 3, 6, 6]},
+    {"status": null, "charge": "Pending", "outcomes": [7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 4, 1, 7, 1, 8, 1, 6, 6, 7, 1, 8, 1, 6, 6]},
+    {"status": null, "charge": "Declined", "outcomes": [9, 9, 2, 2, 9, 9, 9, 9, 2, 2, 9, 9, 9, 9, 10, 9, 9, 9, 9, 9, 10, 9, 9, 9]}
+  ]
+}

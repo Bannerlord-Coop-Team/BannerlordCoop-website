@@ -1,5 +1,5 @@
-import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, type Policy } from "./membership.ts";
-import { hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
+import { ALLOCATION_POLICY_VERSION, POLICY_VERSION, boundedJson, parsePolicy, record, timestamp, UUID, type Policy } from "./membership.ts";
+import { hasExplicitNonpayment, PATREON_MEMBER_FIELDS, patreonDocument, type PatreonCheck, PatreonEvidenceFailure, unsettledCharge, verifyPatreonAllocation } from "./patreon-membership.ts";
 import { DatabaseContention, isDatabaseContention } from "./database-contention.ts";
 import { fetchWithCreatorToken, type CreatorTokenProvider } from "./patreon-creator-token.ts";
 import { WITHHOLD_ALL_NEW_LOSS, type LossBreaker, type MassLossAlert } from "./loss-breaker.ts";
@@ -38,6 +38,15 @@ export interface PatreonRoleOptions {
 type MemberRead = { job: ObjectValue; snapshot: ObjectValue } & Partial<Awaited<ReturnType<typeof verifyPatreonAllocation>>>;
 type MemberFailureReason = PatreonEvidenceFailure["reason"] | "upstream_unavailable" | "reconciliation_failed";
 type MemberFailure = { job: ObjectValue; reason: MemberFailureReason; detail?: string };
+
+function logUnqualified(job: ObjectValue, check: PatreonCheck, code: string) {
+    const account = record(job.allocationFence) && job.allocationFence.accountId;
+    if (typeof account !== "string" || !UUID.test(account)) return;
+    try {
+        console.info(JSON.stringify({ account: account.slice(0, 8), reason: check.reason ?? code,
+            activePatron: check.activePatron, eligibleTier: check.eligibleTier }));
+    } catch { /* Logging must never affect a member check. */ }
+}
 
 // Never send exception text (including transport errors) or a provider field to the RPC.
 // Unknown failures retain the existing coarse category, as do older database releases.
@@ -263,6 +272,7 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                     const job = object(rawJob);
                     if (typeof job.memberId !== "string" || !MEMBER_ID.test(job.memberId)
                         || !Number.isSafeInteger(job.generation) || Number(job.generation) < 1) throw new Error("invalid_job");
+                    const check: PatreonCheck = { activePatron: false, eligibleTier: false };
                     let reason: MemberFailureReason = "upstream_unavailable";
                     try {
                         const result = await patreon(`members/${job.memberId}`, {
@@ -280,19 +290,32 @@ export function createPatreonRoleHandler(options: PatreonRoleOptions) {
                             if (!(error instanceof Error)) throw error;
                             if (error.message === "charge_pending" && allocationPolicy && verifiedAt) {
                                 // Keep the original retry unless the full document proves a qualifying pending allowance.
-                                allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt).catch(() => undefined);
+                                allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check).catch(() => undefined);
                                 if (allocation?.evidence.verification !== "qualifying") throw error;
                                 snapshot = role(true);
-                            } else if (error.message !== "charge_not_reported") throw error;
+                            } else if (error.message !== "charge_not_reported") {
+                                // A role billing error can precede tier validation. Read only the flags from the same document.
+                                if (allocationPolicy && verifiedAt && job.allocationFence && (error.message === "billing_flags_invalid"
+                                    || error.message.startsWith("charge_") || error.message === "future_charge")) {
+                                    await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check).catch(() => undefined);
+                                    check.reason = undefined;
+                                }
+                                throw error;
+                            }
                         }
-                        if (!allocation && allocationPolicy && verifiedAt) allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt);
+                        if (!allocation && allocationPolicy && verifiedAt) allocation = await verifyPatreonAllocation(result, allocationPolicy, verifiedAt, check);
                         // Only the validator's typed failure can confirm an unreported charge. No role snapshot is safe to apply here.
                         if (!snapshot) throw new Error("charge_missing");
                         reads.push({ job, snapshot, ...allocation });
+                        if (allocation && allocation.evidence.verification !== "qualifying") {
+                            logUnqualified(job, check, allocation.detail ?? allocation.evidence.verification);
+                        }
                     } catch (error) {
                         if (error instanceof DatabaseContention) throw error;
-                        failures.push({ job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason,
-                            detail: error instanceof Error ? failureDetails.get(error.message) : undefined });
+                        const failure = { job, reason: error instanceof PatreonEvidenceFailure ? error.reason : reason,
+                            detail: error instanceof Error ? failureDetails.get(error.message) : undefined };
+                        failures.push(failure);
+                        logUnqualified(job, check, failure.detail ?? failure.reason);
                         // Evidence for one member can fail independently. Bound load after transport failure.
                         if (reason === "upstream_unavailable" && !(error instanceof PatreonEvidenceFailure)) break;
                     }

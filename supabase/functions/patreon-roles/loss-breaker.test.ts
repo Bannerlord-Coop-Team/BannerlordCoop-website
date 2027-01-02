@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import baseline from "../../../tests/fixtures/patreon-creator-checks.json" with { type: "json" };
 import type { LossBreaker, LossBreakerVerdict, MassLossAlert } from "../_shared/loss-breaker.ts";
 import { staticCreatorToken } from "../_shared/patreon-creator-token.ts";
 import { createPatreonRoleHandler } from "../_shared/patreon-roles.ts";
@@ -70,6 +71,56 @@ test("a Patreon run reports its newly lost accounts and withholds only their los
         { reported: [], alerts: [], losses: 0, qualifying: 4, withheld: 0 }, "a run without new loss never asks");
     assert.deepEqual((await run({ lapsing: 6, renewing: 14, alreadyLost: true, breaker: answering({ withhold: true, bypass: false, alert: true }) })).reported, [], "recorded loss is not new");
     assert.deepEqual(await run({ lapsing: 1, renewing: 1 }), { reported: [], alerts: [], losses: 0, qualifying: 1, withheld: 1 }, "without a breaker new loss is withheld");
+});
+
+// Frozen worker outputs from the commit named in the fixture. Never infer access from the diagnostic.
+test("creator requests, access and retries match main across billing combinations", async t => {
+    const lines: string[] = [];
+    t.mock.method(console, "info", (...args: string[]) => lines.push(...args));
+    for (const { status, charge, outcomes } of baseline.cases) {
+        let index = 0;
+        for (const entitled of [false, true]) for (const amount of [0, 2000])
+        for (const gift of [false, true, undefined]) for (const trial of [false, true]) {
+            const body = memberRead(memberId(0), entitled);
+            Object.assign(body.data.attributes, { patron_status: status, currently_entitled_amount_cents: amount,
+                is_gifted: gift, is_free_trial: trial, last_charge_status: charge, last_charge_date: charge === "Paid" ? "2026-09-01T00:00:00Z" : null });
+            const writes: Record<string, unknown>[] = [], requests: string[] = [];
+            const handler = createPatreonRoleHandler({ campaignId: campaign, tierId: tier, allocationPolicy: policy,
+                creatorToken: staticCreatorToken("fixture-creator-token"), syncSecret, webhookSecret,
+                lossBreaker: answering({ withhold: false, bypass: false, alert: false }),
+                rpc: async (op, input) => {
+                    if (op === "acquire") return { token, allocationPolicyVersion: policy.policyVersion, allocationVerifiedAt: "2027-01-01T12:00:00.000Z",
+                        jobs: [{ memberId: memberId(0), generation: 1, allocationFence: { accountId: accountId(0) } }] };
+                    if (op === "complete" || op === "failed") writes.push(input);
+                    return { checked: true };
+                },
+                fetchImplementation: async url => { requests.push(String(url)); return Response.json(body); } });
+            const response = await handler(new Request("https://edge.invalid/patreon-roles", {
+                method: "POST", headers: { "x-patreon-sync-key": syncSecret } }));
+            assert.equal(writes.length, 1);
+            const write = writes[0], evidence = write.allocationEvidence as Record<string, unknown> | undefined;
+            const result = { http: response.status, role: write.eligible ?? null, verdict: evidence?.verification ?? null,
+                ended: evidence?.paidAccessEndedAt ?? null, failure: write.reason ?? null, detail: write.detail ?? null, validated: write.validated ?? null };
+            const expected = baseline.results[outcomes[index++]];
+            assert.deepEqual(requests, [baseline.url]);
+            assert.deepEqual(result, expected, JSON.stringify(body.data.attributes));
+            assert.equal(lines.length, expected.verdict === "qualifying" ? 0 : 1);
+            if (!lines.length) continue;
+            const entry = JSON.parse(lines.pop()!);
+            const code = expected.detail ?? expected.verdict ?? expected.failure;
+            assert.deepEqual(Object.keys(entry).sort(), ["account", "activePatron", "eligibleTier", "reason"]);
+            assert.equal(entry.account, "22222222");
+            assert.equal(entry.activePatron, status === "active_patron");
+            assert.equal(entry.eligibleTier, entitled);
+            assert.match(entry.reason, /^[a-z_]+$/u);
+            if (code === "billing_flags_invalid") assert.equal(entry.reason, code);
+            else if (!entitled) assert.equal(entry.reason, "no_eligible_tier");
+            else if (charge === null && status === "active_patron" && gift === false && !trial)
+                assert.equal(entry.reason, amount === 0 ? "zero_amount" : "active_entitled");
+            else if (code === "charge_not_reported" && status === "former_patron") assert.equal(entry.reason, "patron_former");
+        }
+        assert.equal(index, outcomes.length);
+    }
 });
 
 test("three free members among ten linked members do not withhold a genuine refund", async () => {
