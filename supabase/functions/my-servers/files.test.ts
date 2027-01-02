@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import launchLogs from "../../../test/fixtures/launch-logs/v1.json" with { type: "json" };
 import starts from "../../../test/fixtures/advanced-start/v1.json" with { type: "json" };
 import { advancedStartCatalog } from "../_shared/advanced-start-catalog.ts";
 import ownerFileSizeCapture from "../../../test/fixtures/owner-file-admission/v2.json" with { type: "json" };
@@ -292,6 +293,31 @@ test("individual config imports forward only the selected patch and reject host 
     assert.equal(response.status, 400); assert.equal(forwarded, false);
 });
 
+
+test("replays both launch log routes with the original session, bytes, timing and failure codes", async () => {
+    for (const row of launchLogs.rows) {
+        const resource = row.input.startup ? "download-startup-log" : "download-server-log";
+        const response = await handler(async (url, init) => {
+            assert.equal(String(url), "https://cp.test" + row.path);
+            assert.equal(init?.method, launchLogs.request.method);
+            assert.equal(init?.body, JSON.stringify(row.input));
+            const headers = new Headers(init?.headers);
+            assert.equal(headers.get("accept"), launchLogs.request.accept);
+            assert.equal(headers.get("authorization"), "Bearer " + token);
+            assert.equal(headers.get("x-request-id"), launchLogs.requestId);
+            return new Response(row.body, { status: row.status, headers: Object.entries(row.headers) });
+        })(new Request(`https://edge.test/my-servers?resource=${resource}&serverId=${row.input.serverId}`, {
+            headers: { authorization: "Bearer " + token, origin: "https://website.test", "x-request-id": launchLogs.requestId },
+        }));
+        assert.equal(response.status, row.status);
+        assert.equal(await response.text(), row.body);
+        if (row.status === 200) {
+            assert.equal(response.headers.get("x-log-launch-at"), row.headers["x-log-launch-at"]);
+            assert.equal(response.headers.get("x-log-modified-at"), row.headers["x-log-modified-at"]);
+            assert.match(response.headers.get("access-control-expose-headers") ?? "", /x-log-launch-at/u);
+        }
+    }
+});
 
 test("latest log download forwards server and bearer and preserves file bytes", async () => {
     const bytes = new Uint8Array(100_000).fill(7);

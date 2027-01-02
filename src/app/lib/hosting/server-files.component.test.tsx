@@ -117,6 +117,19 @@ describe("log download diagnostics", () => {
         await expect(downloadMyServerLog("token", "server-id", messages)).rejects.toThrow(messages[key]);
     });
 
+    it("selects the startup capture and keeps legacy refusals distinct from empty logs", async () => {
+        const fetch = vi.fn().mockResolvedValueOnce(Response.json({ error: { code: "log_starting" } }, { status: 503 }))
+            .mockResolvedValueOnce(Response.json({ error: { code: "startup_unsupported" } }, { status: 404 }))
+            .mockResolvedValueOnce(new Response("log", { headers: { "content-length": "3", "content-type": "application/octet-stream",
+                "content-disposition": 'attachment; filename="launch.log"', "x-log-modified-at": "invalid" } }));
+        vi.stubGlobal("fetch", fetch);
+        const read = () => downloadMyServerLog("token", "server-id", { ...messages, starting: "wait", unsupported: "old" }, true);
+        await expect(read()).rejects.toThrow("wait");
+        await expect(read()).rejects.toThrow("old");
+        await expect(read()).rejects.toThrow(messages.invalid);
+        expect(fetch.mock.calls[0][0].searchParams.get("resource")).toBe("download-startup-log");
+    });
+
     it("preserves authenticated request and downloaded values", async () => {
         const blob = new Blob(["log"]);
         const fetch = vi.fn().mockResolvedValue({

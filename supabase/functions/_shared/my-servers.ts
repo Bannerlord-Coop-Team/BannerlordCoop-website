@@ -56,7 +56,8 @@ type UpstreamRequest =
     | { operation: "set-release-channel"; input: Omit<ReleaseMutation, "action"> }
     | { operation: "server-update-status"; input: { serverId: string } }
     | { operation: "server-build-status"; input: { serverId: string } }
-    | { operation: "server-files" | "my-server-latest-log"; input: { serverId: string } }
+    | { operation: "server-files"; input: { serverId: string } }
+    | { operation: "my-server-latest-log"; input: { serverId: string; startup?: true } }
     | { operation: "file-transfer-status" | "download-save-export"; input: { serverId: string; transferRequestId: string } }
     | { operation: "file-transfer"; input: OwnerFileMutation }
     | { operation: "configuration-file"; input: { serverId: string; configPart: RunnerConfigurationPart } }
@@ -227,7 +228,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
         }
         if (upstreamRequest.operation === "my-server-latest-log") {
             endpoint = new URL("/api/v1/logs/latest", controlPlaneEndpoint);
-            upstreamBody = JSON.stringify({ serverId: upstreamRequest.input.serverId });
+            upstreamBody = JSON.stringify(upstreamRequest.input);
         }
         let upstream: Response;
         try {
@@ -250,7 +251,12 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
 
         if (upstreamRequest.operation === "my-server-latest-log" && upstream.ok
             && upstream.headers.get("content-type") === "application/octet-stream") {
-            try { serverLogDownloadHeaders(upstream.headers); }
+            const times: Record<string, string> = {};
+            try {
+                const log = serverLogDownloadHeaders(upstream.headers);
+                if (log.launchAt) times["x-log-launch-at"] = log.launchAt;
+                if (log.modifiedAt) times["x-log-modified-at"] = log.modifiedAt;
+            }
             catch {
                 await upstream.body?.cancel();
                 return errorResponse(502, requestId, "invalid_response", "The control plane returned an invalid log download.", false, cors);
@@ -258,7 +264,7 @@ export function createMyServersHandler(options: MyServersHandlerOptions) {
             // Stream directly; a 100 MiB log cannot be buffered as base64 on the website worker.
             return new Response(upstream.body, {
                 headers: {
-                    ...cors,
+                    ...cors, ...times,
                     "cache-control": "private, no-store",
                     "content-type": "application/octet-stream",
                     "content-disposition": upstream.headers.get("content-disposition")!,
@@ -405,9 +411,11 @@ function listRequest(request: Request): UpstreamRequest {
         };
     }
 
-    if (resource === "download-server-log") {
+    if (resource === "download-server-log" || resource === "download-startup-log") {
         assertQueryParameters(url, ["resource", "serverId"]);
-        return { operation: "my-server-latest-log", input: { serverId: readServerId(url) } };
+        return { operation: "my-server-latest-log", input: {
+            serverId: readServerId(url), ...(resource === "download-startup-log" && { startup: true as const }),
+        } };
     }
     if (resource === "files") {
         assertQueryParameters(url, ["resource", "serverId"]);
@@ -753,7 +761,7 @@ function corsHeaders(origin: string) {
         "access-control-allow-headers": "authorization, apikey, content-type, x-chunk-sha256, x-client-info, x-request-id",
         "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
         "access-control-allow-origin": origin,
-        "access-control-expose-headers": "x-request-id, content-disposition, content-length, retry-after",
+        "access-control-expose-headers": "x-request-id, content-disposition, content-length, retry-after, x-log-modified-at, x-log-launch-at",
         "access-control-max-age": "600",
         vary: "Origin",
     };

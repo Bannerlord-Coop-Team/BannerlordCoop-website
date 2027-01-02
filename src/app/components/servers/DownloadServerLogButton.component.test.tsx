@@ -27,6 +27,8 @@ it("downloads the server file with its original name and shows API errors", asyn
     expect(container.querySelector("button")!.className).toBe("existing-server-button");
     await act(async () => container.querySelector("button")!.click());
     expect(download).toHaveBeenCalledWith("token", "server", {
+        starting: serverTestMessages["managed-server"]["log.starting"],
+        unsupported: serverTestMessages["managed-server"]["log.unsupported"],
         notFound: serverTestMessages["managed-server"]["log.notFound"],
         tooLarge: serverTestMessages["managed-server"]["log.tooLarge"],
         unavailable: serverTestMessages["managed-server"]["log.unavailable"],
@@ -37,7 +39,7 @@ it("downloads the server file with its original name and shows API errors", asyn
             invalidUrl: serverTestMessages["managed-server"]["log.invalidUrl"],
             invalidKey: serverTestMessages["managed-server"]["log.invalidKey"],
         },
-    });
+    }, false);
     expect(filename).toBe("latest.log");
     expect(createUrl.mock.calls).toHaveLength(1);
     download.mockRejectedValueOnce(new Error("No .log file was found."));
@@ -64,6 +66,24 @@ it("explains an empty log instead of saving an empty file", async () => {
     await act(async () => container.querySelector("button")!.click());
     expect(save).toHaveBeenCalledOnce();
     expect(container.querySelector('[role="status"]')).toBeNull();
+});
+
+it("offers the retained startup error separately and distinguishes a launch time from a capture time", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:log"; static revokeObjectURL = vi.fn(); });
+    const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const log = { filename: "failed-launch.log", blob: new Blob(["fatal"]), modifiedAt: "2027-01-02T02:19:03.000Z" };
+    const launchAt = "2027-01-02T02:08:56.339Z";
+    download.mockResolvedValueOnce({ ...log, launchAt }).mockResolvedValueOnce(log);
+    await act(async () => root.render(<TestLocalization><DownloadServerLogButton serverId="server" userId="user" className="button" /></TestLocalization>));
+    const startup = container.querySelectorAll("button")[1];
+    expect(startup.textContent).toBe("Failed startup log");
+    await act(async () => startup.click());
+    expect(download).toHaveBeenLastCalledWith("token", "server", expect.objectContaining({ notFound: expect.stringContaining("failed") }), true);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(new Date(launchAt).toLocaleString("en"));
+    await act(async () => startup.click());
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("captured");
+    expect(save).toHaveBeenCalledTimes(2);
 });
 
 // Resolves real English messages without reading cookies in standalone tests.

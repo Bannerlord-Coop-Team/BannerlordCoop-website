@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "contract": "managed-hosting.launch-logs",
+  "captureSha256": "bb0a529301c4575f970a1869eaaf69d873140d0052fd244918222935bbdc24ec",
+  "producer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2818",
+    "captureHead": "f14ce37e4b2367ca3c6e403932d2fcb4a73dcfd9",
+    "sourceSha256": {
+      "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "a843148ea2bf1d0368bf437646b9e57c460b63f6ba4baaeef26c0c16cafe4c9f",
+      "src/hosting/control-plane/web/control-plane-web-user-contract.ts": "f5051c87a97d8a2890f75afdb6ba8964378f1d80c73bedade27b1eee51289327",
+      "src/hosting/lifecycle/application-controller.ts": "aefb54598efd021c068b2e767092f29dfe3a10f692e1bbf706428bb99fb4a7a9",
+      "src/hosting/runner/contracts/agent-protocol.ts": "79e1ed99016072b24b9959a030082951bb246b48de4fba18428fece8b3c57d4b",
+      "src/hosting/runner/linux/managed-agent-linux-data-plane.ts": "6d107b86c42d0ce7fe9440ed3d585edc98630e3670b198e9d1160bd127aea43f",
+      "test/hosting-control-plane-web-user.test.ts": "2740d07bd19c4765e0559664be603da9afee051a3de28cc5ae85bf3e3dbf61de"
+    }
+  },
+  "consumer": {
+    "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/614",
+    "captureHead": "c282e07e25f857bf02fc3132ea2b80acfb5b9b6d",
+    "sourceSha256": {
+      "src/app/components/servers/DownloadServerLogButton.tsx": "1369a5914e69ac725563cef05fa5ab0c4579eb8ffbf7e8a28d5733e3da73b766",
+      "src/app/lib/hosting/server-files.ts": "6176bc4ba389452f4d19d2199f2a1416e561f01285eb48406e19613cf7f13bcb",
+      "supabase/functions/_shared/my-servers.ts": "fdcb02bbc3002ece951ee835d6ebc30974bead17b9791f9b3d25916a9a606ba9",
+      "supabase/functions/_shared/server-log-contract.ts": "27acfc1934afec8c2bb13ef368ca4c2138e2d4f62b4c88c3689bf0808c0808c1",
+      "supabase/functions/my-servers/files.test.ts": "228110bcd6bdbf40845da11a2684c66086d7e82cf4fc9a11880a254f81ce8888"
+    }
+  },
+  "scope": "Synthetic authenticated server over HTTP with a controlled log result. The website Edge handler checks the request and replays the same response status, headers and bytes."
+}
