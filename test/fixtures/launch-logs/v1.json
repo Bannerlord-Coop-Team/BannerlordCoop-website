@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "requestId": "11111111-1111-4111-8111-111111111111",
+  "request": {
+    "method": "POST",
+    "accept": "application/octet-stream"
+  },
+  "rows": [
+    {
+      "path": "/api/v1/logs/latest",
+      "status": 200,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-type": "application/octet-stream",
+        "content-disposition": "attachment; filename*=UTF-8''Coop_server.log",
+        "x-log-launch-at": "2027-01-02T02:08:56.339Z",
+        "x-log-modified-at": "2027-01-02T02:19:03.000Z",
+        "content-length": "4"
+      },
+      "body": "game",
+      "input": {
+        "serverId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    {
+      "path": "/api/v1/logs/latest",
+      "status": 200,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-type": "application/octet-stream",
+        "content-disposition": "attachment; filename*=UTF-8''failed-launch-2027-01-02T02-19-03-000Z.log",
+        "x-log-launch-at": "2027-01-02T02:08:56.339Z",
+        "x-log-modified-at": "2027-01-02T02:19:03.000Z",
+        "content-length": "7"
+      },
+      "body": "startup",
+      "input": {
+        "serverId": "22222222-2222-4222-8222-222222222222",
+        "startup": true
+      }
+    },
+    {
+      "path": "/api/v1/logs/latest",
+      "status": 404,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "175"
+      },
+      "body": "{\"version\":1,\"requestId\":\"11111111-1111-4111-8111-111111111111\",\"ok\":false,\"error\":{\"code\":\"log_not_found\",\"message\":\"No matching server log is available.\",\"retryable\":false}}",
+      "input": {
+        "serverId": "22222222-2222-4222-8222-222222222222",
+        "startup": true
+      }
+    },
+    {
+      "path": "/api/v1/logs/latest",
+      "status": 503,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "181"
+      },
+      "body": "{\"version\":1,\"requestId\":\"11111111-1111-4111-8111-111111111111\",\"ok\":false,\"error\":{\"code\":\"log_starting\",\"message\":\"Logs are unavailable until startup finishes.\",\"retryable\":true}}",
+      "input": {
+        "serverId": "22222222-2222-4222-8222-222222222222"
+      }
+    },
+    {
+      "path": "/api/v1/logs/latest",
+      "status": 404,
+      "headers": {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-type": "application/json; charset=utf-8",
+        "content-length": "181"
+      },
+      "body": "{\"version\":1,\"requestId\":\"11111111-1111-4111-8111-111111111111\",\"ok\":false,\"error\":{\"code\":\"startup_unsupported\",\"message\":\"No matching server log is available.\",\"retryable\":false}}",
+      "input": {
+        "serverId": "22222222-2222-4222-8222-222222222222",
+        "startup": true
+      }
+    }
+  ]
+}

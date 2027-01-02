@@ -1108,7 +1108,7 @@ it("moves Update now and its feedback into the Maintenance card beside the log d
         const consoleControls = container.querySelector("[data-console]")!;
         const update = [...card.querySelectorAll("button")].find(button => button.textContent === "Update now")!;
         expect(card.textContent).toContain("Installs the latest Stable release now.");
-        expect([...card.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Update now", "Download logs"]);
+        expect([...card.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Update now", "Download logs", "Failed startup log"]);
         expect([...consoleControls.querySelectorAll("button")].map(button => button.textContent)).toEqual(["Start", "Stop", "Restart"]);
         await act(async () => update.click());
         expect(card.textContent).toContain("Your server’s status changed, so we refreshed it. Press Update now again to continue.");

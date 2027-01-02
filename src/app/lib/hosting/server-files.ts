@@ -90,6 +90,8 @@ export async function downloadMyServerSave(accessToken: string, serverId: string
 
 export type ServerLogDownloadMessages = {
     notFound: string;
+    starting?: string;
+    unsupported?: string;
     tooLarge: string;
     unavailable: string;
     incomplete: string;
@@ -106,9 +108,9 @@ const defaultLogMessages: ServerLogDownloadMessages = {
 };
 
 // Downloads directly in the browser with injected diagnostics, retaining transport and byte validation.
-export async function downloadMyServerLog(accessToken: string, serverId: string, messages: ServerLogDownloadMessages = defaultLogMessages) {
+export async function downloadMyServerLog(accessToken: string, serverId: string, messages: ServerLogDownloadMessages = defaultLogMessages, startup = false) {
     const { endpoint, publishableKey } = myServersEndpoint(messages.endpoint);
-    endpoint.searchParams.set("resource", "download-server-log");
+    endpoint.searchParams.set("resource", startup ? "download-startup-log" : "download-server-log");
     endpoint.searchParams.set("serverId", serverId);
     const response = await fetch(endpoint, {
         headers: { authorization: `Bearer ${accessToken}`, apikey: publishableKey, accept: "application/octet-stream" },
@@ -116,12 +118,14 @@ export async function downloadMyServerLog(accessToken: string, serverId: string,
     });
     if (!response.ok) {
         const error = await response.json().catch(() => null);
+        if (error?.error?.code === "log_starting") throw new Error(messages.starting ?? messages.unavailable);
+        if (error?.error?.code === "startup_unsupported") throw new Error(messages.unsupported ?? messages.unavailable);
         if (error?.error?.code === "log_not_found") throw new Error(messages.notFound);
         if (error?.error?.code === "log_too_large") throw new Error(messages.tooLarge);
         throw new Error(messages.unavailable);
     }
-    const { filename, byteSize } = serverLogDownloadHeaders(response.headers, messages.invalid);
+    const { byteSize, ...metadata } = serverLogDownloadHeaders(response.headers, messages.invalid);
     const blob = await response.blob();
     if (blob.size !== byteSize) throw new Error(messages.incomplete);
-    return { filename, blob };
+    return { ...metadata, blob };
 }

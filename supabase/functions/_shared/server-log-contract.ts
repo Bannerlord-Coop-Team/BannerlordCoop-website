@@ -12,5 +12,10 @@ export function serverLogDownloadHeaders(headers: Headers, invalidMessage = "Inv
         || length === null || !/^\d+$/u.test(length) || Number(length) > MAXIMUM_SERVER_LOG_BYTES) {
         throw new Error(invalidMessage);
     }
-    return { filename, byteSize: Number(length) };
+    const launchAt = headers.get("x-log-launch-at");
+    const modifiedAt = headers.get("x-log-modified-at");
+    for (const time of [launchAt, modifiedAt]) {
+        if (time !== null && (!Number.isFinite(Date.parse(time)) || new Date(time).toISOString() !== time)) throw new Error(invalidMessage);
+    }
+    return { filename, byteSize: Number(length), ...(launchAt && { launchAt }), ...(modifiedAt && { modifiedAt }) };
 }
