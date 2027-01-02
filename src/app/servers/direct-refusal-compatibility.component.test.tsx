@@ -25,8 +25,9 @@ const mutation = { serverId, configPart: "server", expectedRevision: file.revisi
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 for (const route of ["start", "stop", "restart-game", "config-get", "config-post"] as const) {
-    for (const outcome of ["refused", "masked", "updating", "success", "mods"] as const) {
-        if (outcome === "mods" && route !== "start" && route !== "restart-game") continue;
+    for (const outcome of ["refused", "masked", "updating", "success", "mods", "mods-job"] as const) {
+        const modConflict = outcome === "mods" || outcome === "mods-job";
+        if (modConflict && route !== "start" && route !== "restart-game") continue;
         it(`${route}: preserves ${outcome} through real Edge normalization, website parser and action`, async () => {
             vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
             vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "synthetic-publishable-key-long-enough");
@@ -38,12 +39,14 @@ for (const route of ["start", "stop", "restart-game", "config-get", "config-post
                 allowedOrigins: ["https://bannerlordcoop.com"], controlPlaneUrl: "https://control-plane.example.test", waitUntil: () => {},
                 fetchImplementation: async (input, init) => {
                     const request = new Request(input, init); calls.push(request);
-                    if (outcome === "mods") {
+                    if (modConflict) {
                         const { response, method, path, body } = modRefusal;
                         expect(request.method).toBe(method);
                         expect(new URL(request.url).pathname).toBe(route === "start" ? path : "/api/v1/restart");
                         expect(await request.clone().json()).toEqual(body);
-                        return Response.json(response.body, { status: response.status });
+                        const error = outcome === "mods-job" ? { ...response.body.error, message: modRefusal.runnerMessage,
+                            operationId: requestId } : response.body.error;
+                        return Response.json({ ...response.body, error }, { status: response.status });
                     }
                     const cpRequestId = request.headers.get("x-request-id");
                     if (outcome === "success") return Response.json(configuration
@@ -74,8 +77,9 @@ for (const route of ["start", "stop", "restart-game", "config-get", "config-post
                 expect(result).toMatchObject({ ok: false, message: messages["action.refusal.serverSuspended"] });
                 if (route === "config-post") expect(result).toMatchObject({ notSubmitted: true, reload: false });
                 if (!configuration) expect(result).not.toHaveProperty("checkStatus");
-            } else if (outcome === "mods") {
-                expect(result).toMatchObject({ ok: false, message: modRefusal.response.body.error.message });
+            } else if (modConflict) {
+                const message = outcome === "mods-job" ? modRefusal.runnerMessage : modRefusal.response.body.error.message;
+                expect(result).toMatchObject({ ok: false, message });
                 expect(result).not.toHaveProperty("checkStatus");
             } else if (outcome === "updating") {
                 await expect(readMyServersResponse(normalized!, websiteRequestId)).rejects.toMatchObject({ code: "server_updating", retryable: true, parsedEnvelope: true });

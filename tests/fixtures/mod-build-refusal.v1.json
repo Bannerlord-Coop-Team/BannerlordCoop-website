@@ -1,18 +1,9 @@
 {
-  "method": "POST",
-  "path": "/api/v1/start",
-  "body": {
-    "serverId": "11111111-1111-4111-8111-111111111111"
-  },
-  "response": {
-    "status": 409,
-    "body": {
-      "ok": false,
-      "error": {
-        "code": "mods_unsupported_by_build",
-        "message": "SomeMod doesn't work with the Nightly version of Co-op. Remove the mod or replace it with a version for Nightly.",
-        "retryable": false
-      }
-    }
-  }
+  "method": "POST", "path": "/api/v1/start",
+  "body": { "serverId": "11111111-1111-4111-8111-111111111111" },
+  "response": { "status": 409, "body": { "ok": false, "error": {
+    "code": "mods_unsupported_by_build", "retryable": false,
+    "message": "SomeMod doesn't work with the Nightly version of Co-op. Remove the mod or replace it with a version for Nightly."
+  } } },
+  "runnerMessage": "The enabled mods do not work with this version of Co-op. Remove or replace the incompatible mods, then start again."
 }
