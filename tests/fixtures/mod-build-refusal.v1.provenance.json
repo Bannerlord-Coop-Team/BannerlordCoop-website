@@ -1,0 +1,18 @@
+{
+  "fixture": "mod-build-refusal.v1.json",
+  "sha256": "416cc5865e7aea0efd1b94799428dbd3ac33c9c074a3108ea611171f1efd8558",
+  "producer": {
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2826",
+    "testedHead": "0954f1be3e4acb9ae2a0ee5e4099912cf7db5862"
+  },
+  "consumer": {
+    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/616",
+    "testedHead": "906ee085f30cd68350e3212db93afe0ddc87b743"
+  },
+  "source": "ControlPlane HostingApiHarness, owner Start over HTTP and IPC with a simulated slot and real mod store. Synthetic server ID. Authentication and request key omitted.",
+  "validators": [
+    "test/hosting-api/mods-uploads.test.ts",
+    "src/app/servers/direct-refusal-compatibility.component.test.tsx",
+    "src/app/servers/owner-refusal-actions.component.test.tsx"
+  ]
+}
