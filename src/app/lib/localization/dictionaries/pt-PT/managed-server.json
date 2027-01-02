@@ -515,7 +515,7 @@
   "log.startup": "Registo de falha no arranque",
   "log.noStartup": "Não há registo de falha guardado. Verifique de novo após uma falha no arranque.",
   "log.starting": "Os registos estão indisponíveis durante o arranque. Tente novamente quando terminar ou falhar.",
-  "log.unsupported": "Este servidor só disponibiliza a transferência normal de registos. Tente quando o arranque terminar ou falhar.",
+  "log.unsupported": "Este servidor só disponibiliza a transferência normal de registos.",
   "log.launch": "Arranque iniciado em {time}.",
   "log.failedLaunch": "O arranque que falhou começou em {time}.",
   "log.saved": "Registo guardado em {time}.",

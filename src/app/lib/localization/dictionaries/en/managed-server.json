@@ -540,7 +540,7 @@
   "log.startup": "Failed startup log",
   "log.noStartup": "No failed startup log has been saved. Check again after a failed launch.",
   "log.starting": "Logs are unavailable while this server starts. Try again when startup finishes or fails.",
-  "log.unsupported": "This server only offers Download logs. Try it after startup finishes or fails.",
+  "log.unsupported": "Only “Download logs” is available on this server.",
   "log.launch": "Launch started {time}.",
   "log.failedLaunch": "Failed launch started {time}.",
   "log.saved": "Log saved {time}.",

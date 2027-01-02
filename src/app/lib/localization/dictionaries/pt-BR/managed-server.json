@@ -515,7 +515,7 @@
   "log.startup": "Log de falha ao iniciar",
   "log.noStartup": "Não há log de falha salvo. Confira novamente após uma falha na inicialização.",
   "log.starting": "Os logs ficam indisponíveis durante a inicialização. Tente novamente quando ela terminar ou falhar.",
-  "log.unsupported": "Este servidor só oferece o download normal de logs. Tente quando a inicialização terminar ou falhar.",
+  "log.unsupported": "Este servidor só oferece o download normal de logs.",
   "log.launch": "Inicialização em {time}.",
   "log.failedLaunch": "A inicialização que falhou começou em {time}.",
   "log.saved": "Log salvo em {time}.",

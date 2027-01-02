@@ -515,7 +515,7 @@
   "log.startup": "启动失败日志",
   "log.noStartup": "尚未保存启动失败日志。请在启动失败后再查看。",
   "log.starting": "服务器启动期间无法下载日志。请在启动完成或失败后重试。",
-  "log.unsupported": "此服务器仅支持下载常规日志。请在启动完成或失败后重试。",
+  "log.unsupported": "此服务器仅支持下载常规日志。",
   "log.launch": "启动时间为 {time}。",
   "log.failedLaunch": "失败的启动开始于 {time}。",
   "log.saved": "日志保存于 {time}。",

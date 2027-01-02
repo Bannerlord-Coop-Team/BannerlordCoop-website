@@ -515,7 +515,7 @@
   "log.startup": "Registro de arranque fallido",
   "log.noStartup": "No se ha guardado ningún registro de arranque fallido. Vuelve a consultarlo si falla el arranque.",
   "log.starting": "Los registros no están disponibles durante el arranque. Vuelve a intentarlo cuando termine o falle.",
-  "log.unsupported": "Este servidor solo ofrece la descarga normal de registros. Inténtalo cuando el arranque termine o falle.",
+  "log.unsupported": "Este servidor solo ofrece la descarga normal de registros.",
   "log.launch": "Arranque iniciado el {time}.",
   "log.failedLaunch": "El arranque fallido comenzó el {time}.",
   "log.saved": "Registro guardado el {time}.",

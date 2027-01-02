@@ -515,7 +515,7 @@
   "log.startup": "Journal du démarrage échoué",
   "log.noStartup": "Aucun journal d’échec enregistré. Réessayez après un échec du démarrage.",
   "log.starting": "Les journaux sont indisponibles pendant le démarrage. Réessayez après la fin ou l’échec du démarrage.",
-  "log.unsupported": "Seul le téléchargement habituel est disponible sur ce serveur. Réessayez après le démarrage ou son échec.",
+  "log.unsupported": "Seul le téléchargement habituel est disponible sur ce serveur.",
   "log.launch": "Démarrage lancé le {time}.",
   "log.failedLaunch": "Démarrage échoué lancé le {time}.",
   "log.saved": "Journal enregistré le {time}.",

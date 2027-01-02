@@ -515,7 +515,7 @@
   "log.startup": "Fehlstartprotokoll",
   "log.noStartup": "Kein Fehlstartprotokoll gespeichert. Versuche es nach einem fehlgeschlagenen Start erneut.",
   "log.starting": "Während des Starts sind keine Protokolle verfügbar. Versuche es nach dem Start oder einem Fehlstart erneut.",
-  "log.unsupported": "Dieser Server bietet nur den normalen Protokolldownload an. Versuche es nach dem Start erneut.",
+  "log.unsupported": "Dieser Server bietet nur den normalen Protokolldownload an.",
   "log.launch": "Start um {time}.",
   "log.failedLaunch": "Fehlgeschlagener Start um {time}.",
   "log.saved": "Protokoll gespeichert um {time}.",

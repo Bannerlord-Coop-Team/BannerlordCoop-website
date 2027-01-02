@@ -515,7 +515,7 @@
   "log.startup": "시작 실패 로그",
   "log.noStartup": "저장된 시작 실패 로그가 없습니다. 시작에 실패한 후 다시 확인하세요.",
   "log.starting": "시작 중에는 로그를 사용할 수 없습니다. 시작이 완료되거나 실패한 후 다시 시도하세요.",
-  "log.unsupported": "이 서버에서는 일반 로그만 다운로드할 수 있습니다. 시작이 완료되거나 실패한 후 다시 시도하세요.",
+  "log.unsupported": "이 서버에서는 일반 로그만 다운로드할 수 있습니다.",
   "log.launch": "시작 시각 {time}.",
   "log.failedLaunch": "실패한 시작 시각 {time}.",
   "log.saved": "로그 저장 시각 {time}.",

@@ -515,7 +515,7 @@
   "log.startup": "Başlatma hatası günlüğü",
   "log.noStartup": "Başlatma hatası günlüğü kaydedilmemiş. Başlatma başarısız olursa tekrar kontrol edin.",
   "log.starting": "Sunucu başlatılırken günlükler alınamaz. Başlatma tamamlandığında veya başarısız olduğunda tekrar deneyin.",
-  "log.unsupported": "Bu sunucu yalnızca normal günlük indirmeyi destekliyor. Başlatma tamamlandığında veya başarısız olduğunda tekrar deneyin.",
+  "log.unsupported": "Bu sunucu yalnızca normal günlük indirmeyi destekliyor.",
   "log.launch": "Başlatma zamanı {time}.",
   "log.failedLaunch": "Başarısız başlatma zamanı {time}.",
   "log.saved": "Günlük kayıt zamanı {time}.",
