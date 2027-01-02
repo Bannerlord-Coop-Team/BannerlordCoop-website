@@ -5,20 +5,20 @@
   "producer": {
     "repository": "Bannerlord-Coop-Team/BannerlordCoop.ControlPlane",
     "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2818",
-    "captureHead": "668fefc419f05c2b48b69e30b33b166ba88717ae",
+    "captureHead": "3d270b8ac92d968f77f22476b25b00ed35a1732f",
     "sourceSha256": {
       "src/hosting/control-plane/web/control-plane-web-admin-server.ts": "a843148ea2bf1d0368bf437646b9e57c460b63f6ba4baaeef26c0c16cafe4c9f",
       "src/hosting/control-plane/web/control-plane-web-user-contract.ts": "f5051c87a97d8a2890f75afdb6ba8964378f1d80c73bedade27b1eee51289327",
-      "src/hosting/lifecycle/application-controller.ts": "e74cdeb33118d8258bf984627bec654dc69b20701fa1699cdfcacfc6a2e39537",
+      "src/hosting/lifecycle/application-controller.ts": "aefb54598efd021c068b2e767092f29dfe3a10f692e1bbf706428bb99fb4a7a9",
       "src/hosting/runner/contracts/agent-protocol.ts": "9122e0c664bfc76856ca4b272178418bd8df48186fe8d879ad3769c5828a1e5f",
-      "src/hosting/runner/linux/managed-agent-linux-data-plane.ts": "e37ccdcbecd255a2d9fdf1df1e7c0d1836b731469fff23d4d0a052a80095dd2a",
+      "src/hosting/runner/linux/managed-agent-linux-data-plane.ts": "6d107b86c42d0ce7fe9440ed3d585edc98630e3670b198e9d1160bd127aea43f",
       "test/hosting-control-plane-web-user.test.ts": "2740d07bd19c4765e0559664be603da9afee051a3de28cc5ae85bf3e3dbf61de"
     }
   },
   "consumer": {
     "repository": "Bannerlord-Coop-Team/BannerlordCoop-website",
     "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/614",
-    "captureHead": "b28cee3e235c244ebe8aa699960e2fcfa1e74f1b",
+    "captureHead": "c282e07e25f857bf02fc3132ea2b80acfb5b9b6d",
     "sourceSha256": {
       "src/app/components/servers/DownloadServerLogButton.tsx": "1369a5914e69ac725563cef05fa5ab0c4579eb8ffbf7e8a28d5733e3da73b766",
       "src/app/lib/hosting/server-files.ts": "6176bc4ba389452f4d19d2199f2a1416e561f01285eb48406e19613cf7f13bcb",
