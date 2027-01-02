@@ -49,6 +49,65 @@ async function click(label: string) {
     await act(async () => button!.click());
 }
 
+it.each(["pagehide", "return", "sign-out", "revision", "reset"])("drops a delayed reveal after %s", async reason => {
+    const response = Promise.withResolvers<{ password: string; restartPending: boolean }>();
+    mocks.read.mockReturnValueOnce(response.promise);
+    await render("password");
+    await click("Show password");
+    expect(mocks.read).toHaveBeenCalledOnce();
+    if (reason === "revision") await render("password", false, "2026-11-02T05:01:00.000Z");
+    else if (reason === "reset") {
+        mocks.request.mockResolvedValueOnce({ generatedPassword: null, restartPending: false });
+        await click("Private");
+        await click("Save as private");
+    } else await act(async () => {
+        if (reason === "sign-out") window.dispatchEvent(new StorageEvent("storage", { key: "clear-private-views" }));
+        if (reason === "pagehide") window.dispatchEvent(new Event("pagehide"));
+        if (reason === "return") document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => response.resolve({ password: "obsolete", restartPending: false }));
+    expect(container.textContent).not.toContain("obsolete");
+    expect(container.textContent).toContain("Show password");
+});
+
+it("keeps focus on the toggle while showing a password for the next restart and dismissing it", async () => {
+    mocks.read.mockResolvedValueOnce({ password: "next-fixture", restartPending: true });
+    await render("password", true, target.expectedUpdatedAt, "private", false);
+    const toggle = container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    toggle.focus();
+    await click("Show password");
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.textContent).toBe("Dismiss");
+    expect(container.querySelector("code")?.textContent).toBe("next-fixture");
+    expect(container.textContent).toContain("This password applies after the next restart.");
+    await click("Dismiss");
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.textContent).toBe("Show password");
+    expect(container.querySelector("code")).toBeNull();
+});
+
+it("never invites players to join without a password before the restart", async () => {
+    await render("open", true, target.expectedUpdatedAt, "public", true);
+    expect(container.textContent).toContain("No password will be required after the next restart.");
+    expect(container.textContent).not.toContain("anyone can join");
+    await render("password");
+    mocks.read.mockResolvedValueOnce({ password: null, restartPending: true });
+    await click("Show password");
+    expect(container.textContent).toContain("No password will be required after the next restart.");
+    expect(container.textContent).not.toContain("anyone can join");
+});
+
+it("removes a visible value when another tab signs out or visibility changes", async () => {
+    mocks.read.mockResolvedValue({ password: "visible-fixture", restartPending: false });
+    await render("password");
+    await click("Show password");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(container.querySelector("code")).toBeNull();
+    await click("Show password");
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: "clear-private-views" })); });
+    expect(container.querySelector("code")).toBeNull();
+});
+
 it("reveals only on demand, copies verbatim and drops the value on dismissal or revision change", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -121,13 +180,14 @@ it("shows both parts of a listed, protected configuration and confirms opening a
 
 it("retries generation with the same ID and dismisses the one-time password without persisting it", async () => {
     await render("open");
-    mocks.request.mockRejectedValueOnce(new Error("unknown")).mockResolvedValueOnce({ generatedPassword: "test-only-generated" });
+    mocks.request.mockRejectedValueOnce(new Error("unknown")).mockResolvedValueOnce({ generatedPassword: "test-only-generated", restartPending: true });
     await click("Private");
     await click("Save as private");
     await click("Save as private");
     expect(mocks.request.mock.calls[0]).toEqual(["verified", { ...target, access: "private", password: null }, expect.any(String)]);
     expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")?.textContent).toBe("test-only-generated");
+    expect(container.textContent).toContain("This password applies after the next restart.");
     expect(JSON.stringify([sessionStorage, localStorage])).not.toContain("test-only-generated");
     await click("Dismiss");
     expect(container.textContent).not.toContain("test-only-generated");

@@ -10,6 +10,8 @@
   "access.savePrivate": "Save as private",
   "access.showPassword": "Show password",
   "access.copyPassword": "Copy password",
+  "access.passwordAfterRestart": "This password applies after the next restart.",
+  "access.openAfterRestart": "No password will be required after the next restart.",
   "access.noPassword": "No password: anyone can join",
   "access.viewFailed": "Couldn’t show the password. Try again later.",
   "access.copyFailed": "Select the password and copy it manually.",

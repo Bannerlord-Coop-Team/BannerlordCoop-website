@@ -36,7 +36,9 @@ it("requests only the configured password without caching and accepts both CP re
 });
 
 it("does not mistake bad replies or a prior control plane for a passwordless server", async () => {
-    for (const result of [{}, { password: "" }, { password: "x".repeat(129) }, { password: null, id: server.serverId }]) {
+    for (const result of [{}, { password: "old response" }, { password: null, restartPending: 0 },
+        { password: "", restartPending: false }, { password: "x".repeat(129), restartPending: false },
+        { password: null, restartPending: true, id: server.serverId }]) {
         vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => accepted(input(init), result));
         await expect(getMyServerPassword(TOKEN, server.serverId)).rejects.toMatchObject({ code: "invalid_response" });
     }

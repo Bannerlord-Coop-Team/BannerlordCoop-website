@@ -10,6 +10,8 @@
   "access.savePrivate": "保存为私密服务器",
   "access.showPassword": "显示密码",
   "access.copyPassword": "复制密码",
+  "access.passwordAfterRestart": "此密码将在下次重启后生效。",
+  "access.openAfterRestart": "下次重启后将无需密码。",
   "access.noPassword": "无密码：任何人都可以加入",
   "access.viewFailed": "无法显示密码，请稍后重试。",
   "access.copyFailed": "请选择密码并手动复制。",

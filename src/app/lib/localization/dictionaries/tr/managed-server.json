@@ -10,6 +10,8 @@
   "access.savePrivate": "Özel olarak kaydet",
   "access.showPassword": "Şifreyi göster",
   "access.copyPassword": "Şifreyi kopyala",
+  "access.passwordAfterRestart": "Bu şifre bir sonraki yeniden başlatmadan sonra geçerli olacak.",
+  "access.openAfterRestart": "Bir sonraki yeniden başlatmadan sonra şifre gerekmeyecek.",
   "access.noPassword": "Şifre yok: herkes katılabilir",
   "access.viewFailed": "Şifre gösterilemedi. Daha sonra tekrar dene.",
   "access.copyFailed": "Şifreyi seçip elle kopyala.",

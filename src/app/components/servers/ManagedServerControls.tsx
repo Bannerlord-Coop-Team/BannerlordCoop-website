@@ -23,6 +23,7 @@ import { modLoadFailureMessage } from "./server-mods-messages";
 import { isWarSailsFailureCode, warSailsFailureMessage } from "@/app/lib/hosting/war-sails";
 import { Check, Download, KeyRound, LoaderCircle, Play, RotateCw, Square } from "lucide-react";
 import { filePrimaryButtonClass } from "./server-file-styles";
+import { clearPrivateViews } from "@/app/lib/auth/private-views";
 import { CurrentGamePassword, ServerAccessPanel } from "./ServerAccessPanel";
 import { WorkspaceCard } from "./server-workspace-ui";
 import { fileButtonClass } from "./server-file-styles";
@@ -748,13 +749,14 @@ export function ManagedServerPassword({ serverId, accessRole, impersonating, ope
     // Settings stays mounted under other tabs. Drop a disclosed value whenever the tab or revision changes.
     const shown = useServerWorkspaceSectionShown("Settings");
     if (accessRole !== "owner" && accessRole !== "admin") return null;
-    const current = !impersonating && !isPending && <CurrentGamePassword key={`${expectedUpdatedAt}:${shown}`} serverId={serverId} />;
+    const current = !impersonating && !isPending && <CurrentGamePassword key={`${serverId}:${expectedUpdatedAt}:${serverAccessPending}:${shown}`} serverId={serverId} />;
 
     /** Applies a confirmed password change once, clears the draft, and refreshes status when the outcome is unknown. */
     function savePassword(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (busy || !password) return;
         if (operationState === "running" && !window.confirm(t("controls.changeThePasswordAndRestartTheServerAfterWarningPlayers"))) return;
+        clearPrivateViews();
         setMessage("");
         startTransition(async () => {
             try {
@@ -765,6 +767,7 @@ export function ManagedServerPassword({ serverId, accessRole, impersonating, ope
                 setMessage(t("controls.weCouldnTConfirmThePasswordChangeSoWeRefreshed"));
                 router.refresh();
             } finally {
+                clearPrivateViews();
                 setPassword("");
             }
         });

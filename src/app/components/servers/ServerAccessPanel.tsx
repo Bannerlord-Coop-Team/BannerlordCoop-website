@@ -2,35 +2,58 @@
 
 import { Globe2, KeyRound, LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
+import { clearPrivateViews, onPrivateViewClear } from "@/app/lib/auth/private-views";
 import { setManagedServerAccess, viewManagedServerPassword } from "@/app/servers/managed-server-actions";
 import type { ServerAccessInput, ServerVisibility } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { WorkspaceCard, workspaceNoticeClass } from "./server-workspace-ui";
 
-/** Keep the response only in this mounted control. Hiding and reopening always reads again. */
+/** A response may outlive the tab, the signed-in session, or the request that started it. */
+function useDisclosure<T>() {
+    const [value, setValue] = useState<T>();
+    const generation = useRef(0);
+    const hide = useCallback(() => {
+        generation.current++;
+        setValue(undefined);
+    }, []);
+    useEffect(() => {
+        const unsubscribe = onPrivateViewClear(hide);
+        return () => { generation.current++; unsubscribe(); };
+    }, [hide]);
+    function begin() {
+        const id = ++generation.current;
+        return (next: T) => { if (generation.current === id) setValue(next); };
+    }
+    return { value, begin, hide };
+}
+
 export function CurrentGamePassword({ serverId }: { serverId: string }) {
     const { t } = useTranslations("managed-server");
-    const [result, setResult] = useState<{ password: string | null } | null>();
-    const [pending, start] = useTransition();
-    useEffect(() => {
-        const hide = () => setResult(undefined);
-        window.addEventListener("pagehide", hide);
-        return () => window.removeEventListener("pagehide", hide);
-    }, []);
+    const { value, begin, hide } = useDisclosure<Awaited<ReturnType<typeof viewManagedServerPassword>> | "loading">();
+    const pending = value === "loading";
+    const result = pending ? undefined : value;
+    async function toggle() {
+        if (pending) return;
+        if (result) return hide();
+        const accept = begin();
+        accept("loading");
+        try { accept(await viewManagedServerPassword(serverId)); }
+        catch { accept(null); }
+    }
     return <div className="mb-3 text-sm">
-        {result ? result.password === null ? <p>{t("access.noPassword")}</p>
-            : <PasswordValue password={result.password} hide={() => setResult(undefined)} />
-            : <button type="button" className={fileButtonClass} disabled={pending} onClick={() => start(async () => {
-                try { setResult(await viewManagedServerPassword(serverId)); }
-                catch { setResult(null); }
-            })}>{t("access.showPassword")}</button>}
+        {/* Keep the same focusable button across loading, reveal and dismissal. */}
+        <button type="button" className={fileButtonClass} aria-disabled={pending} aria-expanded={!!result}
+            onClick={toggle}>{t(result ? "notices.dismiss" : "access.showPassword")}</button>
         {result === null && <p role="status">{t("access.viewFailed")}</p>}
+        {result && (result.password === null
+            ? <p role="status">{t(result.restartPending ? "access.openAfterRestart" : "access.noPassword")}</p>
+            : <PasswordValue password={result.password} restartPending={result.restartPending} />)}
     </div>;
 }
 
-function PasswordValue({ password, hide }: { password: string; hide: () => void }) {
+function PasswordValue({ password, restartPending }: { password: string; restartPending: boolean }) {
     const { t } = useTranslations("managed-server");
     const [feedback, setFeedback] = useState("");
     async function copy() {
@@ -38,9 +61,9 @@ function PasswordValue({ password, hide }: { password: string; hide: () => void 
         catch { setFeedback(t("access.copyFailed")); }
     }
     return <div className="my-3 flex flex-wrap items-center gap-2">
+        {restartPending && <p className="w-full" role="status">{t("access.passwordAfterRestart")}</p>}
         <code dir="auto" className="min-w-0 select-all whitespace-pre-wrap break-all text-base">{password}</code>
         <button type="button" className={fileButtonClass} onClick={copy}>{t("access.copyPassword")}</button>
-        <button type="button" className={fileButtonClass} onClick={hide}>{t("notices.dismiss")}</button>
         <span role="status">{feedback}</span>
     </div>;
 }
@@ -57,7 +80,7 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
     const [editing, setEditing] = useState(false);
     const [generate, setGenerate] = useState(true);
     const [password, setPassword] = useState("");
-    const [generated, setGenerated] = useState<{ value: string; from: string; to: string } | null>(null);
+    const { value: generated, begin, hide } = useDisclosure<{ value: string; from: string; to: string; pending: boolean }>();
     // A generated value can span the refresh that applied it, never a later password change.
     const secret = generated && [generated.from, generated.to].includes(expectedUpdatedAt) ? generated.value : null;
     const [notice, setNotice] = useState<{ text: string; warnRestart?: boolean } | null>(null);
@@ -80,7 +103,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
         const { id: requestId, revision } = attempt.current;
         const input: ServerAccessInput = access === "public" ? { serverId, expectedUpdatedAt: revision, access }
             : { serverId, expectedUpdatedAt: revision, access, password: generate ? null : password };
-        setGenerated(null);
+        clearPrivateViews();
+        const accept = begin();
         setNotice(null);
         startTransition(async () => {
             try {
@@ -88,7 +112,7 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
                 if (result.ok || result.rejected) attempt.current = null;
                 setNotice({ text: result.message, warnRestart: result.ok && result.warnRestart });
                 if (result.ok) {
-                    if (result.generatedPassword) setGenerated({ value: result.generatedPassword, from: revision, to: result.updatedAt });
+                    if (result.generatedPassword) accept({ value: result.generatedPassword, from: revision, to: result.updatedAt, pending: result.restartPending });
                     setPassword("");
                     setEditing(false);
                 }
@@ -105,8 +129,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
             {serverAccessPending === undefined && t("access.afterRestart")}{" "}
             {serverAccessPending !== false && !open && t("access.pendingPrivate")}
         </span>}>
-        {!pending && !secret && (open && serverAccessPending === false
-            ? <p className="mb-3 text-sm">{t("access.noPassword")}</p> : currentPassword)}
+        {!pending && !secret && (open && serverAccessPending !== undefined
+            ? <p className="mb-3 text-sm">{t(serverAccessPending ? "access.openAfterRestart" : "access.noPassword")}</p> : currentPassword)}
         <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">{shared("access.title")}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -141,7 +165,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
         </p>
         {secret && <div className={`mt-3 ${workspaceNoticeClass}`}>
             <p>{t("access.generated")}</p>
-            <PasswordValue password={secret} hide={() => setGenerated(null)} />
+            <PasswordValue password={secret} restartPending={expectedUpdatedAt === generated?.to ? !!serverAccessPending : !!generated?.pending} />
+            <button type="button" className={fileButtonClass} onClick={hide}>{t("notices.dismiss")}</button>
         </div>}
         <details className="mt-3 border-t border-white/10 pt-3 text-sm">
             <summary className="cursor-pointer text-gold">{t("access.passwordOnly")}</summary>

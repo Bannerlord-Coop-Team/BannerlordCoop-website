@@ -21,6 +21,12 @@ it("shows the account name and server link, and closes with Escape restoring foc
         expect(container.querySelector('a[href="/admin"]')).toBeNull();
         expect(container.textContent).toContain("Sign out");
         expect(container.textContent).not.toContain("Link account");
+        const sent = vi.spyOn(Storage.prototype, "setItem");
+        try {
+            await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+            expect(sent).toHaveBeenCalledWith("clear-private-views", "1");
+            expect(localStorage.getItem("clear-private-views")).toBeNull();
+        } finally { sent.mockRestore(); }
         await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
         expect(trigger.getAttribute("aria-expanded")).toBe("false");
         expect(document.activeElement).toBe(trigger);

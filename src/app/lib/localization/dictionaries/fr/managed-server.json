@@ -10,6 +10,8 @@
   "access.savePrivate": "Enregistrer en mode privé",
   "access.showPassword": "Afficher le mot de passe",
   "access.copyPassword": "Copier le mot de passe",
+  "access.passwordAfterRestart": "Ce mot de passe prendra effet au prochain redémarrage.",
+  "access.openAfterRestart": "Aucun mot de passe ne sera nécessaire après le prochain redémarrage.",
   "access.noPassword": "Sans mot de passe, tout le monde peut rejoindre la partie",
   "access.viewFailed": "Impossible d’afficher le mot de passe. Réessayez plus tard.",
   "access.copyFailed": "Sélectionnez le mot de passe et copiez-le manuellement.",

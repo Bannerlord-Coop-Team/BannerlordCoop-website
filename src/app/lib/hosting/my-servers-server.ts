@@ -45,11 +45,12 @@ export async function getMyServerSummary(accessToken: string, serverId: string, 
 export async function getMyServerPassword(accessToken: string, serverId: string) {
     if (!REQUEST_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid managed server ID.");
     const result = await readOwner(accessToken, { operation: "view-password", input: { serverId } }, ownerReadSignal(accessToken));
-    if (!isRecord(result) || !hasExactKeys(result, ["password"]) || !(result.password === null
+    if (!isRecord(result) || !hasExactKeys(result, ["password", "restartPending"])
+        || typeof result.restartPending !== "boolean" || !(result.password === null
         || (typeof result.password === "string" && result.password.length >= 1 && result.password.length <= 128))) {
         throw new MyServersApiError("invalid_response", "Invalid password response.");
     }
-    return { password: result.password };
+    return { password: result.password, restartPending: result.restartPending };
 }
 
 function parseServerSummary(value: unknown, serverId: string, insightRequested: boolean): MyServerSummary {

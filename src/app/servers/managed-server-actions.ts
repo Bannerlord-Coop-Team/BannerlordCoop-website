@@ -230,7 +230,7 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
         // A prior restart may still be outstanding. On replay it may already have completed.
         const restartPending = result.restartPending ?? result.restartQueued;
         // The refreshed summary owns the displayed configuration. A replay only acknowledges the old request.
-        return { ok: true, generatedPassword: result.generatedPassword, updatedAt: result.updatedAt,
+        return { ok: true, generatedPassword: result.generatedPassword, updatedAt: result.updatedAt, restartPending,
             message: restartPending ? "" : t("access.saved"), warnRestart: restartPending && result.restartQueued } as const;
     } catch (error) {
         const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);

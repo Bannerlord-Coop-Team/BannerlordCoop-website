@@ -10,6 +10,8 @@
   "access.savePrivate": "비공개로 저장",
   "access.showPassword": "비밀번호 표시",
   "access.copyPassword": "비밀번호 복사",
+  "access.passwordAfterRestart": "이 비밀번호는 다음 재시작 후에 적용됩니다.",
+  "access.openAfterRestart": "다음 재시작 후에는 비밀번호가 필요하지 않습니다.",
   "access.noPassword": "비밀번호 없음: 누구나 참가할 수 있습니다",
   "access.viewFailed": "비밀번호를 표시할 수 없습니다. 나중에 다시 시도하세요.",
   "access.copyFailed": "비밀번호를 선택하고 직접 복사하세요.",

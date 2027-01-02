@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "@/app/lib/localization/client";
+import { clearPrivateViews } from "@/app/lib/auth/private-views";
 import { signOut } from "@/app/auth/actions";
 import { LoadingButton } from "@/app/components/ui/LoadingButton";
 import { ChevronDown, ShieldCheck, UserRound } from "lucide-react";
@@ -87,7 +88,7 @@ export function ProfileDropdown({ accountName, isAdmin = false }: { accountName?
                         </Link>
                     )}
                     <hr className="my-1 border-white/10" />
-                    <form action={signOut}>
+                    <form action={signOut} onSubmit={clearPrivateViews}>
                         <LoadingButton pendingText={t("account.signingOut")} className={`${itemClassName} gap-2`}>
                             {t("account.signOut")}
                         </LoadingButton>

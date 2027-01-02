@@ -10,6 +10,8 @@
   "access.savePrivate": "非公開で保存",
   "access.showPassword": "パスワードを表示",
   "access.copyPassword": "パスワードをコピー",
+  "access.passwordAfterRestart": "このパスワードは次回の再起動後に有効になります。",
+  "access.openAfterRestart": "次回の再起動後はパスワードが不要になります。",
   "access.noPassword": "パスワードなし：誰でも参加できます",
   "access.viewFailed": "パスワードを表示できませんでした。後でもう一度お試しください。",
   "access.copyFailed": "パスワードを選択して手動でコピーしてください。",

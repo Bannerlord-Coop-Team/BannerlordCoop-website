@@ -10,6 +10,8 @@
   "access.savePrivate": "Сделать закрытым",
   "access.showPassword": "Показать пароль",
   "access.copyPassword": "Скопировать пароль",
+  "access.passwordAfterRestart": "Этот пароль вступит в силу после следующего перезапуска.",
+  "access.openAfterRestart": "После следующего перезапуска пароль не потребуется.",
   "access.noPassword": "Без пароля: присоединиться может любой",
   "access.viewFailed": "Не удалось показать пароль. Повторите попытку позже.",
   "access.copyFailed": "Выделите пароль и скопируйте его вручную.",

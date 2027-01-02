@@ -10,6 +10,8 @@
   "access.savePrivate": "Salvar como privado",
   "access.showPassword": "Mostrar senha",
   "access.copyPassword": "Copiar senha",
+  "access.passwordAfterRestart": "Esta senha valerá após a próxima reinicialização.",
+  "access.openAfterRestart": "Não será necessário usar senha após a próxima reinicialização.",
   "access.noPassword": "Sem senha: qualquer pessoa pode entrar",
   "access.viewFailed": "Não foi possível mostrar a senha. Tente novamente mais tarde.",
   "access.copyFailed": "Selecione a senha e copie-a manualmente.",
