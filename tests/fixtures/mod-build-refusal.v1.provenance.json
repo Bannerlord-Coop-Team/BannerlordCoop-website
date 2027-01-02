@@ -1,18 +1,9 @@
 {
   "fixture": "mod-build-refusal.v1.json",
-  "sha256": "416cc5865e7aea0efd1b94799428dbd3ac33c9c074a3108ea611171f1efd8558",
-  "producer": {
-    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2826",
-    "testedHead": "0954f1be3e4acb9ae2a0ee5e4099912cf7db5862"
-  },
-  "consumer": {
-    "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/616",
-    "testedHead": "906ee085f30cd68350e3212db93afe0ddc87b743"
-  },
-  "source": "ControlPlane HostingApiHarness, owner Start over HTTP and IPC with a simulated slot and real mod store. Synthetic server ID. Authentication and request key omitted.",
-  "validators": [
-    "test/hosting-api/mods-uploads.test.ts",
-    "src/app/servers/direct-refusal-compatibility.component.test.tsx",
-    "src/app/servers/owner-refusal-actions.component.test.tsx"
-  ]
+  "sha256": "e4bc6216681f6aae802c3dcc7e1afbbe2d954aa1de7283a1de38deabd380a55e",
+  "producer": { "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop.ControlPlane/pull/2826", "testedHead": "e23922f0915ca9e30a108af31f83d1e335842746" },
+  "consumer": { "pullRequest": "https://github.com/Bannerlord-Coop-Team/BannerlordCoop-website/pull/616", "testedHead": "4ca3d0d1be949499d0cb83296bf4f838dac94a4f" },
+  "source": "ControlPlane HostingApiHarness, authenticated HTTP and IPC. A real mod store supplies admission evidence. A simulated runner returns the terminal launch error. IDs are synthetic and credentials omitted.",
+  "validators": ["test/hosting-api/mods-uploads.test.ts", "test/hosting-api/start-mod-load-failure.test.ts",
+    "src/app/servers/direct-refusal-compatibility.component.test.tsx", "src/app/servers/owner-refusal-actions.component.test.tsx"]
 }
