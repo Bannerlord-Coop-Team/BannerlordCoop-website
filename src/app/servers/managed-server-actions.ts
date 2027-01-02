@@ -95,6 +95,10 @@ export async function operateManagedServer(input: unknown): Promise<ManagedServe
             return { ok: false, message: error.message };
         }
         // A diagnosed mod-load failure or an open crash breaker is terminal for this Start; retrying would not help.
+        if ((parsed.action === "start" || parsed.action === "restart-game") && code === "mods_unsupported_by_build"
+            && error instanceof MyServersApiError && error.parsedEnvelope && !error.retryable && error.operationId !== undefined) {
+            return { ok: false, refresh: true, message: error.message };
+        }
         if (parsed.action === "start" && code === "mod_load_failed" && error instanceof MyServersApiError) {
             return { ok: false, message: await startModLoadFailureMessage(accessToken, parsed.serverId, error, t) };
         }

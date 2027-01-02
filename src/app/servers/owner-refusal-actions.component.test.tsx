@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 import { createTranslator } from "@/app/lib/localization/translator";
 import messages from "@/app/lib/localization/dictionaries/en/managed-server.json";
+import modRefusal from "../../../tests/fixtures/mod-build-refusal.v1.json";
 import { MyServersApiError, readMyServersResponse } from "@/app/lib/hosting/my-servers";
 import { ownerRefusalMessage } from "@/app/lib/hosting/owner-refusal";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION as config } from "../../../supabase/functions/_shared/managed-server-configuration";
@@ -104,6 +105,14 @@ async function envelopeError(code: string, retryable = false, operationId?: stri
 beforeEach(() => { vi.clearAllMocks(); mocks.locale = "en"; });
 
 for (const [name, run, settlement] of handlers) {
+    if (name === "release" || name === "update") it(`${name}: shows the mod and recovery steps without polling`, async () => {
+        const { code, message } = modRefusal.response.body.error;
+        mocks.call.mockRejectedValue(await envelopeError(code, false, undefined, message));
+        const result = await run();
+        expect(result).toMatchObject({ ok: false, message });
+        expect(result.checkStatus).toBeUndefined();
+        if (name === "release") expect(result.rejected).toBe(true);
+    });
     it(`${name}: renders a parsed 409 suspension and settles only the refused request`, async () => {
         mocks.call.mockRejectedValue(await envelopeError("server_suspended"));
         const result = await run();

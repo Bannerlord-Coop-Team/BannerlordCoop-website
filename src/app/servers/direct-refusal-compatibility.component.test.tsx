@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
+import modRefusal from "../../../tests/fixtures/mod-build-refusal.v1.json";
 import { createMyServersHandler } from "../../../supabase/functions/_shared/my-servers";
 import { DEFAULT_MANAGED_SERVER_CONFIGURATION as config } from "../../../supabase/functions/_shared/managed-server-configuration";
 import { readMyServersResponse } from "@/app/lib/hosting/my-servers";
@@ -24,7 +25,9 @@ const mutation = { serverId, configPart: "server", expectedRevision: file.revisi
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 for (const route of ["start", "stop", "restart-game", "config-get", "config-post"] as const) {
-    for (const outcome of ["refused", "masked", "updating", "success"] as const) {
+    for (const outcome of ["refused", "masked", "updating", "success", "mods", "mods-job"] as const) {
+        const modConflict = outcome === "mods" || outcome === "mods-job";
+        if (modConflict && route !== "start" && route !== "restart-game") continue;
         it(`${route}: preserves ${outcome} through real Edge normalization, website parser and action`, async () => {
             vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
             vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "synthetic-publishable-key-long-enough");
@@ -36,6 +39,15 @@ for (const route of ["start", "stop", "restart-game", "config-get", "config-post
                 allowedOrigins: ["https://bannerlordcoop.com"], controlPlaneUrl: "https://control-plane.example.test", waitUntil: () => {},
                 fetchImplementation: async (input, init) => {
                     const request = new Request(input, init); calls.push(request);
+                    if (modConflict) {
+                        const { response, method, path, body } = modRefusal;
+                        expect(request.method).toBe(method);
+                        expect(new URL(request.url).pathname).toBe(route === "start" ? path : "/api/v1/restart");
+                        expect(await request.clone().json()).toEqual(body);
+                        const error = outcome === "mods-job" ? { ...response.body.error, message: modRefusal.runnerMessage,
+                            operationId: requestId } : response.body.error;
+                        return Response.json({ ...response.body, error }, { status: response.status });
+                    }
                     const cpRequestId = request.headers.get("x-request-id");
                     if (outcome === "success") return Response.json(configuration
                         ? { ok: true, requestId: cpRequestId, result: file } : { ok: true, result: { exitCode: 0 } });
@@ -65,6 +77,10 @@ for (const route of ["start", "stop", "restart-game", "config-get", "config-post
                 expect(result).toMatchObject({ ok: false, message: messages["action.refusal.serverSuspended"] });
                 if (route === "config-post") expect(result).toMatchObject({ notSubmitted: true, reload: false });
                 if (!configuration) expect(result).not.toHaveProperty("checkStatus");
+            } else if (modConflict) {
+                const message = outcome === "mods-job" ? modRefusal.runnerMessage : modRefusal.response.body.error.message;
+                expect(result).toMatchObject({ ok: false, message });
+                expect(result).not.toHaveProperty("checkStatus");
             } else if (outcome === "updating") {
                 await expect(readMyServersResponse(normalized!, websiteRequestId)).rejects.toMatchObject({ code: "server_updating", retryable: true, parsedEnvelope: true });
                 expect(result).toMatchObject({ ok: false, message: messages["action.serverUpdating"] });
