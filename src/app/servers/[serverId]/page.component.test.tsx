@@ -392,7 +392,7 @@ it.each(["password", undefined])("hides publication controls in View as with pas
     const workspace = await findServerElement(tree, "ServerManagementWorkspace");
     expect(workspace!.props.visibility.props.disabled).toBe(true);
     expect((await findServerElement(tree, "ServerSettingsPanel"))!.props.hideVisibility).toBe(true);
-    expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccess: undefined });
+    expect((await findServerElement(tree, "ManagedServerPassword"))!.props).toMatchObject({ serverAccess: undefined, impersonating: true });
 });
 
 it.each([true, false, undefined])("passes summary restart status %s to access and listing controls", async serverAccessPending => {
@@ -417,6 +417,9 @@ it.each(["owner", "manager", "support", "admin"])("offers combined access only t
         if (accessRole === "owner") {
             expect(container.textContent).toContain("Listed · Password required");
             expect(container.querySelector('details input[type="password"]')).not.toBeNull();
+        } else if (accessRole === "admin") {
+            expect(container.textContent).toContain("Show password");
+            expect(container.querySelector("form")).toBeNull();
         } else expect(container.children).toHaveLength(0);
     } finally { await act(async () => root.unmount()); }
 });

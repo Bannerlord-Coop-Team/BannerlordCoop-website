@@ -3,10 +3,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setManagedServerAccess } from "@/app/servers/managed-server-actions";
 import { TestLocalization } from "./ManagedServerLocalization.test-utils";
-import { ServerAccessPanel } from "./ServerAccessPanel";
+import { CurrentGamePassword, ServerAccessPanel } from "./ServerAccessPanel";
 
 vi.mock("@/app/lib/auth/impersonation-selection", () => ({ hasImpersonationSelection: mocks.viewAs }));
-const mocks = vi.hoisted(() => ({ viewAs: vi.fn(), request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ viewAs: vi.fn(), read: vi.fn(), request: vi.fn(), auth: vi.fn(), refresh: vi.fn(), revalidate: vi.fn() }));
+vi.mock("@/app/lib/hosting/my-servers-server", () => ({ getMyServerPassword: mocks.read }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
@@ -37,6 +38,7 @@ async function render(serverAccess: "password" | "open", running = false, revisi
     visibility: "public" | "private" = revision === target.expectedUpdatedAt ? "public" : "private", serverAccessPending?: boolean) {
     await act(async () => root.render(<TestLocalization>
         <ServerAccessPanel {...target} expectedUpdatedAt={revision} serverAccess={serverAccess} serverAccessPending={serverAccessPending}
+            currentPassword={<CurrentGamePassword key={revision} serverId={target.serverId} />}
             visibility={visibility} busy={false} running={running}>
             <span>Legacy password form</span>
         </ServerAccessPanel>
@@ -46,6 +48,51 @@ async function click(label: string) {
     const button = Array.from(container.querySelectorAll("button")).find(b => b.textContent?.startsWith(label));
     await act(async () => button!.click());
 }
+
+it("reveals only on demand, copies verbatim and drops the value on dismissal or revision change", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const password = "  hidden <fixture>  ";
+    mocks.read.mockResolvedValueOnce({ password }).mockResolvedValueOnce({ password: "rotated" });
+    await render("password");
+    expect(mocks.read).not.toHaveBeenCalled();
+    await click("Show password");
+    expect(mocks.read).toHaveBeenCalledWith("verified", target.serverId);
+    expect(container.querySelector("code")?.textContent).toBe(password);
+    await click("Copy password");
+    expect(writeText).toHaveBeenCalledWith(password);
+    await click("Dismiss");
+    expect(container.textContent).not.toContain(password);
+    await click("Show password");
+    expect(container.querySelector("code")?.textContent).toBe("rotated");
+    await render("password", false, "2026-11-02T05:01:00.000Z");
+    expect(container.textContent).not.toContain("rotated");
+    expect(JSON.stringify([sessionStorage, localStorage])).not.toContain("hidden");
+    expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it("shows an open server plainly and isolates old CP failures from the access controls", async () => {
+    await render("open", false, target.expectedUpdatedAt, "public", false);
+    expect(container.textContent).toContain("No password: anyone can join");
+    expect(mocks.read).not.toHaveBeenCalled();
+    await render("password");
+    mocks.read.mockRejectedValueOnce(new Error("private diagnostic")).mockResolvedValueOnce({ password: null });
+    await click("Show password");
+    expect(container.textContent).toContain("Couldn’t show the password");
+    expect(container.textContent).not.toMatch(/private diagnostic|anyone can join/);
+    expect(container.textContent).toContain("Legacy password form");
+    await click("Show password");
+    expect(container.textContent).toContain("No password: anyone can join");
+});
+
+it("blocks password reads under impersonation and after a session switch", async () => {
+    await render("password");
+    mocks.viewAs.mockResolvedValueOnce(true);
+    await click("Show password");
+    session("someone-else");
+    await click("Show password");
+    expect(mocks.read).not.toHaveBeenCalled();
+});
 
 it("shows both parts of a listed, protected configuration and confirms opening a running campaign", async () => {
     await render("password", true);
@@ -94,7 +141,7 @@ it("replays the original generation after a lost reply and refresh, preserving t
     expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")).toBeNull();
     expect(container.textContent).not.toContain("The server is private");
-    expect(container.textContent).toContain("set your own password");
+    expect(container.textContent).toContain("Use Show password");
     expect(container.textContent).toContain("60 seconds");
     expect(container.textContent).toContain("may still be able to join without a password");
 });

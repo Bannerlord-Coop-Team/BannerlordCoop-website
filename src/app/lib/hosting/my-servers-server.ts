@@ -41,6 +41,17 @@ export async function getMyServerSummary(accessToken: string, serverId: string, 
         ? { serverAccessPending: serverAccessPending === "1" } : {}) };
 }
 
+/** Called only by the explicit password action. An empty or malformed reply never means open access. */
+export async function getMyServerPassword(accessToken: string, serverId: string) {
+    if (!REQUEST_ID.test(serverId)) throw new MyServersApiError("invalid_request", "Invalid managed server ID.");
+    const result = await readOwner(accessToken, { operation: "view-password", input: { serverId } }, ownerReadSignal(accessToken));
+    if (!isRecord(result) || !hasExactKeys(result, ["password"]) || !(result.password === null
+        || (typeof result.password === "string" && result.password.length >= 1 && result.password.length <= 128))) {
+        throw new MyServersApiError("invalid_response", "Invalid password response.");
+    }
+    return { password: result.password };
+}
+
 function parseServerSummary(value: unknown, serverId: string, insightRequested: boolean): MyServerSummary {
     const hasRuntimeInsight = isRecord(value) && Object.hasOwn(value, "runtimeInsight");
     if (!isRecord(value) || !hasExactKeys(value, ["serverId", "displayName", "accessRole", "friendlyRegion", "operationState",
@@ -342,6 +353,7 @@ function ownerReadSignal(accessToken: string, callerSignal?: AbortSignal) {
 }
 
 type OwnerRead =
+    | { operation: "view-password"; input: { serverId: string } }
     | { operation: "my-servers"; input: { cursor: string | null; limit: 100 } }
     | { operation: "server-summary"; input: { serverId: string; includeRuntimeInsight?: boolean } }
     | OnboardingSummaryRequest

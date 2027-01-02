@@ -269,7 +269,7 @@ function ManagedServerSections({
 }) {
     const hasAccessPanel = !impersonating && server.accessRole === "owner" && !!server.serverAccess && !!server.visibility;
     const passwordSettings = <ManagedServerPassword key={`${userId}:${server.serverId}`} serverId={server.serverId}
-        serverAccess={hasAccessPanel ? server.serverAccess : undefined} serverAccessPending={server.serverAccessPending}
+        impersonating={impersonating} serverAccess={hasAccessPanel ? server.serverAccess : undefined} serverAccessPending={server.serverAccessPending}
         visibility={server.visibility} accessRole={server.accessRole}
         operationState={server.operationState} observedGameState={server.observedGameState} expectedUpdatedAt={server.updatedAt} />;
     return (

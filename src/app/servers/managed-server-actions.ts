@@ -17,7 +17,7 @@ import {
     requestServerAccess,
     type MyServerOperation,
 } from "@/app/lib/hosting/my-servers";
-import { getMyServerDeletionStatus, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
+import { getMyServerDeletionStatus, getMyServerPassword, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
 import { serverResourceUsage, type ServerResourceUsage } from "@/app/lib/hosting/server-resource-usage";
 import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
@@ -239,6 +239,17 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
         return { ok: false, rejected: stale || refusal !== null, message: refusal ?? await ownerMaintenanceMessage(error)
             ?? t(stale ? "server-visibility.theServerChangedRefreshAndTryAgain" : "access.unconfirmed") } as const;
     }
+}
+
+/** Recheck the signed-in account on each click. Never forward upstream diagnostics to the client. */
+export async function viewManagedServerPassword(serverId: string) {
+    try {
+        if (typeof serverId !== "string" || !SERVER_ID.test(serverId) || await hasImpersonationSelection()) return null;
+        const supabase = await getSupabaseServerClient();
+        const [{ data: { user } }, { data: { session } }] = await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
+        if (!user || !session || session.user.id !== user.id) return null;
+        return await getMyServerPassword(session.access_token, serverId);
+    } catch { return null; }
 }
 
 // Authenticates password changes and localizes the existing result.

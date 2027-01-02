@@ -4,15 +4,46 @@ import { Globe2, KeyRound, LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
-import { setManagedServerAccess } from "@/app/servers/managed-server-actions";
+import { setManagedServerAccess, viewManagedServerPassword } from "@/app/servers/managed-server-actions";
 import type { ServerAccessInput, ServerVisibility } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
 import { WorkspaceCard, workspaceNoticeClass } from "./server-workspace-ui";
 
+/** Keep the response only in this mounted control. Hiding and reopening always reads again. */
+export function CurrentGamePassword({ serverId }: { serverId: string }) {
+    const { t } = useTranslations("managed-server");
+    const [result, setResult] = useState<{ password: string | null } | null>();
+    const [pending, start] = useTransition();
+    return <div className="mb-3 text-sm">
+        {result ? result.password === null ? <p>{t("access.noPassword")}</p>
+            : <PasswordValue password={result.password} hide={() => setResult(undefined)} />
+            : <button type="button" className={fileButtonClass} disabled={pending} onClick={() => start(async () => {
+                try { setResult(await viewManagedServerPassword(serverId)); }
+                catch { setResult(null); }
+            })}>{t("access.showPassword")}</button>}
+        {result === null && <p role="status">{t("access.viewFailed")}</p>}
+    </div>;
+}
+
+function PasswordValue({ password, hide }: { password: string; hide: () => void }) {
+    const { t } = useTranslations("managed-server");
+    const [feedback, setFeedback] = useState("");
+    async function copy() {
+        try { await navigator.clipboard.writeText(password); setFeedback(t("move.copied")); }
+        catch { setFeedback(t("access.copyFailed")); }
+    }
+    return <div className="my-3 flex flex-wrap items-center gap-2">
+        <code dir="auto" className="min-w-0 select-all whitespace-pre-wrap break-all text-base">{password}</code>
+        <button type="button" className={fileButtonClass} onClick={copy}>{t("access.copyPassword")}</button>
+        <button type="button" className={fileButtonClass} onClick={hide}>{t("notices.dismiss")}</button>
+        <span role="status">{feedback}</span>
+    </div>;
+}
+
 /** Configured access is distinct from whether a running game has applied it yet. */
-export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, serverAccessPending, visibility, running, busy, children }: {
+export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, serverAccessPending, visibility, running, busy, currentPassword, children }: {
     serverId: string; expectedUpdatedAt: string; serverAccess: "open" | "password"; serverAccessPending?: boolean; visibility: ServerVisibility;
-    running: boolean; busy: boolean; children: ReactNode;
+    running: boolean; busy: boolean; currentPassword?: ReactNode; children: ReactNode;
 }) {
     const { t } = useTranslations("managed-server");
     const { t: shared } = useTranslations("server-common");
@@ -67,6 +98,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
             {serverAccessPending === undefined && t("access.afterRestart")}{" "}
             {serverAccessPending !== false && !open && t("access.pendingPrivate")}
         </span>}>
+        {!pending && !secret && (open && serverAccessPending === false
+            ? <p className="mb-3 text-sm">{t("access.noPassword")}</p> : currentPassword)}
         <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">{shared("access.title")}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -100,9 +133,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
             </>}
         </p>
         {secret && <div className={`mt-3 ${workspaceNoticeClass}`}>
-            <p>{t("access.once")}</p>
-            <code className="my-3 block select-all break-all text-base">{secret}</code>
-            <button type="button" className={fileButtonClass} onClick={() => setSecret(null)}>{t("notices.dismiss")}</button>
+            <p>{t("access.generated")}</p>
+            <PasswordValue password={secret} hide={() => setSecret(null)} />
         </div>}
         <details className="mt-3 border-t border-white/10 pt-3 text-sm">
             <summary className="cursor-pointer text-gold">{t("access.passwordOnly")}</summary>
