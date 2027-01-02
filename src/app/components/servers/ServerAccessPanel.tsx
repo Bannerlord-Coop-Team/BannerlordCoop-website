@@ -4,7 +4,7 @@ import { Globe2, KeyRound, LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
-import { clearPrivateViews, onPrivateViewClear } from "@/app/lib/auth/private-views";
+import { clearPrivateViews, clearOtherPrivateViews, onPrivateViewClear } from "@/app/lib/auth/private-views";
 import { setManagedServerAccess, viewManagedServerPassword } from "@/app/servers/managed-server-actions";
 import type { ServerAccessInput, ServerVisibility } from "../../../../supabase/functions/_shared/server-visibility-contract";
 import { fileButtonClass, filePrimaryButtonClass } from "./server-file-styles";
@@ -13,18 +13,19 @@ import { WorkspaceCard, workspaceNoticeClass } from "./server-workspace-ui";
 /** A response may outlive the tab, the signed-in session, or the request that started it. */
 function useDisclosure<T>() {
     const [value, setValue] = useState<T>();
-    const generation = useRef(0);
+    const active = useRef<symbol | null>(null);
     const hide = useCallback(() => {
-        generation.current++;
+        active.current = null;
         setValue(undefined);
     }, []);
     useEffect(() => {
         const unsubscribe = onPrivateViewClear(hide);
-        return () => { generation.current++; unsubscribe(); };
+        return () => { active.current = null; unsubscribe(); };
     }, [hide]);
     function begin() {
-        const id = ++generation.current;
-        return (next: T) => { if (generation.current === id) setValue(next); };
+        const request = Symbol();
+        active.current = request;
+        return (next: T) => { if (active.current === request) setValue(next); };
     }
     return { value, begin, hide };
 }
@@ -119,6 +120,8 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
             } catch {
                 setNotice({ text: t("access.unconfirmed") });
             }
+            // A sibling tab may have started a read while this change was in flight.
+            clearOtherPrivateViews();
             router.refresh();
         });
     }

@@ -3,6 +3,10 @@ const clearEvent = "clear-private-views";
 
 export function clearPrivateViews() {
     window.dispatchEvent(new Event(clearEvent));
+    clearOtherPrivateViews();
+}
+
+export function clearOtherPrivateViews() {
     try {
         localStorage.setItem(clearEvent, "1");
         localStorage.removeItem(clearEvent);

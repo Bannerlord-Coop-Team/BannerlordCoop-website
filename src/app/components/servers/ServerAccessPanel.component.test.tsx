@@ -70,6 +70,17 @@ it.each(["pagehide", "return", "sign-out", "revision", "reset"])("drops a delaye
     expect(container.textContent).toContain("Show password");
 });
 
+it("ignores an earlier reply even after a newer reveal completes", async () => {
+    const previous = Promise.withResolvers<{ password: string; restartPending: boolean }>();
+    mocks.read.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({ password: "latest", restartPending: false });
+    await render("password");
+    await click("Show password");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await click("Show password");
+    await act(async () => previous.resolve({ password: "outdated", restartPending: false }));
+    expect(container.querySelector("code")?.textContent).toBe("latest");
+});
+
 it("keeps focus on the toggle while showing a password for the next restart and dismissing it", async () => {
     mocks.read.mockResolvedValueOnce({ password: "next-fixture", restartPending: true });
     await render("password", true, target.expectedUpdatedAt, "private", false);
