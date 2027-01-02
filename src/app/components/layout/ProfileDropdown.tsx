@@ -88,7 +88,7 @@ export function ProfileDropdown({ accountName, isAdmin = false }: { accountName?
                         </Link>
                     )}
                     <hr className="my-1 border-white/10" />
-                    <form action={signOut} onSubmit={clearPrivateViews}>
+                    <form action={() => signOut().finally(clearPrivateViews)} onSubmit={clearPrivateViews}>
                         <LoadingButton pendingText={t("account.signingOut")} className={`${itemClassName} gap-2`}>
                             {t("account.signOut")}
                         </LoadingButton>
