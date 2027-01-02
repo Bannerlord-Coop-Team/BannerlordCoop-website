@@ -1,3 +1,4 @@
+import { rateLimited } from "@/app/lib/auth/account-link";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -15,7 +16,9 @@ export async function GET(request: NextRequest) {
         const { data, error } = await supabase.functions.invoke("patreon-complete", {
             headers: { Authorization: `Bearer ${session.access_token}` }, body: { token }, timeout: 10_000,
         });
-        if (!error && data?.linked === true && ["/account", "/servers"].includes(data.returnPath)) {
+        if (rateLimited(error)) {
+            destination = "/account?patreon=rate_limited";
+        } else if (!error && data?.linked === true && ["/account", "/servers"].includes(data.returnPath)) {
             destination = data.returnPath;
         }
     } catch { /* Never expose authority, provider responses or account identifiers. */ }

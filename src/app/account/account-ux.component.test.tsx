@@ -88,6 +88,7 @@ it.each([
     for (const membership of [EMPTY_MEMBERSHIP, { ...EMPTY_MEMBERSHIP, linked: true, sync: "applied" as const }]) {
         const view = await render(membership, params);
         expect(view.querySelector('[data-status-pending="false"]')).not.toBeNull();
+        if (params.patreon === "rate_limited") expect(view.querySelector('[role="alert"]')?.textContent).toContain("Please wait a few minutes");
         if (params.discord === "last_identity") expect(view.textContent).toContain("Connect another sign-in method before disconnecting it.");
     }
     expect(mocks.invoke).not.toHaveBeenCalled();

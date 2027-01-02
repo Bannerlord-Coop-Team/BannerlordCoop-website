@@ -5,7 +5,7 @@
   "defaultName": "您的账户",
   "intro": "管理已关联的账户和会员资格。",
   "status.unavailable": "暂时无法获取账户状态。我们会自动重新检查。",
-  "error.rateLimited": "账户更改过于频繁，或同步尚未完成。请等待状态更新后再试。授权将在十分钟内过期。您仍可解除关联并管理现有服务器。",
+  "error.rateLimited": "账户更改过于频繁，或同步尚未完成。请等待几分钟，检查账户状态后再试。授权将在十分钟内过期。您仍可解除关联并管理现有服务器。",
   "error.retry": "账户正忙。请查看更新后的关联状态，然后再试。新的授权会取代尚未完成的尝试。",
   "error.lastIdentity": "Discord 是您唯一的登录方式。请先关联其他登录方式，再解除关联。",
   "error.discordDisconnect": "无法解除与 Discord 的关联。状态会自动更新，请在状态可用后重试。如果问题持续存在，请在{supportLink}的“General Help”类别中创建支持工单。",

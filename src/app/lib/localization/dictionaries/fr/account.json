@@ -5,7 +5,7 @@
   "defaultName": "Votre compte",
   "intro": "Gérez vos comptes connectés et votre abonnement.",
   "status.unavailable": "L’état du compte est temporairement indisponible. Nous vérifierons de nouveau automatiquement.",
-  "error.rateLimited": "Trop de modifications du compte ont été effectuées, ou la synchronisation n’est pas encore à jour. Attendez la mise à jour de l’état avant de réessayer. L’autorisation expire dans un délai de dix minutes. La dissociation et la gestion de vos serveurs existants restent disponibles.",
+  "error.rateLimited": "Trop de modifications du compte ont été effectuées, ou la synchronisation n’est pas encore à jour. Patientez quelques minutes, puis vérifiez l’état de votre compte avant de réessayer. L’autorisation expire dans un délai de dix minutes. La dissociation et la gestion de vos serveurs existants restent disponibles.",
   "error.retry": "Le compte est occupé. Vérifiez l’état à jour de la connexion avant de réessayer. Une nouvelle autorisation remplace les tentatives inachevées.",
   "error.lastIdentity": "Discord est votre seule méthode de connexion. Associez une autre méthode de connexion avant de le déconnecter.",
   "error.discordDisconnect": "Discord n’a pas pu être déconnecté. L’état se met à jour automatiquement ; réessayez dès qu’il est disponible. Si le problème persiste, ouvrez un ticket d’assistance « General Help » sur {supportLink}.",

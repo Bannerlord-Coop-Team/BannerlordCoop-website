@@ -1,14 +1,11 @@
 "use server";
 
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
-import { accountLinkOrigin, accountReturn, LINK_COOKIE, LINK_COOKIE_OPTIONS } from "@/app/lib/auth/account-link";
+import { accountLinkOrigin, accountReturn, LINK_COOKIE, LINK_COOKIE_OPTIONS, rateLimited } from "@/app/lib/auth/account-link";
 import { boundedJson, currentDiscord, record } from "../../../supabase/functions/_shared/membership";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-function rateLimited(error: unknown): boolean {
-    return typeof error === "object" && error !== null && "context" in error && error.context instanceof Response && error.context.status === 429;
-}
 async function contention(error: unknown): Promise<boolean> {
     if (typeof error !== "object" || error === null || !("context" in error) || !(error.context instanceof Response) || error.context.status !== 503) return false;
     try { const value = await boundedJson(error.context.clone(),4096); return record(value) && Object.keys(value).length===1 && value.error === "membership_retry"; } catch { return false; }
