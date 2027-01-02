@@ -2,7 +2,7 @@
 
 import { Globe2, KeyRound, LockKeyhole } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useTranslations } from "@/app/lib/localization/client";
 import { setManagedServerAccess, viewManagedServerPassword } from "@/app/servers/managed-server-actions";
 import type { ServerAccessInput, ServerVisibility } from "../../../../supabase/functions/_shared/server-visibility-contract";
@@ -14,6 +14,11 @@ export function CurrentGamePassword({ serverId }: { serverId: string }) {
     const { t } = useTranslations("managed-server");
     const [result, setResult] = useState<{ password: string | null } | null>();
     const [pending, start] = useTransition();
+    useEffect(() => {
+        const hide = () => setResult(undefined);
+        window.addEventListener("pagehide", hide);
+        return () => window.removeEventListener("pagehide", hide);
+    }, []);
     return <div className="mb-3 text-sm">
         {result ? result.password === null ? <p>{t("access.noPassword")}</p>
             : <PasswordValue password={result.password} hide={() => setResult(undefined)} />

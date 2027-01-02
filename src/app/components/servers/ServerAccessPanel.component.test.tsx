@@ -32,7 +32,7 @@ beforeEach(() => {
     document.body.append(container);
     root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function render(serverAccess: "password" | "open", running = false, revision = target.expectedUpdatedAt,
     visibility: "public" | "private" = revision === target.expectedUpdatedAt ? "public" : "private", serverAccessPending?: boolean) {
@@ -51,7 +51,7 @@ async function click(label: string) {
 
 it("reveals only on demand, copies verbatim and drops the value on dismissal or revision change", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     const password = "  hidden <fixture>  ";
     mocks.read.mockResolvedValueOnce({ password }).mockResolvedValueOnce({ password: "rotated" });
     await render("password");

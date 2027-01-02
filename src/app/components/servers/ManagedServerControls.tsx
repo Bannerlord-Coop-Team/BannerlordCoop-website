@@ -32,7 +32,7 @@ import { isMoveInProgress } from "@/app/lib/hosting/server-move";
 import { DisabledControlHint } from "./DisabledControlHint";
 import { useMaintenanceUpdateSlot } from "./ManagedServerMaintenance";
 import { useManagedServerMove } from "./managed-server-move-context";
-import { useRevealServerAddress } from "./ServerManagementWorkspace";
+import { useRevealServerAddress, useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import { segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./segmented-controls";
 
 const TRANSITIONAL_STATES = new Set([
@@ -745,8 +745,10 @@ export function ManagedServerPassword({ serverId, accessRole, impersonating, ope
     const [message, setMessage] = useState("");
     const { session: pollingSession } = useManagedServerPolling();
     const busy = isPending || TRANSITIONAL_STATES.has(operationState) || pollingSession !== null;
+    // Settings stays mounted under other tabs. Drop a disclosed value whenever the tab or revision changes.
+    const shown = useServerWorkspaceSectionShown("Settings");
     if (accessRole !== "owner" && accessRole !== "admin") return null;
-    const current = !impersonating && !isPending && <CurrentGamePassword key={expectedUpdatedAt} serverId={serverId} />;
+    const current = !impersonating && !isPending && <CurrentGamePassword key={`${expectedUpdatedAt}:${shown}`} serverId={serverId} />;
 
     /** Applies a confirmed password change once, clears the draft, and refreshes status when the outcome is unknown. */
     function savePassword(event: FormEvent<HTMLFormElement>) {
