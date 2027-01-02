@@ -21,7 +21,6 @@
   "access.pending": "Zugang gespeichert. „{state}“ gilt nach dem Neustart des Servers.",
   "access.afterRestart": "Diese Einstellung gilt, sobald der Server nach der Änderung neu gestartet wurde.",
   "access.pendingPrivate": "Bis dahin können Spieler möglicherweise noch ohne Passwort beitreten.",
-  "access.alreadyShown": "Mit „Passwort anzeigen“ siehst du das aktuelle Passwort.",
   "action.refusal.gameVersionRequired": "Dieses Update erfordert Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "Dieses Update ist für unsere gehosteten Server noch nicht verfügbar.",
   "action.refusal.gameVersionKept": "Dein Server bleibt vorerst auf Version {current}. Es wurde nichts geändert.",

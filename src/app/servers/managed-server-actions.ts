@@ -229,10 +229,9 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
         revalidatePath("/servers");
         // A prior restart may still be outstanding. On replay it may already have completed.
         const restartPending = result.restartPending ?? result.restartQueued;
-        const replay = parsed.access === "private" && parsed.password === null && result.generatedPassword === null;
         // The refreshed summary owns the displayed configuration. A replay only acknowledges the old request.
-        const message = [!restartPending && t("access.saved"), replay && t("access.alreadyShown")].filter(Boolean).join(" ");
-        return { ok: true, generatedPassword: result.generatedPassword, message, warnRestart: restartPending && result.restartQueued } as const;
+        return { ok: true, generatedPassword: result.generatedPassword, updatedAt: result.updatedAt,
+            message: restartPending ? "" : t("access.saved"), warnRestart: restartPending && result.restartQueued } as const;
     } catch (error) {
         const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);
         const refusal = ownerRefusalMessage(error, t);

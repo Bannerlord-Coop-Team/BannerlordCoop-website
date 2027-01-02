@@ -21,7 +21,6 @@
   "access.pending": "Acceso guardado. «{state}» se aplicará cuando se reinicie el servidor.",
   "access.afterRestart": "Este ajuste se aplica una vez que el servidor se haya reiniciado tras el cambio.",
   "access.pendingPrivate": "Hasta entonces, es posible que los jugadores aún puedan entrar sin contraseña.",
-  "access.alreadyShown": "Usa «Mostrar contraseña» para ver la contraseña actual.",
   "action.refusal.gameVersionRequired": "Esta actualización requiere Bannerlord {required}.",
   "action.refusal.gameVersionHeld": "Esta actualización aún no está disponible para los servidores que alojamos.",
   "action.refusal.gameVersionKept": "Tu servidor seguirá en la versión {current} por ahora. No se ha realizado ningún cambio.",

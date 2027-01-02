@@ -67,6 +67,10 @@ it("reveals only on demand, copies verbatim and drops the value on dismissal or 
     expect(container.querySelector("code")?.textContent).toBe("rotated");
     await render("password", false, "2026-11-02T05:01:00.000Z");
     expect(container.textContent).not.toContain("rotated");
+    mocks.read.mockResolvedValueOnce({ password });
+    await click("Show password");
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); });
+    expect(container.querySelector("code")).toBeNull();
     expect(JSON.stringify([sessionStorage, localStorage])).not.toContain("hidden");
     expect(mocks.request).not.toHaveBeenCalled();
 });
@@ -129,6 +133,19 @@ it("retries generation with the same ID and dismisses the one-time password with
     expect(container.textContent).not.toContain("test-only-generated");
 });
 
+it("does not show a previous generated value after another password change", async () => {
+    await render("open");
+    const updatedAt = "2026-11-02T05:01:00.000Z";
+    mocks.request.mockResolvedValueOnce({ generatedPassword: "previous-fixture", updatedAt, restartQueued: false });
+    await click("Private");
+    await click("Save as private");
+    await render("password", false, updatedAt);
+    expect(container.querySelector("code")?.textContent).toBe("previous-fixture");
+    await render("password", false, "2026-11-02T05:02:00.000Z");
+    expect(container.querySelector("code")).toBeNull();
+    expect(container.textContent).toContain("Show password");
+});
+
 it("replays the original generation after a lost reply and refresh, preserving the queued restart notice", async () => {
     await render("open");
     mocks.request.mockRejectedValueOnce(new Error("delivery lost"))
@@ -141,7 +158,7 @@ it("replays the original generation after a lost reply and refresh, preserving t
     expect(mocks.request.mock.calls[1]).toEqual(mocks.request.mock.calls[0]);
     expect(container.querySelector("code")).toBeNull();
     expect(container.textContent).not.toContain("The server is private");
-    expect(container.textContent).toContain("Use Show password");
+    expect(container.textContent).toContain("Show password");
     expect(container.textContent).toContain("60 seconds");
     expect(container.textContent).toContain("may still be able to join without a password");
 });
@@ -198,7 +215,7 @@ it("lets a cleared pending flag override a previously queued restart on replay",
     await click("Save as private");
     await render("password", false, "2026-11-02T05:01:00.000Z", "private", false);
     expect(container.textContent).toContain("Configured access: Unlisted · Password required");
-    expect(container.textContent).toContain("set your own password");
+    expect(container.textContent).toContain("Show password");
     expect(container.textContent).not.toMatch(/60 seconds|may still be able to join/);
 });
 

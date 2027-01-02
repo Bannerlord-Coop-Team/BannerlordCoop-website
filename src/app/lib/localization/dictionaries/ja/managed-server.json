@@ -21,7 +21,6 @@
   "access.pending": "アクセス設定を保存しました。サーバーの再起動後に「{state}」が反映されます。",
   "access.afterRestart": "この設定は、変更後にサーバーが再起動すると有効になります。",
   "access.pendingPrivate": "それまでは、プレイヤーが引き続きパスワードなしで参加できる場合があります。",
-  "access.alreadyShown": "「パスワードを表示」で現在のパスワードを確認できます。",
   "action.refusal.gameVersionRequired": "このアップデートには Bannerlord {required} が必要です。",
   "action.refusal.gameVersionHeld": "このアップデートは当サービスのサーバーではまだ利用できません。",
   "action.refusal.gameVersionKept": "お使いのサーバーは当面 {current} のままです。変更は行われていません。",

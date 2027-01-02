@@ -21,7 +21,6 @@
   "access.pending": "Erişim ayarları kaydedildi. “{state}” ayarı sunucu yeniden başlatıldıktan sonra geçerli olacak.",
   "access.afterRestart": "Bu ayar, değişiklikten sonra sunucu yeniden başlatıldığında geçerli olur.",
   "access.pendingPrivate": "O zamana kadar oyuncular hâlâ şifresiz katılabilir.",
-  "access.alreadyShown": "Geçerli şifreyi görmek için “Şifreyi göster” seçeneğini kullan.",
   "action.refusal.gameVersionRequired": "Bu güncelleme için Bannerlord {required} sürümü gerekiyor.",
   "action.refusal.gameVersionHeld": "Bu güncelleme henüz barındırdığımız sunucularda kullanılamıyor.",
   "action.refusal.gameVersionKept": "Sunucunuz şimdilik {current} sürümünde kalacak. Değişiklik yapılmadı.",

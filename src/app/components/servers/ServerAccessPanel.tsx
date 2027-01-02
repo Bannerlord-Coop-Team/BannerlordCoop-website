@@ -57,7 +57,9 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
     const [editing, setEditing] = useState(false);
     const [generate, setGenerate] = useState(true);
     const [password, setPassword] = useState("");
-    const [secret, setSecret] = useState<string | null>(null);
+    const [generated, setGenerated] = useState<{ value: string; from: string; to: string } | null>(null);
+    // A generated value can span the refresh that applied it, never a later password change.
+    const secret = generated && [generated.from, generated.to].includes(expectedUpdatedAt) ? generated.value : null;
     const [notice, setNotice] = useState<{ text: string; warnRestart?: boolean } | null>(null);
     const attempt = useRef<{ access: ServerVisibility; revision: string; id: string } | null>(null);
     const disabled = pending || busy;
@@ -78,7 +80,7 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
         const { id: requestId, revision } = attempt.current;
         const input: ServerAccessInput = access === "public" ? { serverId, expectedUpdatedAt: revision, access }
             : { serverId, expectedUpdatedAt: revision, access, password: generate ? null : password };
-        setSecret(null);
+        setGenerated(null);
         setNotice(null);
         startTransition(async () => {
             try {
@@ -86,7 +88,7 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
                 if (result.ok || result.rejected) attempt.current = null;
                 setNotice({ text: result.message, warnRestart: result.ok && result.warnRestart });
                 if (result.ok) {
-                    setSecret(result.generatedPassword);
+                    if (result.generatedPassword) setGenerated({ value: result.generatedPassword, from: revision, to: result.updatedAt });
                     setPassword("");
                     setEditing(false);
                 }
@@ -139,7 +141,7 @@ export function ServerAccessPanel({ serverId, expectedUpdatedAt, serverAccess, s
         </p>
         {secret && <div className={`mt-3 ${workspaceNoticeClass}`}>
             <p>{t("access.generated")}</p>
-            <PasswordValue password={secret} hide={() => setSecret(null)} />
+            <PasswordValue password={secret} hide={() => setGenerated(null)} />
         </div>}
         <details className="mt-3 border-t border-white/10 pt-3 text-sm">
             <summary className="cursor-pointer text-gold">{t("access.passwordOnly")}</summary>
