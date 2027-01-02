@@ -17,7 +17,7 @@ import {
     requestServerAccess,
     type MyServerOperation,
 } from "@/app/lib/hosting/my-servers";
-import { getMyServerDeletionStatus, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
+import { getMyServerDeletionStatus, getMyServerPassword, getMyServerResources, getMyServerStartStatus, getMyServerSummary } from "@/app/lib/hosting/my-servers-server";
 import { serverResourceUsage, type ServerResourceUsage } from "@/app/lib/hosting/server-resource-usage";
 import { hasImpersonationSelection } from "@/app/lib/auth/impersonation-selection";
 import { getSupabaseServerClient } from "@/app/lib/supabase/server";
@@ -229,16 +229,26 @@ export async function setManagedServerAccess(input: unknown, requestId: string) 
         revalidatePath("/servers");
         // A prior restart may still be outstanding. On replay it may already have completed.
         const restartPending = result.restartPending ?? result.restartQueued;
-        const replay = parsed.access === "private" && parsed.password === null && result.generatedPassword === null;
         // The refreshed summary owns the displayed configuration. A replay only acknowledges the old request.
-        const message = [!restartPending && t("access.saved"), replay && t("access.alreadyShown")].filter(Boolean).join(" ");
-        return { ok: true, generatedPassword: result.generatedPassword, message, warnRestart: restartPending && result.restartQueued } as const;
+        return { ok: true, generatedPassword: result.generatedPassword, updatedAt: result.updatedAt, restartPending,
+            message: restartPending ? "" : t("access.saved"), warnRestart: restartPending && result.restartQueued } as const;
     } catch (error) {
         const stale = error instanceof MyServersApiError && ["request_conflict", "stale_interaction"].includes(error.code);
         const refusal = ownerRefusalMessage(error, t);
         return { ok: false, rejected: stale || refusal !== null, message: refusal ?? await ownerMaintenanceMessage(error)
             ?? t(stale ? "server-visibility.theServerChangedRefreshAndTryAgain" : "access.unconfirmed") } as const;
     }
+}
+
+/** Recheck the signed-in account on each click. Never forward upstream diagnostics to the client. */
+export async function viewManagedServerPassword(serverId: string) {
+    try {
+        if (typeof serverId !== "string" || !SERVER_ID.test(serverId) || await hasImpersonationSelection()) return null;
+        const supabase = await getSupabaseServerClient();
+        const [{ data: { user } }, { data: { session } }] = await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
+        if (!user || !session || session.user.id !== user.id) return null;
+        return await getMyServerPassword(session.access_token, serverId);
+    } catch { return null; }
 }
 
 // Authenticates password changes and localizes the existing result.

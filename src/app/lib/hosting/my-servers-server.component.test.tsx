@@ -5,7 +5,8 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import deletionStatus from "../../../../test/fixtures/server-deletion-status/v1.json";
-import { getMyServerDeletionStatus, getMyServerManagers, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary, getMyServerStartStatus, getServerOnboarding, listAllMyServers } from "./my-servers-server";
+import passwordViews from "../../../../test/fixtures/view-password-v1.json";
+import { getMyServerPassword, getMyServerDeletionStatus, getMyServerManagers, getMyServerMoveStatus, getMyServerNotices, getMyServerSummary, getMyServerStartStatus, getServerOnboarding, listAllMyServers } from "./my-servers-server";
 import { onboardingRegion, onboardingSummary } from "../../../../tests/onboarding-fixtures";
 import myServersCapture from "../../../../tests/fixtures/my-servers-v1.json";
 
@@ -20,6 +21,33 @@ const input = (init?: RequestInit) => JSON.parse(String(init?.body)) as Input;
 const accepted = (request: Input, result: unknown = page) => Response.json({ version: 1, requestId: request.requestId, ok: true, result });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("requests only the configured password without caching and accepts both CP responses", async () => {
+    for (const { request, response } of passwordViews) {
+        const send = vi.fn(async () => Response.json(response));
+        vi.stubGlobal("fetch", send);
+        vi.spyOn(crypto, "randomUUID").mockReturnValue(request.requestId as ReturnType<typeof crypto.randomUUID>);
+        expect(await getMyServerPassword(TOKEN, request.input.serverId)).toEqual(response.result);
+        expect(send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+            method: "POST", cache: "no-store", redirect: "manual", body: JSON.stringify(request),
+            headers: expect.objectContaining({ authorization: `Bearer ${TOKEN}` }),
+        }));
+    }
+});
+
+it("does not mistake bad replies or a prior control plane for a passwordless server", async () => {
+    for (const result of [{}, { password: "old response" }, { password: null, restartPending: 0 },
+        { password: "", restartPending: false }, { password: "x".repeat(129), restartPending: false },
+        { password: null, restartPending: true, id: server.serverId }]) {
+        vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => accepted(input(init), result));
+        await expect(getMyServerPassword(TOKEN, server.serverId)).rejects.toMatchObject({ code: "invalid_response" });
+    }
+    vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => Response.json({
+        version: 1, requestId: input(init).requestId, ok: false,
+        error: { code: "invalid_request", message: "Unsupported operation", retryable: false },
+    }, { status: 400 }));
+    await expect(getMyServerPassword(TOKEN, server.serverId)).rejects.toMatchObject({ code: "invalid_request" });
+});
 
 function expectSummary(actual: unknown, expected: Record<string, unknown>, insightRequested = true) {
     expect(actual).toMatchObject(expected);

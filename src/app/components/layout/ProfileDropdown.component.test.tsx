@@ -3,7 +3,8 @@ import common from "@/app/lib/localization/dictionaries/en/common.json";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-vi.mock("@/app/auth/actions", () => ({ signOut: vi.fn() }));
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock("@/app/auth/actions", () => ({ signOut }));
 import { ProfileDropdown } from "./ProfileDropdown";
 
 it("shows the account name and server link, and closes with Escape restoring focus", async () => {
@@ -25,6 +26,30 @@ it("shows the account name and server link, and closes with Escape restoring foc
         expect(trigger.getAttribute("aria-expanded")).toBe("false");
         expect(document.activeElement).toBe(trigger);
     } finally {
+        await act(async () => root.unmount());
+        container.remove();
+    }
+});
+
+it("clears sibling tabs both when sign-out starts and when it finishes", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const pending = Promise.withResolvers<void>();
+    signOut.mockReturnValueOnce(pending.promise);
+    const sent = vi.spyOn(Storage.prototype, "setItem");
+    try {
+        await act(async () => root.render(<LocalizationProvider locale="en" messages={{ common }}><ProfileDropdown /></LocalizationProvider>));
+        await act(async () => container.querySelector("button")!.click());
+        await act(async () => container.querySelector("form")!.requestSubmit());
+        expect(sent.mock.calls).toEqual([["clear-private-views", "1"]]);
+        sent.mockClear();
+        await act(async () => pending.resolve());
+        expect(sent.mock.calls).toEqual([["clear-private-views", "1"]]);
+        expect(localStorage.getItem("clear-private-views")).toBeNull();
+    } finally {
+        sent.mockRestore();
         await act(async () => root.unmount());
         container.remove();
     }

@@ -23,7 +23,8 @@ import { modLoadFailureMessage } from "./server-mods-messages";
 import { isWarSailsFailureCode, warSailsFailureMessage } from "@/app/lib/hosting/war-sails";
 import { Check, Download, KeyRound, LoaderCircle, Play, RotateCw, Square } from "lucide-react";
 import { filePrimaryButtonClass } from "./server-file-styles";
-import { ServerAccessPanel } from "./ServerAccessPanel";
+import { clearPrivateViews } from "@/app/lib/auth/private-views";
+import { CurrentGamePassword, ServerAccessPanel } from "./ServerAccessPanel";
 import { WorkspaceCard } from "./server-workspace-ui";
 import { fileButtonClass } from "./server-file-styles";
 import { useEffect, useEffectEvent, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
@@ -32,7 +33,7 @@ import { isMoveInProgress } from "@/app/lib/hosting/server-move";
 import { DisabledControlHint } from "./DisabledControlHint";
 import { useMaintenanceUpdateSlot } from "./ManagedServerMaintenance";
 import { useManagedServerMove } from "./managed-server-move-context";
-import { useRevealServerAddress } from "./ServerManagementWorkspace";
+import { useRevealServerAddress, useServerWorkspaceSectionShown } from "./ServerManagementWorkspace";
 import { segmentedButtonClass, segmentedGroupClass, toolbarButtonClass } from "./segmented-controls";
 
 const TRANSITIONAL_STATES = new Set([
@@ -735,8 +736,8 @@ function RestartProgressCard({ progress }: { progress: RestartProgress }) {
 }
 
 /** Owns the owner-only password form in Settings, preserving confirmation and pending guards. */
-export function ManagedServerPassword({ serverId, accessRole, operationState, observedGameState, expectedUpdatedAt, serverAccess, serverAccessPending, visibility }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState"> & {
-    serverAccess?: "open" | "password"; serverAccessPending?: boolean; visibility?: "public" | "private"; observedGameState?: string;
+export function ManagedServerPassword({ serverId, accessRole, impersonating, operationState, observedGameState, expectedUpdatedAt, serverAccess, serverAccessPending, visibility }: Omit<ManagedServerControlsProps, "displayName" | "observedGameState"> & {
+    impersonating?: boolean; serverAccess?: "open" | "password"; serverAccessPending?: boolean; visibility?: "public" | "private"; observedGameState?: string;
 }) {
     const { t } = useTranslations("managed-server");
     const router = useRouter();
@@ -745,13 +746,17 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ob
     const [message, setMessage] = useState("");
     const { session: pollingSession } = useManagedServerPolling();
     const busy = isPending || TRANSITIONAL_STATES.has(operationState) || pollingSession !== null;
-    if (accessRole !== "owner") return null;
+    // Settings stays mounted under other tabs. Drop a disclosed value whenever the tab or revision changes.
+    const shown = useServerWorkspaceSectionShown("Settings");
+    if (accessRole !== "owner" && accessRole !== "admin") return null;
+    const current = !impersonating && !isPending && <CurrentGamePassword key={`${serverId}:${expectedUpdatedAt}:${serverAccessPending}:${shown}`} serverId={serverId} />;
 
     /** Applies a confirmed password change once, clears the draft, and refreshes status when the outcome is unknown. */
     function savePassword(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (busy || !password) return;
         if (operationState === "running" && !window.confirm(t("controls.changeThePasswordAndRestartTheServerAfterWarningPlayers"))) return;
+        clearPrivateViews();
         setMessage("");
         startTransition(async () => {
             try {
@@ -762,6 +767,7 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ob
                 setMessage(t("controls.weCouldnTConfirmThePasswordChangeSoWeRefreshed"));
                 router.refresh();
             } finally {
+                clearPrivateViews();
                 setPassword("");
             }
         });
@@ -775,11 +781,14 @@ export function ManagedServerPassword({ serverId, accessRole, operationState, ob
         </form>
         {message && <p role="status" className="mt-3 text-sm leading-6 text-foreground-muted">{message}</p>}
     </>;
-    if (serverAccess && visibility) {
+    if (accessRole === "owner" && serverAccess && visibility) {
         return <ServerAccessPanel serverId={serverId} expectedUpdatedAt={expectedUpdatedAt} serverAccess={serverAccess}
-            serverAccessPending={serverAccessPending} visibility={visibility} busy={busy} running={operationState === "running" || observedGameState === "running"}>{form}</ServerAccessPanel>;
+            serverAccessPending={serverAccessPending} visibility={visibility} currentPassword={current} busy={busy} running={operationState === "running" || observedGameState === "running"}>{form}</ServerAccessPanel>;
     }
-    return <WorkspaceCard headingId="game-password-heading" title={t("controls.gamePassword")} icon={KeyRound}>{form}</WorkspaceCard>;
+    return <WorkspaceCard headingId="game-password-heading" title={t("controls.gamePassword")} icon={KeyRound}>
+        {current}
+        {accessRole === "owner" && form}
+    </WorkspaceCard>;
 }
 
 /** Renders a lifecycle action with consistent target size and pending feedback, as a toolbar button or segment. */
